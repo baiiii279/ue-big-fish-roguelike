@@ -91,8 +91,10 @@
   - 通过：第二波约 15 秒出现。恢复 60 后第二波回到约 60 秒
   - 实测/证据：
 - [ ] 4.6 正式默认已恢复
-  - 只认一元判据：实验前 backup，事后 restore，verify exit 0。没做 backup 的实验不算做过恢复验证，报告里不许写「已恢复」
-  - 步骤见第 6 组 6.1–6.4
+  - 判据分两段，见第 6 组
+    - 实验期间（编辑器开着）：读回 20/60、不 dirty、A/B 有差异
+    - 收工后（编辑器关闭）：restore 或 git checkout，verify exit 0，磁盘回到 0D85EEAF…240F2
+  - 只做完第一段，只能写「运行时值已恢复，字节未验」
   - 为什么不只靠 playcheck：check_cleanup 的 KEY_CHECKS 读 `设计/GameConfig数值.json`，不读蓝图 CDO，且不含 OpeningProjectileDamage 与 WaveInterval。改完这两个字段 playcheck 照样绿，量不到
   - 为什么不只靠 hash 或 CDO 读数：MCP 改 CDO 后编辑器保存重编，改回原值也回不到原字节；CDO 读数由被验证对象自述，可伪造。两者都只当旁证
   - 实测/证据：
@@ -106,23 +108,37 @@
 
 ## 6 资产基线与还原
 
-判定一元：只有「实验前 backup、事后 restore、verify exit 0」算做过恢复验证。cdo_fields 只记录不判定，hash 与 CDO 读数都当旁证。
+判据分两段，各在能生效的时候生效。两段都完成才算「全程恢复正式默认」。
 
-先说清门禁现在的可信度：**失败路径全部为红，成功路径一次都没在真实改值上跑过。** 这一整组 6.2、6.3、6.4 都空着，就是因为没有 MCP。别把「脚本写好了、红路验过了」读成「门禁已经验过」。
+**第一段·实验期间（编辑器开着，每轮都验）**
+
+- `get_properties` 读回 `OpeningProjectileDamage=20`、`WaveInterval=60`，值取自 `Tools/formal_defaults.py`
+- 资产 `is_dirty=False`
+- 行为 A/B 有差异，方向合理
+
+编辑器持有 uasset 时，`restore` 报 `WinError 32`，`git checkout` 报 `unable to unlink old`，文件级还原物理上做不到。所以实验期间只判上面三条，不判字节。只做了这一段，措辞只能是「运行时值已恢复，字节未验」。
+
+**第二段·收工后（编辑器关闭，只做一次）**
+
+- `restore` 或 `git checkout --` 后 `verify` exit 0
+- 磁盘 sha256 回到 `0D85EEAF…240F2`，37757 字节
+- `git status` 干净
+
+可信度要说清：失败路径全部为红；成功路径第一段已在 4.4/4.5 实跑过，第二段在 2026-12-11 编辑器关闭后跑过一次。
 
 - [ ] 6.1 备份：`python Tools/check_asset_hash.py backup` exit=0
   - 通过：打印 `RESULT BACKUP ok files=1`，`Tools/out/backup/BP_GameConfig.uasset` 存在，`backup_sha256` 与基线 sha256 相同
   - 已得：37757 字节，sha256 0D85EEAF…240F2
   - 实测/证据：
-- [ ] 6.2 实验：用 MCP 把 OpeningProjectileDamage 改 999、WaveInterval 改 15，各看一次行为
-  - 条件：MCP 已起、无人试玩、已做完 6.1
+- [ ] 6.2 第一段·实验：改值后读回 20/60、不 dirty、A/B 有差异
+  - 已得 4.4：伤害 20 → 7 秒后 10 个敌人存活、totalSpawned 10；伤害 999 → 同条件 0 个存活、totalSpawned 仍是 10。差异只能来自配置
+  - 已得 4.5：间隔 60 → timeUntilNextWave 56.9 s；间隔 15 → 11.8 s，差 45.1 s 与 60−15 吻合
+  - 已得：两次实验后 `get_props` 都读回 20/60，`is_dirty=False`
   - 实测/证据：
-- [ ] 6.3 还原：`python Tools/check_asset_hash.py restore` exit=0
-  - 通过：打印 `restore … <- Tools/out/backup/BP_GameConfig.uasset`，随后的比对 `RESULT PASS`
+- [ ] 6.3 第二段·收工：编辑器关闭后 `restore` exit=0，`verify` exit=0，磁盘 0D85EEAF…240F2，`git status` 干净
+  - 已得：2026-12-11 编辑器关闭后执行，restore 与 verify 均 exit 0，磁盘 sha256 回 0D85EEAF…，`git status` 只剩 Review 的两个钩子文件改动
   - 实测/证据：
-- [ ] 6.4 判据：`python Tools/check_asset_hash.py verify` exit=0，sha256 回到 0D85EEAF…240F2，37757 字节
-  - 已得：restore 后实测回到该值
-  - 实测/证据：
+- [ ] 6.4 失败路径七种，全部非 0 退出且打印具体哪条对不上
 - [ ] 6.5 CDO 旁证（不判）：baseline 的 `cdo_fields` 写入 MCP 读回的 14 项，值从 `Tools/formal_defaults.py` 取，不手写
   - 现状：`cdo_fields` 为空，verify 打 `NOTE cdo_fields empty, byte evidence only`
   - 说明：写进去只作记录，不参与 exit code；填错也不改变判定

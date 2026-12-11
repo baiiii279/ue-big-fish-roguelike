@@ -2,6 +2,14 @@
 
 可反复使用的脚本工具。一次性脚本用完就删。
 
+## 换机器第一件事
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/setup_hooks.ps1
+```
+
+`core.hooksPath` 是本机 git 配置，不进版本库。不跑这一行，`.githooks/` 里的钩子在盘上却在睡：文件都在、看着像拦着，实际提交和推送都绕过去。脚本会写入 `core.hooksPath=.githooks`、确认两个钩子文件存在、打印结果；不在 git 仓库里直接 exit 1。重复跑没有副作用。
+
 ## 验证门禁总入口（改完必须过）
 
 从仓库根目录：
@@ -62,11 +70,17 @@ python Tools/check_asset_hash.py restore          # 实验后拷回并立刻比�
 python Tools/check_asset_hash.py verify           # 只读比对
 ```
 
-还原判据一元，只认一级：
+还原判据分两段，各自在能生效的时候生效。
 
-**实验前 `backup`，事后 `restore`，`verify` exit 0。** 没做 backup 的实验不算做过恢复验证，报告里不许写「已恢复」。
+**第一段，实验期间（编辑器开着，每轮都验）**：`get_properties` 读回 `OpeningProjectileDamage=20`、`WaveInterval=60`，与 `formal_defaults.py` 一致；资产在编辑器里不 dirty。
 
-为什么不留替代判据：有替代品人就走替代品。MCP 改 CDO 后编辑器保存重编，改回原值也回不到原字节；CDO 读数是让被验证对象自己报数，中间有无别的改动看不出来。两者都只当旁证。
+**第二段，收工后（关掉编辑器，整轮做一次）**：`restore` 或 `git checkout --` 把字节弄回去，`verify` exit 0、磁盘回到 `0D85EEAF…`、`git status` 干净。
+
+为什么拆两段：UnrealEditor 独占 asset 文件，编辑器开着时 `restore` 报 `WinError 32`、`git checkout` 报 `unlink Invalid argument`，文件级还原物理上做不到。拿它当每轮的判据，每轮都会红，红了就没人看了。
+
+只做完第一段只能说「运行时值已恢复，字节未验」，不许写「已恢复」。两段都完成才算全程恢复正式默认。
+
+为什么第一段不靠字节：编辑器保存重编后字节必变，改回原值也回不到原字节。为什么第二段还要字节：CDO 读数是被验证对象自己报数，中间有没有别的改动看不出来，所以字节仍是硬证据，只是它只在编辑器关闭时才拿得到。
 
 - `cdo_fields` 只记录不判定：MCP 起来后把读到的 CDO 值写进基线当旁证，不参与 exit code。`record --force` 会沿用旧值并打 `NOTE kept cdo_fields: …`，免得有人塞过假值还静默传下去
 - `mtime` 只记录不判定：改文件时间戳不会触发 FAIL，别当成校验项
