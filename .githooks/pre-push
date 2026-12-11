@@ -1,4 +1,10 @@
 #!/bin/sh
-echo "[pre-push] 这个仓库只作本地回滚点，没有远端。" >&2
-echo "[pre-push] 要推到远端是另一件事，得先定清楚推到哪、谁能看。" >&2
-exit 1
+while read local_ref local_sha remote_ref remote_sha; do
+    case "$local_sha" in
+        0000000000000000000000000000000000000000)
+            echo "[pre-push] 拒绝删除远端分支：$remote_ref" >&2
+            exit 1
+            ;;
+    esac
+done
+exit 0

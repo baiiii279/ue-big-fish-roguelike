@@ -1,0 +1,24 @@
+# ADR 索引
+
+本仓库的架构决策逐条记在这里。一条决策一个文件，编号不复用、不重排。
+
+冲突时以 ADR 为准，`设计/架构修订.md` 保留叙述、现状与未定项，`设计/架构骨架.md` 是摘要。
+
+前十条于 2026-12-01 19:45（Asia/Shanghai）由用户采用，原样迁自 `设计/架构修订.md` 的「本次定下的架构决定」一节。
+
+| 编号 | 决策 |
+| --- | --- |
+| [0001](0001-travel-is-async-handoff.md) | 切关是异步手递 |
+| [0002](0002-frontend-backend-boundary.md) | 前后端边界与 UIFlow 中介 |
+| [0003](0003-travel-mask-owned-by-gi.md) | TravelMask 由 GI 跨关持有 |
+| [0004](0004-config-referenced-by-two-gamemodes.md) | 配置由两个 GameMode 各自引用 |
+| [0005](0005-run-rewards-committed-at-settle.md) | 对局收益在结算时写入存档 |
+| [0006](0006-gating-owned-by-gamemode.md) | 门控由 GameMode 拥有并广播 |
+| [0007](0007-deprecate-enemycap.md) | 废弃 EnemyCap=30 作为刷怪限制 |
+| [0008](0008-single-levelup-entry.md) | 升级只走一个入口 |
+| [0009](0009-no-enemy-tagged-prop.md) | 对局场地不留带 Enemy 标签的原木桩 |
+| [0010](0010-gpt-at-wave-8.md) | 最终头目 GPT 在第 8 波出现 |
+
+## 新增一条时
+
+编号接上一个，文件名 `<编号>-<英文短横线slug>.md`。写清状态、背景、决策、后果。改了既有决策不要改旧文件的意思，新开一条把旧的标成 `Superseded by NNNN`。

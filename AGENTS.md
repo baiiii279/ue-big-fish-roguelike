@@ -1,6 +1,6 @@
-﻿# AGENTS.md
+# AGENTS.md
 
-本仓库是虚幻引擎期末课设「大肥鱼逆袭之路」的新工程，用蓝图做俯视角割草生存肉鸽。所有参与者（人或 AI）改动前先读本文件、`设计/架构骨架.md` 和 `设计/架构修订.md`。若有冲突，以架构修订为准。
+本仓库是虚幻引擎期末课设「大肥鱼逆袭之路」的新工程，用蓝图做俯视角割草生存肉鸽。所有参与者（人或 AI）改动前先读本文件、`docs/adr/`、`设计/架构骨架.md` 和 `设计/架构修订.md`。若有冲突，以 `docs/adr/` 为准，其次是架构修订。
 
 用户已于 2026-12-01 19:45（Asia/Shanghai）采用架构修订和系统框架图。本文件已按修订合并。
 
@@ -20,7 +20,7 @@
 
 ## 五层保障
 
-1. 架构约束：本文件、`设计/架构骨架.md` 与 `设计/架构修订.md`。
+1. 架构约束：本文件、`docs/adr/`、`设计/架构骨架.md` 与 `设计/架构修订.md`。
 2. 静态检查：编辑器保存时做数据校验（Validate on Save）。
 3. 可重复脚本：每次改游戏后先跑静态 `python Tools/playcheck.py`（调用 `Tools/check_cleanup.py`，不要自动开停 PIE）。**改完还必须过验证门禁** `python Tools/verify_gate.py`（详见 `Tools/VERIFY_GATE.md`）。门禁在编辑器空闲且 MCP 已开时，可自动开停 PIE；这是用户批准的例外。用户正在试玩（IsPIERunning=True）时禁止抢局。脚本通过不等于用户验收通过。
 4. 规则与文档：本文件、`模块记录.md`、`设计/`。
@@ -34,9 +34,25 @@
 | `Content/Game/` | 游戏蓝图与资产，按模块分子文件夹 |
 | `Content/Tests/` | 可反复使用的测试关卡和测试蓝图 |
 | `Tools/` | 可反复使用的脚本工具 |
+| `docs/adr/` | 架构决策，一条一个文件，冲突以它为准 |
+| `docs/agents/` | 协作技能的仓库级配置：议题在哪、标签怎么叫、领域文档怎么读 |
 | `Config/` | 引擎配置，非必要不改 |
 
 新建文件先找对应模块文件夹，没有合适的再新建子文件夹。不要把文件丢在根目录或 `Content/` 根下。
+
+## Agent skills
+
+### Issue tracker
+
+无远端，议题以本地 markdown 存在 `.scratch/game-plan/`。见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+五类角色沿用默认词，写在票文件顶部的 `Status:` 行。见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+单上下文。决策逐条记在 `docs/adr/`，冲突以它为准。见 `docs/agents/domain.md`。
 
 ## 每个文件夹一份 README.md
 
