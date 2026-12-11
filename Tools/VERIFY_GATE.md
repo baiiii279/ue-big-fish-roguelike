@@ -4,7 +4,7 @@
 
 ## 一条命令
 
-在仓库根目录（`D:/项目管理/大三上期末课设/ue课设-新`）：
+在仓库根目录（`D:/Projects/BigFishRoguelike`）：
 
 ```
 python Tools/verify_gate.py
@@ -14,7 +14,7 @@ python Tools/verify_gate.py
 
 AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的例外**，仅当同时满足：
 
-1. 虚幻编辑器已打开本工程 `ue课设新.uproject`
+1. 虚幻编辑器已打开本工程 `BigFishRoguelike.uproject`
 2. 官方 MCP 已监听 `http://127.0.0.1:8000/mcp`  
    控制台执行：`ModelContextProtocol.StartServer 8000`
 3. `IsPIERunning=False`（用户没在试玩）  
@@ -27,7 +27,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 只认：
 
-`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/ue课设新.log`
+`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/BigFishRoguelike.log`
 
 不要用工程目录 `Saved/Logs` 里停住的那份做 Error 判定。  
 日志窗口内出现 `Log*: Error:` / `Accessed None` / 蓝图运行时 Error / PIE Error → **FAIL**。  

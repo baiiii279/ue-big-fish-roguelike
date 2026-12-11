@@ -1,0 +1,99 @@
+一开局就死 · 只读诊断报告  2026-12-11 23:50–2026-12-12 00:05 (Asia/Shanghai)
+执行人 Dev。全程未改任何蓝图/C++/文档，未 commit 未 push，未开 PIE，未存任何资产。
+
+结论（主因）
+BP_GameConfig 的 CDO 落盘值是「短局临时数值」Tools/formal_defaults.py:82 SHORT_CFG，没被还原：
+  PlayerMaxHealth 20（正式 100）、EnemyContactDamage 100（正式 5）、EnemyContactInterval 0.05（正式 0.5）、
+  EnemyMoveSpeed 1200（正式 200）、EnemyMaxHealth 1（正式 100）、
+  OpeningProjectileDamage 999（正式 20）、OpeningProjectileSpeed 2500（正式 1800）
+玩家血量 20、敌人贴身一下扣 100、敌人移速 1200/秒、接触半径 160 → 开局 0.3 秒接敌、一击必死。
+这是 verify 脚本为「快死路径」写入的临时值，不是玩法数值。
+
+0 时间线（旧会话日志 Saved/Logs/ue课设新.log，日志时间 = 本地 -8h，行号为该文件行）
+  20:56:37  行 28521  verify_pie(--short) 写入 SHORT_CFG 并存盘（verify_pie.py:184-186）
+  20:56:56  行 28914  verify_pie 还原 FORMAL_CFG 并存盘（verify_pie.py:88-101）
+  20:56:57  verify_pie 报告 27/27 PASS（Tools/out/verify_pie_report.txt，恢复正式默认逐项 PASS）
+  20:56:58  行 28959  新 MCP 会话 69bc211f… 建立（verify_gate 第 3 阶段 sim_full_run --tag gate 起跑）
+  20:56:59  行 28965-28974  该会话 set_properties + save_assets 把 SHORT_CFG 写回盘（第 3 笔存盘，致命的一笔）
+  20:57:11  行 29292  sim 的 PIE 启动（Game class BP_GameMode_C，L_Arena）
+  20:57:13  行 29301-29314  用户关编辑器，「保存内容」对话框把当时 dirty 的 BP_MenuGameMode、BP_WaveSpawner 存盘
+            （这两笔就是 vs HEAD 的哈希漂移来源；字节噪声级，见第 5 节）
+  20:57:20  行尾      编辑器退出，sim 中断，restore_formal（sim_full_run.py:369/381/497）没跑到
+之后新会话 22:58 起盘上就是 SHORT_CFG，23:17 起每次开局都是一击必死。
+verify_gate.py:61 DRIFT_WHITELIST 把 BP_GameConfig 排除在资产漂移检查外，所以这笔错误状态没被门禁叫出来。
+
+1 玩家（Dafeiyu = BP_PlayerCharacter）
+  血量不在玩家蓝图：BP_PlayerCharacter 只有移动/瞄准/摆动变量（bInitDone、MoveSpeedRef、Bob* 等 19 个），无 Health。
+  血量在 BP_GameMode：Health / MaxHealth（CDO 默认 0/0），TryStartRun 从 GameConfigCDO.PlayerMaxHealth 初始化
+  （节点链 TryStartRun → GetGameConfigClass → CastToBP_GameConfigClass → 类|获取类默认 → SetMaxHealth → SetHealth；
+   同链还设 XPToNext=BaseXPToLevel）。现运行时值 = 20（正式 100）。
+  受击/死亡链（BP_GameMode）：
+    敌人 Tick → ApplyPlayerDamage(Damage) → bRunEnded=false 时 Health = Health - Damage →
+    Health<=0 → NotifyPlayerDead → EndRun(bWon=false) → SetbRunEnded/GateMode=3/bWon/清 bLevelUpOpen、bManualPaused →
+    HideLevelUp → HidePause → HideBossHP → BuildResultView → BankGold → ShowResult
+  死亡后没有自动重开循环。13 次连续加载 = 13 次「秒死后手动点再来一局」：
+    WBP_Result EventGraph：OnClicked(BtnRetry)（K2Node_ComponentBoundEvent_1）→ UIFlow.RequestRetry →
+    bTraveling=false 时 Teardown → GI.BeginTravel → OpenLevel(byName /Game/Game/Maps/L_Arena, bAbsolute=true)
+    全仓调用 RequestRetry 的只有这一处按钮（GameMode/UIFlow/GI 链里无定时或死亡触发的重开）。
+  日志佐证：23:17 两段加载间隔 0.6–2.6 秒（日志行 2321–2656，LoadMap: L_Arena 共 13 次），与「秒死→点重开」节奏吻合。
+
+2 敌人（没有 BP_EnemyBase 这个资产；实际是两份独立蓝图）
+  Content/Game/Enemies/ 只有 BP_DummyEnemy、BP_Enemy_Boss，各自带同一套变量
+  （Health、MaxHealth、MoveSpeed、PlayerStopDistance、PlayerApproachBand、Separation*、
+    ContactDamage、ContactInterval、ContactRadius、ContactCooldown）。
+  接触伤害不是 overlap 扣血，是 Tick 距离判定（BP_DummyEnemy EventGraph，68 节点；Boss 同构）：
+    BeginPlay：GetGameMode → GameConfigClass → 类|获取类默认 → SetMaxHealth/SetHealth=EnemyMaxHealth、
+               SetMoveSpeed=EnemyMoveSpeed、SetContactDamage=EnemyContactDamage、
+               SetContactInterval=EnemyContactInterval、SetContactRadius=EnemyContactRadius
+               （敌人 CDO 默认全 0，四值全部运行时从 BP_GameConfig 取，符合「数值只放 GameConfig」）
+    Tick：过 bRunEnded/bRunActive/bManualPaused/bLevelUpOpen 门 → 向玩家移动（AddActorWorldOffset）→
+          ApplySeparation → 距离<=ContactRadius 且 ContactCooldown<=0 → GameMode.ApplyPlayerDamage(Damage=ContactDamage)
+          → ContactCooldown=ContactInterval
+  现运行时值：ContactDamage=100、ContactInterval=0.05、ContactRadius=160、MoveSpeed=1200
+  （正式 5 / 0.5 / 160 / 200）。TakeHit 图是敌人受击（投射物伤害）侧，与秒死无关。
+
+3 BP_WaveSpawner（刷怪位置/数量/时机）
+  BeginPlay 从 GameConfigCDO 取 WaveInterval/WaveCount/InitialEnemyCount/EnemyCountPerWave（现读 60/8/10/5，与正式相同）。
+  SpawnWave 自定义事件（EventGraph 内，73 节点）：
+    第一波：bSpawningStarted=false 时立即 SetbSpawningStarted + SpawnWave（开局即刷）
+    本波数量 = InitialEnemyCount + WavesSpawned*EnemyCountPerWave（第 1 波 10，ForLoop 0..n-1）
+    位置 = SpawnCenter + 前向量(RandomYaw 0–360) × RandomFloat(MinSpawnRadius, SpawnRadius)，Z=SpawnZ
+    CDO 实读：SpawnCenter=(0,0,0)、MinSpawnRadius=500、SpawnRadius=1200、SpawnZ=0
+    → 绕世界原点画半径 500–1200 的圆，不绕 PlayerStart、不绕玩家；CollisionHandlingOverride=AlwaysSpawn
+    EnemyClass = /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C（软类路径，LoadClassAsset_Blocking 运行时解析）
+  之后每波：Tick 倒数 TimeUntilNextWave<=0 再 SpawnWave，间隔 WaveInterval=60。
+  刷怪位置本身没问题；问题在第 0 节的数值。
+
+4 L_Arena 场景
+  16 个 actor（MCP find_actors + get_actor_transform 实读，读完已切回 L_MainMenu，未存盘）：
+    PlayerStart_1 = (0,0,100)、BP_WaveSpawner_C_0 = (0,0,0)、Floor_0 = (0,0,-0.5)×8
+    其余为光照/雾/云/天空/物理与调试 actor（WorldSettings、Brush_1、DirectionalLight_0、SkyAtmosphere_0、
+    SkyLight_0、ExponentialHeightFog_0、VolumetricCloud_0、StaticMeshActor_0、BuoyancyManager_0、
+    DefaultPhysicsVolume_0、GameplayDebuggerPlayerManager_0、ChaosDebugDrawActor、AbstractNavData-Default）
+  无伤害体积/kill volume：umap 字符串扫描 Kill/killVolume/DamageVolume/PainCausing/BlockingVolume 全 0 命中，actor 清单也无此类。
+  无预放敌人：无 BP_Enemy*/BP_Dummy actor（umap 0 命中），ADR-0009 合规，敌人只有刷怪器生成。
+  PlayerStart 与刷怪器同在原点，敌人刷在 500–1200 半径外——玩家不会被刷脸，但 1200 移速下 0.3 秒就到。
+
+5 git 对照（HEAD fe93a35 vs 当前字节）
+  LFS 旧对象已核 sha256：
+    BP_GameConfig  oid 4c11c606… size 45429（旧）→ 45465（现，+36，CDO 标签序列化变化）
+    BP_WaveSpawner oid 289f1210… size 254355（两版同大小，哈希不同）
+  字节模式扫描（按 double 位型计数，双精度是这些字段的序列化类型）：
+    短局值新增：999.0 0→1、2500.0 0→1、1.0 0→1、1200.0 0→1、0.05 0→1
+    正式值消失：1800.0 1→0、200.0 1→0、0.5 1→0
+    成对字段此消彼长：100.0 2→1、5.0 2→1、20.0 2→2
+    → BP_GameConfig 七个行为字段两版差异 = FORMAL→SHORT，与 MCP 现读一一对应
+  BP_WaveSpawner 无任何值级变化：500/1200/60 等 double 计数两版相同，135 处字节差异全在包头 GUID
+  与字符串表区（重存盘噪声）。行为差异只在 BP_GameConfig 七项，刷怪位置/数量/波次字段不变。
+
+6 建议（未动手，等派活）
+  1) 立即修数值：set_props 把 FORMAL_CFG 七项写回 BP_GameConfig CDO → save_assets（只存这一个）→ 读回比对落盘。
+  2) 防呆进代码：sim_full_run/verify_pie 的 restore 要放进 finally，且还原后必须「读回 + 比对 + 落盘哈希」三连，
+     任何一环不符判 FAIL（现在只比对内存读回，防不住「还原后又被写回去」）。
+  3) verify_gate.py:61 的 DRIFT_WHITELIST 不应整体放行 BP_GameConfig：改为「允许字节变，但 CDO 十四项必须等于 FORMAL_CFG」。
+  4) 「ApplyMenuView: View invalid」（23:16:58 起每次进菜单都有，日志行 2303/2487/2979）早于今日挂载、与秒死无关，另开票查。
+
+附：诊断中做过的唯一状态操作是 load_level 读 L_Arena 坐标（mcp_ue.load_level 不存盘，读完已切回 L_MainMenu）；
+BP_GameConfig.uasset 磁盘 mtime 仍为 2026-12-11 20:56:59，本次诊断没有写过任何资产文件。
+落盘证据：本文件、Tools/out/config-readback-20261211.txt、Tools/out/menu-mount-20261211.txt、
+Saved/Logs/ue课设新.log（历史，未改）、Saved/Logs/BigFishRoguelike.log（历史，未改）。

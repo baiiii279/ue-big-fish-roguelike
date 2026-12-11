@@ -226,6 +226,59 @@
   - 守卫：用 MCP 读 `BP_MenuGameMode` 的 `GameConfigClass` CDO 值，断言它等于引脚上那个字面量；不等即红。将来换配置类必须两处同时改。
   - 关键性质未变：五个价格仍来自 `BP_GameConfig` 的类默认，不是常量，也不是 `LoadSave` 里那三个字面量。
 
+## C++ 路线（ADR-0011）落地状态
+
+B 段改走 `UBigFishMenuLibrary::BuildMenuFromConfig`，绕过类引用 getter、`Get Class Defaults` 的 `Class` 脚、跨类 Target 三条工具限制。以下是 2026-12-11 21:0x 的实测状态。
+
+**已落地**
+
+- `Source/` 七个文件齐全：两个 Target.cs、Build.cs、模块 h/cpp、`BigFishMenuLibrary.h/.cpp`
+- `.uproject` 已加 `Modules` 段（`BigFishRoguelike`、Runtime、Default、Engine+CoreUObject），工程文件已改名为 `BigFishRoguelike.uproject`（旧名文件已删除，无 .bak 回退点；回退靠 git）
+- 字段名逐条核对过，不是照抄文档：
+
+```
+GI_GameInstance.uasset    PriceHealth 1  PriceSharp 1  PriceStep 1
+                          PriceHeadStart 1  MaxUpgradeLevel 1  BuildMenuView 6
+BP_GameConfig.uasset      UpgradePrice 4（四个 UpgradePrice_* 字段）  MaxUpgradeLevel 1
+BP_MenuGameMode.uasset    GameConfigClass 1
+```
+
+五个参数名与 C++ 里 `MenuEntries` 的五项一一对应，五个来源字段名也对应。
+
+**编译受阻**
+
+```
+Build.bat BigFishRoguelikeEditor Win64 Development -project="D:\项目管理\大三上期末课设\ue课设-新\BigFishRoguelike.uproject"
+→ No valid Visual C++ toolchain was found (minimum version 14.38.33130, preferred version 14.50.35717)
+→ Visual Studio x64 must be installed in order to build this target.
+→ Result: Failed (OtherCompilationError)，43 秒
+```
+
+**根因不是版本低，是 VS 安装元数据被清空**
+
+```
+C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207\bin\Hostx64\x64\cl.exe   存在
+VC\Auxiliary\Build\vcvars64.bat、MSBuild\Current\Bin\MSBuild.exe、Common7\Tools\VsDevCmd.bat                全部存在
+lib\x64 108 个 lib、Windows Kits 10.0.26100.0\um\x64 481 个 lib                                          完整
+C:\ProgramData\Microsoft\VisualStudio\Packages\_Instances\                                                 空目录
+C:\Program Files (x86)\Microsoft Visual Studio\Installer\                                                 0 个文件，vswhere.exe 不在
+HKLM\SOFTWARE\Microsoft\VisualStudio\Setup                                                                只剩 SharedInstallationPath 与 CachePath
+```
+
+14.44 > 14.38，版本本身够。UBT 靠 Setup Configuration 枚举 VS 实例，实例表是空的，所以「找不到」，不是「版本不够」。
+
+**补法**
+
+```
+winget install --id Microsoft.VisualStudio.2022.BuildTools --accept-package-agreements --accept-source-agreements --override "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet --wait"
+```
+
+装完重跑 `Build.bat`。winget 在本机 `%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe`，v1.30.320。
+
+**当前风险**
+
+`.uproject` 带 `Modules` 段而模块未编译，编辑器打开工程会弹「模块缺失，是否重建」。点「否」仍能打开资产，但蓝图里看不到 `BuildMenuFromConfig` 节点。装完编译器前，手画五个节点仍然是唯一能在编辑器里生效的路。
+
 ## 未定项，本清单不碰
 
 - 失败条件是否单列（生命归零接结算已可跑，正式失败条件仍待确认）

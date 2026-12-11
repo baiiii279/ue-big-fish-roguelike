@@ -44,9 +44,8 @@ from mcp_ue import (  # noqa: E402
     is_pie_running,
     load_level,
     probe_mcp,
+    PropsLease,
     resolve_enemy_class,
-    save_assets,
-    set_props,
     start_pie,
     stop_pie,
 )
@@ -81,41 +80,9 @@ def read_formal(mcp: Mcp) -> tuple[dict, dict]:
     return cfg, wave
 
 
-def apply_cfg(mcp: Mcp, values: dict) -> bool:
-    return set_props(mcp, {"refPath": CFG_CDO}, values)
-
-
-def restore_and_verify(mcp: Mcp, results: list) -> None:
-    apply_cfg(mcp, FORMAL_CFG)
-    # Also push wave fields onto WaveSpawner CDO when present
-    set_props(
-        mcp,
-        {"refPath": WAVE_CDO},
-        {
-            "WaveInterval": FORMAL_CFG["WaveInterval"],
-            "WaveCount": FORMAL_CFG["WaveCount"],
-            "InitialEnemyCount": FORMAL_CFG["InitialEnemyCount"],
-            "EnemyCountPerWave": FORMAL_CFG["EnemyCountPerWave"],
-        },
-    )
-    save_assets(mcp, GATE_SAVE_ASSETS)
-    time.sleep(0.3)
-    cfg, wave = read_formal(mcp)
-    ok_c, bad_c = check_map(cfg, FORMAL_CFG, "GameConfig")
-    ok_w, bad_w = check_map(
-        wave,
-        {
-            "WaveInterval": FORMAL_CFG["WaveInterval"],
-            "WaveCount": FORMAL_CFG["WaveCount"],
-            "InitialEnemyCount": FORMAL_CFG["InitialEnemyCount"],
-            "EnemyCountPerWave": FORMAL_CFG["EnemyCountPerWave"],
-        },
-        "WaveSpawner",
-    )
-    for line in ok_c + ok_w:
-        results.append((True, "恢复正式默认：" + line))
-    for line in bad_c + bad_w:
-        results.append((False, "恢复正式默认失败：" + line))
+def _guard_error(text: str) -> None:
+    print("Error: " + text, flush=True)
+    print("Error: " + text, file=sys.stderr, flush=True)
 
 
 def main() -> int:
@@ -179,111 +146,144 @@ def main() -> int:
     elif not any(b.existed for b in baselines):
         record(False, "会话日志候选路径一个都不存在")
 
-    # Optional short overrides
-    if args.short:
-        ok_set = apply_cfg(mcp, SHORT_CFG)
-        record(ok_set, "短局临时数值已写入 GameConfig CDO" if ok_set else "短局临时数值写入失败")
-        save_assets(mcp, GATE_SAVE_ASSETS)
+    restore_done = False
+    restore_ok = True
+    lease = PropsLease(mcp, {CFG_CDO: SHORT_CFG}, GATE_SAVE_ASSETS) if args.short else None
 
-    # Open level if needed
-    try:
-        before = current_level(mcp)
-        if args.level.split("/")[-1] not in before:
-            now_level = load_level(mcp, args.level)
-        else:
-            now_level = before
-        record(args.level.split("/")[-1] in now_level, "关卡：%s（前 %s，现 %s）" % (args.level, before or "?", now_level or "?"))
-    except McpError as exc:
-        record(False, "关卡打开失败：" + str(exc))
-        if args.short:
-            restore_and_verify(mcp, results)
-        _write_report(results, notes)
-        return 1
+    def do_restore() -> bool:
+        nonlocal restore_done, restore_ok
+        if restore_done:
+            return restore_ok
+        restore_done = True
+        if lease is not None:
+            restore_ok = lease.exit()
+            for line in lease.problems:
+                results.append((False, "还原守卫：" + line))
+                _guard_error("还原守卫：" + line)
+        return restore_ok
 
-    # Start PIE (we own this session)
     try:
-        start_pie(mcp)
-        time.sleep(0.8)
-        started = is_pie_running(mcp)
-        we_started_pie = started
-        record(started, "启动：PIE %s" % ("已启动" if started else "未启动"))
-    except McpError as exc:
-        record(False, "StartPIE 失败：" + str(exc))
-        if args.short:
-            restore_and_verify(mcp, results)
-        _write_report(results, notes)
-        return 1
+        # Optional short overrides (lease: snapshot -> override -> restore exact)
+        if lease is not None:
+            try:
+                lease.enter()
+                record(True, "短局临时数值已写入 GameConfig CDO（快照已存）")
+            except RuntimeError as exc:
+                record(False, "短局临时数值写入失败：" + str(exc))
+                do_restore()
+                _write_report(results, notes)
+                return 1
 
-    # Sample world briefly
-    enemy_class = resolve_enemy_class(mcp, WAVE_CDO)
-    record(
-        enemy_class == ENEMY_CLASS,
-        "敌人类：刷怪器实际 %s；formal_defaults %s"
-        % (enemy_class or "(读不到)", ENEMY_CLASS),
-    )
-    enemy_short = enemy_class.rsplit(".", 1)[-1] if enemy_class else "(未知)"
-    wave_props = get_props(mcp, {"refPath": WAVE_CDO}, ["InitialEnemyCount"])
-    try:
-        expect_first = int(wave_props.get("InitialEnemyCount") or 0)
-    except (TypeError, ValueError):
-        expect_first = 0
-    t0 = time.time()
-    saw_pawn = 0
-    saw_proj = 0
-    opening = None
-    peak = 0
-    over = None
-    while time.time() - t0 < args.seconds and is_pie_running(mcp):
-        pawns = find_actors(mcp, actor_type=PAWN_CLASS)
-        enemies = find_actors(mcp, actor_type=enemy_class) if enemy_class else []
-        projs = find_actors(mcp, actor_type=PROJECTILE_CLASS)
-        saw_pawn = max(saw_pawn, len(pawns))
-        saw_proj = max(saw_proj, len(projs))
-        alive = len(enemies)
-        if opening is None and alive > 0:
-            opening = alive
-        peak = max(peak, alive)
-        spawners = find_actors(mcp, actor_type=WAVE_CLASS)
-        total = 0
-        if spawners:
-            total = get_props(mcp, spawners[0], ["TotalSpawned"]).get("TotalSpawned") or 0
-        if total and alive > total:
-            over = alive
-        time.sleep(0.5)
-    record(saw_pawn >= 1, "玩家：采样期间 Pawn 峰值 %d" % saw_pawn)
-    if opening is None:
-        record(False, "敌人：采样期间 %s 始终为 0" % enemy_short)
-    else:
+        # Open level if needed
+        try:
+            before = current_level(mcp)
+            if args.level.split("/")[-1] not in before:
+                now_level = load_level(mcp, args.level)
+            else:
+                now_level = before
+            record(args.level.split("/")[-1] in now_level, "关卡：%s（前 %s，现 %s）" % (args.level, before or "?", now_level or "?"))
+        except McpError as exc:
+            record(False, "关卡打开失败：" + str(exc))
+            do_restore()
+            _write_report(results, notes)
+            return 1
+
+        # Start PIE (we own this session)
+        try:
+            start_pie(mcp)
+            time.sleep(0.8)
+            started = is_pie_running(mcp)
+            we_started_pie = started
+            record(started, "启动：PIE %s" % ("已启动" if started else "未启动"))
+        except McpError as exc:
+            record(False, "StartPIE 失败：" + str(exc))
+            do_restore()
+            _write_report(results, notes)
+            return 1
+
+        # Sample world briefly
+        enemy_class = resolve_enemy_class(mcp, WAVE_CDO)
         record(
-            opening == expect_first,
-            "敌人：开局 %d，InitialEnemyCount=%d" % (opening, expect_first),
+            enemy_class == ENEMY_CLASS,
+            "敌人类：刷怪器实际 %s；formal_defaults %s"
+            % (enemy_class or "(读不到)", ENEMY_CLASS),
         )
-    record(
-        over is None,
-        "敌人：采样期间存量未超过 TotalSpawned（峰值 %d%s）"
-        % (peak, "" if over is None else "，越界 %d" % over),
-    )
-    notes.append("飞弹峰值 %d（开局可能尚未开火，仅记录）" % saw_proj)
+        enemy_short = enemy_class.rsplit(".", 1)[-1] if enemy_class else "(未知)"
+        wave_props = get_props(mcp, {"refPath": WAVE_CDO}, ["InitialEnemyCount"])
+        try:
+            expect_first = int(wave_props.get("InitialEnemyCount") or 0)
+        except (TypeError, ValueError):
+            expect_first = 0
+        t0 = time.time()
+        saw_pawn = 0
+        saw_proj = 0
+        opening = None
+        peak = 0
+        over = None
+        while time.time() - t0 < args.seconds and is_pie_running(mcp):
+            pawns = find_actors(mcp, actor_type=PAWN_CLASS)
+            enemies = find_actors(mcp, actor_type=enemy_class) if enemy_class else []
+            projs = find_actors(mcp, actor_type=PROJECTILE_CLASS)
+            saw_pawn = max(saw_pawn, len(pawns))
+            saw_proj = max(saw_proj, len(projs))
+            alive = len(enemies)
+            if opening is None and alive > 0:
+                opening = alive
+            peak = max(peak, alive)
+            spawners = find_actors(mcp, actor_type=WAVE_CLASS)
+            total = 0
+            if spawners:
+                total = get_props(mcp, spawners[0], ["TotalSpawned"]).get("TotalSpawned") or 0
+            if total and alive > total:
+                over = alive
+            time.sleep(0.5)
+        record(saw_pawn >= 1, "玩家：采样期间 Pawn 峰值 %d" % saw_pawn)
+        if opening is None:
+            record(False, "敌人：采样期间 %s 始终为 0" % enemy_short)
+        else:
+            record(
+                opening == expect_first,
+                "敌人：开局 %d，InitialEnemyCount=%d" % (opening, expect_first),
+            )
+        record(
+            over is None,
+            "敌人：采样期间存量未超过 TotalSpawned（峰值 %d%s）"
+            % (peak, "" if over is None else "，越界 %d" % over),
+        )
+        notes.append("飞弹峰值 %d（开局可能尚未开火，仅记录）" % saw_proj)
 
-    # Stop only if we started
-    if we_started_pie:
-        stopped = stop_pie(mcp)
-        time.sleep(1.0)
-        still = is_pie_running(mcp)
-        record(stopped and not still, "收尾：StopPIE 后 IsPIERunning=%s" % still)
-    else:
-        record(False, "收尾：未由本脚本启动 PIE，故未 StopPIE")
+        # Stop only if we started
+        if we_started_pie:
+            stopped = stop_pie(mcp)
+            time.sleep(1.0)
+            still = is_pie_running(mcp)
+            record(stopped and not still, "收尾：StopPIE 后 IsPIERunning=%s" % still)
+        else:
+            record(False, "收尾：未由本脚本启动 PIE，故未 StopPIE")
 
-    # Restore formal defaults always after short (and also verify when not short)
-    if args.short:
-        restore_and_verify(mcp, results)
-    else:
+        # Restore the lease always after short; policy read in both modes
+        if args.short:
+            do_restore()
         cfg, wave = read_formal(mcp)
         ok_c, bad_c = check_map(cfg, FORMAL_CFG, "GameConfig")
         for line in ok_c:
             record(True, "正式默认仍在：" + line)
         for line in bad_c:
             record(False, "正式默认被改坏：" + line)
+        _ok_w, bad_w = check_map(
+            wave,
+            {
+                "WaveInterval": FORMAL_CFG["WaveInterval"],
+                "WaveCount": FORMAL_CFG["WaveCount"],
+                "InitialEnemyCount": FORMAL_CFG["InitialEnemyCount"],
+                "EnemyCountPerWave": FORMAL_CFG["EnemyCountPerWave"],
+            },
+            "WaveSpawner",
+        )
+        for line in bad_w:
+            record(False, "正式默认被改坏：" + line)
+    finally:
+        do_restore()
 
     # Session log scan: exactly one candidate must have grown inside this run
     choice = choose_session(baselines, window_start, time.time())
@@ -314,7 +314,9 @@ def main() -> int:
     all_ok = all(ok for ok, _ in results)
     report = _write_report(results, notes, mirror=all_ok)
     print("报告：", report)
-    return 0 if all_ok else 1
+    if not restore_ok:
+        _guard_error("还原守卫：未回到快照原值，本次判 FAIL")
+    return 0 if (all_ok and restore_ok) else 1
 
 
 def _write_report(results: list[tuple[bool, str]], notes: list[str], mirror: bool = True) -> Path:

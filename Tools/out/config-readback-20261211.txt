@@ -1,0 +1,12 @@
+﻿BP_GameConfig CDO readback  20261211-231927
+refPath: /Game/Game/Data/BP_GameConfig.Default__BP_GameConfig_C
+source:  Tools/mcp_ue.py get_properties (MCP 127.0.0.1:8000)
+
+field                     readback   expected   match
+UpgradePrice_Health       15         15         OK
+UpgradePrice_Sharp        30         30         OK
+UpgradePrice_Step         50         50         OK
+UpgradePrice_HeadStart    20         20         OK
+MaxUpgradeLevel           3          3          OK
+
+verdict: ALL MATCH

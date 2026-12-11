@@ -35,7 +35,17 @@ TOOLS = Path(__file__).resolve().parent
 
 sys.path.insert(0, str(TOOLS))
 
-from mcp_ue import GateLock, MCP_URL, mcp_endpoint, probe_mcp  # noqa: E402
+from formal_defaults import CFG_ASSET, CFG_CDO, FORMAL_CFG, FORMAL_WAVE, WAVE_CDO, check_map  # noqa: E402
+from mcp_ue import (  # noqa: E402
+    GateLock,
+    MCP_URL,
+    Mcp,
+    McpError,
+    get_props,
+    is_dirty,
+    mcp_endpoint,
+    probe_mcp,
+)
 
 
 def _stdio() -> None:
@@ -57,7 +67,7 @@ EVIDENCE_FILES = (
 
 CONTENT = ROOT / "Content"
 ASSET_SUFFIXES = {".uasset", ".umap"}
-# Only the short-run config write may touch the disk. Everything else must not move.
+# BP_GameConfig 字节可变（短局写入与还原会重存），但正式值必须全部等于 formal_defaults.FORMAL_CFG，见 config_formal_check。
 DRIFT_WHITELIST = {"Content/Game/Data/BP_GameConfig.uasset"}
 
 
@@ -92,6 +102,32 @@ def asset_drift(before: dict[str, tuple[str, int]], after: dict[str, tuple[str, 
             problems.append(
                 "资产被改动：%s %s→%s %d→%d 字节" % (name, old[0][:12], new[0][:12], old[1], new[1])
             )
+    return problems
+
+
+def config_formal_check() -> list[str]:
+    problems: list[str] = []
+    try:
+        mcp = Mcp(client_name="verify-gate-config-check")
+        mcp.initialize()
+    except McpError as exc:
+        return ["GameConfig 正式值核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    cfg = get_props(mcp, {"refPath": CFG_CDO}, list(FORMAL_CFG.keys()))
+    for key in FORMAL_CFG:
+        if key not in cfg:
+            problems.append("GameConfig 字段读不到：%s，判 FAIL（不回退默认）" % key)
+    _ok, bad = check_map(cfg, FORMAL_CFG, "GameConfig")
+    for line in bad:
+        problems.append("GameConfig 正式值不符：" + line + "（短局临时值未还原）")
+    wave = get_props(mcp, {"refPath": WAVE_CDO}, list(FORMAL_WAVE.keys()))
+    for key in FORMAL_WAVE:
+        if key not in wave:
+            problems.append("WaveSpawner 字段读不到：%s，判 FAIL（不回退默认）" % key)
+    _ok_w, bad_w = check_map(wave, FORMAL_WAVE, "WaveSpawner")
+    for line in bad_w:
+        problems.append("WaveSpawner 正式值不符：" + line)
+    if is_dirty(mcp, CFG_ASSET):
+        problems.append("BP_GameConfig 未保存或状态未知，正式值未确认落盘，判 FAIL")
     return problems
 
 
@@ -231,6 +267,7 @@ def main() -> int:
         print("EVIDENCE after  ", _fingerprint(), flush=True)
 
     drift = asset_drift(assets_before, snapshot_assets())
+    cfg_problems = config_formal_check()
     print("=" * 60)
     print("总验证汇总")
     labels = {0: "PASS", 1: "FAIL", 2: "INFRA", 3: "NOT_RUN"}
@@ -249,6 +286,12 @@ def main() -> int:
         worst = 1
     else:
         print("PASS 资产零漂移（%d 个 uasset/umap，白名单仅 BP_GameConfig）" % len(assets_before))
+    if cfg_problems:
+        for text in cfg_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS GameConfig 正式值全部等于 formal_defaults.FORMAL_CFG（%d 项）" % len(FORMAL_CFG))
     if worst == 3:
         print("门禁未运行：编辑器被占用（IsPIERunning），不是判据失败", flush=True)
     print("verify_gate", labels.get(worst, "FAIL"), now())
@@ -260,9 +303,11 @@ def main() -> int:
     lines = ["verify_gate summary %s" % now(), "root=%s" % ROOT]
     for name, code in codes:
         lines.append("%s exit=%d" % (name, code))
-    lines.append("assets=%d drift=%d" % (len(assets_before), len(drift)))
+    lines.append("assets=%d drift=%d cfg_problems=%d" % (len(assets_before), len(drift), len(cfg_problems)))
     for text in drift:
         lines.append("drift " + text)
+    for text in cfg_problems:
+        lines.append("config " + text)
     lines.append("overall=%s" % labels.get(worst, "FAIL"))
     summary.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
     print("summary", summary)

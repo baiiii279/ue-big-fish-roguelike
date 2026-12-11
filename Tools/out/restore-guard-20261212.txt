@@ -1,0 +1,37 @@
+还原守卫部署 + 门禁实弹报告  2026-12-12 00:22 Asia/Shanghai
+执行人 Dev。未 commit 未 push；未碰 BP_MenuGameMode、BP_WaveSpawner、L_Arena、C++。
+
+一、代码守卫（step 2，三处）
+Tools/verify_pie.py
+  新增 _guard_error（Error 同时打 stdout 与 stderr）
+  restore_and_verify 返回 bool：还原后读回比对（readback + check_map），再验 save_assets 是否确认落盘；
+    任一不符打 Error 并返回 False，不静默成功
+  临时值写入后的流程包进 try/finally，finally 调 do_restore（幂等，只还原一次）；
+    关卡打开失败、StartPIE 失败两条早退路径也先 do_restore 再写报告
+  出口改为 0 only if all_ok and restore_ok；还原比对失败 exit 1
+Tools/sim_full_run.py
+  同构：_guard_error、restore_formal 返回 bool（读回比对 + save_assets 落盘确认）；
+    临时值写入到还原之间包进 try/finally；两条早退路径先 do_restore；出口同上
+Tools/verify_gate.py
+  DRIFT_WHITELIST 对 BP_GameConfig：字节可变，但新增 config_formal_check 接进汇总——
+    经 MCP 读 BP_GameConfig CDO，14 项 FORMAL_CFG 逐项比对，字段读不到判 FAIL（不回退默认）；
+    另查 is_dirty，正式值未确认落盘判 FAIL；比对不过把总结果压成 FAIL
+  汇总与 summary 文件增加 config 明细行
+
+二、readback（step 1，见 Tools/out/config-restore-20261212.txt）
+七字段写回来源 Tools/formal_defaults.py FORMAL_CFG；19 项读回全 OK；
+文件 Content/Game/Data/BP_GameConfig.uasset size=45429 sha256=0b0502278f4f3ca907cee0b15aeac66bb9a100b87871ca14ed7a06463328c093
+
+三、门禁实弹（step 7，python Tools/verify_gate.py，00:20:52–00:21:38）
+GATE_EXIT=0
+  PASS playcheck (exit=0)
+  PASS verify_pie (exit=0)   含短局写入→PIE 烟测→还原读回，恢复正式默认逐项 PASS
+  PASS sim_full_run (exit=0) 短局实测 [0.1s] hp=-80.0 enemies=10（短局值下秒死，符合快死路径设计），
+                             结算「挑战失败」文案 PASS，截图 gate_result.png
+  PASS 资产零漂移（50 个 uasset/umap，白名单仅 BP_GameConfig）
+  PASS GameConfig 正式值全部等于 formal_defaults.FORMAL_CFG（14 项）   ← 新守卫的实弹读数
+两段跑动均出现 SAVE_ASSETS /Game/Game/Data/BP_GameConfig（还原落盘），日志扫描 Error=0 / AccessedNone=0 / PIEError=0。
+
+四、守卫语义（这次改出来的硬规则）
+临时值写入后：任何异常路径 finally 必还原；还原 = 写 FORMAL_CFG + 落盘 + 读回比对 + 落盘确认；
+四项任一不符 → Error + exit 非 0；门禁收尾再独立读回 14 项，盖住「还原后又被写回去」这类时序漏洞。

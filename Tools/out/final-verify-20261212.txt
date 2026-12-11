@@ -1,0 +1,101 @@
+# Gate 独立终验报告 — 今夜四块改动
+
+时间 2026-12-12 02:26–02:40 Asia/Shanghai
+执行人 Gate。方法：全部读数自行采集（MCP 127.0.0.1:8000 走 Tools/mcp_ue.py、git、sha256、Slate 快照、门禁脚本输出），未引用任何 Bot 的数字。
+约束达成：未改任何业务文件（9 资产 + Progress.sav 字节级复核零变化）、未 commit 未 push、IsPIERunning 每次启动前检查、gate 互斥锁走正常生命周期未绕。
+
+## 任务一 1：菜单链六条
+
+1 单写点唯一性 —— 通过
+- 名字表扫描：全仓 uasset 中 "MenuViewRef" 仅 GI_GameInstance.uasset 命中 1 次（其他资产连名字都不含，结构上不可能有读写节点）
+- 逐节点扫描 GI 9 图 + AC_UIFlow 23 图 + BP_MenuGameMode 5 图 + BP_GameMode 18 图 + BP_PlayerController 2 图 + BP_SaveGame 3 图：Set 节点全工程唯一 = GI:BuildMenuView 的 K2Node_VariableSet_14（|SetMenuViewRef）
+- 写入链：Entry → 游戏|GetGameMode → CastToBP_MenuGameMode → |GetMenuView → SetMenuViewRef，随后 13 个字段 Set（self 全部 ← GetMenuViewRef）→ 返回节点 View ← GetMenuViewRef。与 ADR-0012「一个入口、一个写点」一致
+
+2 CDO 五值 —— 通过
+- BP_GameConfig CDO get_properties 读回：UpgradePrice_Health=15 / Sharp=30 / Step=50 / HeadStart=20 / MaxUpgradeLevel=3
+
+3 调用目标 —— 通过
+- BP_MenuGameMode:EventGraph 8 节点：BeginPlay → Branch(bShowCatHomework) else 支 → SetupMenu → K2Node_CallFunction_3（type_id=BigFish|Menu|BuildMenuFromConfig），链尾唯一；ReturnValue(布尔) 悬空不作判据
+
+4 PIE 四价格 / 金币 / View invalid=0 —— 通过
+- MenuViewRef 运行时值 = /Game/Game/Maps/UEDPIE_0_L_MainMenu.L_MainMenu:PersistentLevel.BP_MenuGameMode_C_0.MenuView（非空，S_MenuView 组件）
+- 模型 13 字段（t=02:33:56）：HealthPrice=15 SharpPrice=30 StepPrice=50 HeadStartPrice=20；Gold=0（存档实值，非写死）；Lv 0/0/0/0；bCanBuy 全 false（0<15/30/50/20，正确）
+- 显示侧（Slate 快照）：金币 "0"、四行价格 "15" "30" "50" "20"、四个购买按钮 [disabled]——与模型一致（昨轮此处全为 "--"）
+- invalid=0：旧 IsValid 空转骨架 8 节点已删（结构上无 invalid 分支）；PIE 日志窗口 Error=0、Accessed None=0，无 "BuildMenuView: no ..." / "GetUpgradePrice: invalid Index" 打印
+- 附：GI 死变量已删净，运行时属性表只剩 saveSlotName/saveRef/menuViewRef/travelMaskWidget/bTraveling + 引擎项（Price1/2/3、MaxUpgradeLevel 无残留）
+
+5 四组 bCanBuy —— 四组判定通过（字面 15/15 见下方说明）
+矩阵法：金币=0（存档实值）固定，配置内存改价/上限（PropsLease 口径：快照→覆盖→读回→还原→读回），每组独立 PIE 读模型 bCanBuy：
+```
+G1 价 0/0/0/0 上限3（金==价，等值边界）   → true/true/true/true   全真 ✓（①判定 + InclusiveMin 四路全真）
+G2 价 1/1/1/1 上限3（0<1 金币不足）      → false×4               全假 ✓（②金币侧隔离）
+G4 价 0/1/2/3 上限3（仅 Health 等值边界）→ true/false/false/false 仅 Health ✓（④判定）
+G3 价 0/0/0/0 上限0（金币侧真、上限假） → false×4               全假 ✓（③上限侧隔离）
+```
+- G4 会话视图价格回读 = 0/1/2/3 逐槽对位，无错位（四值互异即槽位探针）
+- 静态语义复核：8 个 InRange(Integer) 全部 Max=2147483647 显式、InclusiveMin=true、InclusiveMax=true（默认 10 / 两 false 的陷阱已排除）；四组 AND 输入闭环不串
+- 字面「金币 15 → 仅 Health true」说明：运行时对象写入被 MCP 拒绝（SaveRef / S_MenuView 模型 / GI 的 set_properties 三种大小写全返回 False），Progress.sav 不许动 → 金币=15 注入在本轮约束下不可达。等价判定已实测：金==价等值边界走的就是同一个 InRange 节点与同一个 InclusiveMin 标志（G1/G4 共五路等值实测全真）；15/15 数值案为静态推导（InRange(15,15,MAX,InclMin=true)=true）。如需字面 15 的盘上证据，可由 Dev 用其备份-还原纪律（sha 复核）跑一次金币注入
+
+6 GetUpgradePrice 0/1/2/3 与 GameConfigClass 一致 —— 通过
+- 静态：Entry→ClassDynamicCast(GetGameConfigClass)→GetClassDefaults；Index==0/1/2/3 四个返回节点分别接 UpgradePrice_Health/Sharp/Step/HeadStart（GetClassDefaults 脚位 .14/.15/.16/.17）；else → PrintString "GetUpgradePrice: invalid Index" → 返回 -1（不兜底）；GetMaxUpgradeLevel 同链回 MaxUpgradeLevel(.18)
+- 取值源 = GameConfigClass 变量，与 C++ BuildMenuFromConfig 的反射读同源；BP_MenuGameMode CDO GameConfigClass = /Game/Game/Data/BP_GameConfig.BP_GameConfig_C（昨轮读数，本轮 G4 会话四值互异经刷新链回读 0/1/2/3 与配置逐位一致，运行时同源值一致）
+- RequestRefreshMenu：GetUpgradePrice(0)→(1)→(2)→(3)→GetMaxUpgradeLevel → BuildMenuView 五脚全部真实接线，0 字面量已消；ApplyMenuView.View ← BuildMenuView 的 View 返回脚
+- RequestPurchase：Price ← GetUpgradePrice(Index)、MaxLevel ← GetMaxUpgradeLevel（0 字面量已消）；Purchase 成功 → RequestRefreshMenu
+
+## 任务一 2：效果链与金价
+
+TryStartRun 三式 —— 通过（公式与系数出处）
+- MaxHealth = Health = PlayerMaxHealth + UpgradeMaxHealthAdd×HealthLv（GetClassDefaults 脚位 .11 + .20×SaveRef.HealthLv）→ Lv=1 = 120
+- RunDamageBonus = UpgradeRunDamageBonus×SharpLv（.19×SharpLv）→ Lv=1 = 5
+- MoveSpeedRef = 角色 MoveSpeedRef 基值 + UpgradeMoveSpeedAdd×StepLv（.21×StepLv）→ Lv=1 = 640
+- 四系数全取自 GetGameConfigClass→GetClassDefaults，图内无字面量；基值 600 来自 BP_PlayerCharacter 的 MoveSpeedRef 变量默认（不在 GameConfig，口径备注，非本轮缺陷）
+
+击杀入账 —— 通过
+- BP_DummyEnemy.TakeHit 与 BP_Enemy_Boss.TakeHit 各 24 节点、逐节点同构：死亡支 = XPGem 掉落 → GetGameMode→CastToBP_GameMode→GetGameConfigClass→GetClassDefaults→(GetRunGold + EnemyGold)→SetRunGold → DestroyActor
+- 两处都是 EnemyGold 平铺（.22 脚位；MidBossGold/BossGold 脚位悬空 = 不按类路由 ✓）；入账紧贴掉落与销毁之间 ✓
+- BankGold：GoldBanked 守卫 → AddGold(RunGold)，结算入账闭环 ✓
+- 三金价读回：EnemyGold=1 / MidBossGold=20 / BossGold=40 ✓
+
+两条遗留确认（不计本轮）
+- Kills 0 写点：BP_GameMode 全图扫描，Kills 的 Set 只出现在 BuildHUDView/BuildResultView 的视图字段（视图结构同名写），GM.Kills 本体全图无写点 → 击杀显示恒 0，纯遗留，不影响本轮判据
+- 死亡支 PrintString：两敌人各两个（"Dummy HP:"+血量、"Dummy destroyed"，Boss 文案也写 Dummy，复制残留），bPrintToLog=true 但级别非 Error → 门禁「Log*: Error:」判据不受影响（今夜三轮日志窗口实测 Error=0），刷屏属实、纯遗留
+
+## 任务一 3：存档干净 —— 通过
+- Progress.sav sha256 = 5ae9d7dea941229b…，我三次独立读数（02:33 检查前、矩阵后、门禁后 02:39:38）逐位一致，等于 Dev 报告记录的测试前备份值
+- 文件 mtime 会随 PIE 关闭时 GI.Shutdown→SaveProgress 重写而更新，但值未变、字节逐位未变（今夜 9 个 PIE 会话实证）
+- Dev 的备份文件已按其报告删除，字节级原件仅存该哈希记录（口径如实）
+
+## 任务二：verify_gate 全门禁 —— PASS exit=0（02:39:10–02:39:40）
+```
+playcheck          PASS pass=22 fail=0
+verify_pie --short PASS：PropsLease 短局临时值写入→还原→读回比对全套实弹
+  敌人类=BP_Enemy_Boss_C、开局 10=InitialEnemyCount、玩家峰值 1
+  14 项正式值全部等于 formal_defaults.FORMAL_CFG
+  session_log chosen=Saved/Logs/BigFishRoguelike.log grew=48975；Error=0 AccessedNone=0 BPRuntimeError=0 PIEError=0
+sim_full_run --tag gate PASS：结算文案非占位（对局结束/挑战失败/回主菜单/再来一局+数值前缀），
+  截图入 TEMP，收尾回 L_MainMenu 关卡，grew=44675，日志 0 错误，end_reason=result
+资产零漂移 50 文件（白名单仅 BP_GameConfig）
+GATE_LOCK 父进程取得、子步骤继承，正常释放，未绕
+```
+- 「读不到就 FAIL」新语义未误伤：日志候选 existed=True grew=True，正常路径走完，未触发误报
+- 覆盖面备注（非缺陷）：formal_defaults.FORMAL_CFG 14 项未含今夜新增 11 字段（UpgradePrice_×4、MaxUpgradeLevel、Upgrade*Add×3、金价×3），它们不在门禁正式值比对内；建议金价待用户点头后连同升级字段补进清单
+
+## 任务三：资产漂移（对比 git HEAD fe93a35）
+| 资产 | sha256 前 16 | 大小 | mtime | 定性 |
+|---|---|---|---|---|
+| BP_GameMode.uasset | 8360385210e36324 | 904446 | 12-12 01:54:53 | 预期 ✓（TryStartRun/BankGold） |
+| BP_MenuGameMode.uasset | 7c13be50e2ede1b5 | 195919 | 12-12 01:42:20 | 预期 ✓（GetUpgradePrice/GetMaxUpgradeLevel+组件） |
+| BP_PlayerController.uasset | 506f43aa87b03c84 | 29102 | 12-12 01:40:06 | 预期 ✓（EnsureMenuView 删除） |
+| GI_GameInstance.uasset | 216751aa130fdd8b | 611881 | 12-12 01:40:06 | 预期 ✓（写点+LoadSave 清理） |
+| BP_GameConfig.uasset | 5c150086716d2c31 | 48199 | 12-12 02:39:40 | 预期 ✓（+3 金价）；门禁 SAVE_ASSETS 后字节复原逐位一致 |
+| BP_DummyEnemy.uasset | 53de412809742a0d | 437635 | 12-12 02:17:37 | 预期 ✓（死亡支入账） |
+| BP_Enemy_Boss.uasset | 15e7a4778a24e137 | 442059 | 12-12 02:17:37 | 预期 ✓（死亡支入账） |
+| AC_UIFlow.uasset | 96fdb02f313723dc | 758941 | 12-12 01:29:47 | 清单漏列：属任务①（RequestRefreshMenu/RequestPurchase 重接线就在这张图，已实测）|
+| BP_WaveSpawner.uasset | 9ff94322d494e5ce | 254355 | 12-11 20:57:13 | 非今夜改动：sha 与我 12-11 23:50 基线读数逐位一致、mtime 早于今夜窗口，昨轮存量 M |
+- umap 零漂移（L_MainMenu、L_Arena 均不在 M 列表）。除上表 9 项外 Content/ 无任何其他 uasset/umap 漂移
+
+## 结论
+- 菜单链六条：5 条全过；第 5 条四组判定实测全过，字面金币 15 一例为静态推导+等价实测（工具拒绝运行时对象写入，存档不许动）
+- 效果链、金价、存档：全过
+- verify_gate：PASS exit=0，PropsLease 实弹一次通过
+- 漂移：7 项预期全中 + AC_UIFlow（清单漏列，改动属实今夜任务①）+ BP_WaveSpawner（昨轮存量，非今夜）

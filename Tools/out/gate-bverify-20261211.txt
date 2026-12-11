@@ -1,0 +1,93 @@
+# Gate 六条验证报告 — BP_MenuGameMode::BuildMenuFromConfig
+
+时间 2026-12-11 23:50 – 2026-12-12 00:10 (Asia/Shanghai)
+执行人 Gate，经 MCP 127.0.0.1:8000（Tools/mcp_ue.py），工程 D:\Projects\BigFishRoguelike
+范围：只读核查 + PIE 实测；未改任何资产/C++/文档；未 commit 未 push
+
+## 结论
+
+| # | 检查项 | 结论 |
+|---|---|---|
+| 1 | 挂载点：BeginPlay→Branch(bShowCatHomework) else 支、SetupMenu 之后 | 通过 |
+| 2 | 参数来源：BP_GameConfig CDO 五值 = 15/30/50/20/3 | 通过 |
+| 3 | 调用目标：UBigFishMenuLibrary::BuildMenuFromConfig | 通过 |
+| 4 | 四个价格字段对 15/30/50/20（PIE 运行时） | 不通过 |
+| 5 | 四组 bCanBuy 判定（含金币=价格边界组） | 不通过 |
+| 6 | GameConfigClass = 配置类断言（原「引脚字面量」偏离守卫） | 通过 |
+
+任务二（verify_gate.py 完整门禁）未执行：六条未全过，按指令停下报实际读数。
+
+## 各条读数
+
+1 挂载点（MCP get_node_infos，BP_MenuGameMode:EventGraph，8 节点）
+- K2Node_Event_0(添加事件|事件BeginPlay).then → K2Node_IfThenElse_0.execute
+- IfThenElse_0.Condition ← K2Node_VariableGet_1(|GetbShowCatHomework, 缺省 false)
+- IfThenElse_0.then → CallFunction_1(|SetupCatHomework)；else → CallFunction_0(|SetupMenu)
+- CallFunction_0.then → CallFunction_3(BigFish|Menu|BuildMenuFromConfig)
+- CallFunction_3 是全图唯一新增节点，ReturnValue(布尔) 悬空；执行链到此结束
+
+2 参数来源（ObjectTools.get_properties，BP_GameConfig CDO）
+- UpgradePrice_Health=15 / UpgradePrice_Sharp=30 / UpgradePrice_Step=50 / UpgradePrice_HeadStart=20 / MaxUpgradeLevel=3
+- 与 C++ MenuEntries（BigFishMenuLibrary.cpp）对照：PriceHealth←UpgradePrice_Health … MaxUpgradeLevel←MaxUpgradeLevel，
+  与 GI.BuildMenuView 入口脚序 1..5 一一对应，无错位
+- PIE 日志窗口（Saved/Logs/BigFishRoguelike.log，458824→473228 字节，grew=14404）零 LogTemp:Error
+  → C++ 九条失败路都没触发，BuildMenuFromConfig 全程成功并调用了 BuildMenuView(15,30,50,20,3)
+
+3 调用目标
+- 节点 type_id=BigFish|Menu|BuildMenuFromConfig，对应 Source/BigFishRoguelike/Public/BigFishMenuLibrary.h:13-14
+  UFUNCTION(BlueprintCallable, Category="BigFish|Menu", meta=(WorldContext="WorldContextObject")) static bool BuildMenuFromConfig(UObject*)
+- Source/ 全文 grep "MenuViewRef" = 0 命中：C++ 只 ProcessEvent 函数，不碰字段
+
+4 四个价格字段（PIE ×3，L_MainMenu）
+- GI 运行时实例（refPath /Engine/Transient.UnrealEdEngine_0:GI_GameInstance_C_N，由 UIFlow.MenuWidget 的 outer 推得）：
+  MenuViewRef = "None"（两个会话各读一次，都是 None）
+- 结果：GI.BuildMenuView 开头 IsValid(MenuViewRef) 走 Is-Not-Valid 死端（PC 有效时无声结束），
+  HealthPrice/SharpPrice/StepPrice/HeadStartPrice 从未被写入
+- 显示侧证据（SlateInspector Snapshot，窗口 "BigFishRoguelike 预览"）：
+  金币 --；生命/锋利/步伐/先机 四行全部 等级 -- / 价格 --（占位符），不是 15/30/50/20
+- WBP_MainMenu 不是 S_MenuView 子类（CDO 十三字段探测返回空）；十三字段在组件类 /Game/Game/Data/S_MenuView 上
+
+5 四组 bCanBuy
+- 运行时判定不成立：bCanBuy 段在 BuildMenuView 内，与第 4 条同一根因，从未被计算或写入，四组无从执行
+- 设计层语义复核（静态，仅供参考，不算通过）：GI.BuildMenuView 45 节点逐脚读过——
+  8 个 InRange(Integer) 全部 Max=2147483647 显式、InclusiveMin=true、InclusiveMax=true（默认 10 / 两 false 的陷阱已排除）；
+  金币条件 = Gold>=Price，等级条件 = NOT(Lv>=Max) 即 Lv<Max；四组 AND 输入闭环不串；
+  真值表：①金够/上限3→全true ②金<最低价→全false ③上限0→全false ④金==Health价→仅Health true（InclusiveMin）
+
+6 GameConfigClass 断言
+- BP_MenuGameMode CDO：GameConfigClass = /Game/Game/Data/BP_GameConfig.BP_GameConfig_C，PIE 里同一读数
+- B 最终形态是 C++ 反射读 GameConfigClass 变量（FindFProperty<FObjectPropertyBase>），没有引脚字面量残留，
+  原偏离（配置类由引脚字面量给定）已不存在；守卫退化为「变量值 = 该类路径」，实测相等
+
+## 根因链（4/5 不过的唯一原因）
+
+1. S_MenuView 是组件类，模型实例应当是 PlayerController 上的 SMenuView 组件
+2. BP_PlayerController:EnsureMenuView（5 节点）负责 AddComponent「添加SMenuView」并返回 View——
+   但它没有任何调用方：PC 三张图（UserConstructionScript/EnsureMenuView/EventGraph）无一处调用，
+   全仓 uasset 名字表 "EnsureMenuView" 只出现在 BP_PlayerController.uasset 自己 → 组件从未被添加
+3. GI.MenuViewRef 全工程无赋值点（三重证据）：
+   - 35 张图逐节点扫描（GI 9 张、AC_UIFlow 23 张、BP_MenuGameMode 3 张）只有 BuildMenuView 里两个 VariableGet
+   - 全仓 uasset 名字表 "MenuViewRef" 只出现在 GI_GameInstance.uasset（其他资产连名字都不认识，不可能有 Set 节点）
+   - GI CDO 默认 None；PIE 运行时读回 None ×2
+4. 于是 C++ 链（读配置→ProcessEvent BuildMenuView(15,30,50,20,3)）执行成功但落点为空，菜单停在 "--" 占位
+
+修复方向（写操作归 Dev）：在 BuildMenuFromConfig 之前把链补上——
+如 BP_MenuGameMode.BeginPlay 先走 PC.EnsureMenuView 并把返回的 View 写入 GI.MenuViewRef；
+或 GI.BuildMenuView 自己 Ensure。补完重跑本六条。
+
+## 顺带发现（07 域，另计）
+
+- UIFlow:RequestRefreshMenu 里 BuildMenuView 五参全是 0 字面量：MenuViewRef 修好后，任何刷新
+  （含 RequestPurchase 成功后接的 RequestRefreshMenu）会把价格/上限刷成 0。SetupMenu 时序在 BuildMenuFromConfig
+  之前，开局不受影响，但购买后必现
+- UIFlow:RequestPurchase → GI.Purchase(Id=Index, Price=0, MaxLevel=0)：Price/MaxLevel 两脚未接线，传的是 0 字面量
+- GI:Purchase 不调 BuildMenuView（0 命中）
+
+## 取证环境与完整性
+
+- PIE 三次（本次自开自停，IsPIERunning 前后均 False，未抢局）
+- 资产三哈希前后一致：BP_MenuGameMode 4bc81b4feba3fcdb / BP_GameConfig e94ac095a8bcac84 / BP_WaveSpawner 9ff94322d494e5ce
+  → 本轮零漂移，BP_GameConfig.uasset 未触碰
+- 会话日志取本次增长的一份：Saved/Logs/BigFishRoguelike.log（grew=14404）；AppData 下同名日志不存在（grew 口径不适用）
+- Progress.sav（2016 字节，23:31）存在，SaveRef 运行时 = BP_SaveGame_C_5，LoadSave 正常
+- 中间扫描产物已清理，本报告为唯一落盘证据

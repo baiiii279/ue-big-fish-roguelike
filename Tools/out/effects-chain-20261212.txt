@@ -1,0 +1,68 @@
+局内效果链（#7 验收 c）实施报告  2026-12-12 01:45–02:15 Asia/Shanghai
+执行人 Dev。MCP 走 Tools/mcp_ue.py。未 commit 未 push；只动了 BP_GameMode（存档字段接线在 GI 的存档对象上只读，无需改 GI）。
+
+一、配置字段读回（验收 a，2026-12-12 02:0x 经 MCP get_properties，BP_GameConfig CDO）
+  效果三字段：UpgradeMaxHealthAdd=20  UpgradeRunDamageBonus=5  UpgradeMoveSpeedAdd=40
+  基础三字段：PlayerMaxHealth=100  OpeningProjectileDamage=20  （移速基础在 BP_PlayerCharacter.MoveSpeedRef CDO=600，非配置字段）
+  脚注：fe93a35「配置加 8 个升级变量」= 4 价格 + MaxUpgradeLevel + 这 3 个效果字段。
+
+二、接线（BP_GameMode.TryStartRun，25 根线 + 头部 2 节点）
+  存档链：GetGameInstance → CastToGI_GameInstance（前置到血量写入之前，见五）→ GetSaveRef
+          → GetHealthLv / GetSharpLv / GetStepLv
+  血量：SetMaxHealth = SetHealth = PlayerMaxHealth + HealthLv × UpgradeMaxHealthAdd
+  伤害：SetRunDamageBonus = SharpLv × UpgradeRunDamageBonus
+        （消费方已存在：Player.FireOpeningShot 把它加到 OpeningProjectileDamage 上再发射；
+          局内升级 PickOption 的伤害选项也是加这个变量——两条来源同槽，兼容）
+  移速：CastToBP_PlayerCharacter（GetPlayerPawn）→ SetMoveSpeedRef = GetMoveSpeedRef + StepLv × UpgradeMoveSpeedAdd
+        （照抄 PickOption 速度选项的现成写法；消费方 Player.UpdateRunAnim）
+  先机 HeadStart：效果未定（ADR/票面），未接。
+  数值全部来自 BP_GameConfig CDO 的 GetClassDefaults 引脚（idx 19/20/21），无写死、无新编。
+
+三、运行读数（验收 b）
+  Lv=0 基础值（PIE L_Arena，两轮独立实测，02:0x）：
+    MaxHealth=100（100+0×20）  RunDamageBonus=0（0×5）  MoveSpeedRef=600（600+0×40）  ✓
+  Lv=1 用例（期望 120/5/640）：**未能实测，两条路都被工具面封死**：
+    1) set_properties 不能写任何游戏对象实例的变量（BP_SaveGame 的 gold/healthLv/sharpLv/stepLv、
+       BP_GameMode 的 RunGold 全部 "could not be set"；能写的只有 CDO 对象——配置写入走的正是 CDO）
+    2) 购买按钮在金币=0 时是 disabled（Slate 快照实证），点不动，无法用真实购买把 Lv 抬到 1
+    3) 金币来源本身缺失——见四
+  公式侧的确定性证据：三效果的「写点→消费点」链已闭合（见六扫描），且 Lv=0 代入正确。
+
+四、购买链（验收 c）
+  点击通道打通（SlateInspectorToolset.Click，等价调用面；call_function 类工具不存在，
+  EditorAppToolset/BlueprintTools 全表无函数调用入口——按「一次机会」探测后停手）：
+    Slate 快照能看见游戏 UI（购买×4、开始游戏、结果页 回主菜单/再来一局），引用可点
+    实点「开始游戏」→ 开局 ✓；实点「回主菜单」→ 结算回菜单 ✓（整条 UI 流转跑通）
+  反例（正确行为）：金币=0 时四购买按钮全部 disabled，点击不产生任何扣款/升级——bCanBuy 链在 UI 生效 ✓
+  正例（金币扣减 + Lv 递增 + 刷新不归零）：**跑不了，根因是金币来源未实现**：
+    全图扫描（GameMode 18 图 + GI 9 图 + 敌人×2 + 玩家 + 投射物 + XPGem + SaveGame）：
+    GM.RunGold 的写点 = 0（BuildHUDView/BuildResultView 里的 SetRunGold 是视图字段同名，写的是 S_HUDView/S_ResultView；
+    BankGold 只读 RunGold → GI.AddGold → SaveGame.WriteGold）。击杀不给钱（敌人图 0 处 RunGold）。
+    即票面 06/07 要求的「击杀掉落或结算获得的金币」尚未实现，购买正例在金币制度建立前无法取数。
+  手点复核建议（用户/Chief 早上）：先补 RunGold 来源（或给存档一次初始金币），再点
+    「购买生命」→ 金币 15 递减、HealthLv 0→1、四价格仍 15/30/50/20；「购买锋利」→ 30/SharpLv 1；「购买步伐」→ 50/StepLv 1。
+
+五、实施中修的一个真 bug（自产自修，已实测闭环）
+  第一版接线把 GetSaveRef 挂在 TryStartRun 末段的 CastToGI 输出上，而 SetMaxHealth/SetHealth 在它上游执行——
+  数据流跨了执行序，PIE 启动即报 8 条「尝试读取非UClass中的(real)属性 K2Node_DynamicCast_AsGI_Game_Instance」
+  （节点 Set MaxHealth/Set Health，日志 17:52:21，LogScript Warning + PIE Error）。
+  修法：新增一个 GetGameInstance→CastToGI_GameInstance 前置到血量写入之前，三个 Lv 读取统一挂它。
+  修复后（17:56 起至收工）日志窗口扫描：蓝图运行时错误 0、LogTemp Error 0、Script Error 0、AccessedNone 0。
+
+六、写点→消费点闭合扫描（定点复查）
+  RunDamageBonus：写 = TryStartRun（本次新增）+ PickOption（伤害选项）；读 = Player.FireOpeningShot ✓
+  MoveSpeedRef：写 = TryStartRun（本次新增）+ PickOption（速度选项）；读 = Player.UpdateRunAnim ✓
+  HealthLv：写 = GI.Purchase（购买递增）+ GI.BuildMenuView（视图字段）；读 = TryStartRun（本次新增）✓
+  MaxHealth：写 = TryStartRun（含本次加成）+ PickOption（血量选项）✓
+
+七、验收清单
+  a 配置读回清单 = 第一节 ✓（6 字段全部 MCP 实读）
+  b Lv=0 = 100/0/600 ✓ 两轮；Lv=1 = 工具面封死（见三），公式代入与链路闭合已证
+  c 点击通道 ✓、拒绝反例 ✓、正例 = 金币来源缺失（见四），留用户手点
+  d python Tools/playcheck.py PASS exit=0（02:1x 复跑）
+  e 未跑 verify_gate（Gate 收尾统一跑）；未 commit 未 push
+
+八、资产与环境
+  本任务改动：BP_GameMode.uasset（TryStartRun +25 线 +2 节点）——其余资产为今夜卡 1/卡 2 的改动，见 menu-deep-20261212.txt
+  存档文件 Saved/SaveGames/Progress.sav 未变（sha256 前 12 位 5ae9d7dea941，与备份一致，备份已删）
+  存盘前均确认 IsPIERunning=False 与 .gate.lock 不存在

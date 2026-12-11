@@ -447,6 +447,65 @@ def set_props(mcp: Mcp, ref: Any, values: dict) -> bool:
     return bool(unwrap(got))
 
 
+def _vals_eq(a: Any, b: Any) -> bool:
+    try:
+        return abs(float(a) - float(b)) <= 1e-3
+    except Exception:
+        return a == b
+
+
+class PropsLease:
+    """借用正式 CDO 数值跑测试：快照 → 覆盖 → 原样还原 → 读回比对。
+
+    快照读不到就一个字都不写；还原写回的是快照原值（不是任何默认表），
+    比对不符只报错不兜底。写入范围 = 借用范围，测试不许写借用之外的资产。
+    """
+
+    def __init__(self, mcp: Mcp, overrides: dict, save_paths: list | None = None):
+        self.mcp = mcp
+        self.overrides = overrides
+        self.save_paths = list(save_paths or [])
+        self.snapshot: dict = {}
+        self.problems: list = []
+        self.restored = False
+        self.restore_ok = False
+
+    def enter(self) -> None:
+        for ref_path, values in self.overrides.items():
+            got = get_props(self.mcp, {"refPath": ref_path}, list(values.keys()))
+            missing = [k for k in values if k not in got]
+            if missing:
+                raise RuntimeError("快照读不到 %s.%s" % (ref_path, missing))
+            self.snapshot[ref_path] = {k: got[k] for k in values}
+        for ref_path, values in self.overrides.items():
+            if not set_props(self.mcp, {"refPath": ref_path}, values):
+                self.exit()
+                raise RuntimeError("覆盖写入失败 %s" % ref_path)
+        if self.save_paths:
+            save_assets(self.mcp, self.save_paths)
+
+    def exit(self) -> bool:
+        if self.restored:
+            return self.restore_ok
+        self.restored = True
+        ok = True
+        for ref_path, snap in self.snapshot.items():
+            if not set_props(self.mcp, {"refPath": ref_path}, snap):
+                ok = False
+                self.problems.append("%s 还原写入失败" % ref_path)
+                continue
+            got = get_props(self.mcp, {"refPath": ref_path}, list(snap.keys()))
+            for key, want in snap.items():
+                if not _vals_eq(got.get(key), want):
+                    ok = False
+                    self.problems.append("%s.%s 还原后读回 %s，快照是 %s" % (ref_path, key, got.get(key), want))
+        if self.save_paths and not save_assets(self.mcp, self.save_paths):
+            ok = False
+            self.problems.append("save_assets 未确认落盘")
+        self.restore_ok = ok
+        return ok
+
+
 def resolve_enemy_class(mcp: Mcp, wave_cdo: str) -> str:
     """Class BP_WaveSpawner actually spawns, read from its EnemyClass soft class ref."""
     props = get_props(mcp, {"refPath": wave_cdo}, ["EnemyClass"])

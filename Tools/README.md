@@ -12,7 +12,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tools/setup_hooks.ps1
 
 ## 路径扫描口径
 
-工程目录改过一次名（`D:/项目管理/ue课设-新` → `D:/项目管理/大三上期末课设/ue课设-新`）。扫残留旧路径时先看这个路径指向谁：
+工程目录改过一次名（`D:/项目管理/ue课设-新` → `D:/Projects/BigFishRoguelike`）。扫残留旧路径时先看这个路径指向谁：
 
 - 指向本仓库迁移前的自己，是残留，要改。
 - 指向另一个老工程（例如「不从旧工程 `D:/项目管理/ue课设` 复制 uasset」这句里的路径），是在说别的事，不许改。
@@ -36,7 +36,8 @@ python Tools/verify_gate.py
 - 用户没在试玩（`IsPIERunning=False`）；否则立即退出，不抢局
 - 同一时间只许一个人跑门禁：三个入口共用 `Tools/out/.gate.lock`，抢不到锁打印持有者并 exit 2，不跑子步骤也不写证据；持有者 pid 已消失时接管陈旧锁并写明
 - 探针不许往 `Content/` 里丢：非 UE 包会被资产注册表判 unloadable，日志刷 Error，把日志判据弄红。要造漂移用 `Content/` 外的文件
-- 强制读会话日志：`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/ue课设新.log`
+- 强制读会话日志：`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/BigFishRoguelike.log`
+- 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取，候选全不存在就判 FAIL——那一条红是日志缺失，不是资产问题
 - 测完恢复正式默认（导弹 20/1800，敌人 100/200，波次 60/8/10/5，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
 

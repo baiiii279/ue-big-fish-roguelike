@@ -1,6 +1,6 @@
-﻿verify_pie 报告  2026-12-11 17:58:48 Asia/Shanghai
+﻿verify_pie 报告  2026-12-12 02:44:17 Asia/Shanghai
 
-[PASS] 短局临时数值已写入 GameConfig CDO
+[PASS] 短局临时数值已写入 GameConfig CDO（快照已存）
 [PASS] 关卡：/Game/Game/Maps/L_Arena（前 /Game/Game/Maps/L_MainMenu，现 /Game/Game/Maps/L_Arena）
 [PASS] 启动：PIE 已启动
 [PASS] 敌人类：刷怪器实际 /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C；formal_defaults /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C
@@ -8,36 +8,39 @@
 [PASS] 敌人：开局 10，InitialEnemyCount=10
 [PASS] 敌人：采样期间存量未超过 TotalSpawned（峰值 10）
 [PASS] 收尾：StopPIE 后 IsPIERunning=False
-[PASS] 恢复正式默认：GameConfig.OpeningProjectileDamage=20.0
-[PASS] 恢复正式默认：GameConfig.OpeningProjectileSpeed=1800.0
-[PASS] 恢复正式默认：GameConfig.EnemyMaxHealth=100.0
-[PASS] 恢复正式默认：GameConfig.EnemyMoveSpeed=200.0
-[PASS] 恢复正式默认：GameConfig.WaveInterval=60.0
-[PASS] 恢复正式默认：GameConfig.WaveCount=8
-[PASS] 恢复正式默认：GameConfig.InitialEnemyCount=10
-[PASS] 恢复正式默认：GameConfig.EnemyCountPerWave=5
-[PASS] 恢复正式默认：GameConfig.EnemyContactDamage=5.0
-[PASS] 恢复正式默认：GameConfig.EnemyContactInterval=0.5
-[PASS] 恢复正式默认：GameConfig.EnemyContactRadius=160.0
-[PASS] 恢复正式默认：GameConfig.PlayerMaxHealth=100.0
-[PASS] 恢复正式默认：GameConfig.BaseXPToLevel=5
-[PASS] 恢复正式默认：GameConfig.EnemyXP=1
-[PASS] 恢复正式默认：WaveSpawner.WaveInterval=60.0
-[PASS] 恢复正式默认：WaveSpawner.WaveCount=8
-[PASS] 恢复正式默认：WaveSpawner.InitialEnemyCount=10
-[PASS] 恢复正式默认：WaveSpawner.EnemyCountPerWave=5
-[PASS] 日志：path=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log；existed=True；grew=True (2893696→2942462)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=437
+[PASS] 正式默认仍在：GameConfig.OpeningProjectileDamage=20.0
+[PASS] 正式默认仍在：GameConfig.OpeningProjectileSpeed=1800.0
+[PASS] 正式默认仍在：GameConfig.EnemyMaxHealth=100.0
+[PASS] 正式默认仍在：GameConfig.EnemyMoveSpeed=200.0
+[PASS] 正式默认仍在：GameConfig.WaveInterval=60.0
+[PASS] 正式默认仍在：GameConfig.WaveCount=8
+[PASS] 正式默认仍在：GameConfig.InitialEnemyCount=10
+[PASS] 正式默认仍在：GameConfig.EnemyCountPerWave=5
+[PASS] 正式默认仍在：GameConfig.EnemyContactDamage=5.0
+[PASS] 正式默认仍在：GameConfig.EnemyContactInterval=0.5
+[PASS] 正式默认仍在：GameConfig.EnemyContactRadius=160.0
+[PASS] 正式默认仍在：GameConfig.PlayerMaxHealth=100.0
+[PASS] 正式默认仍在：GameConfig.BaseXPToLevel=5
+[PASS] 正式默认仍在：GameConfig.EnemyXP=1
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Health=15
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Sharp=30
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Step=50
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_HeadStart=20
+[PASS] 正式默认仍在：GameConfig.MaxUpgradeLevel=3
+[PASS] 正式默认仍在：GameConfig.UpgradeMaxHealthAdd=20.0
+[PASS] 正式默认仍在：GameConfig.UpgradeRunDamageBonus=5.0
+[PASS] 正式默认仍在：GameConfig.UpgradeMoveSpeedAdd=40.0
+[PASS] 正式默认仍在：GameConfig.EnemyGold=1
+[PASS] 正式默认仍在：GameConfig.MidBossGold=20
+[PASS] 正式默认仍在：GameConfig.BossGold=40
+[PASS] 日志：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1611237→1659876)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=438
 
-合计 通过 27 / 失败 0 / 共 27
+合计 通过 34 / 失败 0 / 共 34
 
 摘记：
-  开跑前候选日志：3 份
-    基线 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log existed=True size=2893696 mtime=1796983103
-    基线 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新_2.log existed=True size=4452229 mtime=1795712365
-    基线 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log existed=True size=476902 mtime=1796970426
+  开跑前候选日志：1 份
+    基线 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=1611237 mtime=1797014611
   飞弹峰值 0（开局可能尚未开火，仅记录）
-    候选 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log existed=True size=2893696 after=2942462 delta=48766 mtime=1796983128
-    候选 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新_2.log existed=True size=4452229 after=4452229 delta=0 mtime=1795712365
-    候选 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log existed=True size=476902 after=476902 delta=0 mtime=1796970426
-  日志选择：session_log chosen=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log grew=48766 reason=ok
-  日志扫描：path=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log；existed=True；grew=True (2893696→2942462)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=437
+    候选 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=1611237 after=1659876 delta=48639 mtime=1797014658
+  日志选择：session_log chosen=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log grew=48639 reason=ok
+  日志扫描：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1611237→1659876)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=438

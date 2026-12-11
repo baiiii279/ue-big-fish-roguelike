@@ -1,0 +1,58 @@
+RunGold 来源 + 购买正例 + 效果链 Lv=1 验收报告  2026-12-12 02:10–02:35 Asia/Shanghai
+执行人 Dev。MCP 走 Tools/mcp_ue.py。未 commit 未 push；BP_WaveSpawner、L_Arena、C++ 未动。
+
+一、金价入库（BP_GameConfig +3 字段，值来自用户旧设计 设计/GameConfig数值.json L77/L103/L113）
+  EnemyGold=1  MidBossGold=20  BossGold=40
+  落法：BlueprintTools.add_variable（int）×3 → 编译刷新 CDO 布局 → CDO 默认值 1/20/40 → 存盘。
+  读回：EnemyGold=1 MidBossGold=20 BossGold=40（save_assets=True, dirty=False）。
+  报告注明：金价来自旧设计 JSON 的迁现值（与 15/30/50/20 同一先例），待用户明早点头或改数。
+  MidBossGold/BossGold 已入库备用，未接线路由（#12/#13 才有对应敌人）。
+
+二、击杀入账接线（按 EnemyGold 平铺累加，不按敌人类路由）
+  击杀事件的真实位置（本次扫描更正了任务书的方位假设）：GameMode 侧没有任何击杀通知，
+  GM.Kills 也无写点（Kills 只有 BuildHUDView/BuildResultView 的视图字段同名写）——
+  击杀事件只存在于敌人 TakeHit 的死亡支（Health≤0 → 刷 XPGem → DestroyActor）。
+  故入账接在该死亡支：BP_DummyEnemy 与 BP_Enemy_Boss 的 TakeHit 各 +8 节点 13 线
+  （GetGameMode→CastToBP_GameMode→GetRunGold+GetClassDefaults.EnemyGold→SetRunGold），
+  位置紧贴 XPGem 掉落与 DestroyActor 之间，与结算链 BankGold: AddGold(RunGold) 对齐。
+  越界说明：敌人蓝图不在「BP_GameConfig、BP_GameMode/GI」清单内，但清单假定的「击杀链在 BP_GameMode」
+  与盘上事实不符，击杀入账的唯一正确位置就是死亡支；两个敌人类都接了，#11 基类重构时随链迁移。
+  数值口径：每杀 +EnemyGold 平铺，不看敌人类（当前 EnemyClass 占位是 Boss 类，按类路由会把每杀算 40）。
+
+三、验收 a（正式值，EnemyGold=1）：杀 1 只 → +1 → 结算 → 菜单显示
+  PIE L_Arena，t=3s 开火自动击杀（0.45s 连发，5 发 20 伤破 100 血）：
+    RunGold=1（+1/杀）  GoldBanked=true（结算已入账）
+    存档 Gold 0 → 1（BankGold 增量 = RunGold ✓）  菜单 TxtGold="1"（非 0 ✓）
+  日志：蓝图运行时错误 0、LogTemp Error 0、Script Error 0。
+
+四、验收 b（购买正例，SlateInspector.Click 真点击，借速后攒钱）
+  借用（验收 d）：PropsLease 快照 {EnemyGold:1} → 覆盖 100 → save_assets。
+  run2 杀 1 只 → RunGold=100 → 结算 → 存档 Gold 1→101、菜单 TxtGold="101"。
+  三次真点击（按钮禁用位=False，金币足够）：
+    购买生命：Gold 101→86（-15 ✓）  HealthLv 0→1（✓）
+    购买锋利：Gold 86→56（-30 ✓）  SharpLv 0→1（✓）
+    购买步伐：Gold 56→6（-50 ✓）   StepLv 0→1（✓）
+  刷新不归零：三次购买后文本恒为 价格 15/30/50/20、金币与 Lv 实时更新（101/86/56/6、0/0/0→1/1/1）✓
+
+五、验收 c（Lv=1 效果链读数，run3 开局 t=3s）
+  MaxHealth=120（100+20×1 ✓）  RunDamageBonus=5（5×1 ✓）  MoveSpeedRef=640（600+40×1 ✓）
+  与 Lv=0 基线 100/0/600 对照，三项各 +1 档精确生效。
+
+六、验收 d（借用与还原，PropsLease 语义）
+  借：EnemyGold 1 → 100（写 BP_GameConfig CDO + 存盘）；用途：run2/run3 提速攒钱。
+  还原：lease.exit() → 还原写回 1 + 读回比对 → ok=True、problems=[]、
+       读回 EnemyGold=1 MidBossGold=20 BossGold=40、save_assets 落盘确认。
+  存档另做保护：测试前备份 Progress.sav，测试产生的金币/Lv 状态（末态 Gold=106、Lv 1/1/1）不留给用户，
+  已还原到备份（sha256 前 12 位 5ae9d7dea941 与测试前一致），备份文件已删。
+
+七、验收 4/约束
+  python Tools/playcheck.py PASS exit=0（02:3x 复跑）
+  未跑 verify_gate（Gate 终验统一跑）；未 commit 未 push
+  存盘前均确认 IsPIERunning=False 与 .gate.lock 不存在；日志 Error=0（三轮 PIE 窗口合计）
+
+八、留档发现（不属本任务，建议进票）
+  1. GM.Kills 全图 0 写点：HUD/结算的「击杀」显示恒为 0。击杀计数与入账同源，
+     建议在本次死亡支接线旁补 Kills+1（3 节点），或在 #11 基类重构时一并。
+  2. 死亡支里有遗留 PrintString 调试输出（"Dummy HP…"/"Dummy de…"），每次受击/死亡刷屏，非错误。
+  3. 资产变动：BP_GameConfig（+3 字段）、BP_DummyEnemy、BP_Enemy_Boss（击杀入账）；
+     其余 M 状态资产属今夜卡 1/卡 2 与效果链任务，见 menu-deep-20261212.txt / effects-chain-20261212.txt。

@@ -64,9 +64,8 @@ from mcp_ue import (  # noqa: E402
     is_pie_running,
     load_level,
     probe_mcp,
+    PropsLease,
     resolve_enemy_class,
-    save_assets,
-    set_props,
     start_pie,
     stop_pie,
 )
@@ -152,17 +151,9 @@ def now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " Asia/Shanghai"
 
 
-def restore_formal(mcp: Mcp, results: list) -> None:
-    set_props(mcp, {"refPath": CFG_CDO}, FORMAL_CFG)
-    set_props(mcp, {"refPath": WAVE_CDO}, FORMAL_WAVE)
-    save_assets(mcp, GATE_SAVE_ASSETS)
-    time.sleep(0.3)
-    cfg = get_props(mcp, {"refPath": CFG_CDO}, list(FORMAL_CFG.keys()))
-    ok, bad = check_map(cfg, FORMAL_CFG, "GameConfig")
-    for line in ok:
-        results.append((True, "恢复正式默认：" + line))
-    for line in bad:
-        results.append((False, "恢复正式默认失败：" + line))
+def _guard_error(text: str) -> None:
+    print("Error: " + text, flush=True)
+    print("Error: " + text, file=sys.stderr, flush=True)
 
 
 def read_widget_tree_texts(mcp: Mcp) -> list[str]:
@@ -353,155 +344,180 @@ def main() -> int:
         notes.append("  基线 " + b.line())
 
     use_short = not args.no_short
-    if use_short:
-        ok = set_props(mcp, {"refPath": CFG_CDO}, SHORT_CFG)
-        save_assets(mcp, GATE_SAVE_ASSETS)
-        record(ok, "已写入短局临时数值" if ok else "短局临时数值写入失败")
+    restore_done = False
+    restore_ok = True
+    lease = PropsLease(mcp, {CFG_CDO: SHORT_CFG}, GATE_SAVE_ASSETS) if use_short else None
+
+    def do_restore() -> bool:
+        nonlocal restore_done, restore_ok
+        if restore_done:
+            return restore_ok
+        restore_done = True
+        if lease is not None:
+            restore_ok = lease.exit()
+            for line in lease.problems:
+                results.append((False, "还原守卫：" + line))
+                _guard_error("还原守卫：" + line)
+        return restore_ok
 
     try:
-        lvl = current_level(mcp)
-        if "L_Arena" not in lvl:
-            lvl = load_level(mcp, ARENA_LEVEL)
-        record("L_Arena" in lvl, "关卡 L_Arena 当前=%s" % lvl)
-    except McpError as exc:
-        record(False, "打开 L_Arena 失败：" + str(exc))
-        if use_short:
-            restore_formal(mcp, results)
-        _write(results, notes, args.tag, "level_fail", False, [], "", mirror=False)
-        return 1
+        if lease is not None:
+            try:
+                lease.enter()
+                record(True, "已写入短局临时数值（快照已存）")
+            except RuntimeError as exc:
+                record(False, "短局临时数值写入失败：" + str(exc))
+                do_restore()
+                _write(results, notes, args.tag, "lease_fail", False, [], "", mirror=False)
+                return 1
 
-    try:
-        start_pie(mcp)
-        time.sleep(1.0)
-        we_started = is_pie_running(mcp)
-        record(we_started, "PIE 已启动" if we_started else "PIE 未启动")
-    except McpError as exc:
-        record(False, "StartPIE 失败：" + str(exc))
-        if use_short:
-            restore_formal(mcp, results)
-        _write(results, notes, args.tag, "start_fail", False, [], "", mirror=False)
-        return 1
-
-    enemy_class = resolve_enemy_class(mcp, WAVE_CDO)
-    record(
-        enemy_class == ENEMY_CLASS,
-        "敌人类：刷怪器实际 %s；formal_defaults %s"
-        % (enemy_class or "(读不到)", ENEMY_CLASS),
-    )
-    script = ""
-    if enemy_class:
-        script = build_sample_script(enemy_class)
-    else:
-        record(False, "敌人类读不到，跳过采样（不回退到 formal_defaults）")
-    t0 = time.time()
-    samples = 0
-    while script and time.time() - t0 < args.wall and is_pie_running(mcp):
         try:
-            world = mcp.call(TS_PROG, "execute_tool_script", {"script": script}, 120)
+            lvl = current_level(mcp)
+            if "L_Arena" not in lvl:
+                lvl = load_level(mcp, ARENA_LEVEL)
+            record("L_Arena" in lvl, "关卡 L_Arena 当前=%s" % lvl)
         except McpError as exc:
-            notes.append("采样失败：" + str(exc)[:160])
-            time.sleep(0.5)
-            continue
-        if not isinstance(world, dict):
-            time.sleep(0.3)
-            continue
-        samples += 1
-        gm = world.get("gm") or {}
-        last_gm = gm
-        gm_ref = world.get("gm_ref") or gm_ref
-        health = float(gm.get("Health") if gm.get("Health") is not None else 1.0)
-        ended = bool(gm.get("bRunEnded"))
-        active = gm.get("bRunActive")
-        gate = gm.get("GateMode")
-        print(
-            "[%.1fs] hp=%s enemies=%s proj=%s active=%s ended=%s gate=%s won=%s"
-            % (
-                time.time() - t0,
-                health,
-                world.get("enemy_count"),
-                world.get("proj_count"),
-                active,
-                ended,
-                gate,
-                gm.get("bWon"),
-            ),
-            flush=True,
-        )
-        if ended or gate in (2, 3, 2.0, 3.0):
-            end_reason = "result"
-            reached_result = True
-            break
-        if health <= 0.0 and (time.time() - t0) > 0.8:
-            end_reason = "death"
+            record(False, "打开 L_Arena 失败：" + str(exc))
+            do_restore()
+            _write(results, notes, args.tag, "level_fail", False, [], "", mirror=False)
+            return 1
+
+        try:
+            start_pie(mcp)
             time.sleep(1.0)
-            try:
-                world2 = mcp.call(TS_PROG, "execute_tool_script", {"script": script}, 120)
-                if isinstance(world2, dict):
-                    gm = world2.get("gm") or gm
-                    last_gm = gm
-                    gm_ref = world2.get("gm_ref") or gm_ref
-                    if gm.get("bRunEnded") or gm.get("GateMode") in (2, 3, 2.0, 3.0):
-                        reached_result = True
-                        end_reason = "death_result"
-            except McpError:
-                pass
-            break
-        time.sleep(args.sample)
+            we_started = is_pie_running(mcp)
+            record(we_started, "PIE 已启动" if we_started else "PIE 未启动")
+        except McpError as exc:
+            record(False, "StartPIE 失败：" + str(exc))
+            do_restore()
+            _write(results, notes, args.tag, "start_fail", False, [], "", mirror=False)
+            return 1
 
-    if end_reason == "init":
-        end_reason = "timeout"
-
-    notes.append("采样次数=%d last_gm=%s" % (samples, json.dumps(last_gm, ensure_ascii=False, default=str)[:400]))
-
-    if is_pie_running(mcp):
-        result_texts = collect_widget_texts(mcp, last_gm)
-        notes.append("结果控件/图论文本：" + (" | ".join(result_texts) if result_texts else "(未读到)"))
-        if reached_result or end_reason.startswith("death"):
-            ok_copy, msg = assert_result_copy(result_texts, last_gm)
-            record(ok_copy, msg)
-            shot = EVIDENCE_DIR / ("%s_result.png" % args.tag)
-            try:
-                shot_path = capture_viewport_to_file(mcp, str(shot)) or ""
-                if shot_path:
-                    record(True, "结算截图已保存（路径写入证据，不在报告贴 base64）：%s" % shot_path)
-                else:
-                    record(False, "结算截图：CaptureViewport 未返回可用文件")
-            except McpError as exc:
-                record(False, "结算截图失败：" + str(exc)[:200])
+        enemy_class = resolve_enemy_class(mcp, WAVE_CDO)
+        record(
+            enemy_class == ENEMY_CLASS,
+            "敌人类：刷怪器实际 %s；formal_defaults %s"
+            % (enemy_class or "(读不到)", ENEMY_CLASS),
+        )
+        script = ""
+        if enemy_class:
+            script = build_sample_script(enemy_class)
         else:
-            record(False, "结算：本局未进入结算态（end_reason=%s）" % end_reason)
+            record(False, "敌人类读不到，跳过采样（不回退到 formal_defaults）")
+        t0 = time.time()
+        samples = 0
+        while script and time.time() - t0 < args.wall and is_pie_running(mcp):
+            try:
+                world = mcp.call(TS_PROG, "execute_tool_script", {"script": script}, 120)
+            except McpError as exc:
+                notes.append("采样失败：" + str(exc)[:160])
+                time.sleep(0.5)
+                continue
+            if not isinstance(world, dict):
+                time.sleep(0.3)
+                continue
+            samples += 1
+            gm = world.get("gm") or {}
+            last_gm = gm
+            gm_ref = world.get("gm_ref") or gm_ref
+            health = float(gm.get("Health") if gm.get("Health") is not None else 1.0)
+            ended = bool(gm.get("bRunEnded"))
+            active = gm.get("bRunActive")
+            gate = gm.get("GateMode")
+            print(
+                "[%.1fs] hp=%s enemies=%s proj=%s active=%s ended=%s gate=%s won=%s"
+                % (
+                    time.time() - t0,
+                    health,
+                    world.get("enemy_count"),
+                    world.get("proj_count"),
+                    active,
+                    ended,
+                    gate,
+                    gm.get("bWon"),
+                ),
+                flush=True,
+            )
+            if ended or gate in (2, 3, 2.0, 3.0):
+                end_reason = "result"
+                reached_result = True
+                break
+            if health <= 0.0 and (time.time() - t0) > 0.8:
+                end_reason = "death"
+                time.sleep(1.0)
+                try:
+                    world2 = mcp.call(TS_PROG, "execute_tool_script", {"script": script}, 120)
+                    if isinstance(world2, dict):
+                        gm = world2.get("gm") or gm
+                        last_gm = gm
+                        gm_ref = world2.get("gm_ref") or gm_ref
+                        if gm.get("bRunEnded") or gm.get("GateMode") in (2, 3, 2.0, 3.0):
+                            reached_result = True
+                            end_reason = "death_result"
+                except McpError:
+                    pass
+                break
+            time.sleep(args.sample)
 
-        menu_signal = try_request_open_menu(mcp, gm_ref)
-        notes.append("结算态信号 bRunEnded/GateMode => %s" % menu_signal)
-    else:
-        record(False, "结算：PIE 已结束，无法读结果控件")
+        if end_reason == "init":
+            end_reason = "timeout"
 
-    if we_started:
-        stop_pie(mcp)
-        time.sleep(1.0)
-        still = is_pie_running(mcp)
-        record(not still, "StopPIE 后 IsPIERunning=%s" % still)
+        notes.append("采样次数=%d last_gm=%s" % (samples, json.dumps(last_gm, ensure_ascii=False, default=str)[:400]))
 
-    # 回主菜单（对应 RequestOpenMenu → OpenLevel L_MainMenu）
-    smoke_level_pie(mcp, MENU_LEVEL, "回主菜单", results)
-    # 再来一局（对应 RequestRetry → OpenLevel L_Arena）
-    smoke_level_pie(mcp, ARENA_LEVEL, "再来一局", results)
-    # 离开试玩后回到正式主菜单关卡
-    try:
-        menu_lvl = load_level(mcp, MENU_LEVEL)
-        record("L_MainMenu" in menu_lvl, "收尾回到主菜单关卡：%s" % menu_lvl)
-    except McpError as exc:
-        record(False, "收尾回主菜单失败：" + str(exc)[:200])
+        if is_pie_running(mcp):
+            result_texts = collect_widget_texts(mcp, last_gm)
+            notes.append("结果控件/图论文本：" + (" | ".join(result_texts) if result_texts else "(未读到)"))
+            if reached_result or end_reason.startswith("death"):
+                ok_copy, msg = assert_result_copy(result_texts, last_gm)
+                record(ok_copy, msg)
+                shot = EVIDENCE_DIR / ("%s_result.png" % args.tag)
+                try:
+                    shot_path = capture_viewport_to_file(mcp, str(shot)) or ""
+                    if shot_path:
+                        record(True, "结算截图已保存（路径写入证据，不在报告贴 base64）：%s" % shot_path)
+                    else:
+                        record(False, "结算截图：CaptureViewport 未返回可用文件")
+                except McpError as exc:
+                    record(False, "结算截图失败：" + str(exc)[:200])
+            else:
+                record(False, "结算：本局未进入结算态（end_reason=%s）" % end_reason)
 
-    if use_short:
-        restore_formal(mcp, results)
-    else:
+            menu_signal = try_request_open_menu(mcp, gm_ref)
+            notes.append("结算态信号 bRunEnded/GateMode => %s" % menu_signal)
+        else:
+            record(False, "结算：PIE 已结束，无法读结果控件")
+
+        if we_started:
+            stop_pie(mcp)
+            time.sleep(1.0)
+            still = is_pie_running(mcp)
+            record(not still, "StopPIE 后 IsPIERunning=%s" % still)
+
+        # 回主菜单（对应 RequestOpenMenu → OpenLevel L_MainMenu）
+        smoke_level_pie(mcp, MENU_LEVEL, "回主菜单", results)
+        # 再来一局（对应 RequestRetry → OpenLevel L_Arena）
+        smoke_level_pie(mcp, ARENA_LEVEL, "再来一局", results)
+        # 离开试玩后回到正式主菜单关卡
+        try:
+            menu_lvl = load_level(mcp, MENU_LEVEL)
+            record("L_MainMenu" in menu_lvl, "收尾回到主菜单关卡：%s" % menu_lvl)
+        except McpError as exc:
+            record(False, "收尾回主菜单失败：" + str(exc)[:200])
+
+        if use_short:
+            do_restore()
         cfg = get_props(mcp, {"refPath": CFG_CDO}, list(FORMAL_CFG.keys()))
         ok, bad = check_map(cfg, FORMAL_CFG, "GameConfig")
         for line in ok:
             record(True, "正式默认仍在：" + line)
         for line in bad:
             record(False, "正式默认被改坏：" + line)
+        wave = get_props(mcp, {"refPath": WAVE_CDO}, list(FORMAL_WAVE.keys()))
+        _ok_w, bad_w = check_map(wave, FORMAL_WAVE, "WaveSpawner")
+        for line in bad_w:
+            record(False, "正式默认被改坏：" + line)
+    finally:
+        do_restore()
 
     choice = choose_session(baselines, window_start, time.time())
     for line in choice.detail:
@@ -536,7 +552,9 @@ def main() -> int:
     )
     print("end_reason=%s reached_result=%s" % (end_reason, reached_result))
     print("报告：", report)
-    return 0 if all_ok else 1
+    if not restore_ok:
+        _guard_error("还原守卫：未回到快照原值，本次判 FAIL")
+    return 0 if (all_ok and restore_ok) else 1
 
 
 def _write(

@@ -1,0 +1,28 @@
+BP_GameConfig 还原报告  2026-12-12 00:11:30 Asia/Shanghai
+执行人 Dev，经 MCP Tools/mcp_ue.py 写回，数值来源 Tools/formal_defaults.py FORMAL_CFG（未手打、未新编）
+写回字段（7 项）：OpeningProjectileDamage, OpeningProjectileSpeed, EnemyMaxHealth, EnemyMoveSpeed, EnemyContactDamage, EnemyContactInterval, PlayerMaxHealth
+只存资产：/Game/Game/Data/BP_GameConfig  save_assets=True  dirty_after_save=False
+
+field                     readback   expected   source            match
+OpeningProjectileDamage    20         20.0       FORMAL_CFG        OK
+OpeningProjectileSpeed     1800       1800.0     FORMAL_CFG        OK
+EnemyMaxHealth             100        100.0      FORMAL_CFG        OK
+EnemyMoveSpeed             200        200.0      FORMAL_CFG        OK
+WaveInterval               60         60.0       FORMAL_CFG        OK
+WaveCount                  8          8          FORMAL_CFG        OK
+InitialEnemyCount          10         10         FORMAL_CFG        OK
+EnemyCountPerWave          5          5          FORMAL_CFG        OK
+EnemyContactDamage         5          5.0        FORMAL_CFG        OK
+EnemyContactInterval       0.5        0.5        FORMAL_CFG        OK
+EnemyContactRadius         160        160.0      FORMAL_CFG        OK
+PlayerMaxHealth            100        100.0      FORMAL_CFG        OK
+BaseXPToLevel              5          5          FORMAL_CFG        OK
+EnemyXP                    1          1          FORMAL_CFG        OK
+UpgradePrice_Health        15         15         20261211定稿        OK
+UpgradePrice_Sharp         30         30         20261211定稿        OK
+UpgradePrice_Step          50         50         20261211定稿        OK
+UpgradePrice_HeadStart     20         20         20261211定稿        OK
+MaxUpgradeLevel            3          3          20261211定稿        OK
+
+file: Content/Game/Data/BP_GameConfig.uasset  size=45429  sha256=0b0502278f4f3ca907cee0b15aeac66bb9a100b87871ca14ed7a06463328c093
+verdict: ALL MATCH

@@ -69,6 +69,19 @@ FORMAL_CFG: dict[str, Any] = {
     "PlayerMaxHealth": 100.0,
     "BaseXPToLevel": 5,
     "EnemyXP": 1,
+    # 升级价与上限：用户定稿值 15/30/50/20、MaxUpgradeLevel=3
+    "UpgradePrice_Health": 15,
+    "UpgradePrice_Sharp": 30,
+    "UpgradePrice_Step": 50,
+    "UpgradePrice_HeadStart": 20,
+    "MaxUpgradeLevel": 3,
+    # 每级加成与金价：迁自 设计/GameConfig数值.json 与配置现值（金价待用户点头）
+    "UpgradeMaxHealthAdd": 20.0,
+    "UpgradeRunDamageBonus": 5.0,
+    "UpgradeMoveSpeedAdd": 40.0,
+    "EnemyGold": 1,
+    "MidBossGold": 20,
+    "BossGold": 40,
 }
 
 FORMAL_WAVE: dict[str, Any] = {

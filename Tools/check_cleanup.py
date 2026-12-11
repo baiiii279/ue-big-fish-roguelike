@@ -167,8 +167,8 @@ def main() -> int:
         else:
             failed.append("missing folder " + folder)
 
-    if not (ROOT / "ue课设新.uproject").is_file():
-        failed.append("missing ue课设新.uproject")
+    if not sorted(ROOT.glob("*.uproject")):
+        failed.append("missing *.uproject")
     else:
         passed.append("uproject")
 

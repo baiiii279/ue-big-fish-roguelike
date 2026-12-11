@@ -1,0 +1,92 @@
+菜单链做深 + 死状态拔除 实施报告  2026-12-12 01:05–01:45 Asia/Shanghai
+执行人 Dev。MCP 走 Tools/mcp_ue.py，未 commit 未 push，未碰 BP_GameConfig/BP_WaveSpawner/L_Arena/C++。
+判据：Tools/out/arch-scan-20261212.md（本夜早前扫描）、.scratch/game-plan/issues/07-meta-upgrades.md、docs/adr/、设计/架构修订.md。
+
+一、卡 1 菜单视图链做深（一个入口、一个写点）
+
+1. MenuViewRef 唯一写者 = GI.BuildMenuView（card 1.1）
+   创建方式（实施中的关键决定）：S_MenuView 是 ActorComponent 子类（get_parent=/Script/Engine.ActorComponent），
+   GI 不是 Actor 无法 AddComponent；且菜单关的 PlayerController 是引擎默认类
+   （get_class=/Script/Engine.PlayerController，只有 TransformComponent0/PC_InputComponent0/GameplayDebug_Input 三组件），
+   原设计的 CastToBP_PlayerController→EnsureMenuView 在菜单里必然 CastFailed——这就是 MenuViewRef 恒 None 的根因二。
+   落地方案：S_MenuView 组件常驻 BP_MenuGameMode（ActorTools.add_component，组件名 MenuView，
+   refPath = BP_MenuGameMode_C:MenuView_GEN_VARIABLE），BuildMenuView 开头无条件
+   SetMenuViewRef ← 类|BPMenuGameMode|获取MenuView，随后照旧写 13 个字段。空转从结构上消失。
+   新链（GI.BuildMenuView，44 节点）：FunctionEntry → 游戏|GetGameMode → 工具|Casting|CastToBP_MenuGameMode
+   → |GetMenuView → |SetMenuViewRef → SetHealthPrice…SetbCanBuyHeadStart → 返回节点(View)。
+   原「IsValid 空转骨架」8 节点已删（MacroInstance_0/1、GetPlayerController、PrintString、GetMenuViewRef 喂宏、
+   以及本夜早先的 PC-Cast/EnsureMenuView/递归调用三个过渡节点）。
+
+2. 入口归一（card 1.2）：取值路径 = BP_MenuGameMode 算价函数 → GI.BuildMenuView
+   新增 BP_MenuGameMode 函数两个（算价归菜单 GameMode，架构修订 L55/137 原文）：
+     GetUpgradePrice(Index int)->int   Entry→ClassDynamicCast(GameConfigClass)→类|获取类默认→
+       Branch(Index==0/1/2/3) 四个返回节点分别回 UpgradePrice_Health/Sharp/Step/HeadStart；
+       else → PrintString "GetUpgradePrice: invalid Index" → 返回 -1（不兜底、不猜价）
+     GetMaxUpgradeLevel()->int         同链回 MaxUpgradeLevel
+   AC_UIFlow.RequestRefreshMenu（原五字面量 0 全部删除）：
+     Entry → CastToBP_MenuGameMode → GetUpgradePrice(0)→GetUpgradePrice(1)→GetUpgradePrice(2)→GetUpgradePrice(3)
+     → GetMaxUpgradeLevel → CastToGI → BuildMenuView(五真实参数) → ApplyMenuView
+   BeginPlay 链的 C++ BuildMenuFromConfig 原样保留（零改动）；购买后的刷新走同一个 RequestRefreshMenu。
+   双入口互踩消失：两条路径都从 BP_GameConfig CDO 取值（C++ 反射读 / 菜单函数 GetClassDefaults 读），值恒同。
+
+3. ApplyMenuView 的 View 接线（card 1.3）
+   AC_UIFlow.RequestRefreshMenu：ApplyMenuView.View ← BuildMenuView 调用的返回脚 View
+   （该脚即 MenuViewRef，等价于「接 GetMenuViewRef」；跨类变量存取节点 UI 图建不出，函数返回是可达路径）。
+
+4. EnsureMenuView 删除测试（card 1.4）：删
+   BP_PlayerController.EnsureMenuView 已用 remove_function_graph 删除（图列表现为 UserConstructionScript/EventGraph 两张）。
+   理由：其唯一职责（创建 S_MenuView 实例）已被「组件常驻 MenuGameMode」覆盖且更稳；它在菜单里因 PC 类不对根本不可达。
+   PC 上无其他引用（EventGraph 只有 SetupRun）。
+
+二、卡 2 死状态拔除
+
+5. GI.LoadSave 四条字面量链（15/30/50/3）已删：SetPrice1/2/3、SetMaxUpgradeLevel 四节点删除，
+   SetSaveSlotName.then 直连 DoesSaveGameExist。随后 GI 四变量 Price1/Price2/Price3/MaxUpgradeLevel 全部 remove_variable。
+   删前全图扫描（GI 9 图 + GameMode 18 图 + MenuGameMode 5 图 + UIFlow 25 图 + PC 2 图 + WBP_MainMenu 2 图 + SaveGame 3 图）：
+   Price1/2/3 命中 0 个变量读点；MaxUpgradeLevel 只有新函数参数与两处函数调用，0 个变量读点。
+6. BP_GameMode.GameConfig（CDO=None 假对象引用）：同批扫描 0 读点，已 remove_variable。
+   双轨消除：配置只走 GameConfigClass（类引用 + GetClassDefaults），与 ADR-0011 一致。
+
+三、验收读数（PIE 实测，L_MainMenu，2026-12-12 01:40 前后两轮）
+
+a. 进主菜单：
+   GI.MenuViewRef = /Game/.../BP_MenuGameMode_C_0.MenuView（组件实引用，不再是 None）
+   视图字段：Gold=0（存档真实值） HealthPrice=15 SharpPrice=30 StepPrice=50 HeadStartPrice=20
+             四项 Lv=0（存档真实值） bCanBuy 四项=false（Gold=0 < 15/30/50/20，判定正确）
+   控件文本：TxtGold="0" TxtHealthPrice="15" TxtSharpPrice="30" TxtStepPrice="50" TxtHeadStartPrice="20" TxtHealthLv="0"
+             （改前基线：金币 -- / 价格 -- ×4 / 等级 --）
+   日志增量扫描：ApplyMenuView: View invalid = 0（改前每次进菜单必刷）、LogTemp: Error = 0、AccessedNone = 0、Script Error = 0
+b. 购买一次再刷新：运行时点击无法代做（见「工具限制」）。静态证据：RequestPurchase 的 Price/MaxLevel
+   两脚已接 GetUpgradePrice(Index)/GetMaxUpgradeLevel（原 0 字面量消失）；WBP_MainMenu 四按钮 Index=0/1/2/3
+   与 Purchase 的 Id 分派（0=Health…3=HeadStart）对齐；购买成功后的刷新走的就是 a 里实测通过的 RequestRefreshMenu 链，
+   该链现在每次取真值，不存在洗 0 路径。留给用户/Chief 手点一次复核（建议金币先由对局结算攒到 ≥15）。
+c. 新开一局所购项生效（生命上限）：**未做，越出本夜资产边界**。GameMode 18 图扫描 HealthLv/SharpLv/StepLv/HeadStartLv
+   与三个效果字段消费点全部为 0——效果链不存在。数值已在 BP_GameConfig（fe93a35 的 8 个升级变量）：
+   UpgradeMaxHealthAdd=20、UpgradeRunDamageBonus=5、UpgradeMoveSpeedAdd=40。
+   待拍板的配方（3 节点，落在 BP_GameMode.TryStartRun）：
+     MaxHealth = PlayerMaxHealth + SaveRef.HealthLv × UpgradeMaxHealthAdd（SetHealth 同值）
+     伤害/移速同构：RunDamageBonus = SharpLv × UpgradeRunDamageBonus；移速 = PlayerMoveSpeed + StepLv × UpgradeMoveSpeedAdd
+   先机（HeadStart）效果按 ADR/票面仍不实现。这条要么 Chief 扩权我补，要么开票。
+d. C++ BuildMenuFromConfig 零改动、运行时无 Error（LogTemp: Error=0），且其写出的视图字段
+   与菜单函数路径逐项相同（15/30/50/20）——两路径同值互证。
+e. python Tools/playcheck.py PASS exit=0（01:45 复跑）。
+f. 未跑 verify_gate（按指令，收尾归 Gate）。
+
+四、工具限制（影响 b 的部分，非绕法）
+   ProgrammaticToolset.execute_tool_script 的 Python 白名单只有 time/re/copy/math/json/datetime，
+   import unreal 被拒；无输入注入工具，按钮点击无法合成。故 b 的运行时一步只能人工点。
+
+五、资产漂移清单（白名单外，全部可解释）
+   GI_GameInstance.uasset      BuildMenuView 头部重构（+4 节点、-8 节点）、LoadSave -4 节点、删 4 变量
+   AC_UIFlow.uasset            RequestRefreshMenu 取值链 + View 接线（+7 节点）、RequestPurchase 价格接线（+4 节点）
+   BP_MenuGameMode.uasset      新函数 GetUpgradePrice/GetMaxUpgradeLevel、组件 MenuView（add_component）
+   BP_PlayerController.uasset  删除函数图 EnsureMenuView
+   BP_GameMode.uasset          删除变量 GameConfig（card 2.6）
+   WBP_MainMenu.uasset         未动
+   BP_GameConfig.uasset        未动（今夜 00:11 的正式值还原属上一任务，见 config-restore-20261212.txt）
+   BP_WaveSpawner.uasset       未动（20:57 的历史哈希漂移仍在，见 death-diag-20261211.txt）
+
+六、复核提示（Gate 统一复测时看这些）
+   - 菜单：四价格 15/30/50/20、金币真实值、日志 0 条 View invalid
+   - 购买（手点）：点「购买生命」→ 金币 -15、HealthLv 1→菜单刷新后仍显示正确值不归零
+   - 新开一局 MaxHealth=100（c 未接线时的现状值）

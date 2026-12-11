@@ -1,0 +1,33 @@
+演示走查报告  2026-12-12 02:45–03:05 Asia/Shanghai
+执行人 Dev。输出目录 Tools/out/screens-20261212/（截图 screens-*.png）。单 PIE 会话真点击走查，
+截图用 Tools/mcp_ue.py 的 capture_viewport_to_file。截图之外未动任何蓝图；未 commit 未 push。
+
+图 | 判据 | 实测读数（逐图一行）
+01 主菜单 | 四价格 15/30/50/20、金币真实值、无 `--` | 价格 15/30/50/20、金币 0（存档现值）、四购买按钮全禁用（金币<bCanBuy 全 false），无 `--` ✓
+01b 字面金币=15（补拍） | 金币恰好 15、bCanBuy 仅生命可买 | 借用 EnemyGold=15 杀 1 只（t=2s RunGold=15）→ 结算入账 → 存档 Gold=15；
+    | | bCanBuyHealth=true，Sharp/Step/HeadStart=false；按钮：仅「购买生命」可点（disabled=False），其余禁用 ✓
+02 购买生命 | 金币 -15、HealthLv 0→1 | 点击购买生命：Gold 15→0（-15）✓、HealthLv 0→1 ✓、价格仍 15/30/50/20 ✓
+03 购买锋利/步伐 | 金币 -30、-50、Lv 递增、价格不变 | 攒钱局杀 1 只（借用 EnemyGold=100，RunGold=100）→ Gold 100→85（买生命）→55（-30 锋利）→5（-50 步伐）；
+    | | HealthLv/SharpLv/StepLv = 1/1/1 ✓、四价格 15/30/50/20 不变 ✓（本轮连生命一起补买，凑齐三 Lv 供 04 验效果）
+04 局内 | MaxHealth=120、伤害 +5、移速 640、击杀入账可见 | t=3s 读数：MaxHealth=120（100+20×1）✓、RunDamageBonus=5（5×1）✓、MoveSpeedRef=640（600+40×1）✓；
+    | | 击杀入账 RunGold=100（借用金价 100/杀）✓
+05 结算 | 挑战失败/通关成功文案、击杀数、本局金币 | 文案命中 挑战失败/时间/击杀/本局金币 ✓；本局金币=100（RunGold 入账值）、Kills 计数 0（已知缺口，Kills 无写点）
+06 回菜单 | 金币累计正确、Lv 保持 | Gold=105（5 余 +100 结算）✓、Lv 1/1/1 保持 ✓、价格 15/30/50/20 ✓
+
+字面用例「金币恰好 15」结论（补 Gate 终验的静态推导）：
+  金==价 15/15 走 InRange(Gold,15,MAX,InclusiveMin=true) → bCanBuyHealth=true 且其余 false，
+  真点击下「购买生命」按钮可点并完成 15→0、Lv 0→1。等值边界由静态推导升级为盘上实测 ✓。
+
+借用与还原（PropsLease 语义，两段）：
+  段 1 EnemyGold 1→15（字面用例）：快照 {EnemyGold:1}，用后还原读回 1（中段一次 save_assets 未确认落盘的
+       警告，随后一次 save_assets 落盘 + 读回 1 校正，最终态已验）。
+  段 2 EnemyGold 1→100（03/04 攒钱提速）：exit() 还原 ok=True、problems=[]、读回 EnemyGold=1。
+  收尾读回：EnemyGold=1 MidBossGold=20 BossGold=40 ✓
+  存档纪律：每段走查前备份 Progress.sav，结束还原（测试态不留隐性改动），末态 sha 与走查前一致。
+
+日志：两段走查窗口合计 蓝图运行时错误 0、LogTemp Error 0、Script Error 0。
+playcheck：PASS exit=0。verify_gate 未跑（Chief 指令：刚跑过全绿）。
+
+走查中两次自修复（未动蓝图，仅脚本）：
+  1. 首轮攒钱局击杀未成（死亡快于第 5 发命中的竞态）→ 第二轮加击杀重试（4 次内必中，实测第 1 次即中）。
+  2. 首轮「够钱即退」提前退出等死循环导致回不了菜单 → 改为等结算再回菜单，截图序列重拍。

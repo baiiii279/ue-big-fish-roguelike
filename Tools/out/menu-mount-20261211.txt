@@ -1,0 +1,63 @@
+BP_MenuGameMode 挂载 BuildMenuFromConfig 报告  2026-12-11 23:25 (Asia/Shanghai)
+执行人 Dev，经 MCP 127.0.0.1:8000，客户端 Tools/mcp_ue.py，工程 D:\Projects\BigFishRoguelike
+
+一、读回校验（详见 Tools/out/config-readback-20261211.txt）
+refPath: /Game/Game/Data/BP_GameConfig.Default__BP_GameConfig_C
+
+field                     readback   expected   match
+UpgradePrice_Health       15         15         OK
+UpgradePrice_Sharp        30         30         OK
+UpgradePrice_Step         50         50         OK
+UpgradePrice_HeadStart    20         20         OK
+MaxUpgradeLevel           3          3          OK
+verdict: ALL MATCH，继续挂节点
+
+二、挂载位置
+graph:   /Game/Game/Core/BP_MenuGameMode.BP_MenuGameMode:EventGraph
+链路:    BeginPlay(K2Node_Event_0) -> 分支(K2Node_IfThenElse_0)
+         条件 bShowCatHomework(K2Node_VariableGet_1，缺省 false)
+         then 支 -> SetupCatHomework(K2Node_CallFunction_1)
+         else 支 -> SetupMenu(K2Node_CallFunction_0) -> BuildMenuFromConfig(K2Node_CallFunction_3)  新增
+挂载点:  BeginPlay else 支、SetupMenu 之后，符合要求
+
+三、新节点与执行线
+节点:    K2Node_CallFunction_3  type_id=BigFish|Menu|BuildMenuFromConfig  pos=(900,560)
+         定义: UBigFishMenuLibrary::BuildMenuFromConfig(UObject* WorldContextObject) -> bool
+         声明: Source/BigFishRoguelike/Public/BigFishMenuLibrary.h:13-14
+执行线:  K2Node_CallFunction_0.then(执行输出) -> K2Node_CallFunction_3.execute(执行输入)
+返回值:  ReturnValue(布尔) 悬空，按要求不接错到别的节点
+
+四、WorldContextObject 接 self 的判定
+节点引脚实测只有 execute 一个输入，无 WorldContextObject 可接线引脚。
+原因与行为（引擎源码为证）：
+  BigFishMenuLibrary.h:13 声明带 meta=(WorldContext = "WorldContextObject")，该引脚被引擎隐藏
+  K2Node.cpp:376-387  "Never connect wires to hidden WorldContextObject pins"，编辑器禁止给它接线
+  CallFunctionHandler.cpp:726-757  非静态图且蓝图实现 GetWorld 时，未接线的该引脚编译成
+  PN_Self 字面量（RegisterLiteral + PinSubCategory = PN_Self），即自动绑定 self
+  BP_MenuGameMode 是 GameModeBase 子类，GetWorld 成立；EventGraph 非静态图
+结论:  WorldContextObject 编译期绑定 self（BP_MenuGameMode），与「接 self」等价；无可接线引脚，不是漏接
+
+五、Compile + Save
+compile_blueprint: 通过，无 Error/Warning（LogBlueprint 仅一条
+  [2026.12.11-15.25.16:432][748] Compiling Blueprint '/Game/Game/Core/BP_MenuGameMode.BP_MenuGameMode'，
+  LogBlueprint/LogClass/LogOutputDevice 搜 [Ww]arning|[Ee]rror 均 0 条）
+save_assets: 只存 /Game/Game/Core/BP_MenuGameMode，返回 True
+dirty: 存盘前 True -> 存盘后 False
+PIE: 挂载前 IsPIERunning=False，未抢局
+
+六、最终结构复核（8 节点，无其他改动）
+K2Node_Event_0  添加事件|事件BeginPlay        then -> IfThenElse_0
+K2Node_Event_1  添加事件|事件Tick             悬空（原有，未动）
+K2Node_VariableGet_1  |GetbShowCatHomework    -> IfThenElse_0.Condition
+K2Node_IfThenElse_0   工具|流程控制|分支       then -> CallFunction_1  else -> CallFunction_0
+K2Node_CallFunction_1 |SetupCatHomework       悬空输出（原有，未动）
+K2Node_VariableGet_0  |GetUIFlow              -> CallFunction_0.self
+K2Node_CallFunction_0 |SetupMenu              then -> CallFunction_3  本次改的唯一一根线
+K2Node_CallFunction_3 BigFish|Menu|BuildMenuFromConfig  ReturnValue 悬空
+
+七、改动范围
+只动 BP_MenuGameMode 一个资产，新增一个节点、一根执行线。
+未碰其他蓝图、C++、文档。未 commit 未 push。
+
+待 Gate 验证（六条）：挂载点、五值来源、self 绑定、S_MenuView 四价格对 15/30/50/20、
+四组 bCanBuy（第 ④ 组金币 15 判 InclusiveMin）、以及本节点在 PIE 中的实际读数。
