@@ -51,6 +51,7 @@ from formal_defaults import (  # noqa: E402
     check_map,
 )
 from mcp_ue import (  # noqa: E402
+    GateLock,
     Mcp,
     McpError,
     TS_APP,
@@ -63,12 +64,19 @@ from mcp_ue import (  # noqa: E402
     is_pie_running,
     load_level,
     probe_mcp,
+    resolve_enemy_class,
     save_assets,
     set_props,
     start_pie,
     stop_pie,
 )
-from session_log import FORCED_SESSION_LOG, mark_offset, scan_since  # noqa: E402
+from session_log import (  # noqa: E402
+    REASON_TEXT,
+    candidates,
+    choose_session,
+    mark_session,
+    scan_since,
+)
 
 EVIDENCE_DIR = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie" / "verify-gate"
 
@@ -108,7 +116,7 @@ def find(cls="", tag=""):
 
 def run():
     gm_refs = find(%(gm)s)
-    enemies = find(%(enemy)s) or find("", "Enemy")
+    enemies = find(%(enemy)s)
     projs = find(%(proj)s)
     world = {
         "gm_ref": gm_refs[0] if gm_refs else "",
@@ -123,10 +131,10 @@ def run():
 '''
 
 
-def build_sample_script() -> str:
+def build_sample_script(enemy_class: str) -> str:
     return SAMPLE_SCRIPT % {
         "gm": json.dumps(GM_CLASS),
-        "enemy": json.dumps(ENEMY_CLASS),
+        "enemy": json.dumps(enemy_class),
         "proj": json.dumps(PROJECTILE_CLASS),
         "gm_props": json.dumps(GM_SAMPLE_PROPS),
     }
@@ -285,8 +293,15 @@ def main() -> int:
     ap.add_argument("--no-short", action="store_true", help="不用短局临时数值（默认会用）")
     args = ap.parse_args()
 
+    lock = GateLock()
+    ok_lock, lock_text = lock.inherit_or_acquire()
+    print(lock_text, flush=True)
+    if not ok_lock:
+        print("FAIL 另一个门禁正在运行，本次不启动 PIE，也不写证据报告", flush=True)
+        return 2
+
     print("sim_full_run start", now(), "tag=%s" % args.tag)
-    print("forced_log", FORCED_SESSION_LOG)
+    print("session_log candidates", len(candidates()))
 
     ok_mcp, mcp_text = probe_mcp()
     print("PROBE", "OK" if ok_mcp else "CLOSED", flush=True)
@@ -331,8 +346,11 @@ def main() -> int:
         _write(results, notes, args.tag, "busy", False, [], "", mirror=False)
         return 3
 
-    log_path, offset, existed, closed = mark_offset()
-    notes.append("开跑前强制日志 existed=%s offset=%d closed=%s" % (existed, offset, closed))
+    window_start = time.time()
+    baselines = mark_session()
+    notes.append("开跑前候选日志：%d 份" % len(baselines))
+    for b in baselines:
+        notes.append("  基线 " + b.line())
 
     use_short = not args.no_short
     if use_short:
@@ -364,10 +382,20 @@ def main() -> int:
         _write(results, notes, args.tag, "start_fail", False, [], "", mirror=False)
         return 1
 
-    script = build_sample_script()
+    enemy_class = resolve_enemy_class(mcp, WAVE_CDO)
+    record(
+        enemy_class == ENEMY_CLASS,
+        "敌人类：刷怪器实际 %s；formal_defaults %s"
+        % (enemy_class or "(读不到)", ENEMY_CLASS),
+    )
+    script = ""
+    if enemy_class:
+        script = build_sample_script(enemy_class)
+    else:
+        record(False, "敌人类读不到，跳过采样（不回退到 formal_defaults）")
     t0 = time.time()
     samples = 0
-    while time.time() - t0 < args.wall and is_pie_running(mcp):
+    while script and time.time() - t0 < args.wall and is_pie_running(mcp):
         try:
             world = mcp.call(TS_PROG, "execute_tool_script", {"script": script}, 120)
         except McpError as exc:
@@ -475,17 +503,21 @@ def main() -> int:
         for line in bad:
             record(False, "正式默认被改坏：" + line)
 
-    scan = scan_since(log_path, offset)
-    notes.append("日志扫描：" + scan.summary())
-    if scan.error_lines:
-        notes.append("Error 首行：" + scan.error_lines[0][:240])
-    if scan.accessed_lines:
-        notes.append("Accessed None 首行：" + scan.accessed_lines[0][:240])
-    if not scan.existed:
-        record(False, "日志：强制路径不存在")
-    elif not scan.grew and scan.closed_marker:
-        record(False, "日志：强制会话日志未增长且已关闭（不改扫工程 Saved/Logs）")
+    choice = choose_session(baselines, window_start, time.time())
+    for line in choice.detail:
+        print("session_log", line)
+        notes.append("  候选 " + line)
+    print(choice.line(), flush=True)
+    notes.append("日志选择：" + choice.line())
+    if not choice.grew:
+        record(False, "日志：" + REASON_TEXT[choice.reason])
     else:
+        scan = scan_since(choice.path, choice.baseline_size)
+        notes.append("日志扫描：" + scan.summary())
+        if scan.error_lines:
+            notes.append("Error 首行：" + scan.error_lines[0][:240])
+        if scan.accessed_lines:
+            notes.append("Accessed None 首行：" + scan.accessed_lines[0][:240])
         ok_log = not (
             scan.error_lines or scan.accessed_lines or scan.bp_error_lines or scan.pie_error_lines
         )

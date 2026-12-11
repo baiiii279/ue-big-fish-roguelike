@@ -1,0 +1,65 @@
+A/B 4.4 对照报告  2026-12-11 17:21:25 Asia/Shanghai
+
+关卡 /Game/Game/Maps/L_Arena；刷怪器类 /Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C
+两组同一关、同一出生点、同一时长 7.2s，只改 OpeningProjectileDamage。
+WaveInterval 两组都是 60，InitialEnemyCount 10，其余配置不动。
+
+敌人实际类（读 BP_WaveSpawner CDO 的 EnemyClass）= /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C
+
+[A44] 设定 damage=20.0  写回=True
+     配置读回 {"OpeningProjectileDamage": 20, "WaveInterval": 60, "InitialEnemyCount": 10}
+     当前关卡 /Game/Game/Maps/L_Arena
+     出生参数 {"TotalSpawned": 10, "WavesSpawned": 1, "LastWaveCount": 10, "SpawnCenter": {"x": 0, "y": 0, "z": 0}, "SpawnRadius": 1200, "MinSpawnRadius": 500, "SpawnZ": 0}
+     t= 0.00 alive=10 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 0.41 alive=10 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 0.78 alive=10 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 1.16 alive=10 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 1.55 alive=10 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 1.92 alive=10 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 2.31 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 2.69 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 3.08 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 3.45 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 3.84 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 4.23 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=False
+     t= 4.61 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=True
+     t= 5.00 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=True
+     t= 5.38 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=True
+     t= 5.77 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=True
+     t= 6.16 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=True
+     t= 6.55 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=True
+     t= 6.92 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=True
+     t= 7.31 alive= 9 TotalSpawned=10 Kills=0 damage=20 interval=60 ended=True
+
+[B44] 设定 damage=999.0  写回=True
+     配置读回 {"OpeningProjectileDamage": 999, "WaveInterval": 60, "InitialEnemyCount": 10}
+     当前关卡 /Game/Game/Maps/L_Arena
+     出生参数 {"TotalSpawned": 10, "WavesSpawned": 1, "LastWaveCount": 10, "SpawnCenter": {"x": 0, "y": 0, "z": 0}, "SpawnRadius": 1200, "MinSpawnRadius": 500, "SpawnZ": 0}
+     t= 0.00 alive=10 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 0.41 alive= 9 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 0.80 alive= 8 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 1.17 alive= 7 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 1.56 alive= 7 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 1.94 alive= 6 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 2.33 alive= 5 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 2.70 alive= 4 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 3.09 alive= 3 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 3.47 alive= 2 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 3.89 alive= 1 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 4.27 alive= 1 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 4.66 alive= 0 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 5.03 alive= 0 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 5.42 alive= 0 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 5.80 alive= 0 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 6.19 alive= 0 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 6.56 alive= 0 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 6.95 alive= 0 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+     t= 7.33 alive= 0 TotalSpawned=10 Kills=0 damage=999 interval=60 ended=False
+
+== 对照汇总 ==
+A44 damage=20.0  t=7.31s alive=9 TotalSpawned=10 Kills=0
+B44 damage=999.0 t=7.33s alive=0 TotalSpawned=10 Kills=0
+
+恢复正式默认 = True
+恢复后读回 {"OpeningProjectileDamage": 20, "OpeningProjectileSpeed": 1800, "EnemyMaxHealth": 100, "EnemyMoveSpeed": 200, "WaveInterval": 60, "WaveCount": 8, "InitialEnemyCount": 10, "EnemyCountPerWave": 5}
+PIE 当前 IsPIERunning=False

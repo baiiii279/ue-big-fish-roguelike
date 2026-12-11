@@ -134,9 +134,27 @@ def compare(targets, baseline) -> list:
         if actual["sha256"] != want_hash:
             problems.append("%s: sha256 %s != %s" % (rel_path, actual["sha256"], want_hash))
             print("FAIL %s sha256 got %s want %s" % (rel_path, actual["sha256"], want_hash))
+            print(
+                "     基线录制 %s（资产时间 %s），基线 %s 字节，当前 %d 字节"
+                % (
+                    baseline.get("generated_at", "?"),
+                    entry.get("mtime", "?"),
+                    want_size,
+                    actual["size_bytes"],
+                )
+            )
         elif actual["size_bytes"] != want_size:
             problems.append("%s: size %d != %s" % (rel_path, actual["size_bytes"], want_size))
             print("FAIL %s size got %d want %s" % (rel_path, actual["size_bytes"], want_size))
+            print(
+                "     基线录制 %s（资产时间 %s），基线 %s 字节，当前 %d 字节"
+                % (
+                    baseline.get("generated_at", "?"),
+                    entry.get("mtime", "?"),
+                    want_size,
+                    actual["size_bytes"],
+                )
+            )
         else:
             print("OK   %s sha256=%s size=%d" % (rel_path, actual["sha256"], actual["size_bytes"]))
     for rel_path in sorted(set(assets) - set(targets)):

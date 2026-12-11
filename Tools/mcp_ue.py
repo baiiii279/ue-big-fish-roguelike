@@ -2,15 +2,143 @@
 """Shared UE official MCP client (streamable HTTP JSON-RPC)."""
 from __future__ import annotations
 
+import atexit
 import json
+import os
 import socket
+import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 MCP_URL = "http://127.0.0.1:8000/mcp"
+
+GATE_LOCK = Path(__file__).resolve().parent / "out" / ".gate.lock"
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            k32 = ctypes.windll.kernel32
+            handle = k32.OpenProcess(0x1000, False, pid)
+            if not handle:
+                return k32.GetLastError() != 87
+            code = ctypes.c_ulong()
+            ok = k32.GetExitCodeProcess(handle, ctypes.byref(code))
+            k32.CloseHandle(handle)
+            return bool(ok) and code.value == 259
+        os.kill(pid, 0)
+        return True
+    except Exception:
+        return False
+
+
+class GateLock:
+    """One gate run at a time. Stale locks whose pid is gone get taken over."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = Path(path) if path else GATE_LOCK
+        self.held = False
+
+    def _holder(self) -> dict:
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8-sig"))
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _holder_text(holder: dict) -> str:
+        return "pid=%s name=%s started=%s" % (
+            holder.get("pid", "?"),
+            holder.get("name", "?"),
+            holder.get("started", "?"),
+        )
+
+    def acquire(self) -> tuple[bool, str]:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(2):
+            try:
+                fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                holder = self._holder()
+                pid = int(holder.get("pid") or 0)
+                if holder and _pid_alive(pid):
+                    return False, "GATE_LOCK busy %s path=%s" % (
+                        self._holder_text(holder),
+                        self.path,
+                    )
+                note = "GATE_LOCK 接管陈旧锁 %s path=%s" % (self._holder_text(holder), self.path)
+                try:
+                    self.path.unlink()
+                except OSError:
+                    return False, "GATE_LOCK busy 锁文件读不出也删不掉 path=%s" % self.path
+                try:
+                    fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                except FileExistsError:
+                    return False, "GATE_LOCK busy 抢锁冲突 path=%s" % self.path
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(
+                        {
+                            "pid": os.getpid(),
+                            "name": Path(sys.argv[0]).name,
+                            "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        },
+                        fh,
+                        ensure_ascii=False,
+                    )
+                self.held = True
+                atexit.register(self.release)
+                return True, note + " → 已接管"
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "pid": os.getpid(),
+                        "name": Path(sys.argv[0]).name,
+                        "started": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    },
+                    fh,
+                    ensure_ascii=False,
+                )
+            self.held = True
+            atexit.register(self.release)
+            return True, "GATE_LOCK acquired pid=%d name=%s path=%s" % (
+                os.getpid(),
+                Path(sys.argv[0]).name,
+                self.path,
+            )
+        return False, "GATE_LOCK busy path=%s" % self.path
+
+    def inherited_from_parent(self) -> int:
+        """Return the holder pid when this process is that holder's own child."""
+        holder = self._holder()
+        pid = int(holder.get("pid") or 0)
+        if pid and pid == os.getppid() and _pid_alive(pid):
+            return pid
+        return 0
+
+    def inherit_or_acquire(self) -> tuple[bool, str]:
+        parent = self.inherited_from_parent()
+        if parent:
+            return True, "GATE_LOCK 锁继承自父进程 pid=%d path=%s" % (parent, self.path)
+        return self.acquire()
+
+    def release(self) -> None:
+        if not self.held:
+            return
+        try:
+            holder = self._holder()
+            if int(holder.get("pid") or 0) == os.getpid():
+                self.path.unlink()
+        except OSError:
+            pass
+        self.held = False
 
 
 def start_server_hint(port: int = 8000) -> str:
@@ -240,22 +368,40 @@ def save_assets(mcp: Mcp, asset_paths: list[str]) -> bool:
     paths = [p for p in asset_paths if p]
     if not paths:
         return False
+    print("SAVE_ASSETS %s" % " ".join(paths), flush=True)
     try:
         return bool(unwrap(mcp.call(TS_ASSET, "save_assets", {"asset_paths": paths}, 300)))
     except McpError:
         return False
 
 
+def is_dirty(mcp: Mcp, asset_path: str) -> bool:
+    """True when the asset has unsaved changes. Unknown counts as dirty (save it)."""
+    try:
+        return bool(unwrap(mcp.call(TS_ASSET, "is_dirty", {"asset_path": asset_path}, 60)))
+    except McpError:
+        return True
+
+
 def load_level(mcp: Mcp, level_path: str) -> str:
-    """Load a level. Saves only current/target map if needed — not all dirty assets."""
+    """Load a level without saving any map.
+
+    A map can read dirty during/after PIE without any real edit; saving it then
+    rewrites the package header on every gate run. Switching levels clears that
+    flag and keeps the on-disk content, so no save is needed here.
+    """
     cur = current_level(mcp)
     scoped = []
     if cur and cur.startswith("/"):
         scoped.append(cur)
     if level_path and level_path not in scoped:
         scoped.append(level_path)
-    if scoped:
-        save_assets(mcp, scoped)
+    dirty = [p for p in scoped if is_dirty(mcp, p)]
+    print(
+        "LOAD_LEVEL %s cur=%s pie=%s dirty=%s save=skipped"
+        % (level_path, cur, is_pie_running(mcp), ",".join(dirty) or "-"),
+        flush=True,
+    )
     mcp.call(TS_SCENE, "load_level", {"level_path": level_path}, 300)
     time.sleep(0.5)
     return current_level(mcp)
@@ -299,6 +445,12 @@ def set_props(mcp: Mcp, ref: Any, values: dict) -> bool:
     except McpError:
         return False
     return bool(unwrap(got))
+
+
+def resolve_enemy_class(mcp: Mcp, wave_cdo: str) -> str:
+    """Class BP_WaveSpawner actually spawns, read from its EnemyClass soft class ref."""
+    props = get_props(mcp, {"refPath": wave_cdo}, ["EnemyClass"])
+    return ref_path(props.get("EnemyClass"))
 
 
 def save_all(mcp: Mcp) -> None:

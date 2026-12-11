@@ -35,7 +35,7 @@ TOOLS = Path(__file__).resolve().parent
 
 sys.path.insert(0, str(TOOLS))
 
-from mcp_ue import MCP_URL, mcp_endpoint, probe_mcp  # noqa: E402
+from mcp_ue import GateLock, MCP_URL, mcp_endpoint, probe_mcp  # noqa: E402
 
 
 def _stdio() -> None:
@@ -54,6 +54,45 @@ EVIDENCE_FILES = (
     TOOLS / "out" / "verify_pie_report.txt",
     TOOLS / "out" / "sim_full_run_gate_report.txt",
 )
+
+CONTENT = ROOT / "Content"
+ASSET_SUFFIXES = {".uasset", ".umap"}
+# Only the short-run config write may touch the disk. Everything else must not move.
+DRIFT_WHITELIST = {"Content/Game/Data/BP_GameConfig.uasset"}
+
+
+def snapshot_assets() -> dict[str, tuple[str, int]]:
+    import hashlib
+
+    out: dict[str, tuple[str, int]] = {}
+    if not CONTENT.is_dir():
+        return out
+    for path in CONTENT.rglob("*"):
+        if path.suffix.lower() not in ASSET_SUFFIXES or not path.is_file():
+            continue
+        data = path.read_bytes()
+        out[path.relative_to(ROOT).as_posix()] = (hashlib.sha256(data).hexdigest(), len(data))
+    return out
+
+
+def asset_drift(before: dict[str, tuple[str, int]], after: dict[str, tuple[str, int]]) -> list[str]:
+    problems: list[str] = []
+    for name in sorted(set(before) | set(after)):
+        if name in DRIFT_WHITELIST:
+            continue
+        old = before.get(name)
+        new = after.get(name)
+        if old == new:
+            continue
+        if old is None:
+            problems.append("资产被新增：%s %s %d 字节" % (name, new[0][:12], new[1]))
+        elif new is None:
+            problems.append("资产被删除：%s 原 %s %d 字节" % (name, old[0][:12], old[1]))
+        else:
+            problems.append(
+                "资产被改动：%s %s→%s %d→%d 字节" % (name, old[0][:12], new[0][:12], old[1], new[1])
+            )
+    return problems
 
 
 def _fingerprint() -> str:
@@ -89,6 +128,14 @@ def main() -> int:
     ap.add_argument("--sim-wall", type=float, default=90.0)
     ap.add_argument("--tag", default="gate")
     args = ap.parse_args()
+
+    lock = GateLock()
+    ok_lock, lock_text = lock.acquire()
+    print(lock_text, flush=True)
+    if not ok_lock:
+        print("=" * 60)
+        print("FAIL 另一个门禁正在运行，本次不启动任何子步骤，也不写证据报告", flush=True)
+        return 2
 
     print("verify_gate start", now())
     print("root", ROOT)
@@ -142,6 +189,9 @@ def main() -> int:
         print("summary", summary)
         return 2
 
+    assets_before = snapshot_assets()
+    print("ASSETS before %d files" % len(assets_before), flush=True)
+
     if not args.skip_pie:
         codes.append(
             (
@@ -180,15 +230,28 @@ def main() -> int:
     if need_mcp:
         print("EVIDENCE after  ", _fingerprint(), flush=True)
 
+    drift = asset_drift(assets_before, snapshot_assets())
     print("=" * 60)
     print("总验证汇总")
-    failed = False
+    labels = {0: "PASS", 1: "FAIL", 2: "INFRA", 3: "NOT_RUN"}
+    worst = 0
     for name, code in codes:
-        status = "PASS" if code == 0 else ("BUSY" if code == 3 else ("INFRA" if code == 2 else "FAIL"))
-        print("%s %s (exit=%d)" % (status, name, code))
-        if code != 0:
-            failed = True
-    print("verify_gate", "FAIL" if failed else "PASS", now())
+        print("%s %s (exit=%d)" % (labels.get(code, "FAIL"), name, code))
+        if code == 1:
+            worst = 1
+        elif code == 2 and worst == 0:
+            worst = 2
+        elif code == 3 and worst == 0:
+            worst = 3
+    if drift:
+        for text in drift:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS 资产零漂移（%d 个 uasset/umap，白名单仅 BP_GameConfig）" % len(assets_before))
+    if worst == 3:
+        print("门禁未运行：编辑器被占用（IsPIERunning），不是判据失败", flush=True)
+    print("verify_gate", labels.get(worst, "FAIL"), now())
 
     # Write a compact summary for handoff
     evidence = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie"
@@ -197,10 +260,13 @@ def main() -> int:
     lines = ["verify_gate summary %s" % now(), "root=%s" % ROOT]
     for name, code in codes:
         lines.append("%s exit=%d" % (name, code))
-    lines.append("overall=%s" % ("FAIL" if failed else "PASS"))
+    lines.append("assets=%d drift=%d" % (len(assets_before), len(drift)))
+    for text in drift:
+        lines.append("drift " + text)
+    lines.append("overall=%s" % labels.get(worst, "FAIL"))
     summary.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
     print("summary", summary)
-    return 1 if failed else 0
+    return worst
 
 
 if __name__ == "__main__":

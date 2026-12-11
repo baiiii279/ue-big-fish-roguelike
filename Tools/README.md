@@ -34,6 +34,8 @@ python Tools/verify_gate.py
 
 - 编辑器已打开，MCP 已 `ModelContextProtocol.StartServer 8000`
 - 用户没在试玩（`IsPIERunning=False`）；否则立即退出，不抢局
+- 同一时间只许一个人跑门禁：三个入口共用 `Tools/out/.gate.lock`，抢不到锁打印持有者并 exit 2，不跑子步骤也不写证据；持有者 pid 已消失时接管陈旧锁并写明
+- 探针不许往 `Content/` 里丢：非 UE 包会被资产注册表判 unloadable，日志刷 Error，把日志判据弄红。要造漂移用 `Content/` 外的文件
 - 强制读会话日志：`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/ue课设新.log`
 - 测完恢复正式默认（导弹 20/1800，敌人 100/200，波次 60/8/10/5，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
@@ -55,6 +57,18 @@ python Tools/test_gate_guard.py
 1. `playcheck.py`（静态，不开停 PIE）
 2. `verify_pie.py --short`（空闲时开停 PIE + 强制日志）
 3. `sim_full_run.py`（短整局：结算文案、回菜单、再开、恢复默认）
+
+### 两套门禁，各管一段
+
+`verify_gate.py` 是**每轮门禁**：改完游戏就跑，管 playcheck、PIE 短跑、短整局、资产零漂移。
+
+`check_asset_hash.py verify` 是**收工门禁**：编辑器关闭后验资产字节是否回到基线。它不在 `verify_gate` 里，所以 `verify_gate` 全绿不代表字节对，跑一次门禁也看不出字节偏没偏。
+
+当前状态（2026-12-11）：`check_asset_hash verify` 是红的，且**不重录**。基线记的还是 37757 字节那份（加 8 个升级变量之前），资产现在是 45126 字节；红的含义就是「当前字节不是 12-08 收工那次记录的字节」。`.uasset` 每存一次字节就变（45126 与 45162 之间来回跳），能随手重录的基线等于没有，所以重录只做一次：**编辑器关闭 + 资产处于正式默认 + 一轮门禁全绿之后**，等 07 收口时做，届时记下新基线对应的时间、字节数，并注明前一版 37757 字节是加 8 个变量之前的那份。
+
+### 资产零漂移的盲区
+
+`verify_gate` 的资产零漂移检查只比 sha256 与字节数，它抓得到「字节变了」，抓不到「变了什么」。17:59 那次 `GI_GameInstance.uasset` 从 534212 掉到 527135，漂移检查只能报「变了」；节点层到底动了哪几个、连线有没有接错，只能靠读图工具，而读图工具（`read_graph_dsl`、`find_nodes`）在这台机器上对多个图返回空。读图不修好之前，漂移检查只能证明「没被偷偷改尺寸」，证明不了「改动是对的」。
 
 ## 静态总入口（不自动开停 PIE）
 

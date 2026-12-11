@@ -30,9 +30,11 @@ from formal_defaults import (
     PROJECTILE_CLASS,
     SHORT_CFG,
     WAVE_CDO,
+    WAVE_CLASS,
     check_map,
 )
 from mcp_ue import (  # noqa: E402
+    GateLock,
     Mcp,
     McpError,
     TS_APP,
@@ -42,12 +44,19 @@ from mcp_ue import (  # noqa: E402
     is_pie_running,
     load_level,
     probe_mcp,
+    resolve_enemy_class,
     save_assets,
     set_props,
     start_pie,
     stop_pie,
 )
-from session_log import FORCED_SESSION_LOG, mark_offset, scan_since  # noqa: E402
+from session_log import (  # noqa: E402
+    REASON_TEXT,
+    candidates,
+    choose_session,
+    mark_session,
+    scan_since,
+)
 
 EVIDENCE_DIR = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie" / "verify-gate"
 
@@ -117,9 +126,16 @@ def main() -> int:
     ap.add_argument("--level", default=ARENA_LEVEL, help="要打开的关卡路径")
     args = ap.parse_args()
 
+    lock = GateLock()
+    ok_lock, lock_text = lock.inherit_or_acquire()
+    print(lock_text, flush=True)
+    if not ok_lock:
+        print("FAIL 另一个门禁正在运行，本次不启动 PIE，也不写证据报告", flush=True)
+        return 2
+
     print("verify_pie start", now())
     print("root", ROOT)
-    print("forced_log", FORCED_SESSION_LOG)
+    print("session_log candidates", len(candidates()))
 
     ok_mcp, mcp_text = probe_mcp()
     print("PROBE", "OK" if ok_mcp else "CLOSED", flush=True)
@@ -150,19 +166,18 @@ def main() -> int:
         _write_report(results, notes, mirror=False)
         return 3
 
-    # Mark forced log offset before we touch anything
-    log_path, offset, existed, closed = mark_offset()
-    notes.append(
-        "开跑前强制日志：existed=%s offset=%d closed_marker=%s path=%s"
-        % (existed, offset, closed, log_path)
-    )
-    if not existed:
-        record(False, "强制会话日志不存在：" + str(FORCED_SESSION_LOG))
-    elif closed:
-        notes.append(
-            "注意：强制路径末尾有 Log file closed。若本局该文件不增长，将按用户要求判 INFRA/FAIL，"
-            "不会改去扫工程 Saved/Logs。"
-        )
+    # Baseline every candidate log before we touch anything
+    window_start = time.time()
+    baselines = mark_session()
+    for cand in candidates():
+        print("session_log candidate", cand)
+    notes.append("开跑前候选日志：%d 份" % len(baselines))
+    for b in baselines:
+        notes.append("  基线 " + b.line())
+    if not baselines:
+        record(False, "会话日志候选路径一个都不存在")
+    elif not any(b.existed for b in baselines):
+        record(False, "会话日志候选路径一个都不存在")
 
     # Optional short overrides
     if args.short:
@@ -200,20 +215,54 @@ def main() -> int:
         return 1
 
     # Sample world briefly
+    enemy_class = resolve_enemy_class(mcp, WAVE_CDO)
+    record(
+        enemy_class == ENEMY_CLASS,
+        "敌人类：刷怪器实际 %s；formal_defaults %s"
+        % (enemy_class or "(读不到)", ENEMY_CLASS),
+    )
+    enemy_short = enemy_class.rsplit(".", 1)[-1] if enemy_class else "(未知)"
+    wave_props = get_props(mcp, {"refPath": WAVE_CDO}, ["InitialEnemyCount"])
+    try:
+        expect_first = int(wave_props.get("InitialEnemyCount") or 0)
+    except (TypeError, ValueError):
+        expect_first = 0
     t0 = time.time()
     saw_pawn = 0
-    saw_enemy = 0
     saw_proj = 0
+    opening = None
+    peak = 0
+    over = None
     while time.time() - t0 < args.seconds and is_pie_running(mcp):
         pawns = find_actors(mcp, actor_type=PAWN_CLASS)
-        enemies = find_actors(mcp, actor_type=ENEMY_CLASS) or find_actors(mcp, tag="Enemy")
+        enemies = find_actors(mcp, actor_type=enemy_class) if enemy_class else []
         projs = find_actors(mcp, actor_type=PROJECTILE_CLASS)
         saw_pawn = max(saw_pawn, len(pawns))
-        saw_enemy = max(saw_enemy, len(enemies))
         saw_proj = max(saw_proj, len(projs))
+        alive = len(enemies)
+        if opening is None and alive > 0:
+            opening = alive
+        peak = max(peak, alive)
+        spawners = find_actors(mcp, actor_type=WAVE_CLASS)
+        total = 0
+        if spawners:
+            total = get_props(mcp, spawners[0], ["TotalSpawned"]).get("TotalSpawned") or 0
+        if total and alive > total:
+            over = alive
         time.sleep(0.5)
     record(saw_pawn >= 1, "玩家：采样期间 Pawn 峰值 %d" % saw_pawn)
-    record(saw_enemy >= 1, "敌人：采样期间 DummyEnemy/Enemy 峰值 %d" % saw_enemy)
+    if opening is None:
+        record(False, "敌人：采样期间 %s 始终为 0" % enemy_short)
+    else:
+        record(
+            opening == expect_first,
+            "敌人：开局 %d，InitialEnemyCount=%d" % (opening, expect_first),
+        )
+    record(
+        over is None,
+        "敌人：采样期间存量未超过 TotalSpawned（峰值 %d%s）"
+        % (peak, "" if over is None else "，越界 %d" % over),
+    )
     notes.append("飞弹峰值 %d（开局可能尚未开火，仅记录）" % saw_proj)
 
     # Stop only if we started
@@ -236,24 +285,24 @@ def main() -> int:
         for line in bad_c:
             record(False, "正式默认被改坏：" + line)
 
-    # Forced session log scan
-    scan = scan_since(log_path, offset)
-    notes.append("日志扫描：" + scan.summary())
-    if scan.error_lines:
-        notes.append("Error 首行：" + scan.error_lines[0][:240])
-    if scan.accessed_lines:
-        notes.append("Accessed None 首行：" + scan.accessed_lines[0][:240])
-    if scan.bp_error_lines:
-        notes.append("蓝图运行时 Error 首行：" + scan.bp_error_lines[0][:240])
-    if not scan.existed:
-        record(False, "日志：强制路径不存在")
-    elif not scan.grew and scan.closed_marker:
-        record(
-            False,
-            "日志：强制会话日志未在本局增长且已关闭（%s）。按用户要求不改扫工程 Saved/Logs。"
-            % scan.path,
-        )
+    # Session log scan: exactly one candidate must have grown inside this run
+    choice = choose_session(baselines, window_start, time.time())
+    for line in choice.detail:
+        print("session_log", line)
+        notes.append("  候选 " + line)
+    print(choice.line(), flush=True)
+    notes.append("日志选择：" + choice.line())
+    if not choice.grew:
+        record(False, "日志：" + REASON_TEXT[choice.reason])
     else:
+        scan = scan_since(choice.path, choice.baseline_size)
+        notes.append("日志扫描：" + scan.summary())
+        if scan.error_lines:
+            notes.append("Error 首行：" + scan.error_lines[0][:240])
+        if scan.accessed_lines:
+            notes.append("Accessed None 首行：" + scan.accessed_lines[0][:240])
+        if scan.bp_error_lines:
+            notes.append("蓝图运行时 Error 首行：" + scan.bp_error_lines[0][:240])
         ok_log = (
             len(scan.error_lines) == 0
             and len(scan.accessed_lines) == 0

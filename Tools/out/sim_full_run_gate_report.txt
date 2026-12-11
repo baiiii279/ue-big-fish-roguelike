@@ -1,4 +1,4 @@
-﻿sim_full_run 报告  2026-12-08 10:41:29 Asia/Shanghai
+﻿sim_full_run 报告  2026-12-11 17:58:58 Asia/Shanghai
 tag=gate end_reason=result reached_result=True
 shot=C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate\gate_result.png
 result_texts=TxtTitle=对局结束 | TxtMenu=回主菜单 | TxtRetry=再来一局 | TxtElapsed=时间 -- | TxtKills=击杀 -- | TxtLevel=等级 -- | TxtRunGold=本局金币 -- | ApplyResultView=通关成功 | ApplyResultView=挑战失败 | ApplyResultView=prefix:时间 | ApplyResultView=prefix:击杀 | ApplyResultView=prefix:等级 | ApplyResultView=prefix:本局金币 | runtime_expect_title=挑战失败 (bWon=False)
@@ -6,6 +6,7 @@ result_texts=TxtTitle=对局结束 | TxtMenu=回主菜单 | TxtRetry=再来一�
 [PASS] 已写入短局临时数值
 [PASS] 关卡 L_Arena 当前=/Game/Game/Maps/L_Arena
 [PASS] PIE 已启动
+[PASS] 敌人类：刷怪器实际 /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C；formal_defaults /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C
 [PASS] 结算：文案非占位；本局期望「挑战失败」；含回主菜单/再来一局与数值前缀。读到：TxtTitle=对局结束
 TxtMenu=回主菜单
 TxtRetry=再来一局
@@ -43,13 +44,20 @@ runtime_expect_title=挑战失败 (bWon=False)
 [PASS] 恢复正式默认：GameConfig.PlayerMaxHealth=100.0
 [PASS] 恢复正式默认：GameConfig.BaseXPToLevel=5
 [PASS] 恢复正式默认：GameConfig.EnemyXP=1
-[FAIL] 日志：强制会话日志未增长且已关闭（不改扫工程 Saved/Logs）
+[PASS] 日志：path=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log；existed=True；grew=True (2943654→2992092)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=430
 
-合计 通过 27 / 失败 1 / 共 28
+合计 通过 29 / 失败 0 / 共 29
 
 摘记：
-  开跑前强制日志 existed=True offset=309977 closed=True
+  开跑前候选日志：3 份
+    基线 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log existed=True size=2943654 mtime=1796983128
+    基线 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新_2.log existed=True size=4452229 mtime=1795712365
+    基线 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log existed=True size=476902 mtime=1796970426
   采样次数=1 last_gm={"Health": -80, "MaxHealth": 20, "bRunActive": true, "bRunEnded": true, "GateMode": 3, "bLevelUpOpen": false, "bManualPaused": false, "Elapsed": 0, "XP": 0, "Level": 0, "bWon": false, "Kills": 0}
   结果控件/图论文本：TxtTitle=对局结束 | TxtMenu=回主菜单 | TxtRetry=再来一局 | TxtElapsed=时间 -- | TxtKills=击杀 -- | TxtLevel=等级 -- | TxtRunGold=本局金币 -- | ApplyResultView=通关成功 | ApplyResultView=挑战失败 | ApplyResultView=prefix:时间 | ApplyResultView=prefix:击杀 | ApplyResultView=prefix:等级 | ApplyResultView=prefix:本局金币 | runtime_expect_title=挑战失败 (bWon=False)
   结算态信号 bRunEnded/GateMode => True
-  日志扫描：path=C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log；existed=True；grew=False (309977→309977)；closed_marker=True；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=0
+    候选 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log existed=True size=2943654 after=2992092 delta=48438 mtime=1796983139
+    候选 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新_2.log existed=True size=4452229 after=4452229 delta=0 mtime=1795712365
+    候选 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log existed=True size=476902 after=476902 delta=0 mtime=1796970426
+  日志选择：session_log chosen=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log grew=48438 reason=ok
+  日志扫描：path=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log；existed=True；grew=True (2943654→2992092)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=430

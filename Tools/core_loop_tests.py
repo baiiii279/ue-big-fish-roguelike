@@ -41,6 +41,7 @@ CFG_CDO = "/Game/Game/Data/BP_GameConfig.Default__BP_GameConfig_C"
 GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
 GEM_BP = "/Game/Game/Pickups/BP_XPGem.BP_XPGem"
 WAVE_CDO = "/Game/Game/Waves/BP_WaveSpawner.Default__BP_WaveSpawner_C"
+WAVE_CLASS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
 GM_PIE = "/Game/Game/Maps/UEDPIE_0_L_Arena.L_Arena:PersistentLevel.BP_GameMode_C_0"
 
 # 正式默认（与过夜恢复一致；Contact 字段名为 EnemyContact*）
@@ -431,15 +432,77 @@ def layer_runtime(r: Results) -> None:
             r.fail("GateMode unexpected %s" % gate)
 
         # Enemies / gems
-        enemies = call(SC, "find_actors", {"name": "", "tag": "Enemy", "collision_channels": []}, timeout=30) or []
+        wave = call(
+            OT,
+            "get_properties",
+            {"instance": ref(WAVE_CDO), "properties": ["EnemyClass", "InitialEnemyCount"]},
+            timeout=30,
+        )
+        counters = {}
+        spawners = [
+            a
+            for a in (call(SC, "find_actors", {"name": "", "tag": "", "collision_channels": [],
+                                               "actor_type": ref(WAVE_CLASS)}, timeout=30) or [])
+            if "UEDPIE" in str(a)
+        ]
+        if spawners:
+            counters = call(
+                OT,
+                "get_properties",
+                {
+                    "instance": spawners[0],
+                    "properties": ["TotalSpawned", "WavesSpawned", "LastWaveCount", "InitialEnemyCount"],
+                },
+                timeout=30,
+            ) or {}
+        enemy_class = ""
+        if isinstance(wave, dict) and isinstance(wave.get("EnemyClass"), dict):
+            enemy_class = wave["EnemyClass"].get("refPath") or ""
+        enemies = (
+            call(
+                SC,
+                "find_actors",
+                {"name": "", "tag": "", "collision_channels": [], "actor_type": ref(enemy_class)},
+                timeout=30,
+            )
+            or []
+            if enemy_class
+            else []
+        )
         gems = call(SC, "find_actors", {"name": "BP_XPGem", "tag": "", "collision_channels": []}, timeout=30) or []
         ne = sum(1 for a in enemies if "UEDPIE" in str(a)) if isinstance(enemies, list) else -1
         ng = sum(1 for a in gems if "UEDPIE" in str(a)) if isinstance(gems, list) else -1
-        r.note("PIE enemies=%s gems=%s" % (ne, ng))
-        if ne >= 1 or ng >= 1 or gm.get("XP", 0) not in (0, 0.0):
-            r.ok("PIE has enemies and/or gems and/or XP progress")
+
+        def _int(src: Any, key: str) -> int:
+            try:
+                return int(src.get(key) or 0)
+            except (AttributeError, TypeError, ValueError):
+                return 0
+
+        initial = _int(counters if counters else wave, "InitialEnemyCount")
+        spawned = _int(counters, "TotalSpawned")
+        waves = _int(counters, "WavesSpawned")
+        r.note(
+            "PIE enemies=%s gems=%s enemy_class=%s spawner=%s InitialEnemyCount=%s TotalSpawned=%s WavesSpawned=%s"
+            % (ne, ng, enemy_class or "(读不到)", "yes" if spawners else "none", initial, spawned, waves)
+        )
+        # This layer does not own the PIE start, so the opening window is keyed on
+        # the spawner's own clock (first wave still running), not on wall time.
+        if not enemy_class:
+            r.fail("敌人：BP_WaveSpawner 的 EnemyClass 读不到，无法按类计数")
+        elif not spawners:
+            r.fail("敌人：PIE 场景里找不到 BP_WaveSpawner 实例，无法判开局窗口")
+        elif spawned <= 0:
+            r.fail("敌人：刷怪器一个都没生成（TotalSpawned=0）")
+        elif waves <= 1 and ne == initial:
+            r.ok("敌人：开局窗口内 %d 个，与 InitialEnemyCount=%d 一致" % (ne, initial))
+        elif ne <= spawned:
+            r.ok(
+                "敌人：场上 %d 个未超过 TotalSpawned=%d（已出开局窗口，WavesSpawned=%d）"
+                % (ne, spawned, waves)
+            )
         else:
-            r.skip("PIE has 0 enemies and 0 gems and XP=0 — wave may not have started yet; not auto-failed")
+            r.fail("敌人：场上 %d 个超过累计生成 TotalSpawned=%d" % (ne, spawned))
 
         # Document known limitation: B=200 requires walking
         r.note("gem formal B=200: idle player may not pick distant gems; that is expected, not a config fail")

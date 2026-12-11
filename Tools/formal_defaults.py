@@ -11,7 +11,7 @@ WAVE_ASSET = "/Game/Game/Waves/BP_WaveSpawner"
 WAVE_CDO = "/Game/Game/Waves/BP_WaveSpawner.Default__BP_WaveSpawner_C"
 PAWN_CLASS = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C"
 GM_CLASS = "/Game/Game/Core/BP_GameMode.BP_GameMode_C"
-ENEMY_CLASS = "/Game/Game/Enemies/BP_DummyEnemy.BP_DummyEnemy_C"
+ENEMY_CLASS = "/Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C"
 PROJECTILE_CLASS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
 WAVE_CLASS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
 RESULT_WIDGET = "/Game/Game/UI/WBP_Result.WBP_Result_C"
@@ -21,7 +21,8 @@ ARENA_LEVEL = "/Game/Game/Maps/L_Arena"
 MENU_LEVEL = "/Game/Game/Maps/L_MainMenu"
 
 # Gate may only save these config assets after temp overrides / restore.
-GATE_SAVE_ASSETS = [CFG_ASSET, WAVE_ASSET]
+# 短局只改配置；波次四项与正式值相同，保存刷怪器会重写蓝图包（曾 247649→254355）。
+GATE_SAVE_ASSETS = [CFG_ASSET]
 GATE_TOUCHED_ASSETS = GATE_SAVE_ASSETS  # alias
 
 # WidgetTree text blocks on WBP_Result (design-time defaults; title is overwritten at runtime)

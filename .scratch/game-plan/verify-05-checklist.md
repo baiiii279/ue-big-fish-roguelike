@@ -132,7 +132,8 @@
   - 实测/证据：
 - [ ] 6.2 第一段·实验：改值后读回 20/60、不 dirty、A/B 有差异
   - 已得 4.4：两组 `totalSpawned` 都是 10，排除「这波没刷怪」。A44（伤害 20、间隔 60、剩余 56.9 s）反推已过 3.1 秒，此时场上 10 个全活；B44（伤害 999、间隔 60、剩余 52.8 s）反推已过 7.2 秒，此时 0 个活。
-  - 4.4 缺口：两组时长不等，A 组只覆盖前 3.1 秒，B 组覆盖 7.2 秒。等时长对照未做，A44 需补测到 7.2 秒记一次剩余存活数。现有读数的差异方向成立，但因果强度不足以单独支撑「值接到伤害链」，补测后才算闭合。
+  - 4.4 判据（2026-12-11 改判）：按同一时刻存活数差分判定，不再用「等时长」。`Tools/out/ab44-20261211-172125.txt` 两组各 20 个采样点，间隔约 0.38 秒、相互偏移 ≤0.06 秒，双方都在跑且 alive 不同的对照点共 11 个：最早 t≈0.41 是 A(damage=20) 10 / B(damage=999) 9，最后可比点 t≈4.23 是 A 9 / B 1。两组 `TotalSpawned` 全程 10，只改伤害，B 组当场开始掉人、A 组不动。
+  - 4.4 收尾状态：A 组玩家 t=4.61 阵亡（ended=True），B 组全程存活、t=4.66 场上归零。更正一处：A 组 alive 从 10 掉到 9 发生在 t=2.31、当时仍在运行，不是结算后的静态存量。两组 `Kills` 全程 0，击杀计数未接死亡事件，属 06 的缺陷。
   - 已得 4.5：间隔 60 → timeUntilNextWave 56.9 s；间隔 15 → 11.8 s，差 45.1 s 与 60−15 吻合
   - 已得：两次实验后 `get_props` 都读回 20/60，`is_dirty=False`
   - 实测/证据：
@@ -170,6 +171,60 @@
 - [ ] 6.9 mtime 只记录不判定
   - 已得：只改文件时间戳，verify 仍 exit 0
   - 实测/证据：
+
+## 未验证项
+
+只记「代码看着对、但没跑过」的条目。写在这里的东西不进验收结论，也不能被引用成「已验证」。
+
+- `arena_problems` 的符号链接分支
+  - 是什么：地图被换成符号链接时判 FAIL 的那支，`Tools/check_cleanup.py` 里排在 `is_file()` 之前。
+  - 为什么验不了：本机 `New-Item -ItemType SymbolicLink` 报 `WinError 1314 客户端没有所需的特权`，`mklink` 要管理员。只有代码读数，`Tools/test_arena_check.py` 对应用例打 SKIP，SKIP 不算通过。
+  - 影响面：只覆盖「用链接替换地图」这一条路。清空、截断、garbage、LFS 指针、实例名都已实测拦得住。
+  - 需要什么：开发者模式或管理员权限下建一次链接，跑 `test_arena_check`，看那条 SKIP 变 ok。
+
+- 硬链接不被识别
+  - 是什么：`Path.is_symlink()` 对硬链接返回 False，硬链接会被当普通文件读。
+  - 为什么验不了：建硬链接要先能替换目标文件，且跨卷建不了（仓库在 D:、TEMP 在 C:），本机范围内造不出「地图是硬链接、内容干净」的现场。
+  - 影响面：能做硬链接的人本来就有写权限、可直接覆盖文件，不构成额外的越权路径。结论是不加判据，留档即可。
+  - 需要什么：无，按约定不验。
+
+- `Content/Game/Waves/BP_WaveSpawner.uasset` 字节未验
+  - 是什么：磁盘字节与 HEAD 不一致。HEAD 的 LFS oid `d8c30329…`、247649 字节；现盘 `289F1210…`、254355 字节（2026-12-11 17:31:40 落盘，门禁 short 跑写入临时值再还原留下的）。再往前一轮是 `F23654E8…`、247649 字节——同一份资产在两次门禁之间既换过字节也换过尺寸。
+  - 为什么验不了：`UnrealEditor` pid 36604 从 14:47 一直持有该资产，`git checkout` 报 `unable to unlink`。编辑器开着时只能判运行时值。
+  - 影响面：运行时值已读回正式默认 `WaveInterval=60`、`WaveCount=8`、`InitialEnemyCount=10`、`EnemyCountPerWave=5`，`EnemyClass` 仍是 `BP_Enemy_Boss_C`。不影响当前玩法，但资产字节不可信，不能当基线。
+  - 需要什么：关掉编辑器后 `git checkout -- Content/Game/Waves/BP_WaveSpawner.uasset` 回到 `d8c30329…`，再起编辑器跑一次 `verify_gate`，确认四项值与三项 PASS。
+
+- `EnemyClass` 读不到的失败分支（已移出本节）
+  - 2026-12-11 已由内存注入验过：读不到类 → `FAIL 敌人：BP_WaveSpawner 的 EnemyClass 读不到，无法按类计数`，exit 1。
+  - 口径：验的是分支行为，不是资产层。注入只改进程内那条查询的返回值，没有让资产真的缺字段，也没有存盘。
+
+- 门禁自身可能改动资产（原因待定位）
+  - 是什么：`Content/Game/Waves/BP_WaveSpawner.uasset` 在 17:18 → 17:31 两轮门禁之间既换了字节又涨了尺寸：`F23654E8…`/247649 → `289F1210…`/254355，多出 6706 字节。此前 `L_Arena.umap` 也被每轮重存过一次，那次的元凶是 `load_level`，已修。
+  - 为什么验不了：具体哪一次 `save_assets` 或编译后存盘触发的还没定位到；`UnrealEditor` pid 36604 持有资产，关不掉编辑器就做不了干净的前后对照。
+  - 影响面：门禁的职责是判断，不是写入。定位前这份资产的字节不能当基线，也不能拿它的哈希判断门禁是否正常。
+  - 需要什么：等 `verify_gate` 的资产零漂移检查落地，用它的前后差集把触发的那一轮钉出来，再关编辑器做一次对照。
+
+- `BP_GameConfig.uasset` 字节不可信（在漂移白名单里，但豁免不等于可信）
+  - 是什么：同一份资产在两次保存之间尺寸会跳，已见两个值——45126 字节 / `3C34A691…`、45162 字节 / `68056C22…`。
+  - 为什么验不了：它是短局唯一允许写入的资产，被 `verify_gate` 的漂移白名单豁免，门禁不会报它；编辑器又持有资产，做不了关编辑器前后的一次干净对照。
+  - 影响面：白名单豁免的是「漂移检查」，不是「字节可信」，这份资产的哈希与尺寸同样不能当基线。连带后果：`Tools/out/asset-baseline.json` 里记的还是 37757 字节 / `0D85EEAF…`，那是加 8 个升级变量之前的字节，2026-12-11 实跑 `python Tools/check_asset_hash.py verify` 已经 exit=1（`got 3C34A691… want 0D85EEAF…`）。
+  - 需要什么：关编辑器后重录一次基线，并把「资产有意改动后由谁重录基线」写进流程；否则这道门禁会长期红着，红灯变成噪音。
+
+## 已知语义陷阱
+
+记在这儿的节点，形状核对（数量、方向、组别）看不出错，只有引脚上的值或行为验证能判。
+
+- `InRange_IntInt`（蓝图「In Range (Integer)」）：`Max` 引脚默认 **10**，不显式写 `2147483647` 时「金币 999、价格 15」会被判成不在范围内，节点数、方向、组别全对，只有结果错。`InclusiveMin=false` 表达的是 `>` 不是 `>=`（金币恰好等于价格时买不了）；`InclusiveMax=false` 表达的是 `<` 不是 `<=`。用这个节点必须五个入脚全部显式赋值。
+- `CompareInt`（`Math|Integer|CompareInt`）：带 `Exec` 输入、无执行输出，是 impure 宏，不接到执行链上就不求值，三个输出恒为 false——与「判定正确且结果为 false」表现完全相同。
+
+## 已知偏离与守卫
+
+偏离是「规格这么写、工具做不到、经批准换做法」，每条必须绑一个机器能查的守卫，否则将来会悄悄失控。
+
+- `BP_MenuGameMode` 里 `Get Class Defaults` 的 `Class` 脚填**类引用字面量** `/Game/Game/Data/BP_GameConfig.BP_GameConfig_C`，不读 `GameConfigClass` 变量。
+  - 原因：`GameConfigClass` 是类引用（`TSubclassOf`），这个工具建不出它的 getter；`|GetGameConfigClass`、`变量|默认|获取GameConfigClass`、`变量|默认|获取Game Config Class`、`|GetGame Config Class` 四种拼法全部 `does not exist`，而 `find_node_types` 四个过滤词（`UIFlow`/`ShowCat`/`ConfigClass`/`GameConfig`）全返回 0，说明蓝图变量 getter 不进类型目录。
+  - 守卫：用 MCP 读 `BP_MenuGameMode` 的 `GameConfigClass` CDO 值，断言它等于引脚上那个字面量；不等即红。将来换配置类必须两处同时改。
+  - 关键性质未变：五个价格仍来自 `BP_GameConfig` 的类默认，不是常量，也不是 `LoadSave` 里那三个字面量。
 
 ## 未定项，本清单不碰
 

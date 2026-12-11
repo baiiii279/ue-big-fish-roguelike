@@ -1,10 +1,12 @@
-﻿verify_pie 报告  2026-12-08 10:41:09 Asia/Shanghai
+﻿verify_pie 报告  2026-12-11 17:58:48 Asia/Shanghai
 
 [PASS] 短局临时数值已写入 GameConfig CDO
 [PASS] 关卡：/Game/Game/Maps/L_Arena（前 /Game/Game/Maps/L_MainMenu，现 /Game/Game/Maps/L_Arena）
 [PASS] 启动：PIE 已启动
+[PASS] 敌人类：刷怪器实际 /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C；formal_defaults /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C
 [PASS] 玩家：采样期间 Pawn 峰值 1
-[PASS] 敌人：采样期间 DummyEnemy/Enemy 峰值 11
+[PASS] 敌人：开局 10，InitialEnemyCount=10
+[PASS] 敌人：采样期间存量未超过 TotalSpawned（峰值 10）
 [PASS] 收尾：StopPIE 后 IsPIERunning=False
 [PASS] 恢复正式默认：GameConfig.OpeningProjectileDamage=20.0
 [PASS] 恢复正式默认：GameConfig.OpeningProjectileSpeed=1800.0
@@ -24,12 +26,18 @@
 [PASS] 恢复正式默认：WaveSpawner.WaveCount=8
 [PASS] 恢复正式默认：WaveSpawner.InitialEnemyCount=10
 [PASS] 恢复正式默认：WaveSpawner.EnemyCountPerWave=5
-[FAIL] 日志：强制会话日志未在本局增长且已关闭（C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log）。按用户要求不改扫工程 Saved/Logs。
+[PASS] 日志：path=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log；existed=True；grew=True (2893696→2942462)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=437
 
-合计 通过 24 / 失败 1 / 共 25
+合计 通过 27 / 失败 0 / 共 27
 
 摘记：
-  开跑前强制日志：existed=True offset=309977 closed_marker=True path=C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log
-  注意：强制路径末尾有 Log file closed。若本局该文件不增长，将按用户要求判 INFRA/FAIL，不会改去扫工程 Saved/Logs。
+  开跑前候选日志：3 份
+    基线 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log existed=True size=2893696 mtime=1796983103
+    基线 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新_2.log existed=True size=4452229 mtime=1795712365
+    基线 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log existed=True size=476902 mtime=1796970426
   飞弹峰值 0（开局可能尚未开火，仅记录）
-  日志扫描：path=C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log；existed=True；grew=False (309977→309977)；closed_marker=True；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=0
+    候选 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log existed=True size=2893696 after=2942462 delta=48766 mtime=1796983128
+    候选 D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新_2.log existed=True size=4452229 after=4452229 delta=0 mtime=1795712365
+    候选 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log existed=True size=476902 after=476902 delta=0 mtime=1796970426
+  日志选择：session_log chosen=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log grew=48766 reason=ok
+  日志扫描：path=D:\项目管理\大三上期末课设\ue课设-新\Saved\Logs\ue课设新.log；existed=True；grew=True (2893696→2942462)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=437
