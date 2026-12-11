@@ -1,10 +1,14 @@
 #!/bin/sh
-while read local_ref local_sha remote_ref remote_sha; do
-    case "$local_sha" in
-        0000000000000000000000000000000000000000)
-            echo "[pre-push] 拒绝删除远端分支：$remote_ref" >&2
-            exit 1
-            ;;
-    esac
-done
-exit 0
+tmp=$(mktemp)
+cat > "$tmp"
+
+if ! awk '$2 ~ /^0{40}$/ {exit 1}' "$tmp"; then
+    echo "[pre-push] 拒绝删除远端分支" >&2
+    rm -f "$tmp"
+    exit 1
+fi
+
+git lfs pre-push "$@" < "$tmp"
+rc=$?
+rm -f "$tmp"
+exit $rc
