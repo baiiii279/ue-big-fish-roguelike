@@ -131,14 +131,18 @@
   - 已得：37757 字节，sha256 0D85EEAF…240F2
   - 实测/证据：
 - [ ] 6.2 第一段·实验：改值后读回 20/60、不 dirty、A/B 有差异
-  - 已得 4.4：伤害 20 → 7 秒后 10 个敌人存活、totalSpawned 10；伤害 999 → 同条件 0 个存活、totalSpawned 仍是 10。差异只能来自配置
+  - 已得 4.4：两组 `totalSpawned` 都是 10，排除「这波没刷怪」。A44（伤害 20、间隔 60、剩余 56.9 s）反推已过 3.1 秒，此时场上 10 个全活；B44（伤害 999、间隔 60、剩余 52.8 s）反推已过 7.2 秒，此时 0 个活。
+  - 4.4 缺口：两组时长不等，A 组只覆盖前 3.1 秒，B 组覆盖 7.2 秒。等时长对照未做，A44 需补测到 7.2 秒记一次剩余存活数。现有读数的差异方向成立，但因果强度不足以单独支撑「值接到伤害链」，补测后才算闭合。
   - 已得 4.5：间隔 60 → timeUntilNextWave 56.9 s；间隔 15 → 11.8 s，差 45.1 s 与 60−15 吻合
   - 已得：两次实验后 `get_props` 都读回 20/60，`is_dirty=False`
   - 实测/证据：
 - [ ] 6.3 第二段·收工：编辑器关闭后 `restore` exit=0，`verify` exit=0，磁盘 0D85EEAF…240F2，`git status` 干净
   - 已得：2026-12-11 编辑器关闭后执行，restore 与 verify 均 exit 0，磁盘 sha256 回 0D85EEAF…，`git status` 只剩 Review 的两个钩子文件改动
   - 实测/证据：
-- [ ] 6.4 失败路径七种，全部非 0 退出且打印具体哪条对不上
+- [ ] 6.4 第二段·verify exit 0：`python Tools/check_asset_hash.py verify` exit=0
+  - 通过：`RESULT PASS checked=1`，manifest 与基线一致
+  - 已得：2026-12-11 编辑器关闭后跑过一次，`RESULT PASS checked=1 manifest=15B35990…`，exit 0
+  - 实测/证据：
 - [ ] 6.5 CDO 旁证（不判）：baseline 的 `cdo_fields` 写入 MCP 读回的 14 项，值从 `Tools/formal_defaults.py` 取，不手写
   - 现状：`cdo_fields` 为空，verify 打 `NOTE cdo_fields empty, byte evidence only`
   - 说明：写进去只作记录，不参与 exit code；填错也不改变判定

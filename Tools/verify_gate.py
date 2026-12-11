@@ -15,6 +15,10 @@
   - IsPIERunning=False（用户没在试玩）。若为 True，立即非 0 退出，不抢局。
   - 测完恢复正式默认并 StopPIE（仅停止本脚本开的局）
 
+MCP 探测：进入 PIE 与短整局之前先探 127.0.0.1:8000。探不通就跳过后两步并以 2 退出，
+不启动子进程，因此不会覆写 Tools/out/verify_pie_report.txt 与
+Tools/out/sim_full_run_gate_report.txt 这两份已入库的通过证据。
+
 这不是用户验收。手感 / 镜头 / 美术仍归用户看。脚本绿 ≠ 验收通过。
 """
 from __future__ import annotations
@@ -29,6 +33,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = Path(__file__).resolve().parent
 
+sys.path.insert(0, str(TOOLS))
+
+from mcp_ue import MCP_URL, mcp_endpoint, probe_mcp  # noqa: E402
+
 
 def _stdio() -> None:
     try:
@@ -40,6 +48,25 @@ def _stdio() -> None:
 
 def now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " Asia/Shanghai"
+
+
+EVIDENCE_FILES = (
+    TOOLS / "out" / "verify_pie_report.txt",
+    TOOLS / "out" / "sim_full_run_gate_report.txt",
+)
+
+
+def _fingerprint() -> str:
+    import hashlib
+
+    parts = []
+    for path in EVIDENCE_FILES:
+        if not path.is_file():
+            parts.append("%s=absent" % path.name)
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        parts.append("%s=%s" % (path.name, digest))
+    return " ".join(parts)
 
 
 def run_step(title: str, argv: list[str]) -> int:
@@ -81,6 +108,40 @@ def main() -> int:
             print("SKIP playcheck（文件不存在）")
             codes.append(("playcheck", 0))
 
+    need_mcp = not args.skip_pie or not args.skip_sim
+    probe_ok = True
+    probe_text = ""
+    if need_mcp:
+        print("EVIDENCE before", _fingerprint(), flush=True)
+        probe_ok, probe_text = probe_mcp(MCP_URL)
+        host, port = mcp_endpoint(MCP_URL)
+        print("PROBE %s:%d %s" % (host, port, "OK" if probe_ok else "CLOSED"), flush=True)
+
+    if not probe_ok:
+        print("=" * 60)
+        print("FAIL " + probe_text, flush=True)
+        print("     跳过 verify_pie 与 sim_full_run，没有覆写：", flush=True)
+        for path in EVIDENCE_FILES:
+            print("       " + str(path), flush=True)
+        print("EVIDENCE after ", _fingerprint(), flush=True)
+        codes.append(("mcp", 2))
+        print("=" * 60)
+        print("总验证汇总")
+        for name, code in codes:
+            status = "PASS" if code == 0 else ("BUSY" if code == 3 else ("INFRA" if code == 2 else "FAIL"))
+            print("%s %s (exit=%d)" % (status, name, code))
+        print("verify_gate", "FAIL", now())
+        evidence = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie"
+        evidence.mkdir(parents=True, exist_ok=True)
+        summary = evidence / "verify-gate-run-20261208.txt"
+        lines = ["verify_gate summary %s" % now(), "root=%s" % ROOT, "probe=closed"]
+        for name, code in codes:
+            lines.append("%s exit=%d" % (name, code))
+        lines.append("overall=FAIL")
+        summary.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+        print("summary", summary)
+        return 2
+
     if not args.skip_pie:
         codes.append(
             (
@@ -115,6 +176,9 @@ def main() -> int:
                 ),
             )
         )
+
+    if need_mcp:
+        print("EVIDENCE after  ", _fingerprint(), flush=True)
 
     print("=" * 60)
     print("总验证汇总")

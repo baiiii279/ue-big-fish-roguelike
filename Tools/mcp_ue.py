@@ -3,12 +3,40 @@
 from __future__ import annotations
 
 import json
+import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
 MCP_URL = "http://127.0.0.1:8000/mcp"
+
+
+def start_server_hint(port: int = 8000) -> str:
+    return "ModelContextProtocol.StartServer %d" % port
+
+
+def mcp_endpoint(url: str = MCP_URL) -> tuple[str, int]:
+    parsed = urllib.parse.urlsplit(url)
+    return (parsed.hostname or "127.0.0.1", parsed.port or 80)
+
+
+def probe_mcp(url: str = MCP_URL, timeout: float = 1.5) -> tuple[bool, str]:
+    host, port = mcp_endpoint(url)
+    sock = socket.socket()
+    sock.settimeout(timeout)
+    try:
+        ok = sock.connect_ex((host, port)) == 0
+    finally:
+        sock.close()
+    if ok:
+        return True, "MCP 在监听 %s:%d" % (host, port)
+    return False, "MCP 未监听 %s:%d。请在已打开的编辑器控制台执行：%s" % (
+        host,
+        port,
+        start_server_hint(port),
+    )
 
 TS_APP = "EditorToolset.EditorAppToolset"
 TS_SCENE = "editor_toolset.toolsets.scene.SceneTools"
@@ -70,8 +98,8 @@ class Mcp:
                     self.session = sid
         except urllib.error.URLError as exc:
             raise McpError(
-                "MCP 连不上 %s：%s。请在已打开的编辑器控制台执行："
-                "ModelContextProtocol.StartServer 8000" % (self.url, exc)
+                "MCP 连不上 %s：%s。请在已打开的编辑器控制台执行：%s"
+                % (self.url, exc, start_server_hint(mcp_endpoint(self.url)[1]))
             ) from exc
         except Exception as exc:
             detail = ""

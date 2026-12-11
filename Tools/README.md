@@ -10,6 +10,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tools/setup_hooks.ps1
 
 `core.hooksPath` 是本机 git 配置，不进版本库。不跑这一行，`.githooks/` 里的钩子在盘上却在睡：文件都在、看着像拦着，实际提交和推送都绕过去。脚本会写入 `core.hooksPath=.githooks`、确认两个钩子文件存在、打印结果；不在 git 仓库里直接 exit 1。重复跑没有副作用。
 
+## 路径扫描口径
+
+工程目录改过一次名（`D:/项目管理/ue课设-新` → `D:/项目管理/大三上期末课设/ue课设-新`）。扫残留旧路径时先看这个路径指向谁：
+
+- 指向本仓库迁移前的自己，是残留，要改。
+- 指向另一个老工程（例如「不从旧工程 `D:/项目管理/ue课设` 复制 uasset」这句里的路径），是在说别的事，不许改。
+- `Tools/out/` 下的历史运行日志不改。`cwd=` 记录的是当时真实的目录，改了就成伪造证据。
+
+判断方法就一条：这句话是在描述本仓库的位置，还是在描述另一个目录。
+
 ## 验证门禁总入口（改完必须过）
 
 从仓库根目录：
@@ -29,6 +39,16 @@ python Tools/verify_gate.py
 - 不要加 EnemyCap；不要用 RunDuration 结局
 
 **脚本通过 ≠ 用户验收通过。** 手感 / 镜头 / 美术仍归用户看。
+
+三个入口的 MCP 探测统一走 `mcp_ue.py` 的 `probe_mcp`，探不通 exit 2，不写报告。`verify_gate.py`、`verify_pie.py`、`sim_full_run.py` 都在打开报告文件之前调它，日志里会打 `PROBE OK` 或 `PROBE CLOSED`。`Tools/out/` 下两份报告只在本次运行全部通过时才更新，失败、忙、连不上都只留在临时证据目录。
+
+这条防呆有可复跑的测试：
+
+```
+python Tools/test_gate_guard.py
+```
+
+它在 MCP 未监听时依次跑三个入口，断言每个都 exit 2、两份证据文件的 sha256 与 mtime 一个字节没动，并拿跑前放到仓库外的备份做独立哈希核对。探到 8000 在听时打 SKIP 并退出 0，不为了测试打断编辑器。
 
 门禁内部会跑：
 

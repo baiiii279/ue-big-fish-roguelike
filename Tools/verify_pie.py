@@ -41,6 +41,7 @@ from mcp_ue import (  # noqa: E402
     get_props,
     is_pie_running,
     load_level,
+    probe_mcp,
     save_assets,
     set_props,
     start_pie,
@@ -116,6 +117,17 @@ def main() -> int:
     ap.add_argument("--level", default=ARENA_LEVEL, help="要打开的关卡路径")
     args = ap.parse_args()
 
+    print("verify_pie start", now())
+    print("root", ROOT)
+    print("forced_log", FORCED_SESSION_LOG)
+
+    ok_mcp, mcp_text = probe_mcp()
+    print("PROBE", "OK" if ok_mcp else "CLOSED", flush=True)
+    if not ok_mcp:
+        print("FAIL " + mcp_text, flush=True)
+        print("未写报告，也未截断：%s" % (EVIDENCE_DIR / "verify_pie_report.txt"), flush=True)
+        return 2
+
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
     results: list[tuple[bool, str]] = []
     notes: list[str] = []
@@ -125,21 +137,17 @@ def main() -> int:
         results.append((ok, text))
         print(("[PASS] " if ok else "[FAIL] ") + text, flush=True)
 
-    print("verify_pie start", now())
-    print("root", ROOT)
-    print("forced_log", FORCED_SESSION_LOG)
-
     mcp = Mcp(client_name="verify-pie-new")
     try:
         mcp.initialize()
     except McpError as exc:
         record(False, "连接：" + str(exc))
-        _write_report(results, notes)
+        print("未写报告，也未截断：%s" % (EVIDENCE_DIR / "verify_pie_report.txt"), flush=True)
         return 2
 
     if is_pie_running(mcp):
         record(False, "用户可能在试玩，未抢 PIE（IsPIERunning=True）。本脚本不会 StopPIE 别人的局。")
-        _write_report(results, notes)
+        _write_report(results, notes, mirror=False)
         return 3
 
     # Mark forced log offset before we touch anything
@@ -254,12 +262,13 @@ def main() -> int:
         )
         record(ok_log, "日志：" + scan.summary())
 
-    report = _write_report(results, notes)
+    all_ok = all(ok for ok, _ in results)
+    report = _write_report(results, notes, mirror=all_ok)
     print("报告：", report)
-    return 0 if all(ok for ok, _ in results) else 1
+    return 0 if all_ok else 1
 
 
-def _write_report(results: list[tuple[bool, str]], notes: list[str]) -> Path:
+def _write_report(results: list[tuple[bool, str]], notes: list[str], mirror: bool = True) -> Path:
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
     report = EVIDENCE_DIR / "verify_pie_report.txt"
     lines = ["verify_pie 报告  %s" % now(), ""]
@@ -273,6 +282,8 @@ def _write_report(results: list[tuple[bool, str]], notes: list[str]) -> Path:
         lines.append("摘记：")
         lines.extend("  " + n for n in notes)
     report.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+    if not mirror:
+        return report
     # also mirror under Tools/out when possible
     out = ROOT / "Tools" / "out"
     try:

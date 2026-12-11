@@ -62,6 +62,7 @@ from mcp_ue import (  # noqa: E402
     get_props,
     is_pie_running,
     load_level,
+    probe_mcp,
     save_assets,
     set_props,
     start_pie,
@@ -284,6 +285,20 @@ def main() -> int:
     ap.add_argument("--no-short", action="store_true", help="不用短局临时数值（默认会用）")
     args = ap.parse_args()
 
+    print("sim_full_run start", now(), "tag=%s" % args.tag)
+    print("forced_log", FORCED_SESSION_LOG)
+
+    ok_mcp, mcp_text = probe_mcp()
+    print("PROBE", "OK" if ok_mcp else "CLOSED", flush=True)
+    if not ok_mcp:
+        print("FAIL " + mcp_text, flush=True)
+        print(
+            "未写报告，也未截断：%s"
+            % (EVIDENCE_DIR / ("sim_full_run_%s_report.txt" % args.tag)),
+            flush=True,
+        )
+        return 2
+
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
     results: list[tuple[bool, str]] = []
     notes: list[str] = []
@@ -299,20 +314,21 @@ def main() -> int:
         results.append((ok, text))
         print(("[PASS] " if ok else "[FAIL] ") + text, flush=True)
 
-    print("sim_full_run start", now(), "tag=%s" % args.tag)
-    print("forced_log", FORCED_SESSION_LOG)
-
     mcp = Mcp(client_name="sim-full-run-new")
     try:
         mcp.initialize()
     except McpError as exc:
         record(False, "连接：" + str(exc))
-        _write(results, notes, args.tag, end_reason, reached_result, result_texts, shot_path)
+        print(
+            "未写报告，也未截断：%s"
+            % (EVIDENCE_DIR / ("sim_full_run_%s_report.txt" % args.tag)),
+            flush=True,
+        )
         return 2
 
     if is_pie_running(mcp):
         record(False, "用户可能在试玩，未抢 PIE（IsPIERunning=True）")
-        _write(results, notes, args.tag, "busy", False, [], "")
+        _write(results, notes, args.tag, "busy", False, [], "", mirror=False)
         return 3
 
     log_path, offset, existed, closed = mark_offset()
@@ -333,7 +349,7 @@ def main() -> int:
         record(False, "打开 L_Arena 失败：" + str(exc))
         if use_short:
             restore_formal(mcp, results)
-        _write(results, notes, args.tag, "level_fail", False, [], "")
+        _write(results, notes, args.tag, "level_fail", False, [], "", mirror=False)
         return 1
 
     try:
@@ -345,7 +361,7 @@ def main() -> int:
         record(False, "StartPIE 失败：" + str(exc))
         if use_short:
             restore_formal(mcp, results)
-        _write(results, notes, args.tag, "start_fail", False, [], "")
+        _write(results, notes, args.tag, "start_fail", False, [], "", mirror=False)
         return 1
 
     script = build_sample_script()
@@ -475,10 +491,20 @@ def main() -> int:
         )
         record(ok_log, "日志：" + scan.summary())
 
-    report = _write(results, notes, args.tag, end_reason, reached_result, result_texts, shot_path)
+    all_ok = all(ok for ok, _ in results)
+    report = _write(
+        results,
+        notes,
+        args.tag,
+        end_reason,
+        reached_result,
+        result_texts,
+        shot_path,
+        mirror=all_ok,
+    )
     print("end_reason=%s reached_result=%s" % (end_reason, reached_result))
     print("报告：", report)
-    return 0 if all(ok for ok, _ in results) else 1
+    return 0 if all_ok else 1
 
 
 def _write(
@@ -489,6 +515,7 @@ def _write(
     reached_result: bool,
     result_texts: list[str],
     shot_path: str,
+    mirror: bool = True,
 ) -> Path:
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
     report = EVIDENCE_DIR / ("sim_full_run_%s_report.txt" % tag)
@@ -507,6 +534,8 @@ def _write(
         lines += ["", "摘记："] + ["  " + n for n in notes]
     text = "\n".join(lines) + "\n"
     report.write_text(text, encoding="utf-8-sig")
+    if not mirror:
+        return report
     try:
         out = ROOT / "Tools" / "out"
         out.mkdir(parents=True, exist_ok=True)
