@@ -1,0 +1,692 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "大肥鱼逆袭之路 · 系统框架修订",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-game-framework-20261201-172738/game-framework.html",
+    "quality_profile": "showcase"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "player",
+      "type": "external",
+      "label": "玩家",
+      "sublabel": "可玩角色：大肥鱼",
+      "pos": [
+        376.2,
+        48
+      ],
+      "size": [
+        100,
+        60
+      ]
+    },
+    {
+      "id": "wbpTravelMask",
+      "type": "frontend",
+      "label": "WBP_TravelMask",
+      "sublabel": "由 GI 跨关显隐，非加载界面",
+      "tag": "已建",
+      "explanation": "课设不做加载界面。OpenLevel 前由 GI 显示遮罩，到达且新关 UIFlow 就绪后由 GI 收起遮罩并清除 bTraveling。",
+      "pos": [
+        595.4,
+        396
+      ],
+      "size": [
+        134.2,
+        72
+      ]
+    },
+    {
+      "id": "wbpMainMenu",
+      "type": "frontend",
+      "label": "WBP_MainMenu",
+      "sublabel": "只收集开始与购买意图",
+      "tag": "已建",
+      "explanation": "控件只 ApplyMenuView，把开始与购买意图交给菜单 UIFlow，不直送 GI，也不自己 OpenLevel。",
+      "pos": [
+        143.0,
+        396
+      ],
+      "size": [
+        105.3,
+        72
+      ]
+    },
+    {
+      "id": "acUiFlow",
+      "type": "frontend",
+      "label": "AC_UIFlow",
+      "sublabel": "意图中介；ShowResult 与 Apply*View",
+      "tag": "已建",
+      "explanation": "菜单的 UIFlow 由 BP_MenuGameMode 持有，对局的 UIFlow 由 BP_PlayerController 持有。两者都会随 OpenLevel 销毁，不再持有 TravelMask。结算走 ShowResult 再 ApplyResultView。菜单刷新走 RequestRefreshMenu、BuildMenuView、ApplyMenuView。升级界面也由 UIFlow 展示，不由 GameMode 直接建窗。",
+      "pos": [
+        365.3,
+        396
+      ],
+      "size": [
+        173.9,
+        72
+      ]
+    },
+    {
+      "id": "runWidgets",
+      "type": "frontend",
+      "label": "对局界面",
+      "sublabel": "HUD、升级、暂停、结算、头目血条",
+      "tag": "画布已建",
+      "explanation": "已有画布为 WBP_HUD、WBP_LevelUp、WBP_Pause、WBP_Result、WBP_BossHP。控件只 Apply*View，把 Retry、OpenMenu、暂停和选升级意图交给对局 UIFlow，不直送 GI。升级选项表和 PickOption 仍是空壳。暂停键、HUD 计时和结算文案未定，不在图上写成已定规则。",
+      "pos": [
+        116.4,
+        564
+      ],
+      "size": [
+        159.1,
+        72
+      ]
+    },
+    {
+      "id": "giGameInstance",
+      "type": "backend",
+      "label": "GI_GameInstance",
+      "sublabel": "持久对象；末步才 OpenLevel",
+      "tag": "已建 · bTraveling",
+      "emphasis": true,
+      "explanation": "负责存档、切关锁、TravelMask，以及 RequestStartRun、RequestRetry、RequestOpenMenu。OpenLevel 只放在这三个请求的最后一步。不持有 BP_GameConfig，不算价，不拥有玩法规则，不要做成上帝类。调用当时目标关卡的 GameMode 还不存在，因此不直调 Arena 的 BP_GameMode。",
+      "pos": [
+        471.3,
+        1108
+      ],
+      "size": [
+        134.2,
+        72
+      ]
+    },
+    {
+      "id": "levelTravel",
+      "type": "backend",
+      "label": "OpenLevel 切关",
+      "sublabel": "异步；目标 GameMode 当时不存在",
+      "tag": "已有关卡",
+      "explanation": "RequestStartRun 与 RequestRetry 打开 L_Arena，RequestOpenMenu 打开 L_MainMenu。这是异步 Travel，不是 GI 对 Arena 中 BP_GameMode 的同步直调。到达后由新关卡自行启动或刷新。GameDefaultMap 与 EditorStartupMap 为 L_MainMenu。L_Arena 不留带 Enemy 标签的原木桩。",
+      "pos": [
+        40.0,
+        1108
+      ],
+      "size": [
+        153.7,
+        72
+      ]
+    },
+    {
+      "id": "bpGameMode",
+      "type": "backend",
+      "label": "BP_GameMode",
+      "sublabel": "关卡 L_Arena；TryStartRun 与门控",
+      "tag": "已建",
+      "emphasis": true,
+      "explanation": "Travel 完成后，在角色、WaveSpawner、对局 UIFlow、开局导弹全部事件就绪后执行 TryStartRun。开局即刷是该启动的结果，不是独立入口。升级和胜负只放在这里，升级只走一个入口，经验需求为 0 时不得进入。拥有暂停、升级、结算的单一互斥门控并广播。结算时先把本局金币提交给 GI 写入存档，再请 UIFlow.ShowResult。不绑按钮、不 CreateWidget、不 OpenLevel。引用 BP_GameConfig。",
+      "pos": [
+        245.9,
+        974
+      ],
+      "size": [
+        163.8,
+        72
+      ]
+    },
+    {
+      "id": "bpPlayerController",
+      "type": "backend",
+      "label": "BP_PlayerController",
+      "sublabel": "持有对局 UIFlow",
+      "tag": "已建",
+      "explanation": "对局 UIFlow 必须加入 TryStartRun 的就绪集合。该持有者会随 OpenLevel 销毁，不能作为 TravelMask 的跨关宿主。",
+      "pos": [
+        661.7,
+        974
+      ],
+      "size": [
+        144.3,
+        72
+      ]
+    },
+    {
+      "id": "bpMenuGameMode",
+      "type": "backend",
+      "label": "BP_MenuGameMode",
+      "sublabel": "关卡 L_MainMenu；引用配置并算价",
+      "tag": "已建",
+      "explanation": "持有菜单 UIFlow，并引用 BP_GameConfig。局外购买的等级、价格、能否购买在这里按配置计算，结果交给 GI 写入存档。负责 RequestRefreshMenu 之后的 BuildMenuView。",
+      "pos": [
+        248.3,
+        1242
+      ],
+      "size": [
+        159.1,
+        72
+      ]
+    },
+    {
+      "id": "runReady",
+      "type": "backend",
+      "label": "对局就绪汇合",
+      "sublabel": "事件驱动，不轮询",
+      "tag": "逻辑约定",
+      "explanation": "这不是独立资产，而是 BP_GameMode.TryStartRun 的就绪集合。必须包含角色、WaveSpawner、对局 UIFlow（BP_PlayerController 持有）和开局导弹。全部就绪后才启动对局。开局即刷是该启动的结果，不是独立入口。主菜单进第一局已跑通，不能证明重试、回菜单和就绪汇合已完整。",
+      "pos": [
+        998.6,
+        626
+      ],
+      "size": [
+        105.3,
+        72
+      ]
+    },
+    {
+      "id": "gateBus",
+      "type": "backend",
+      "label": "门控广播",
+      "sublabel": "GameMode 单一互斥状态",
+      "tag": "逻辑约定",
+      "explanation": "这不是独立资产，而是 BP_GameMode 拥有的单一互斥门控状态。打开暂停、升级或结算时向接收者广播：WaveSpawner 停刷计时，角色停走，武器停射新弹。取消暂停或选完升级后恢复。结算保持停住且不再受伤。暂停与升级只停走、停刷、停火，不把停受伤写成这两类门控的规则。控件不各自 SetGamePaused。暂停键仍未定。 后续武器同样接收停射新弹门控。木桶与精英宝箱仍是计划中，不在本图单独占节点。",
+      "pos": [
+        845.7,
+        206
+      ],
+      "size": [
+        110.0,
+        72
+      ]
+    },
+    {
+      "id": "bpPlayerCharacter",
+      "type": "backend",
+      "label": "BP_PlayerCharacter",
+      "sublabel": "WASD 移动",
+      "tag": "已建",
+      "explanation": "加入对局就绪集合。接收 GameMode 门控后停走。取消暂停或选完升级后恢复；结算保持停住。",
+      "pos": [
+        831.7,
+        346
+      ],
+      "size": [
+        138.8,
+        72
+      ]
+    },
+    {
+      "id": "bpOpeningProjectile",
+      "type": "backend",
+      "label": "BP_OpeningProjectile",
+      "sublabel": "锁最近 Enemy",
+      "tag": "已建",
+      "explanation": "开局只有导弹。加入对局就绪集合。接收门控后停止射出新弹。没有敌人时走角色默认前方。伤害 20，速度 1800。",
+      "pos": [
+        826.2,
+        486
+      ],
+      "size": [
+        149.8,
+        72
+      ]
+    },
+    {
+      "id": "bpWaveSpawner",
+      "type": "backend",
+      "label": "BP_WaveSpawner",
+      "sublabel": "每分钟一波，共 8 波",
+      "tag": "已建",
+      "explanation": "加入对局就绪集合。TryStartRun 就绪后才开局即刷，数量为 10、15、20、25、30、35、40、45。8 波之后只停刷，不结束对局。EnemyCap=30 不得作为活跃人口上限。接收门控后停止刷怪计时。头目出场不走这 8 波计数，另走头目出场接口。L_Arena 第一波应是新刷出的 10 个敌人，不含带 Enemy 标签的原木桩。",
+      "pos": [
+        1020.5,
+        346
+      ],
+      "size": [
+        116.2,
+        72
+      ]
+    },
+    {
+      "id": "enemies",
+      "type": "backend",
+      "label": "敌人",
+      "sublabel": "现为 BP_DummyEnemy",
+      "tag": "计划六种",
+      "explanation": "计划六种：普通 Claude、快速 Gemini、重型 千问、精英 Grok、中途头目 GLM、最终头目 GPT。只有击败 GPT 算通关。死亡通知必须分种类，以免打倒 GLM 被误判为通关。正式出场时机与相对数值未定，不把旧抄录 120、240、420 秒写成唯一正式条件或默认已定规则。",
+      "pos": [
+        853.5,
+        626
+      ],
+      "size": [
+        100,
+        72
+      ]
+    },
+    {
+      "id": "xpAndLevelUp",
+      "type": "backend",
+      "label": "经验宝石与三选一",
+      "tag": "计划中",
+      "explanation": "打倒敌人后掉出经验宝石，经验够一升时由 GameMode 经唯一入口发起三选一，再由 UIFlow 展示。经验需求为 0 时不得进入升级。已建的 BeginLevelUp 与 SetupRun 重复路径由任务 08 顺手修。局内升级选项的中文显示名未定。",
+      "pos": [
+        837.2,
+        766
+      ],
+      "size": [
+        127.9,
+        60
+      ]
+    },
+    {
+      "id": "bossSpawn",
+      "type": "backend",
+      "label": "头目出场接口",
+      "sublabel": "不走 8 波计数；时机未定",
+      "tag": "计划中",
+      "explanation": "由 BP_GameMode 请求出场，本接口执行生成，避免和普通波次混成一个入口。时机仍标未定。在时机定下之前，8 波停刷后存在无法通关、也不会因时间结束的软锁风险。失败条件本身也仍待确认。不要把 BossSpawnTime=420 写成默认已定规则。",
+      "pos": [
+        1005.6,
+        206
+      ],
+      "size": [
+        119.3,
+        72
+      ]
+    },
+    {
+      "id": "bpSaveGame",
+      "type": "database",
+      "label": "BP_SaveGame",
+      "sublabel": "存档骨架",
+      "tag": "已建",
+      "explanation": "只由 GI 读写。对局金币在结算判定后、展示结算前写入，重试与回菜单都能看到已提交的金币。不在每次击杀时直写存档。",
+      "pos": [
+        543.9,
+        1462
+      ],
+      "size": [
+        100,
+        72
+      ]
+    },
+    {
+      "id": "metaUpgrades",
+      "type": "database",
+      "label": "局外四项购买",
+      "sublabel": "生命、锋利、步伐、先机",
+      "tag": "生效尚未建",
+      "explanation": "购买结果再进菜单时仍在。等级、价格、能否购买由 BP_MenuGameMode 按配置计算，结果交给 GI 写入存档。先机购买后的具体效果未定，图上不编造该效果。旧 json 没有单独的购买价格字段，落地前需确认来源，不写成已有正式价格。",
+      "pos": [
+        373.1,
+        1462
+      ],
+      "size": [
+        114.7,
+        72
+      ]
+    },
+    {
+      "id": "bpGameConfig",
+      "type": "database",
+      "label": "BP_GameConfig",
+      "sublabel": "可改数值；计划中尚未建",
+      "tag": "计划中",
+      "explanation": "独立配置资产，由 BP_MenuGameMode 与 BP_GameMode 各自持有引用，GI 不持有、不算价。盘上尚无该资产。落地时避开官方创建 DataAsset 的卡点，改用蓝图类承载可编辑默认。不得把 EnemyCap=30 作为刷怪限制写入并让刷怪遵守。已被覆盖的旧值不得再抄：导弹 20/1800，敌人 100/200，8 波公式，RunDuration 不得当结束条件。任务 05 不得盲目抄全份旧 json。",
+      "pos": [
+        202.2,
+        1462
+      ],
+      "size": [
+        114.7,
+        72
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "界面层",
+      "wraps": [
+        "wbpTravelMask",
+        "wbpMainMenu",
+        "acUiFlow",
+        "runWidgets"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "流程层",
+      "wraps": [
+        "bpMenuGameMode",
+        "giGameInstance",
+        "levelTravel",
+        "bpGameMode",
+        "bpPlayerController"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "对局玩法",
+      "wraps": [
+        "runReady",
+        "gateBus",
+        "bpPlayerCharacter",
+        "bpOpeningProjectile",
+        "bpWaveSpawner",
+        "enemies",
+        "xpAndLevelUp",
+        "bossSpawn"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "数据与局外",
+      "wraps": [
+        "bpSaveGame",
+        "metaUpgrades",
+        "bpGameConfig"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "player-to-menu",
+      "from": "player",
+      "to": "wbpMainMenu",
+      "label": "提交意图",
+      "variant": "emphasis"
+    },
+    {
+      "id": "player-to-character",
+      "from": "player",
+      "to": "bpPlayerCharacter",
+      "label": "移动"
+    },
+    {
+      "id": "menu-to-uiflow",
+      "from": "wbpMainMenu",
+      "to": "acUiFlow",
+      "label": "开始与购买意图",
+      "variant": "emphasis"
+    },
+    {
+      "id": "run-to-uiflow",
+      "from": "runWidgets",
+      "to": "acUiFlow",
+      "label": "Retry / OpenMenu"
+    },
+    {
+      "id": "uiflow-apply-menu",
+      "from": "acUiFlow",
+      "to": "wbpMainMenu",
+      "label": "ApplyMenuView"
+    },
+    {
+      "id": "uiflow-apply-run",
+      "from": "acUiFlow",
+      "to": "runWidgets",
+      "label": "Apply*View"
+    },
+    {
+      "id": "uiflow-to-gi",
+      "from": "acUiFlow",
+      "to": "giGameInstance",
+      "label": "Request* 切关",
+      "variant": "emphasis"
+    },
+    {
+      "id": "uiflow-to-menugm",
+      "from": "acUiFlow",
+      "to": "bpMenuGameMode",
+      "label": "刷新与购买"
+    },
+    {
+      "id": "menugm-to-gi",
+      "from": "bpMenuGameMode",
+      "to": "giGameInstance",
+      "label": "购买写入存档"
+    },
+    {
+      "id": "gi-to-mask",
+      "from": "giGameInstance",
+      "to": "wbpTravelMask",
+      "label": "跨关显隐遮罩"
+    },
+    {
+      "id": "gi-to-travel",
+      "from": "giGameInstance",
+      "to": "levelTravel",
+      "label": "末步 OpenLevel",
+      "variant": "emphasis"
+    },
+    {
+      "id": "travel-to-gm",
+      "from": "levelTravel",
+      "to": "bpGameMode",
+      "label": "到达后 TryStartRun"
+    },
+    {
+      "id": "travel-to-menugm",
+      "from": "levelTravel",
+      "to": "bpMenuGameMode",
+      "label": "到达后回菜单"
+    },
+    {
+      "id": "gm-to-gi-gold",
+      "from": "bpGameMode",
+      "to": "giGameInstance",
+      "label": "结算写入存档",
+      "variant": "emphasis"
+    },
+    {
+      "id": "pc-holds-uiflow",
+      "from": "bpPlayerController",
+      "to": "acUiFlow",
+      "label": "持有对局 UIFlow",
+      "labelAt": [
+        740,
+        880
+      ]
+    },
+    {
+      "id": "ready-character",
+      "from": "bpPlayerCharacter",
+      "to": "runReady",
+      "label": "角色就绪"
+    },
+    {
+      "id": "ready-spawner",
+      "from": "bpWaveSpawner",
+      "to": "runReady",
+      "label": "刷怪就绪"
+    },
+    {
+      "id": "ready-uiflow",
+      "from": "bpPlayerController",
+      "to": "runReady",
+      "label": "对局 UIFlow 就绪"
+    },
+    {
+      "id": "ready-missile",
+      "from": "bpOpeningProjectile",
+      "to": "runReady",
+      "label": "开局导弹就绪",
+      "labelAt": [
+        760,
+        600
+      ]
+    },
+    {
+      "id": "ready-to-gm",
+      "from": "runReady",
+      "to": "bpGameMode",
+      "label": "四路就绪后启动",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gm-start-wave",
+      "from": "bpGameMode",
+      "to": "bpWaveSpawner",
+      "label": "就绪后开局即刷",
+      "variant": "emphasis"
+    },
+    {
+      "id": "character-to-missile",
+      "from": "bpPlayerCharacter",
+      "to": "bpOpeningProjectile",
+      "label": "开局导弹",
+      "variant": "emphasis"
+    },
+    {
+      "id": "missile-to-enemies",
+      "from": "bpOpeningProjectile",
+      "to": "enemies",
+      "label": "锁最近 Enemy"
+    },
+    {
+      "id": "spawner-to-enemies",
+      "from": "bpWaveSpawner",
+      "to": "enemies",
+      "label": "8波后只停刷",
+      "labelAt": [
+        760,
+        520
+      ]
+    },
+    {
+      "id": "gm-to-boss",
+      "from": "bpGameMode",
+      "to": "bossSpawn",
+      "label": "出场（时机未定）",
+      "variant": "dashed"
+    },
+    {
+      "id": "boss-to-enemies",
+      "from": "bossSpawn",
+      "to": "enemies",
+      "label": "生成头目（时机未定）",
+      "variant": "dashed",
+      "labelAt": [
+        760,
+        300
+      ]
+    },
+    {
+      "id": "enemies-to-gm-notify",
+      "from": "enemies",
+      "to": "bpGameMode",
+      "label": "GPT通关 / GLM继续",
+      "variant": "emphasis"
+    },
+    {
+      "id": "enemies-to-xp",
+      "from": "enemies",
+      "to": "xpAndLevelUp",
+      "label": "计划掉落",
+      "variant": "dashed"
+    },
+    {
+      "id": "xp-to-gm",
+      "from": "xpAndLevelUp",
+      "to": "bpGameMode",
+      "label": "唯一升级入口",
+      "variant": "dashed"
+    },
+    {
+      "id": "gm-to-uiflow-show",
+      "from": "bpGameMode",
+      "to": "acUiFlow",
+      "label": "ShowResult / ShowLevelUp"
+    },
+    {
+      "id": "gi-to-save",
+      "from": "giGameInstance",
+      "to": "bpSaveGame",
+      "label": "读写存档"
+    },
+    {
+      "id": "gi-to-meta",
+      "from": "giGameInstance",
+      "to": "metaUpgrades",
+      "label": "持久化购买"
+    },
+    {
+      "id": "menugm-holds-config",
+      "from": "bpMenuGameMode",
+      "to": "bpGameConfig",
+      "label": "引用",
+      "variant": "dashed"
+    },
+    {
+      "id": "gm-holds-config",
+      "from": "bpGameMode",
+      "to": "bpGameConfig",
+      "label": "引用",
+      "variant": "dashed"
+    },
+    {
+      "id": "gm-to-gate",
+      "from": "bpGameMode",
+      "to": "gateBus",
+      "label": "门控广播"
+    },
+    {
+      "id": "gate-spawner",
+      "from": "gateBus",
+      "to": "bpWaveSpawner",
+      "label": "停刷计时"
+    },
+    {
+      "id": "gate-character",
+      "from": "gateBus",
+      "to": "bpPlayerCharacter",
+      "label": "停走"
+    },
+    {
+      "id": "gate-missile",
+      "from": "gateBus",
+      "to": "bpOpeningProjectile",
+      "label": "停射新弹"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "职责边界",
+      "items": [
+        "前端只收集意图，控件只 Apply*View，意图交给 UIFlow，不直送 GI",
+        "GI 是持久对象，持 TravelMask 与 bTraveling，末步才 OpenLevel，不是上帝类",
+        "切关是异步 Travel，到达后由本关 TryStartRun 启动，GI 不直调 Arena GameMode",
+        "就绪集合为角色、WaveSpawner、对局 UIFlow、开局导弹；开局即刷是就绪后的结果",
+        "GameMode 不绑按钮、不 OpenLevel、不 CreateWidget；结算走 ShowResult，菜单走 BuildMenuView"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "已定对局规则",
+      "items": [
+        "对局从开局导弹开始；每分钟一波共 8 波，数量 10 至 45；8 波后只停刷",
+        "EnemyCap=30 不得作为刷怪限制；第一波是新刷出的 10 个敌人，不含原木桩",
+        "RunDuration=480 不是结局条件；只有击败最终头目 GPT 才通关",
+        "结算时先把本局金币交给 GI 写入存档，再展示结算",
+        "门控由 GameMode 单一互斥状态广播：停走、停刷、停火；结算保持停住且不再受伤"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "未定与软锁风险",
+      "items": [
+        "头目出场接口已留下，时机仍未定；不要把 120、240、420 秒写成默认已定规则",
+        "时机定下之前，8 波停刷后可能无法通关，也不会因时间结束",
+        "失败条件、先机效果、波次配比、裂变归属、宝箱奖励、HUD 计时、暂停键、结算文案仍未定",
+        "已建：菜单启动对局、移动、开局导弹、刷怪、已有 UI 画布、存档骨架",
+        "尚未建成：BP_GameConfig、六种正式敌人、经验与三选一、后续武器、木桶与宝箱、局外购买真正生效"
+      ]
+    }
+  ]
+}

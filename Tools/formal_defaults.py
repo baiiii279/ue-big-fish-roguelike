@@ -1,0 +1,123 @@
+# -*- coding: utf-8 -*-
+"""Formal default numbers for the new project. Restore after any temp override."""
+from __future__ import annotations
+
+from typing import Any
+
+# Paths (new project)
+CFG_ASSET = "/Game/Game/Data/BP_GameConfig"
+CFG_CDO = "/Game/Game/Data/BP_GameConfig.Default__BP_GameConfig_C"
+WAVE_ASSET = "/Game/Game/Waves/BP_WaveSpawner"
+WAVE_CDO = "/Game/Game/Waves/BP_WaveSpawner.Default__BP_WaveSpawner_C"
+PAWN_CLASS = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C"
+GM_CLASS = "/Game/Game/Core/BP_GameMode.BP_GameMode_C"
+ENEMY_CLASS = "/Game/Game/Enemies/BP_DummyEnemy.BP_DummyEnemy_C"
+PROJECTILE_CLASS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
+WAVE_CLASS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
+RESULT_WIDGET = "/Game/Game/UI/WBP_Result.WBP_Result_C"
+RESULT_ASSET = "/Game/Game/UI/WBP_Result.WBP_Result"
+MAIN_MENU_WIDGET = "/Game/Game/UI/WBP_MainMenu.WBP_MainMenu_C"
+ARENA_LEVEL = "/Game/Game/Maps/L_Arena"
+MENU_LEVEL = "/Game/Game/Maps/L_MainMenu"
+
+# Gate may only save these config assets after temp overrides / restore.
+GATE_SAVE_ASSETS = [CFG_ASSET, WAVE_ASSET]
+GATE_TOUCHED_ASSETS = GATE_SAVE_ASSETS  # alias
+
+# WidgetTree text blocks on WBP_Result (design-time defaults; title is overwritten at runtime)
+RESULT_TEXT_WIDGETS = (
+    "TxtTitle",
+    "TxtMenu",
+    "TxtRetry",
+    "TxtElapsed",
+    "TxtKills",
+    "TxtLevel",
+    "TxtRunGold",
+)
+
+# Props that exist on PIE BP_GameMode (do NOT include EndState / missing names —
+# get_properties aborts the whole programmatic sample script if any name is missing).
+GM_SAMPLE_PROPS = [
+    "Health",
+    "MaxHealth",
+    "bRunActive",
+    "bRunEnded",
+    "GateMode",
+    "bLevelUpOpen",
+    "bManualPaused",
+    "Elapsed",
+    "XP",
+    "Level",
+    "bWon",
+    "Kills",
+]
+
+# Official defaults (do not leave overrides)
+FORMAL_CFG: dict[str, Any] = {
+    "OpeningProjectileDamage": 20.0,
+    "OpeningProjectileSpeed": 1800.0,
+    "EnemyMaxHealth": 100.0,
+    "EnemyMoveSpeed": 200.0,
+    "WaveInterval": 60.0,
+    "WaveCount": 8,
+    "InitialEnemyCount": 10,
+    "EnemyCountPerWave": 5,
+    "EnemyContactDamage": 5.0,
+    "EnemyContactInterval": 0.5,
+    "EnemyContactRadius": 160.0,
+    "PlayerMaxHealth": 100.0,
+    "BaseXPToLevel": 5,
+    "EnemyXP": 1,
+}
+
+FORMAL_WAVE: dict[str, Any] = {
+    "WaveInterval": 60.0,
+    "WaveCount": 8,
+    "InitialEnemyCount": 10,
+    "EnemyCountPerWave": 5,
+}
+
+# Short-run overrides: force a quick death path (contact). No EnemyCap. No RunDuration end.
+SHORT_CFG: dict[str, Any] = {
+    "OpeningProjectileDamage": 999.0,
+    "OpeningProjectileSpeed": 2500.0,
+    "EnemyMaxHealth": 1.0,
+    "EnemyMoveSpeed": 1200.0,
+    "WaveInterval": 60.0,
+    "WaveCount": 8,
+    "InitialEnemyCount": 10,
+    "EnemyCountPerWave": 5,
+    "EnemyContactDamage": 100.0,
+    "EnemyContactInterval": 0.05,
+    "EnemyContactRadius": 160.0,
+    "PlayerMaxHealth": 20.0,
+    "BaseXPToLevel": 5,
+    "EnemyXP": 1,
+}
+
+PLACEHOLDER_TEXT_MARKERS = (
+    "文本块",
+    "Text Block",
+)
+
+EXPECTED_RESULT_BUTTONS = ("回主菜单", "再来一局")
+EXPECTED_RESULT_TITLES = ("挑战失败", "通关成功")
+EXPECTED_RESULT_PREFIXES = ("时间", "击杀", "等级", "本局金币")
+
+
+def num_eq(a: Any, b: Any, eps: float = 1e-3) -> bool:
+    try:
+        return abs(float(a) - float(b)) <= eps
+    except Exception:
+        return a == b
+
+
+def check_map(actual: dict, expected: dict, prefix: str) -> tuple[list[str], list[str]]:
+    ok, bad = [], []
+    for key, want in expected.items():
+        got = actual.get(key)
+        if num_eq(got, want):
+            ok.append("%s.%s=%s" % (prefix, key, want))
+        else:
+            bad.append("%s.%s want %s got %s" % (prefix, key, want, got))
+    return ok, bad

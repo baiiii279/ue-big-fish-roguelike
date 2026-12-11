@@ -1,0 +1,455 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "大肥鱼逆袭之路 · 系统框架",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-game-framework-20261201-152550/game-framework.html",
+    "quality_profile": "showcase"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "player",
+      "type": "external",
+      "label": "玩家",
+      "sublabel": "可玩角色：大肥鱼",
+      "pos": [
+        40,
+        40
+      ]
+    },
+    {
+      "id": "wbpMainMenu",
+      "type": "frontend",
+      "label": "WBP_MainMenu",
+      "sublabel": "只收集开始与购买意图",
+      "tag": "已建",
+      "pos": [
+        40,
+        160
+      ]
+    },
+    {
+      "id": "runWidgets",
+      "type": "frontend",
+      "label": "对局界面",
+      "sublabel": "HUD、升级、暂停、结算、头目血条",
+      "tag": "画布已建",
+      "explanation": "已有画布为 WBP_HUD、WBP_LevelUp、WBP_Pause、WBP_Result、WBP_BossHP。控件只 Apply*View。升级选项表和 PickOption 仍是空壳。暂停键、HUD 计时和结算文案未定，不在图上写成已定规则。",
+      "pos": [
+        470,
+        290
+      ]
+    },
+    {
+      "id": "acUiFlow",
+      "type": "frontend",
+      "label": "AC_UIFlow",
+      "sublabel": "含 TravelMask，非加载界面",
+      "tag": "已建",
+      "explanation": "菜单的 UIFlow 由 BP_MenuGameMode 持有，对局的 UIFlow 由 BP_PlayerController 持有。课设不需要加载界面；TravelMask 属于已有 UI 流程，不是加载界面。",
+      "pos": [
+        220,
+        290
+      ]
+    },
+    {
+      "id": "giGameInstance",
+      "type": "backend",
+      "label": "GI_GameInstance",
+      "sublabel": "持久对象；末步才 OpenLevel",
+      "tag": "已建 · bTraveling",
+      "emphasis": true,
+      "explanation": "负责存档、局外升级、请求开局和回菜单。不要做成上帝类。OpenLevel 只放在 RequestStartRun、RequestRetry、RequestOpenMenu 的最后一步。",
+      "pos": [
+        40,
+        500
+      ]
+    },
+    {
+      "id": "bpMenuGameMode",
+      "type": "backend",
+      "label": "BP_MenuGameMode",
+      "sublabel": "关卡 L_MainMenu",
+      "tag": "已建",
+      "pos": [
+        260,
+        650
+      ]
+    },
+    {
+      "id": "bpGameMode",
+      "type": "backend",
+      "label": "BP_GameMode",
+      "sublabel": "关卡 L_Arena；含 TryStartRun",
+      "tag": "已建",
+      "emphasis": true,
+      "explanation": "TryStartRun 属于 GameMode。升级和胜负只放在 BP_GameMode。GameMode 不绑定按钮、不 CreateWidget、不在中途调用 OpenLevel。就绪用事件驱动标志，不要轮询，也不要做成神类。",
+      "pos": [
+        530,
+        500
+      ]
+    },
+    {
+      "id": "bpPlayerController",
+      "type": "backend",
+      "label": "BP_PlayerController",
+      "sublabel": "持有对局 UIFlow",
+      "tag": "已建",
+      "pos": [
+        530,
+        650
+      ]
+    },
+    {
+      "id": "bpPlayerCharacter",
+      "type": "backend",
+      "label": "BP_PlayerCharacter",
+      "sublabel": "WASD 移动",
+      "tag": "已建",
+      "pos": [
+        40,
+        880
+      ]
+    },
+    {
+      "id": "bpOpeningProjectile",
+      "type": "backend",
+      "label": "BP_OpeningProjectile",
+      "sublabel": "锁最近 Enemy",
+      "tag": "已建",
+      "pos": [
+        320,
+        880
+      ]
+    },
+    {
+      "id": "bpWaveSpawner",
+      "type": "backend",
+      "label": "BP_WaveSpawner",
+      "sublabel": "每分钟一波，共 8 波",
+      "tag": "已建",
+      "explanation": "对局开始立即第一波。数量为 10、15、20、25、30、35、40、45。8 波之后只停刷，不结束对局。",
+      "pos": [
+        40,
+        1050
+      ]
+    },
+    {
+      "id": "enemies",
+      "type": "backend",
+      "label": "敌人",
+      "sublabel": "现为 BP_DummyEnemy",
+      "tag": "计划六种",
+      "explanation": "计划六种：普通 Claude、快速 Gemini、重型 千问、精英 Grok、中途头目 GLM、最终头目 GPT。只有击败 GPT 算通关；打倒 GLM 后对局继续。正式出场时机与相对数值未定，不在图上写成已定规则。",
+      "pos": [
+        615,
+        880
+      ]
+    },
+    {
+      "id": "xpAndLevelUp",
+      "type": "backend",
+      "label": "经验宝石与三选一",
+      "tag": "计划中",
+      "explanation": "打倒敌人后掉出经验宝石，经验够一升时出现三选一。升级判定在 BP_GameMode。局内升级选项的中文显示名未定。",
+      "pos": [
+        615,
+        1050
+      ]
+    },
+    {
+      "id": "laterWeapons",
+      "type": "backend",
+      "label": "后续武器",
+      "sublabel": "环绕刃 / 冲击波 / 裂变与进化",
+      "tag": "计划中",
+      "explanation": "对局从开局导弹开始，这些武器是后续切片。裂变飞弹是独立武器还是开局导弹的进化未定，进化解锁条件也未定。",
+      "pos": [
+        320,
+        1050
+      ]
+    },
+    {
+      "id": "barrelsAndChests",
+      "type": "backend",
+      "label": "木桶与精英宝箱",
+      "tag": "计划中",
+      "explanation": "场上有可以打破的木桶；精英死亡后可以捡宝箱。宝箱开出的具体奖励未定。",
+      "pos": [
+        615,
+        1200
+      ]
+    },
+    {
+      "id": "bpSaveGame",
+      "type": "database",
+      "label": "BP_SaveGame",
+      "sublabel": "存档骨架",
+      "tag": "已建",
+      "pos": [
+        810,
+        500
+      ]
+    },
+    {
+      "id": "metaUpgrades",
+      "type": "database",
+      "label": "局外四项购买",
+      "sublabel": "生命、锋利、步伐、先机",
+      "tag": "生效尚未建",
+      "explanation": "购买结果再进菜单时仍在。先机购买后的具体效果未定，图上不编造该效果。",
+      "pos": [
+        810,
+        610
+      ]
+    },
+    {
+      "id": "bpGameConfig",
+      "type": "database",
+      "label": "BP_GameConfig",
+      "sublabel": "可改数值",
+      "tag": "计划中",
+      "pos": [
+        810,
+        720
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "界面层",
+      "wraps": [
+        "wbpMainMenu",
+        "runWidgets",
+        "acUiFlow"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "流程层",
+      "wraps": [
+        "giGameInstance",
+        "bpMenuGameMode",
+        "bpGameMode",
+        "bpPlayerController"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "对局玩法",
+      "wraps": [
+        "bpPlayerCharacter",
+        "bpOpeningProjectile",
+        "bpWaveSpawner",
+        "enemies",
+        "xpAndLevelUp",
+        "laterWeapons",
+        "barrelsAndChests"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "数据与局外",
+      "wraps": [
+        "bpSaveGame",
+        "metaUpgrades",
+        "bpGameConfig"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "player-to-menu",
+      "from": "player",
+      "to": "wbpMainMenu",
+      "label": "提交意图",
+      "variant": "emphasis"
+    },
+    {
+      "id": "player-to-character",
+      "from": "player",
+      "to": "bpPlayerCharacter",
+      "label": "移动"
+    },
+    {
+      "id": "menu-to-gi",
+      "from": "wbpMainMenu",
+      "to": "giGameInstance",
+      "label": "开始与购买意图",
+      "variant": "emphasis"
+    },
+    {
+      "id": "menugm-holds-uiflow",
+      "from": "bpMenuGameMode",
+      "to": "acUiFlow",
+      "label": "持有菜单 UIFlow"
+    },
+    {
+      "id": "pc-holds-uiflow",
+      "from": "bpPlayerController",
+      "to": "acUiFlow",
+      "label": "持有对局 UIFlow"
+    },
+    {
+      "id": "uiflow-apply-menu",
+      "from": "acUiFlow",
+      "to": "wbpMainMenu",
+      "label": "Apply*View"
+    },
+    {
+      "id": "uiflow-apply-run",
+      "from": "acUiFlow",
+      "to": "runWidgets",
+      "label": "Apply*View"
+    },
+    {
+      "id": "gi-start-run",
+      "from": "giGameInstance",
+      "to": "bpGameMode",
+      "label": "RequestStartRun",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gm-try-start",
+      "from": "bpGameMode",
+      "to": "bpPlayerCharacter",
+      "label": "TryStartRun，事件就绪",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gm-to-spawner",
+      "from": "bpGameMode",
+      "to": "bpWaveSpawner",
+      "label": "开局即刷"
+    },
+    {
+      "id": "character-to-missile",
+      "from": "bpPlayerCharacter",
+      "to": "bpOpeningProjectile",
+      "label": "开局导弹",
+      "variant": "emphasis"
+    },
+    {
+      "id": "character-to-later-weapons",
+      "from": "bpPlayerCharacter",
+      "to": "laterWeapons",
+      "label": "后续切片",
+      "variant": "dashed"
+    },
+    {
+      "id": "missile-to-enemies",
+      "from": "bpOpeningProjectile",
+      "to": "enemies",
+      "label": "锁最近 Enemy"
+    },
+    {
+      "id": "spawner-to-enemies",
+      "from": "bpWaveSpawner",
+      "to": "enemies",
+      "label": "8波后只停刷"
+    },
+    {
+      "id": "enemies-to-clear",
+      "from": "enemies",
+      "to": "bpGameMode",
+      "label": "仅击败 GPT 通关",
+      "variant": "emphasis"
+    },
+    {
+      "id": "enemies-to-xp",
+      "from": "enemies",
+      "to": "xpAndLevelUp",
+      "label": "计划掉落",
+      "variant": "dashed"
+    },
+    {
+      "id": "xp-to-gm",
+      "from": "xpAndLevelUp",
+      "to": "bpGameMode",
+      "label": "升级判定",
+      "variant": "dashed"
+    },
+    {
+      "id": "enemies-to-barrels",
+      "from": "enemies",
+      "to": "barrelsAndChests",
+      "label": "计划掉宝箱",
+      "variant": "dashed"
+    },
+    {
+      "id": "gm-notify-result",
+      "from": "bpGameMode",
+      "to": "runWidgets",
+      "label": "通知结算"
+    },
+    {
+      "id": "result-to-gi",
+      "from": "runWidgets",
+      "to": "giGameInstance",
+      "label": "Retry / OpenMenu"
+    },
+    {
+      "id": "gi-to-save",
+      "from": "giGameInstance",
+      "to": "bpSaveGame",
+      "label": "读写存档"
+    },
+    {
+      "id": "gi-to-meta",
+      "from": "giGameInstance",
+      "to": "metaUpgrades",
+      "label": "持久化购买"
+    },
+    {
+      "id": "meta-planned-effect",
+      "from": "metaUpgrades",
+      "to": "bpGameMode",
+      "label": "生效尚未建",
+      "variant": "dashed"
+    },
+    {
+      "id": "gm-holds-config",
+      "from": "bpGameMode",
+      "to": "bpGameConfig",
+      "label": "持有",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "职责边界",
+      "items": [
+        "前端只收集意图，控件只 Apply*View；后端拥有规则与数据",
+        "GI_GameInstance 是持久对象，切关锁为 bTraveling；不是上帝类",
+        "OpenLevel 只出现在 RequestStartRun、RequestRetry、RequestOpenMenu 的最后",
+        "TryStartRun 属于 GameMode；GameMode 不绑按钮、不 OpenLevel、不 CreateWidget",
+        "就绪驱动用事件标志；不需要加载界面"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "已定对局规则",
+      "items": [
+        "对局从开局导弹开始，其他武器是后续切片",
+        "每分钟一波共 8 波，首波 10 个后每波 +5；8 波后只停刷，不结束对局",
+        "RunDuration=480 不是结局条件，8 分钟到时不结束对局",
+        "计划六种敌人：普通 Claude、快速 Gemini、重型 千问、精英 Grok、中途头目 GLM、最终头目 GPT",
+        "只有击败最终头目 GPT 算通关"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "已建与尚未建",
+      "items": [
+        "已建：菜单与启动对局、移动、开局导弹、刷怪与敌人移动、已有 UI 画布、存档骨架",
+        "尚未建成正式资产：BP_GameConfig、六种正式敌人、经验宝石与三选一、后续武器、木桶与精英宝箱、局外购买真正生效"
+      ]
+    }
+  ]
+}

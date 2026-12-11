@@ -1,0 +1,344 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/workspace/architecture-revision-20261201/architecture-game-framework-20261201-172738/candidate.json",
+    "sha256": "1bb6daf48d4c5cabc3f00cffa51e978773af40ea555457e9e0df39e7ad2b9c8d",
+    "bytes": 20863
+  },
+  "artifact": {
+    "path": "/workspace/architecture-revision-20261201/architecture-game-framework-20261201-172738/game-framework.html",
+    "sha256": "eb0aa256a63b8e6b01ee2f8b721d92823cd0a030347060f31d969d352b0f2004",
+    "bytes": 1016605
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/workspace/architecture-revision-20261201/architecture-game-framework-20261201-172738/game-framework.finalize.json",
+    "summaryReceipt": "/workspace/architecture-revision-20261201/architecture-game-framework-20261201-172738/game-framework.finalize-summary.json",
+    "browserCheckReceipt": "/workspace/architecture-revision-20261201/architecture-game-framework-20261201-172738/game-framework.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.3",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.3",
+    "severity": "normal",
+    "summary": "Adds validate --json --with-layout and Atlas directed file imports; fixes Workflow clearance, Sequence WebM pulses, and Code Analysis recovery.",
+    "checkedAt": "2026-12-01T09:29:11.621Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.2 → 3.3.3. A previous check at 2026-12-01T09:29:11.621Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.3. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:2a03c40b9038e40108b92afa551c4934e5dd395aa27f0556d01223eb367ba4c3"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4664,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 48,
+      "routesOverSuggestedBends": 7
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "player-to-character",
+            "from": "player",
+            "to": "bpPlayerCharacter",
+            "label": "移动",
+            "collectionIndex": 1,
+            "artifactIndex": 2
+          },
+          "right": {
+            "id": "gm-to-gate",
+            "from": "bpGameMode",
+            "to": "gateBus",
+            "label": "门控广播",
+            "collectionIndex": 34,
+            "artifactIndex": 35
+          },
+          "point": [
+            821.7,
+            382
+          ]
+        },
+        {
+          "left": {
+            "id": "run-to-uiflow",
+            "from": "runWidgets",
+            "to": "acUiFlow",
+            "label": "Retry / OpenMenu",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "uiflow-to-menugm",
+            "from": "acUiFlow",
+            "to": "bpMenuGameMode",
+            "label": "刷新与购买",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "point": [
+            452.25,
+            593
+          ],
+          "sharedNode": "acUiFlow"
+        },
+        {
+          "left": {
+            "id": "run-to-uiflow",
+            "from": "runWidgets",
+            "to": "acUiFlow",
+            "label": "Retry / OpenMenu",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "pc-holds-uiflow",
+            "from": "bpPlayerController",
+            "to": "acUiFlow",
+            "label": "持有对局 UIFlow",
+            "collectionIndex": 14,
+            "artifactIndex": 15
+          },
+          "point": [
+            452.25,
+            593
+          ],
+          "sharedNode": "acUiFlow"
+        },
+        {
+          "left": {
+            "id": "run-to-uiflow",
+            "from": "runWidgets",
+            "to": "acUiFlow",
+            "label": "Retry / OpenMenu",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "gm-to-uiflow-show",
+            "from": "bpGameMode",
+            "to": "acUiFlow",
+            "label": "ShowResult / ShowLevelUp",
+            "collectionIndex": 29,
+            "artifactIndex": 30
+          },
+          "point": [
+            438.25,
+            593
+          ],
+          "sharedNode": "acUiFlow"
+        },
+        {
+          "left": {
+            "id": "uiflow-to-gi",
+            "from": "acUiFlow",
+            "to": "giGameInstance",
+            "label": "Request* 切关",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "id": "pc-holds-uiflow",
+            "from": "bpPlayerController",
+            "to": "acUiFlow",
+            "label": "持有对局 UIFlow",
+            "collectionIndex": 14,
+            "artifactIndex": 15
+          },
+          "point": [
+            487.3,
+            795
+          ],
+          "sharedNode": "acUiFlow"
+        },
+        {
+          "left": {
+            "id": "uiflow-to-gi",
+            "from": "acUiFlow",
+            "to": "giGameInstance",
+            "label": "Request* 切关",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "id": "ready-to-gm",
+            "from": "runReady",
+            "to": "bpGameMode",
+            "label": "四路就绪后启动",
+            "collectionIndex": 19,
+            "artifactIndex": 20
+          },
+          "point": [
+            487.3,
+            1070
+          ]
+        },
+        {
+          "left": {
+            "id": "uiflow-to-gi",
+            "from": "acUiFlow",
+            "to": "giGameInstance",
+            "label": "Request* 切关",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "id": "gm-start-wave",
+            "from": "bpGameMode",
+            "to": "bpWaveSpawner",
+            "label": "就绪后开局即刷",
+            "collectionIndex": 20,
+            "artifactIndex": 21
+          },
+          "point": [
+            487.3,
+            990
+          ]
+        },
+        {
+          "left": {
+            "id": "uiflow-to-gi",
+            "from": "acUiFlow",
+            "to": "giGameInstance",
+            "label": "Request* 切关",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "id": "gm-to-boss",
+            "from": "bpGameMode",
+            "to": "bossSpawn",
+            "label": "出场（时机未定）",
+            "collectionIndex": 24,
+            "artifactIndex": 25
+          },
+          "point": [
+            487.3,
+            932
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "ready-character",
+            "from": "bpPlayerCharacter",
+            "to": "runReady",
+            "label": "角色就绪",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "bends": 3,
+          "stretch": 1.192
+        },
+        {
+          "relationship": {
+            "id": "gm-start-wave",
+            "from": "bpGameMode",
+            "to": "bpWaveSpawner",
+            "label": "就绪后开局即刷",
+            "collectionIndex": 20,
+            "artifactIndex": 21
+          },
+          "bends": 4,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "spawner-to-enemies",
+            "from": "bpWaveSpawner",
+            "to": "enemies",
+            "label": "8波后只停刷",
+            "collectionIndex": 23,
+            "artifactIndex": 24
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "gm-to-boss",
+            "from": "bpGameMode",
+            "to": "bossSpawn",
+            "label": "出场（时机未定）",
+            "collectionIndex": 24,
+            "artifactIndex": 25
+          },
+          "bends": 3,
+          "stretch": 1.032
+        },
+        {
+          "relationship": {
+            "id": "boss-to-enemies",
+            "from": "bossSpawn",
+            "to": "enemies",
+            "label": "生成头目（时机未定）",
+            "collectionIndex": 25,
+            "artifactIndex": 26
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "gm-to-gate",
+            "from": "bpGameMode",
+            "to": "gateBus",
+            "label": "门控广播",
+            "collectionIndex": 34,
+            "artifactIndex": 35
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "gate-missile",
+            "from": "gateBus",
+            "to": "bpOpeningProjectile",
+            "label": "停射新弹",
+            "collectionIndex": 37,
+            "artifactIndex": 38
+          },
+          "bends": 3,
+          "stretch": 1.157
+        }
+      ],
+      "truncated": true
+    },
+    "hints": [
+      "acUiFlow has 4 relationships facing its left side, which fits 3 ports: make that side at least 74px, or move some of those neighbours so they face another side of acUiFlow.",
+      "bpGameMode has 5 relationships facing its right side, which fits 3 ports: make that side at least 88px, or move some of those neighbours so they face another side of bpGameMode.",
+      "player → bpPlayerCharacter crosses bpGameMode → gateBus: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "runWidgets → acUiFlow and acUiFlow → bpMenuGameMode cross next to acUiFlow: move node runWidgets or bpMenuGameMode so the two reach acUiFlow from different sides (for example one level with it, one directly above or below it).",
+      "runWidgets → acUiFlow and bpPlayerController → acUiFlow cross next to acUiFlow: move node runWidgets or bpPlayerController so the two reach acUiFlow from different sides (for example one level with it, one directly above or below it).",
+      "runWidgets → acUiFlow and bpGameMode → acUiFlow cross next to acUiFlow: move node runWidgets or bpGameMode so the two reach acUiFlow from different sides (for example one level with it, one directly above or below it).",
+      "acUiFlow → giGameInstance and bpPlayerController → acUiFlow cross next to acUiFlow: move node giGameInstance or bpPlayerController so the two reach acUiFlow from different sides (for example one level with it, one directly above or below it).",
+      "acUiFlow → giGameInstance crosses runReady → bpGameMode: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

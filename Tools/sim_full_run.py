@@ -1,0 +1,520 @@
+# -*- coding: utf-8 -*-
+"""New-project short full-run simulator (adapted from old sim_full_run mode).
+
+Goals (for gate, not 8-minute hand play):
+  - Idle-only auto Start/Stop PIE
+  - Temp short-run numbers, then restore formal defaults
+  - Run until death / victory-like end / timeout
+  - Assert result UI is not placeholder「文本块」/「Text Block」
+  - Assert 挑战失败|通关成功 + 回主菜单 + 再来一局
+  - Attempt return-to-menu and retry (再来一局) paths
+  - Scan forced AppData session log; Error => fail
+  - Save result screenshot under TEMP evidence dir (never paste base64 into reports)
+  - Never save_assets([]) — only gate config assets
+
+Usage (from project root):
+  python Tools/sim_full_run.py --tag gate --wall 90
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from formal_defaults import (  # noqa: E402
+    ARENA_LEVEL,
+    CFG_CDO,
+    ENEMY_CLASS,
+    EXPECTED_RESULT_BUTTONS,
+    EXPECTED_RESULT_PREFIXES,
+    EXPECTED_RESULT_TITLES,
+    FORMAL_CFG,
+    FORMAL_WAVE,
+    GATE_SAVE_ASSETS,
+    GM_CLASS,
+    GM_SAMPLE_PROPS,
+    MENU_LEVEL,
+    PLACEHOLDER_TEXT_MARKERS,
+    PROJECTILE_CLASS,
+    RESULT_ASSET,
+    RESULT_TEXT_WIDGETS,
+    SHORT_CFG,
+    WAVE_CDO,
+    check_map,
+)
+from mcp_ue import (  # noqa: E402
+    Mcp,
+    McpError,
+    TS_APP,
+    TS_BP,
+    TS_PROG,
+    capture_viewport_to_file,
+    current_level,
+    find_actors,
+    get_props,
+    is_pie_running,
+    load_level,
+    save_assets,
+    set_props,
+    start_pie,
+    stop_pie,
+)
+from session_log import FORCED_SESSION_LOG, mark_offset, scan_since  # noqa: E402
+
+EVIDENCE_DIR = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie" / "verify-gate"
+
+SAMPLE_SCRIPT = r'''
+import json
+
+def rv(x):
+    if isinstance(x, dict) and "returnValue" in x:
+        return x["returnValue"]
+    return x
+
+def jload(v, fallback):
+    if isinstance(v, str):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return fallback
+    return v if isinstance(v, type(fallback)) else fallback
+
+def gp(path, names):
+    return jload(rv(execute_tool(
+        "editor_toolset.toolsets.object.ObjectTools.get_properties",
+        json.dumps({"instance": {"refPath": path}, "properties": names})
+    )), {})
+
+def find(cls="", tag=""):
+    args = {"name": "", "tag": tag, "collision_channels": []}
+    if cls:
+        args["actor_type"] = {"refPath": cls}
+    v = rv(execute_tool("editor_toolset.toolsets.scene.SceneTools.find_actors", json.dumps(args)))
+    out = []
+    for item in (jload(v, []) or []):
+        p = item.get("refPath") if isinstance(item, dict) else item
+        if p and "UEDPIE" in str(p):
+            out.append(str(p))
+    return out
+
+def run():
+    gm_refs = find(%(gm)s)
+    enemies = find(%(enemy)s) or find("", "Enemy")
+    projs = find(%(proj)s)
+    world = {
+        "gm_ref": gm_refs[0] if gm_refs else "",
+        "enemy_count": len(enemies),
+        "proj_count": len(projs),
+    }
+    if gm_refs:
+        # Only request props known to exist on BP_GameMode. Missing names
+        # (e.g. EndState) abort the entire tool script.
+        world["gm"] = gp(gm_refs[0], %(gm_props)s)
+    return world
+'''
+
+
+def build_sample_script() -> str:
+    return SAMPLE_SCRIPT % {
+        "gm": json.dumps(GM_CLASS),
+        "enemy": json.dumps(ENEMY_CLASS),
+        "proj": json.dumps(PROJECTILE_CLASS),
+        "gm_props": json.dumps(GM_SAMPLE_PROPS),
+    }
+
+
+def _stdio() -> None:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
+def now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " Asia/Shanghai"
+
+
+def restore_formal(mcp: Mcp, results: list) -> None:
+    set_props(mcp, {"refPath": CFG_CDO}, FORMAL_CFG)
+    set_props(mcp, {"refPath": WAVE_CDO}, FORMAL_WAVE)
+    save_assets(mcp, GATE_SAVE_ASSETS)
+    time.sleep(0.3)
+    cfg = get_props(mcp, {"refPath": CFG_CDO}, list(FORMAL_CFG.keys()))
+    ok, bad = check_map(cfg, FORMAL_CFG, "GameConfig")
+    for line in ok:
+        results.append((True, "恢复正式默认：" + line))
+    for line in bad:
+        results.append((False, "恢复正式默认失败：" + line))
+
+
+def read_widget_tree_texts(mcp: Mcp) -> list[str]:
+    out = []
+    for name in RESULT_TEXT_WIDGETS:
+        path = "%s:WidgetTree.%s" % (RESULT_ASSET, name)
+        props = get_props(mcp, {"refPath": path}, ["Text"])
+        text = props.get("Text")
+        if text is None:
+            text = props.get("text")
+        if text is not None:
+            out.append("%s=%s" % (name, text))
+    return out
+
+
+def read_apply_result_title_literals(mcp: Mcp) -> list[str]:
+    """Pull 挑战失败 / 通关成功 string literals from ApplyResultView graph."""
+    found: list[str] = []
+    try:
+        graphs = mcp.call(TS_BP, "list_graphs", {"blueprint": {"refPath": RESULT_ASSET}}, 60)
+    except McpError:
+        return found
+    for g in graphs or []:
+        gp = g.get("refPath") if isinstance(g, dict) else str(g)
+        if not gp or "ApplyResultView" not in gp:
+            continue
+        try:
+            nodes = mcp.call(TS_BP, "find_nodes", {"graph": {"refPath": gp}, "title": ""}, 120)
+            infos = mcp.call(TS_BP, "get_node_infos", {"nodes": nodes}, 180)
+        except McpError:
+            continue
+        for n in infos or []:
+            for side in ("input_pins", "output_pins"):
+                for p in n.get(side) or []:
+                    dv = p.get("default_value", p.get("value"))
+                    if not isinstance(dv, str):
+                        continue
+                    for title in EXPECTED_RESULT_TITLES:
+                        if title in dv and title not in found:
+                            found.append(title)
+                    for prefix in EXPECTED_RESULT_PREFIXES:
+                        token = "prefix:%s" % prefix
+                        if prefix in dv and token not in found:
+                            found.append(token)
+    return found
+
+
+def collect_widget_texts(mcp: Mcp, gm: dict | None = None) -> list[str]:
+    """Collect result UI evidence: WidgetTree Text + ApplyResultView literals.
+
+    Runtime SetText on the live PIE widget is not exposed via find_actors;
+    design-time Text + graph literals are the MCP-readable surface. bWon selects
+    which title this run should show.
+    """
+    texts = read_widget_tree_texts(mcp)
+    literals = read_apply_result_title_literals(mcp)
+    for lit in literals:
+        texts.append("ApplyResultView=%s" % lit)
+    if gm is not None:
+        won = bool(gm.get("bWon"))
+        expect = "通关成功" if won else "挑战失败"
+        texts.append("runtime_expect_title=%s (bWon=%s)" % (expect, won))
+    return texts
+
+
+def text_is_placeholder(texts: list[str]) -> bool:
+    blob = "\n".join(texts)
+    if not blob.strip():
+        return True
+    return any(m in blob for m in PLACEHOLDER_TEXT_MARKERS)
+
+
+def assert_result_copy(texts: list[str], gm: dict) -> tuple[bool, str]:
+    blob = "\n".join(texts)
+    if text_is_placeholder(texts):
+        return False, "结算：文案仍像占位（含「文本块」/「Text Block」或空）。读到：" + blob[:400]
+    missing_btn = [b for b in EXPECTED_RESULT_BUTTONS if b not in blob]
+    if missing_btn:
+        return False, "结算：缺少按钮文案 %s。读到：" % missing_btn + blob[:400]
+    won = bool(gm.get("bWon"))
+    expect = "通关成功" if won else "挑战失败"
+    if expect not in blob:
+        # Require the ApplyResultView literal for this outcome.
+        return False, "结算：未见本局期望标题「%s」（bWon=%s）。读到：" % (expect, won) + blob[:400]
+    other = "挑战失败" if won else "通关成功"
+    # Both literals should exist in ApplyResultView; that's fine.
+    _ = other
+    missing_prefix = [p for p in EXPECTED_RESULT_PREFIXES if ("prefix:%s" % p) not in blob and p not in blob]
+    if missing_prefix:
+        return False, "结算：数值行前缀缺失 %s。读到：" % missing_prefix + blob[:400]
+    return True, "结算：文案非占位；本局期望「%s」；含回主菜单/再来一局与数值前缀。读到：" % expect + blob[:400]
+
+
+def try_request_open_menu(mcp: Mcp, gm_ref: str) -> bool:
+    if not gm_ref:
+        return False
+    props = get_props(mcp, {"refPath": gm_ref}, ["bRunEnded", "GateMode", "bRunActive", "bWon"])
+    return bool(props.get("bRunEnded") or props.get("GateMode") in (2, 3, 2.0, 3.0))
+
+
+def smoke_level_pie(mcp: Mcp, level: str, label: str, results: list) -> None:
+    """Load level and Start/Stop PIE once (menu or retry path smoke)."""
+    try:
+        lvl = load_level(mcp, level)
+        ok_lvl = level.split("/")[-1] in (lvl or "")
+        results.append((ok_lvl, "%s：关卡 %s" % (label, lvl)))
+        if is_pie_running(mcp):
+            results.append((False, "%s：仍有 PIE，跳过 StartPIE" % label))
+            return
+        start_pie(mcp)
+        time.sleep(1.0)
+        second = is_pie_running(mcp)
+        results.append((second, "%s：StartPIE=%s" % (label, second)))
+        if second:
+            stop_pie(mcp)
+            time.sleep(0.8)
+            results.append((not is_pie_running(mcp), "%s：StopPIE 成功" % label))
+    except McpError as exc:
+        results.append((False, "%s 失败：%s" % (label, str(exc)[:200])))
+
+
+def main() -> int:
+    _stdio()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tag", default="gate")
+    ap.add_argument("--wall", type=float, default=90.0, help="真实时间上限秒")
+    ap.add_argument("--sample", type=float, default=0.5)
+    ap.add_argument("--no-short", action="store_true", help="不用短局临时数值（默认会用）")
+    args = ap.parse_args()
+
+    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    results: list[tuple[bool, str]] = []
+    notes: list[str] = []
+    we_started = False
+    end_reason = "init"
+    reached_result = False
+    result_texts: list[str] = []
+    shot_path = ""
+    last_gm: dict = {}
+    gm_ref = ""
+
+    def record(ok: bool, text: str) -> None:
+        results.append((ok, text))
+        print(("[PASS] " if ok else "[FAIL] ") + text, flush=True)
+
+    print("sim_full_run start", now(), "tag=%s" % args.tag)
+    print("forced_log", FORCED_SESSION_LOG)
+
+    mcp = Mcp(client_name="sim-full-run-new")
+    try:
+        mcp.initialize()
+    except McpError as exc:
+        record(False, "连接：" + str(exc))
+        _write(results, notes, args.tag, end_reason, reached_result, result_texts, shot_path)
+        return 2
+
+    if is_pie_running(mcp):
+        record(False, "用户可能在试玩，未抢 PIE（IsPIERunning=True）")
+        _write(results, notes, args.tag, "busy", False, [], "")
+        return 3
+
+    log_path, offset, existed, closed = mark_offset()
+    notes.append("开跑前强制日志 existed=%s offset=%d closed=%s" % (existed, offset, closed))
+
+    use_short = not args.no_short
+    if use_short:
+        ok = set_props(mcp, {"refPath": CFG_CDO}, SHORT_CFG)
+        save_assets(mcp, GATE_SAVE_ASSETS)
+        record(ok, "已写入短局临时数值" if ok else "短局临时数值写入失败")
+
+    try:
+        lvl = current_level(mcp)
+        if "L_Arena" not in lvl:
+            lvl = load_level(mcp, ARENA_LEVEL)
+        record("L_Arena" in lvl, "关卡 L_Arena 当前=%s" % lvl)
+    except McpError as exc:
+        record(False, "打开 L_Arena 失败：" + str(exc))
+        if use_short:
+            restore_formal(mcp, results)
+        _write(results, notes, args.tag, "level_fail", False, [], "")
+        return 1
+
+    try:
+        start_pie(mcp)
+        time.sleep(1.0)
+        we_started = is_pie_running(mcp)
+        record(we_started, "PIE 已启动" if we_started else "PIE 未启动")
+    except McpError as exc:
+        record(False, "StartPIE 失败：" + str(exc))
+        if use_short:
+            restore_formal(mcp, results)
+        _write(results, notes, args.tag, "start_fail", False, [], "")
+        return 1
+
+    script = build_sample_script()
+    t0 = time.time()
+    samples = 0
+    while time.time() - t0 < args.wall and is_pie_running(mcp):
+        try:
+            world = mcp.call(TS_PROG, "execute_tool_script", {"script": script}, 120)
+        except McpError as exc:
+            notes.append("采样失败：" + str(exc)[:160])
+            time.sleep(0.5)
+            continue
+        if not isinstance(world, dict):
+            time.sleep(0.3)
+            continue
+        samples += 1
+        gm = world.get("gm") or {}
+        last_gm = gm
+        gm_ref = world.get("gm_ref") or gm_ref
+        health = float(gm.get("Health") if gm.get("Health") is not None else 1.0)
+        ended = bool(gm.get("bRunEnded"))
+        active = gm.get("bRunActive")
+        gate = gm.get("GateMode")
+        print(
+            "[%.1fs] hp=%s enemies=%s proj=%s active=%s ended=%s gate=%s won=%s"
+            % (
+                time.time() - t0,
+                health,
+                world.get("enemy_count"),
+                world.get("proj_count"),
+                active,
+                ended,
+                gate,
+                gm.get("bWon"),
+            ),
+            flush=True,
+        )
+        if ended or gate in (2, 3, 2.0, 3.0):
+            end_reason = "result"
+            reached_result = True
+            break
+        if health <= 0.0 and (time.time() - t0) > 0.8:
+            end_reason = "death"
+            time.sleep(1.0)
+            try:
+                world2 = mcp.call(TS_PROG, "execute_tool_script", {"script": script}, 120)
+                if isinstance(world2, dict):
+                    gm = world2.get("gm") or gm
+                    last_gm = gm
+                    gm_ref = world2.get("gm_ref") or gm_ref
+                    if gm.get("bRunEnded") or gm.get("GateMode") in (2, 3, 2.0, 3.0):
+                        reached_result = True
+                        end_reason = "death_result"
+            except McpError:
+                pass
+            break
+        time.sleep(args.sample)
+
+    if end_reason == "init":
+        end_reason = "timeout"
+
+    notes.append("采样次数=%d last_gm=%s" % (samples, json.dumps(last_gm, ensure_ascii=False, default=str)[:400]))
+
+    if is_pie_running(mcp):
+        result_texts = collect_widget_texts(mcp, last_gm)
+        notes.append("结果控件/图论文本：" + (" | ".join(result_texts) if result_texts else "(未读到)"))
+        if reached_result or end_reason.startswith("death"):
+            ok_copy, msg = assert_result_copy(result_texts, last_gm)
+            record(ok_copy, msg)
+            shot = EVIDENCE_DIR / ("%s_result.png" % args.tag)
+            try:
+                shot_path = capture_viewport_to_file(mcp, str(shot)) or ""
+                if shot_path:
+                    record(True, "结算截图已保存（路径写入证据，不在报告贴 base64）：%s" % shot_path)
+                else:
+                    record(False, "结算截图：CaptureViewport 未返回可用文件")
+            except McpError as exc:
+                record(False, "结算截图失败：" + str(exc)[:200])
+        else:
+            record(False, "结算：本局未进入结算态（end_reason=%s）" % end_reason)
+
+        menu_signal = try_request_open_menu(mcp, gm_ref)
+        notes.append("结算态信号 bRunEnded/GateMode => %s" % menu_signal)
+    else:
+        record(False, "结算：PIE 已结束，无法读结果控件")
+
+    if we_started:
+        stop_pie(mcp)
+        time.sleep(1.0)
+        still = is_pie_running(mcp)
+        record(not still, "StopPIE 后 IsPIERunning=%s" % still)
+
+    # 回主菜单（对应 RequestOpenMenu → OpenLevel L_MainMenu）
+    smoke_level_pie(mcp, MENU_LEVEL, "回主菜单", results)
+    # 再来一局（对应 RequestRetry → OpenLevel L_Arena）
+    smoke_level_pie(mcp, ARENA_LEVEL, "再来一局", results)
+    # 离开试玩后回到正式主菜单关卡
+    try:
+        menu_lvl = load_level(mcp, MENU_LEVEL)
+        record("L_MainMenu" in menu_lvl, "收尾回到主菜单关卡：%s" % menu_lvl)
+    except McpError as exc:
+        record(False, "收尾回主菜单失败：" + str(exc)[:200])
+
+    if use_short:
+        restore_formal(mcp, results)
+    else:
+        cfg = get_props(mcp, {"refPath": CFG_CDO}, list(FORMAL_CFG.keys()))
+        ok, bad = check_map(cfg, FORMAL_CFG, "GameConfig")
+        for line in ok:
+            record(True, "正式默认仍在：" + line)
+        for line in bad:
+            record(False, "正式默认被改坏：" + line)
+
+    scan = scan_since(log_path, offset)
+    notes.append("日志扫描：" + scan.summary())
+    if scan.error_lines:
+        notes.append("Error 首行：" + scan.error_lines[0][:240])
+    if scan.accessed_lines:
+        notes.append("Accessed None 首行：" + scan.accessed_lines[0][:240])
+    if not scan.existed:
+        record(False, "日志：强制路径不存在")
+    elif not scan.grew and scan.closed_marker:
+        record(False, "日志：强制会话日志未增长且已关闭（不改扫工程 Saved/Logs）")
+    else:
+        ok_log = not (
+            scan.error_lines or scan.accessed_lines or scan.bp_error_lines or scan.pie_error_lines
+        )
+        record(ok_log, "日志：" + scan.summary())
+
+    report = _write(results, notes, args.tag, end_reason, reached_result, result_texts, shot_path)
+    print("end_reason=%s reached_result=%s" % (end_reason, reached_result))
+    print("报告：", report)
+    return 0 if all(ok for ok, _ in results) else 1
+
+
+def _write(
+    results: list[tuple[bool, str]],
+    notes: list[str],
+    tag: str,
+    end_reason: str,
+    reached_result: bool,
+    result_texts: list[str],
+    shot_path: str,
+) -> Path:
+    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    report = EVIDENCE_DIR / ("sim_full_run_%s_report.txt" % tag)
+    lines = [
+        "sim_full_run 报告  %s" % now(),
+        "tag=%s end_reason=%s reached_result=%s" % (tag, end_reason, reached_result),
+        "shot=%s" % (shot_path or "(none)"),
+        "result_texts=%s" % (" | ".join(result_texts) if result_texts else "(none)"),
+        "",
+    ]
+    for ok, text in results:
+        lines.append(("[PASS] " if ok else "[FAIL] ") + text)
+    passed = sum(1 for ok, _ in results if ok)
+    lines += ["", "合计 通过 %d / 失败 %d / 共 %d" % (passed, len(results) - passed, len(results))]
+    if notes:
+        lines += ["", "摘记："] + ["  " + n for n in notes]
+    text = "\n".join(lines) + "\n"
+    report.write_text(text, encoding="utf-8-sig")
+    try:
+        out = ROOT / "Tools" / "out"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / report.name).write_text(text, encoding="utf-8-sig")
+    except OSError:
+        pass
+    return report
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

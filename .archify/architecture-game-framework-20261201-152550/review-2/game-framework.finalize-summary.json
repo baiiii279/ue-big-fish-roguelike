@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\candidate.json",
+    "sha256": "b200e531921c272d3c3e0938e2aaf6af07c35b4909eb7e47f6272945a750b435",
+    "bytes": 12018
+  },
+  "artifact": {
+    "path": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\game-framework.html",
+    "sha256": "35be37bfb03283ecb7dc7ba969fdfca6077bbd0455684254b5da76d412a2b5c3",
+    "bytes": 988191
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "composition/label-route-clearance",
+      "severity": "error",
+      "message": "[composition/label-route-clearance] showcase architecture label \"开局导弹\" on connections[10] id \"character-to-missile\" \"bpPlayerCharacter\" -> \"bpOpeningProjectile\" label \"开局导弹\" is 0px from connections[11] id \"character-to-later-weapons\" \"bpPlayerCharacter\" -> \"laterWeapons\" label \"后续切片\" segment 0 [678, 903] -> [699, 903] (label rect [678, 902, 48, 14]; minimum 4px) — adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 10,
+        "id": "character-to-missile",
+        "from": "bpPlayerCharacter",
+        "to": "bpOpeningProjectile"
+      },
+      "evidence": {
+        "label": "开局导弹",
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 11,
+          "id": "character-to-later-weapons",
+          "from": "bpPlayerCharacter",
+          "to": "laterWeapons"
+        },
+        "segmentIndex": 0,
+        "clearancePx": 0,
+        "minimumPx": 4,
+        "labelRect": {
+          "relation": {
+            "id": "character-to-missile",
+            "from": "bpPlayerCharacter",
+            "to": "bpOpeningProjectile",
+            "label": "开局导弹",
+            "variant": "emphasis"
+          },
+          "relationIndex": 10,
+          "label": "开局导弹",
+          "x": 677.8,
+          "y": 901.975,
+          "width": 48.4,
+          "height": 14,
+          "lx": 702,
+          "ly": 911.975
+        },
+        "from": [
+          678,
+          903
+        ],
+        "to": [
+          699,
+          903
+        ]
+      },
+      "supportedFixes": [
+        "adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+      ]
+    },
+    {
+      "code": "layout/constraint",
+      "severity": "error",
+      "message": "Label \"开局导弹\" overlaps component \"bpOpeningProjectile\" — adjust labelDx/labelDy/labelSegment or set labelAt.\n  label rect: [678, 902, 48, 14]\n  component \"bpOpeningProjectile\" rect: [720, 860, 192, 72]\n  Suggested fix: set labelAt [702, 946] or set labelDy 34 (below); or set labelAt [702, 852] or set labelDy -60 (above)",
+      "subject": {
+        "diagramType": "architecture"
+      }
+    },
+    {
+      "code": "composition/label-gap",
+      "severity": "error",
+      "message": "Label \"锁最近 Enemy\" has only 48px between \"bpOpeningProjectile\" and \"enemies\"; it needs at least 84px to stay beside its route — increase that clear gap or place the connected nodes on another readable row, preserving the label.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "id": "missile-to-enemies",
+        "from": "bpOpeningProjectile",
+        "to": "enemies"
+      },
+      "evidence": {
+        "clearGapPx": 48,
+        "minimumGapPx": 84,
+        "labelWidthPx": 67.6,
+        "obstacles": [
+          "bpOpeningProjectile",
+          "enemies"
+        ]
+      },
+      "supportedFixes": [
+        "increase the clear gap between the connected nodes to at least 84px",
+        "reposition the connected nodes together while preserving the full relationship label"
+      ]
+    },
+    {
+      "code": "composition/label-route-clearance",
+      "severity": "error",
+      "message": "[composition/label-route-clearance] showcase architecture label \"开局导弹\" on connections[10] id \"character-to-missile\" \"bpPlayerCharacter\" -> \"bpOpeningProjectile\" label \"开局导弹\" is 0px from connections[16] id \"xp-to-gm\" \"xpAndLevelUp\" -> \"bpGameMode\" label \"升级判定\" segment 2 [709, 955] -> [709, 700] (label rect [678, 902, 48, 14]; minimum 4px) — adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 10,
+        "id": "character-to-missile",
+        "from": "bpPlayerCharacter",
+        "to": "bpOpeningProjectile"
+      },
+      "evidence": {
+        "label": "开局导弹",
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 16,
+          "id": "xp-to-gm",
+          "from": "xpAndLevelUp",
+          "to": "bpGameMode"
+        },
+        "segmentIndex": 2,
+        "clearancePx": 0,
+        "minimumPx": 4,
+        "labelRect": {
+          "relation": {
+            "id": "character-to-missile",
+            "from": "bpPlayerCharacter",
+            "to": "bpOpeningProjectile",
+            "label": "开局导弹",
+            "variant": "emphasis"
+          },
+          "relationIndex": 10,
+          "label": "开局导弹",
+          "x": 677.8,
+          "y": 901.975,
+          "width": 48.4,
+          "height": 14,
+          "lx": 702,
+          "ly": 911.975
+        },
+        "from": [
+          709,
+          955
+        ],
+        "to": [
+          709,
+          700
+        ]
+      },
+      "supportedFixes": [
+        "adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 4,
+    "shown": 4,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\review-2\\game-framework.finalize.json",
+    "summaryReceipt": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\review-2\\game-framework.finalize-summary.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.3",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.3",
+    "severity": "normal",
+    "summary": "Adds validate --json --with-layout and Atlas directed file imports; fixes Workflow clearance, Sequence WebM pulses, and Code Analysis recovery.",
+    "checkedAt": "2026-12-01T07:26:47.767Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.2 → 3.3.3. A previous check at 2026-12-01T07:26:47.767Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.3. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:2a03c40b9038e40108b92afa551c4934e5dd395aa27f0556d01223eb367ba4c3"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2063,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\candidate.json",
+    "constraint": "Preserve unaffected semantics and geometry; apply each diagnostic's supportedFixes, or the fix its message names, and do not replace the whole candidate.",
+    "then": "finalize-once"
+  }
+}

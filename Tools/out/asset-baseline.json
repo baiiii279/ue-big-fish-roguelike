@@ -1,0 +1,14 @@
+{
+  "assets": {
+    "Content/Game/Data/BP_GameConfig.uasset": {
+      "backup_path": "Tools/out/backup/BP_GameConfig.uasset",
+      "backup_sha256": "0D85EEAF911A38251C7716EC47BCD98E856F4842AC561C2559D8DBD46C5240F2",
+      "mtime": "2026-12-08T07:39:37+00:00",
+      "sha256": "0D85EEAF911A38251C7716EC47BCD98E856F4842AC561C2559D8DBD46C5240F2",
+      "size_bytes": 37757
+    }
+  },
+  "cdo_fields": {},
+  "generated_at": "2026-12-11T06:21:12+00:00",
+  "manifest_sha256": "15B359900B9228D01C7F479010531A23AE5F2C376AE6DF09CEE66871778E7B3F"
+}

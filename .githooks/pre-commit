@@ -1,0 +1,26 @@
+#!/bin/sh
+# 提交前跑门禁的静态部分。playcheck 失败直接拦；资产基线不一致只警告，不拦。
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+PY=python
+command -v "$PY" >/dev/null 2>&1 || PY=py
+
+echo "[pre-commit] playcheck"
+"$PY" Tools/playcheck.py
+if [ $? -ne 0 ]; then
+    echo "" >&2
+    echo "[pre-commit] playcheck 未通过，禁止提交。" >&2
+    echo "[pre-commit] 先修到 pass=fail:0 再提交，或 git commit --no-verify 显式跳过。" >&2
+    exit 1
+fi
+
+echo "[pre-commit] 资产基线"
+"$PY" Tools/check_asset_hash.py verify
+if [ $? -ne 0 ]; then
+    echo "" >&2
+    echo "[pre-commit] 注意：资产字节和基线不一致。" >&2
+    echo "[pre-commit] 如果这是改值实验没还原，先 python Tools/check_asset_hash.py restore。" >&2
+    echo "[pre-commit] 如果是有意改资产，提交后要重新 backup 一次基线。本次不拦。" >&2
+fi
+
+exit 0

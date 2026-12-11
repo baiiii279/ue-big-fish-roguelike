@@ -1,0 +1,28 @@
+* text=auto
+
+*.uasset binary
+*.umap binary
+*.ubulk binary
+*.glb binary
+*.gltf binary
+*.fbx binary
+*.obj binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.wav binary
+*.mp3 binary
+*.ttf binary
+*.uproject text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+*.ini text eol=crlf
+*.bat text eol=crlf
+/Content/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/StaticMeshes/SM_GPT_Q_Bailong_V7.uasset filter=lfs diff=lfs merge=lfs -text
+/设计/美术/Q版AI娘/3D/bailong_v7_textured.glb filter=lfs diff=lfs merge=lfs -text
+*.uasset filter=lfs diff=lfs merge=lfs -text
+*.umap filter=lfs diff=lfs merge=lfs -text
+*.png filter=lfs diff=lfs merge=lfs -text
+*.jpg filter=lfs diff=lfs merge=lfs -text
+*.glb filter=lfs diff=lfs merge=lfs -text

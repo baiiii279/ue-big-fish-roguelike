@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "3ac701ae-b9fe-4ad6-802d-689c16101b68",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\candidate.json",
+  "output": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\game-framework.html",
+  "specification": {
+    "sha256": "11b0a96d6f654a883689456d3e49afa63040b7171e68ce8c7153b5266934575c",
+    "bytes": 11967
+  },
+  "artifact": {
+    "sha256": "35be37bfb03283ecb7dc7ba969fdfca6077bbd0455684254b5da76d412a2b5c3",
+    "bytes": 988191
+  }
+}

@@ -1,0 +1,73 @@
+﻿verify-gate-run evidence 2026-12-08 Asia/Shanghai
+time=2026-12-08 08:30:49 Asia/Shanghai
+cwd=D:/项目管理/ue课设-新
+exit_code=1
+mcp_port_8000=CLOSED
+forced_log=C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/ue课设新.log (closed 2026-12-07 17:56:57; not growing)
+editor=UnrealEditor running; MCP StartServer NOT active
+----- STDOUT -----
+verify_gate start 2026-12-08 08:30:44 Asia/Shanghai
+root D:\项目管理\ue课设-新
+说明：本入口在编辑器空闲时可自动开停 PIE；强制读 AppData 会话日志；测完恢复正式默认。脚本通过 ≠ 用户验收通过。
+============================================================
+STEP playcheck(static)
+CMD C:\Users\baiiii\AppData\Local\Programs\Python\Python312\python.exe D:\项目管理\ue课设-新\Tools\playcheck.py
+TIME 2026-12-08 08:30:44 Asia/Shanghai
+check_cleanup
+PASS folder Content/Game/Core
+PASS folder Content/Game/Data
+PASS folder Content/Game/Enemies
+PASS folder Content/Game/Maps
+PASS folder Content/Game/Player
+PASS folder Content/Game/UI
+PASS folder Content/Game/Weapons
+PASS folder Content/Game/Pickups
+PASS folder Content/Tests
+PASS folder Tools
+PASS folder 设计
+PASS uproject
+PASS config BaseXPToLevel=5
+PASS config RunDuration=480
+PASS config PlayerMaxHealth=100
+PASS config bAutoWalkTest=False
+PASS config ProjectileRange=1000
+PASS config value count 135
+PASS no TestFunc or tmp probe residue in Content
+PASS architecture asset files present
+RESULT PASS pass=20 fail=0
+playcheck
+root D:\项目管理\ue课设-新
+step 1 check_cleanup
+playcheck PASS
+EXIT playcheck(static) 0
+============================================================
+STEP verify_pie(--short)
+CMD C:\Users\baiiii\AppData\Local\Programs\Python\Python312\python.exe D:\项目管理\ue课设-新\Tools\verify_pie.py --short --seconds 12.0
+TIME 2026-12-08 08:30:44 Asia/Shanghai
+verify_pie start 2026-12-08 08:30:44 Asia/Shanghai
+root D:\项目管理\ue课设-新
+forced_log C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log
+[FAIL] 连接：MCP 连不上 http://127.0.0.1:8000/mcp：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>。请在已打开的编辑器控制台执行：ModelContextProtocol.StartServer 8000
+EXIT verify_pie(--short) 2
+============================================================
+STEP sim_full_run(short)
+CMD C:\Users\baiiii\AppData\Local\Programs\Python\Python312\python.exe D:\项目管理\ue课设-新\Tools\sim_full_run.py --tag gate --wall 90.0
+TIME 2026-12-08 08:30:46 Asia/Shanghai
+sim_full_run start 2026-12-08 08:30:47 Asia/Shanghai tag=gate
+forced_log C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log
+[FAIL] 连接：MCP 连不上 http://127.0.0.1:8000/mcp：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>。请在已打开的编辑器控制台执行：ModelContextProtocol.StartServer 8000
+EXIT sim_full_run(short) 2
+============================================================
+总验证汇总
+PASS playcheck (exit=0)
+INFRA verify_pie (exit=2)
+INFRA sim_full_run (exit=2)
+verify_gate FAIL 2026-12-08 08:30:49 Asia/Shanghai
+summary C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate-run-20261208.txt
+
+----- STDERR -----
+
+----- EXTRA NOTES -----
+reached_result=NOT_RUN (MCP INFRA)
+result_text_assert=NOT_RUN (MCP INFRA)
+formal_defaults_restored=NOT_APPLICABLE (no temp overrides applied; PIE steps never started)

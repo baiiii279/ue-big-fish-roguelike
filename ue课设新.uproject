@@ -1,0 +1,23 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "{64782707-4CA2-0E32-BF27-20B6E0D74648}",
+    "Category": "",
+    "Description": "大肥鱼逆袭之路",
+    "Plugins": [
+        {
+            "Name": "ModelingToolsEditorMode",
+            "Enabled": true,
+            "TargetAllowList": [
+                "Editor"
+            ]
+        },
+        {
+            "Name": "ModelContextProtocol",
+            "Enabled": true
+        },
+        {
+            "Name": "AllToolsets",
+            "Enabled": true
+        }
+    ]
+}

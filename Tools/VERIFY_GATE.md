@@ -1,0 +1,71 @@
+# 验证门禁（给后续 AI / 人）
+
+改玩法或配置后，**必须先过这道门**，不要等用户口头提醒，也不要自己测自己就算过。
+
+## 一条命令
+
+在仓库根目录（`D:/项目管理/ue课设-新`）：
+
+```
+python Tools/verify_gate.py
+```
+
+## 适用条件（自动开停 PIE 的用户批准例外）
+
+AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的例外**，仅当同时满足：
+
+1. 虚幻编辑器已打开本工程 `ue课设新.uproject`
+2. 官方 MCP 已监听 `http://127.0.0.1:8000/mcp`  
+   控制台执行：`ModelContextProtocol.StartServer 8000`
+3. `IsPIERunning=False`（用户没在试玩）  
+   若为 True：脚本立即非 0 退出，**绝不** StopPIE 别人的局
+4. 测完：只停本脚本开的 PIE，并恢复正式默认数值
+
+`Tools/playcheck.py` / `core_loop_tests.py` 仍保持「不自动开停 PIE」。
+
+## 强制会话日志
+
+只认：
+
+`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/ue课设新.log`
+
+不要用工程目录 `Saved/Logs` 里停住的那份做 Error 判定。  
+日志窗口内出现 `Log*: Error:` / `Accessed None` / 蓝图运行时 Error / PIE Error → **FAIL**。  
+若强制路径已 `Log file closed` 且本局不增长 → **FAIL（INFRA）**，不要偷偷改扫别的文件冒充绿。
+
+## 正式默认（测完必须仍在）
+
+- 导弹伤害/速度：20 / 1800
+- 敌人 Health / MoveSpeed：100 / 200
+- 波次：WaveInterval=60，WaveCount=8，InitialEnemyCount=10，EnemyCountPerWave=5（数量 10,15,…,45）
+- Contact：5 / 0.5 / 160
+- PlayerMaxHealth=100，BaseXPToLevel=5，EnemyXP=1
+- **不要**加 EnemyCap；**不要**用 RunDuration 当结局
+
+短局可临时改高伤害/低怪血/快接触死，但结束必须恢复并核验。
+
+## 短整局要覆盖什么
+
+`sim_full_run.py` 应能跑到 win / death / timeout，并检查：
+
+- 是否进入结算态
+- 结果界面文案不是占位「文本块」
+- 能回到主菜单
+- 能再开一局
+- 结算截图只存 TEMP/证据目录，**不要**把 CaptureViewport base64 贴进聊天
+
+## 脚本绿 ≠ 用户验收
+
+静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
+
+## 相关入口
+
+| 入口 | 用途 |
+|---|---|
+| `python Tools/verify_gate.py` | **改完必过**的总门禁（可开停 PIE） |
+| `python Tools/playcheck.py` | 静态清理/结构（不开停 PIE） |
+| `python Tools/core_loop_tests.py` | 配置/图/已有 PIE 抽样（不开停 PIE） |
+| `python Tools/verify_pie.py --short` | 单独 PIE 烟测 |
+| `python Tools/sim_full_run.py --tag gate` | 单独短整局 |
+
+证据默认写到 `%TEMP%/dsh-ue-pie/verify-gate/`，汇总可看 `%TEMP%/dsh-ue-pie/verify-gate-run-20261208.txt`。

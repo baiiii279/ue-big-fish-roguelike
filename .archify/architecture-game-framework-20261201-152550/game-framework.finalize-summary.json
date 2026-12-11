@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\candidate.json",
+    "sha256": "11b0a96d6f654a883689456d3e49afa63040b7171e68ce8c7153b5266934575c",
+    "bytes": 11967
+  },
+  "artifact": {
+    "path": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\game-framework.html",
+    "sha256": "35be37bfb03283ecb7dc7ba969fdfca6077bbd0455684254b5da76d412a2b5c3",
+    "bytes": 988191
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\game-framework.finalize.json",
+    "summaryReceipt": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\game-framework.finalize-summary.json",
+    "browserCheckReceipt": "D:\\项目管理\\ue课设-新\\.archify\\architecture-game-framework-20261201-152550\\game-framework.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.3",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.3",
+    "severity": "normal",
+    "summary": "Adds validate --json --with-layout and Atlas directed file imports; fixes Workflow clearance, Sequence WebM pulses, and Code Analysis recovery.",
+    "checkedAt": "2026-12-01T07:26:47.767Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.2 → 3.3.3. A previous check at 2026-12-01T07:26:47.767Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.3. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:2a03c40b9038e40108b92afa551c4934e5dd395aa27f0556d01223eb367ba4c3"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 7732,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 23,
+      "routesOverSuggestedBends": 2
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "menugm-holds-uiflow",
+            "from": "bpMenuGameMode",
+            "to": "acUiFlow",
+            "label": "持有菜单 UIFlow",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "gi-start-run",
+            "from": "giGameInstance",
+            "to": "bpGameMode",
+            "label": "RequestStartRun",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "point": [
+            303,
+            536
+          ]
+        },
+        {
+          "left": {
+            "id": "menugm-holds-uiflow",
+            "from": "bpMenuGameMode",
+            "to": "acUiFlow",
+            "label": "持有菜单 UIFlow",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "gm-try-start",
+            "from": "bpGameMode",
+            "to": "bpPlayerCharacter",
+            "label": "TryStartRun，事件就绪",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "point": [
+            303,
+            625
+          ]
+        },
+        {
+          "left": {
+            "id": "menugm-holds-uiflow",
+            "from": "bpMenuGameMode",
+            "to": "acUiFlow",
+            "label": "持有菜单 UIFlow",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "gi-to-save",
+            "from": "giGameInstance",
+            "to": "bpSaveGame",
+            "label": "读写存档",
+            "collectionIndex": 20,
+            "artifactIndex": 21
+          },
+          "point": [
+            303,
+            451
+          ]
+        },
+        {
+          "left": {
+            "id": "menugm-holds-uiflow",
+            "from": "bpMenuGameMode",
+            "to": "acUiFlow",
+            "label": "持有菜单 UIFlow",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "gi-to-meta",
+            "from": "giGameInstance",
+            "to": "metaUpgrades",
+            "label": "持久化购买",
+            "collectionIndex": 21,
+            "artifactIndex": 22
+          },
+          "point": [
+            303,
+            639
+          ]
+        },
+        {
+          "left": {
+            "id": "pc-holds-uiflow",
+            "from": "bpPlayerController",
+            "to": "acUiFlow",
+            "label": "持有对局 UIFlow",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "right": {
+            "id": "gi-start-run",
+            "from": "giGameInstance",
+            "to": "bpGameMode",
+            "label": "RequestStartRun",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "point": [
+            458,
+            536
+          ]
+        },
+        {
+          "left": {
+            "id": "pc-holds-uiflow",
+            "from": "bpPlayerController",
+            "to": "acUiFlow",
+            "label": "持有对局 UIFlow",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "right": {
+            "id": "gm-try-start",
+            "from": "bpGameMode",
+            "to": "bpPlayerCharacter",
+            "label": "TryStartRun，事件就绪",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "point": [
+            458,
+            625
+          ]
+        },
+        {
+          "left": {
+            "id": "pc-holds-uiflow",
+            "from": "bpPlayerController",
+            "to": "acUiFlow",
+            "label": "持有对局 UIFlow",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "right": {
+            "id": "gm-to-spawner",
+            "from": "bpGameMode",
+            "to": "bpWaveSpawner",
+            "label": "开局即刷",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "point": [
+            489.25,
+            686
+          ]
+        },
+        {
+          "left": {
+            "id": "pc-holds-uiflow",
+            "from": "bpPlayerController",
+            "to": "acUiFlow",
+            "label": "持有对局 UIFlow",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "right": {
+            "id": "gi-to-save",
+            "from": "giGameInstance",
+            "to": "bpSaveGame",
+            "label": "读写存档",
+            "collectionIndex": 20,
+            "artifactIndex": 21
+          },
+          "point": [
+            458,
+            451
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "gm-to-spawner",
+            "from": "bpGameMode",
+            "to": "bpWaveSpawner",
+            "label": "开局即刷",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "bends": 5,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "id": "spawner-to-enemies",
+            "from": "bpWaveSpawner",
+            "to": "enemies",
+            "label": "8波后只停刷",
+            "collectionIndex": 13,
+            "artifactIndex": 14
+          },
+          "bends": 3,
+          "stretch": 1.069
+        }
+      ],
+      "truncated": true
+    },
+    "hints": [
+      "giGameInstance has 4 relationships facing its right side, which fits 3 ports: make that side at least 74px, or move some of those neighbours so they face another side of giGameInstance.",
+      "bpMenuGameMode → acUiFlow crosses giGameInstance → bpGameMode: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "bpMenuGameMode → acUiFlow crosses bpGameMode → bpPlayerCharacter: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "bpMenuGameMode → acUiFlow crosses giGameInstance → bpSaveGame: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "bpMenuGameMode → acUiFlow crosses giGameInstance → metaUpgrades: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "bpPlayerController → acUiFlow crosses giGameInstance → bpGameMode: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "bpPlayerController → acUiFlow crosses bpGameMode → bpPlayerCharacter: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "bpPlayerController → acUiFlow crosses bpGameMode → bpWaveSpawner: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

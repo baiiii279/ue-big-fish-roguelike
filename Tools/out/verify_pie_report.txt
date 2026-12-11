@@ -1,0 +1,35 @@
+﻿verify_pie 报告  2026-12-08 10:41:09 Asia/Shanghai
+
+[PASS] 短局临时数值已写入 GameConfig CDO
+[PASS] 关卡：/Game/Game/Maps/L_Arena（前 /Game/Game/Maps/L_MainMenu，现 /Game/Game/Maps/L_Arena）
+[PASS] 启动：PIE 已启动
+[PASS] 玩家：采样期间 Pawn 峰值 1
+[PASS] 敌人：采样期间 DummyEnemy/Enemy 峰值 11
+[PASS] 收尾：StopPIE 后 IsPIERunning=False
+[PASS] 恢复正式默认：GameConfig.OpeningProjectileDamage=20.0
+[PASS] 恢复正式默认：GameConfig.OpeningProjectileSpeed=1800.0
+[PASS] 恢复正式默认：GameConfig.EnemyMaxHealth=100.0
+[PASS] 恢复正式默认：GameConfig.EnemyMoveSpeed=200.0
+[PASS] 恢复正式默认：GameConfig.WaveInterval=60.0
+[PASS] 恢复正式默认：GameConfig.WaveCount=8
+[PASS] 恢复正式默认：GameConfig.InitialEnemyCount=10
+[PASS] 恢复正式默认：GameConfig.EnemyCountPerWave=5
+[PASS] 恢复正式默认：GameConfig.EnemyContactDamage=5.0
+[PASS] 恢复正式默认：GameConfig.EnemyContactInterval=0.5
+[PASS] 恢复正式默认：GameConfig.EnemyContactRadius=160.0
+[PASS] 恢复正式默认：GameConfig.PlayerMaxHealth=100.0
+[PASS] 恢复正式默认：GameConfig.BaseXPToLevel=5
+[PASS] 恢复正式默认：GameConfig.EnemyXP=1
+[PASS] 恢复正式默认：WaveSpawner.WaveInterval=60.0
+[PASS] 恢复正式默认：WaveSpawner.WaveCount=8
+[PASS] 恢复正式默认：WaveSpawner.InitialEnemyCount=10
+[PASS] 恢复正式默认：WaveSpawner.EnemyCountPerWave=5
+[FAIL] 日志：强制会话日志未在本局增长且已关闭（C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log）。按用户要求不改扫工程 Saved/Logs。
+
+合计 通过 24 / 失败 1 / 共 25
+
+摘记：
+  开跑前强制日志：existed=True offset=309977 closed_marker=True path=C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log
+  注意：强制路径末尾有 Log file closed。若本局该文件不增长，将按用户要求判 INFRA/FAIL，不会改去扫工程 Saved/Logs。
+  飞弹峰值 0（开局可能尚未开火，仅记录）
+  日志扫描：path=C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\ue课设新.log；existed=True；grew=False (309977→309977)；closed_marker=True；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=0

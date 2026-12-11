@@ -1,0 +1,29 @@
+# -*- coding: utf-8 -*-
+"""Always-run verification entry. No PIE start/stop. Does not call verify_pie, sim_full_run, or sim_probe."""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CLEANUP = ROOT / "Tools" / "check_cleanup.py"
+
+
+def main() -> int:
+    print("playcheck")
+    print("root", ROOT)
+    if not CLEANUP.is_file():
+        print("FAIL missing Tools/check_cleanup.py")
+        return 1
+    print("step 1 check_cleanup")
+    result = subprocess.run([sys.executable, str(CLEANUP)], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("playcheck PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
