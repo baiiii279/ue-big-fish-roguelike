@@ -21,3 +21,6 @@ __pycache__/
 *.log
 Tools/out/*.tmp
 Tools/out/.gate.lock
+Tools/out/_gate_tmp_*
+Tools/out/_w3_*
+Tools/out/_tmp_*

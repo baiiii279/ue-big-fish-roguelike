@@ -54,6 +54,15 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 能再开一局
 - 结算截图只存 TEMP/证据目录，**不要**把 CaptureViewport base64 贴进聊天
 
+## 证据文件命名
+
+门禁、`verify_pie.py`、`sim_full_run.py` 每次运行写带时间戳的新报告，
+例如 `Tools/out/verify_pie_report_20261213-012500.txt`、
+`Tools/out/sim_full_run_gate_20261213-012500_report.txt`，
+不再覆盖历史报告。`Tools/out/verify_pie_report.txt` 与
+`Tools/out/sim_full_run_gate_report.txt` 是 2026-12-12 之前的入库证据，
+已冻结：门禁只核对它们的哈希，不改写。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

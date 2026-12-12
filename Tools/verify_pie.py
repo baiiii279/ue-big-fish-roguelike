@@ -108,7 +108,7 @@ def main() -> int:
     print("PROBE", "OK" if ok_mcp else "CLOSED", flush=True)
     if not ok_mcp:
         print("FAIL " + mcp_text, flush=True)
-        print("未写报告，也未截断：%s" % (EVIDENCE_DIR / "verify_pie_report.txt"), flush=True)
+        print("未写报告，也未截断：%s" % (EVIDENCE_DIR / "verify_pie_report_<时间戳>.txt"), flush=True)
         return 2
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
@@ -125,7 +125,7 @@ def main() -> int:
         mcp.initialize()
     except McpError as exc:
         record(False, "连接：" + str(exc))
-        print("未写报告，也未截断：%s" % (EVIDENCE_DIR / "verify_pie_report.txt"), flush=True)
+        print("未写报告，也未截断：%s" % (EVIDENCE_DIR / "verify_pie_report_<时间戳>.txt"), flush=True)
         return 2
 
     if is_pie_running(mcp):
@@ -321,7 +321,7 @@ def main() -> int:
 
 def _write_report(results: list[tuple[bool, str]], notes: list[str], mirror: bool = True) -> Path:
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    report = EVIDENCE_DIR / "verify_pie_report.txt"
+    report = EVIDENCE_DIR / ("verify_pie_report_%s.txt" % datetime.now().strftime("%Y%m%d-%H%M%S"))
     lines = ["verify_pie 报告  %s" % now(), ""]
     for ok, text in results:
         lines.append(("[PASS] " if ok else "[FAIL] ") + text)
@@ -339,7 +339,7 @@ def _write_report(results: list[tuple[bool, str]], notes: list[str], mirror: boo
     out = ROOT / "Tools" / "out"
     try:
         out.mkdir(parents=True, exist_ok=True)
-        (out / "verify_pie_report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+        (out / report.name).write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
     except OSError:
         pass
     return report

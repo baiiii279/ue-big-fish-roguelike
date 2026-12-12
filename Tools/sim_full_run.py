@@ -151,6 +151,10 @@ def now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " Asia/Shanghai"
 
 
+def report_name(tag: str) -> str:
+    return "sim_full_run_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S"))
+
+
 def _guard_error(text: str) -> None:
     print("Error: " + text, flush=True)
     print("Error: " + text, file=sys.stderr, flush=True)
@@ -300,7 +304,7 @@ def main() -> int:
         print("FAIL " + mcp_text, flush=True)
         print(
             "未写报告，也未截断：%s"
-            % (EVIDENCE_DIR / ("sim_full_run_%s_report.txt" % args.tag)),
+            % (EVIDENCE_DIR / report_name(args.tag)),
             flush=True,
         )
         return 2
@@ -327,7 +331,7 @@ def main() -> int:
         record(False, "连接：" + str(exc))
         print(
             "未写报告，也未截断：%s"
-            % (EVIDENCE_DIR / ("sim_full_run_%s_report.txt" % args.tag)),
+            % (EVIDENCE_DIR / report_name(args.tag)),
             flush=True,
         )
         return 2
@@ -568,7 +572,7 @@ def _write(
     mirror: bool = True,
 ) -> Path:
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    report = EVIDENCE_DIR / ("sim_full_run_%s_report.txt" % tag)
+    report = EVIDENCE_DIR / report_name(tag)
     lines = [
         "sim_full_run 报告  %s" % now(),
         "tag=%s end_reason=%s reached_result=%s" % (tag, end_reason, reached_result),

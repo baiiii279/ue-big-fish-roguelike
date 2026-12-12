@@ -1,0 +1,109 @@
+提交前四件事收口
+2026-12-13  轮次：Wave 2 提交前（Chief 派单第 1–4 项）
+HEAD 9e4eb8c  分支 main  仓库 D:\Projects\BigFishRoguelike
+
+一、判据 f 口径（缺陷 36）
+
+采用 Gate 明列的方案 b：wave2-08 保持 43 不动，40 只写在 wave2-fix-b-20261213.txt。
+理由：wave2-08:1 自述时段是 12-12 11:33–12:05，43 才是该时段的实测值；把 40 回填进去等于让
+一份历史报告陈述它当时不成立的事实（wave2-reverify:154 已写明这一条）。43 有四处落盘出处。
+
+wave2-08-20261212.txt 改后原文：
+
+  L16-20  单一写点，选项构建收成一条链。节点数只给改后实测值：43（get_connected_subgraph，12-12 原实施口径，
+          出处 Tools/out/_gate_tmp_w2_raw.txt:258 与 :501、raw2.txt:583、raw3.txt:4）。
+          原写的「63 节点」「63→43，删 25」无落盘出处，按 Gate 复验裁定删去。
+          版本标注：43 是 Wave 2 原实施值；缺陷 13/14 修复轮把该图重构到 40 节点（Tools/out/_w3_count57.txt），
+          那是 12-13 那一版，读数记在 Tools/out/wave2-fix-b-20261213.txt，不回填进本报告。
+
+  L56-57 BeginLevelUp 43 节点（改后实测，12-12 原实施口径，Tools/out/_gate_tmp_w2_raw.txt:258）：
+          选项构建单链 + LevelUpView 单一写点；修复轮重构后 40 见 wave2-fix-b-20261213.txt
+
+AC_UIFlow.SetupRun 33 不动：raw2.txt:279 ===== UIFlow.SetupRun nodes=33，两个版本同为 33，没有口径问题。
+
+二、存档口径（缺陷 35）
+
+wave2-fix-b-20261213.txt 改后原文 L93-95：
+
+  PIE 每次开局/结算都会写入 Saved/SaveGames/Progress.sav。本轮收工时 sha16=447f3a31f3b48325 / 2070B，
+  与轮次开始一致；sha 相同只说明短局结果确定、字节撞车，推不出「没写」。
+  字节级还原仍做不到：备份基线 d8a32bb796a01acc 已不在盘上。
+
+原句「全程未写存档」是事实错误，已删。与此对应的缺陷 33（门禁每跑一次重写存档）单开票，修法照
+PropsLease：PIE 前备份、finally 无条件还原、sha 读回比对，不符 exit 1。
+
+三、退编辑器与三资产字节（缺陷 34 附带核实）
+
+编辑器 UnrealEditor PID 39096（start 12-13 00:43:01）。执行 CloseMainWindow，不保存。
+4 秒内进程退出，无保存对话框弹出，8000 端口停。退出前后三资产逐位一致，无任何非预期写盘：
+
+  资产                                     size     退出前 sha16        退出后 sha16        mtime
+  Content/Game/Core/BP_GameMode.uasset     924923   7C910F810F08F7CF   7C910F810F08F7CF   12-13 01:29:13
+  Content/Game/Data/BP_GameConfig.uasset    48199   5C150086716D2C31   5C150086716D2C31   12-13 02:04:09
+  Content/Game/Waves/BP_WaveSpawner.uasset 254355   9FF94322D494E5CE   9FF94322D494E5CE   12-13 00:42:28
+
+三资产关闭时 is_dirty 全 True（GM/CFG/WaveSpawner），但退出没有触发任何保存。缺陷 34 只记 CFG，
+实测 WaveSpawner 同样报 True，说明 is_dirty 这个读数本身不可靠，不能当「待保存」的判据。GM 在
+01:29:13 已存过盘（sha 由 3A9CE54C 变 7C910F81），退出不保存不丢改动。
+
+第二段判据（字节级）：CFG = HEAD，WaveSpawner = HEAD LFS oid，GM ≠ HEAD 属 Wave 2 待提交，符合预期。
+check_asset_hash verify 只读跑过：RESULT PASS checked=1 manifest=3AE80858044D96F13065258EF0321556BB3967F46563BD1E9DF4A881BB8CA1C2，exit=0。
+本报告写「运行时值已恢复、字节已验」，依据是上面这张表与 verify 读数。
+
+四、临时件处置
+
+1 两个一次性脚本改名进 Tools/ 当常驻工具，旧名文件已删：
+  Tools/out/_gate_tmp_w2r_static.py → Tools/check_upgrade_wiring.py
+     只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。
+  Tools/out/_gate_tmp_w2r_pie.py → Tools/probe_levelup_cap.py
+     用法 probe_levelup_cap.py CAP TAG，CAP=0 用正式值。借 MaxUpgradeLevel 跑一局 PIE，逐级点升级、记
+     OPT/ALL 组件数、封顶后 post-cap 8 秒，快照写 Tools/out/_tmp_probe_cap_%s_*.txt。
+
+2 两个新工具首版留了坑，playcheck 抓到了：check_cleanup.py 会 import Tools/*.py，原脚本在模块层就
+  连 MCP，编辑器一关就 exit 1。实测第一遍 RESULT FAIL pass=21 fail=2，两条都是「import 失败：MCP 连不上」。
+  已改写成 main() + if __name__ == "__main__" 守卫，重跑 PASS 22/0，import 检查报「14 个 Tools 模块 import 通过」。
+  规矩：凡进 Tools/ 的脚本必须 import 安全，一次性脚本留在 Tools/out/ 时不算数。
+
+3 .gitignore 末尾「本机临时」段加三行（L24-26）：
+  Tools/out/_gate_tmp_*
+  Tools/out/_w3_*
+  Tools/out/_tmp_*
+  生效核对：git check-ignore -v 命中 Tools/out/_gate_tmp_w2_raw.txt（.gitignore:24）与
+  Tools/out/_w3_count57.txt（.gitignore:25）；verify_pie_report_20261213-020359.txt、
+  sim_full_run_gate_20261213-020409_report.txt、wave2-08/fix-b/reverify 均未被 ignore，可入库。
+
+4 Tools/README.md「单独可跑」段补两条命令与一段说明（两个工具的作用、CAP/TAG 参数、快照落在已 ignore 的路径）。
+
+五、读数
+
+  python Tools/playcheck.py            RESULT PASS pass=22 fail=0，playcheck PASS，exit=0
+  python Tools/check_asset_hash.py verify   RESULT PASS checked=1，exit=0
+  verify_gate                          本轮未跑：编辑器已退、MCP 已停，且本轮不动蓝图不改数值
+
+六、git status 终态（24 项：11 M + 13 ??）
+
+M  .gitignore
+M  Content/Game/Core/BP_GameMode.uasset
+M  Content/Game/Pickups/BP_XPGem.uasset
+M  Content/Game/Player/BP_PlayerCharacter.uasset
+M  Content/Game/UI/AC_UIFlow.uasset
+M  Content/Game/UI/WBP_LevelUp.uasset
+M  Tools/README.md
+M  Tools/sim_full_run.py
+M  Tools/VERIFY_GATE.md
+M  Tools/verify_gate.py
+M  Tools/verify_pie.py
+?? .scratch/dev-backup/
+?? Tools/check_upgrade_wiring.py
+?? Tools/probe_levelup_cap.py
+?? Tools/out/sim_full_run_gate_20261213-013626_report.txt
+?? Tools/out/sim_full_run_gate_20261213-020409_report.txt
+?? Tools/out/verify_pie_report_20261213-013615.txt
+?? Tools/out/verify_pie_report_20261213-020359.txt
+?? Tools/out/wave2-08-20261212.txt
+?? Tools/out/wave2-fix-20261213.txt
+?? Tools/out/wave2-fix-b-20261213.txt
+?? Tools/out/wave2-reverify-20261213.txt
+?? Tools/out/wave2-verify-20261212.txt
+
+未 commit、未 push。等 Chief 看 diff。

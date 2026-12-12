@@ -64,6 +64,8 @@ EVIDENCE_FILES = (
     TOOLS / "out" / "verify_pie_report.txt",
     TOOLS / "out" / "sim_full_run_gate_report.txt",
 )
+# 上面两份固定名报告是 2026-12-12 之前的历史证据，已冻结不再覆盖；
+# 现行 verify_pie / sim_full_run 写带时间戳的新文件，门禁不触碰历史报告。
 
 CONTENT = ROOT / "Content"
 ASSET_SUFFIXES = {".uasset", ".umap"}
@@ -216,7 +218,7 @@ def main() -> int:
         print("verify_gate", "FAIL", now())
         evidence = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie"
         evidence.mkdir(parents=True, exist_ok=True)
-        summary = evidence / "verify-gate-run-20261208.txt"
+        summary = evidence / ("verify-gate-run-%s.txt" % datetime.now().strftime("%Y%m%d-%H%M%S"))
         lines = ["verify_gate summary %s" % now(), "root=%s" % ROOT, "probe=closed"]
         for name, code in codes:
             lines.append("%s exit=%d" % (name, code))
@@ -299,7 +301,7 @@ def main() -> int:
     # Write a compact summary for handoff
     evidence = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie"
     evidence.mkdir(parents=True, exist_ok=True)
-    summary = evidence / "verify-gate-run-20261208.txt"
+    summary = evidence / ("verify-gate-run-%s.txt" % datetime.now().strftime("%Y%m%d-%H%M%S"))
     lines = ["verify_gate summary %s" % now(), "root=%s" % ROOT]
     for name, code in codes:
         lines.append("%s exit=%d" % (name, code))

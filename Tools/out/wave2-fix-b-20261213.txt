@@ -1,0 +1,96 @@
+Wave 2 修复 B：缺陷 13 组件泄漏 + 缺陷 14 等级上限闸门
+2026-12-13 01:20-01:40 Asia/Shanghai
+HEAD 9e4eb8c  编辑器开着  MCP 127.0.0.1:8000  .gate.lock 不存在  PIE 已停
+
+结论
+两条阻塞都修掉并有读数：编译零错误，升级 8 次 S_UpgradeOption 组件数恒为 3（改前 3→6→9→…→21），
+等级停 3 后不再发面板、无软锁。一处异常：BP_GameMode 的 is_dirty 读回 True，见末节「未闭项」。
+
+改动落点（只动 BP_GameMode）
+1 升级面板的 3 个 S_UpgradeOption 从「每次 BeginLevelUp 现加」改成「UserConstructionScript 建一次」，
+  BeginLevelUp 只写值不建组件。
+2 BeginLevelUp 加等级闸门：Level >= MaxUpgradeLevel 时不 AddComponent、不打开面板，走 else 支照常结束。
+  读数源是配置 CDO 的 MaxUpgradeLevel（K2Node_GetClassDefaults_3 静态类默认值
+  /Game/Game/Data/BP_GameConfig.BP_GameConfig_C，出脚 MaxUpgradeLevel → 比较节点 B 脚）。
+
+改前读数（Gate 报告原文）
+Tools/out/wave2-verify-20261212.txt:15
+  缺陷 13 UpgradeOption 组件泄漏，Wave 2 改 BeginLevelUp 时引入，3→6→9→12→15→18→21 单调涨。
+Tools/out/wave2-verify-20261212.txt:16
+  缺陷 14 MaxUpgradeLevel=3 不拦局内三选一，三选一是 Wave 2 的功能主体，不封顶就是本票验收缺口。
+
+根因与改法（缺陷 13）
+泄漏不是「忘了删」，是 BeginLevelUp 每触发一次就执行 3 个 AddComponent，组件挂在 GameMode 上不回收。
+改法是把这 3 个组件的创建搬到构造期（UCS），运行期只改它们的字段值，组件数从此与升级次数无关。
+
+静态证据：组件创建点全表
+脚本 Tools/out/_w3_static1.py  输出 Tools/out/_w3_static2.txt  find_nodes 口径
+  GRAPHS 18  ADD_TOTAL 5
+  UserConstructionScript nodes=8  add=3  (K2Node_AddComponent_0 / _1 / _2)
+  BuildHUDView        nodes=56 add=1
+  BuildResultView     nodes=30 add=1
+  BeginLevelUp        nodes=45 add=0
+  PickOption          nodes=44 add=0
+  其余 13 图 add=0
+说明：find_nodes 口径含孤儿节点，故 BeginLevelUp 45 / PickOption 44；subgraph 口径为 40 / 43
+（Tools/out/_w3_count57.txt）。两口径差的是孤儿与图头计数，AddComponent 命中数两口径一致为 0。
+
+静态证据：闸门结构（引脚级）
+脚本 Tools/out/_w3_b_check.py → Tools/out/_w3_b_check.txt
+脚本 Tools/out/_w3_b_check2.py → Tools/out/_w3_b_check2.txt
+COMPILE None
+DIRTY True
+FILE size=924923 sha16=7c910f810f08f7cf
+  K2Node_IfThenElse_1（工具|流程控制|分支）
+    input_pin  execute   conn=['K2Node_VariableSet_7']
+    input_pin  Condition conn=['K2Node_PromotableOperator_1']
+    output_pin then      conn=[]          ← 空，这就是闸门
+    output_pin else      conn=['K2Node_VariableSet_0']
+  K2Node_PromotableOperator_1 类型 数学|整数|integer>=integer
+    A ← K2Node_VariableGet_10（GetLevel，默认 0）
+    B ← K2Node_VariableSet_7
+  K2Node_GetClassDefaults_3（类|获取类默认）
+    Class 静态默认值 /Game/Game/Data/BP_GameConfig.BP_GameConfig_C，无连线
+    MaxUpgradeLevel → K2Node_VariableSet_7 / _12 / _17 三路全接
+then 脚为空即「达到上限就直接结束」，不建组件、不置 bLevelUpOpen。
+
+运行时证据 1：升级 8 次，组件数恒定
+脚本 Tools/out/_w3_pie8.py → Tools/out/_w3_pie8.txt
+借用 BaseXPToLevel=1、EnemyMaxHealth=1、EnemyMoveSpeed=0 提速（走 PropsLease，见还原读数）
+OPT 的取数方式：get_components(actor=GameMode, component_type=S_UpgradeOption_C) 计数，
+与 Gate 判缺陷 13 的口径同一个（挂 GameMode 上的 S_UpgradeOption 组件数）。
+  PIE True OPT0 3
+  step=1..8  Level 0→1→2→…→8   每步 OPT=3   8 次升级后仍 3
+  DMG 0/5/10/15  MaxHP 100/120/140/160  每步点选项后即时生效
+还原：LEASE_EXIT True []  LEASE_READBACK {'BaseXPToLevel': 5, 'EnemyMaxHealth': 100, 'EnemyMoveSpeed': 200}
+
+运行时证据 2：等级停 3，不软锁
+脚本 Tools/out/_w3_pie10.py → Tools/out/_w3_pie10.txt（闸门落地后）
+  PIE True OPT0 3
+  step=1 Level 0→1 点 UpgradeRunDamageBonus：DMG 0→5  MaxHP 100  HP 100
+  step=2 Level 1→2 点 UpgradeMaxHealthAdd：MaxHP 120  HP 120
+  step=3 CLICK UpgradeMoveSpeedAdd → Level=3 LVopen=False（== 上限，面板不再打开）
+  step=4 NO_PANEL {'Level': 3, 'XP': 7, 'XPToNext': 1, 'bLevelUpOpen': False,
+                   'RunDamageBonus': 5, 'MaxHealth': 120, 'Health': 120,
+                   'bRunActive': True, 'Kills': 10, 'RunGold': 10}
+  post-cap 探针 t+2/4/6/8s：Level=3 XP=7 LVopen=False OPT=3 active=True alive=0 恒定
+  levelup_button_visible: False
+  STOP True  LEASE_EXIT True []  LEASE_READBACK {'BaseXPToLevel': 5, 'EnemyMaxHealth': 100, 'EnemyMoveSpeed': 200}
+取舍记录：满级后 XP 继续累加（XP=7 > XPToNext=1）但不发面板，局不软锁、可继续打与结算。
+闸门落在「不发面板」而不是「钳制 XP」，所以 HUD 的 XP 会超过 XPToNext；是否再加钳制归用户定。
+
+缺陷 14 的修法取舍
+MaxUpgradeLevel=3 这个值没动（数值归用户）。闸门只读配置，不写死 3。
+菜单购买侧的上限拦截此前已存在，这次补的是局内三选一同一上限。
+
+未闭项：is_dirty 读回 True
+_w3_b_check.txt 的 DIRTY True 与 COMPILE None 并存：编译零错误，但资产报脏。
+sha 已变（918976/3A9CE54C77F3026D → 924923/7c910f810f08f7cf），说明改动已写盘；
+脏标记留在内存侧，编辑器退出时若弹「保存内容」会对该包再写一次（与 12-12 刷怪器 +2292 同类风险）。
+收工时按第二段判据处理：关编辑器后 verify exit 0、磁盘哈希回基线、git status 干净才算已恢复。
+
+存档与配置
+PIE 每次开局/结算都会写入 Saved/SaveGames/Progress.sav。本轮收工时 sha16=447f3a31f3b48325 / 2070B，
+与轮次开始一致；sha 相同只说明短局结果确定、字节撞车，推不出「没写」。
+字节级还原仍做不到：备份基线 d8a32bb796a01acc 已不在盘上。
+BP_GameConfig 未改（借用走 PropsLease，读回三值全等于正式值）。

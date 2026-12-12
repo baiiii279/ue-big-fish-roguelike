@@ -1,0 +1,96 @@
+Wave 2 修复轮收口报告（A-B-C-D-E-F）
+2026-12-13 01:00-01:40 Asia/Shanghai
+HEAD 9e4eb8c  编辑器开着  PIE 已停  .gate.lock 不存在
+
+结论
+三条阻塞全修，门禁 PASS exit=0。缺陷 13 组件泄漏有两级读数坐实（静态 add 表 + 8 次升级 OPT 恒 3），
+缺陷 14 等级上限闸门生效（停 3、不发面板、无软锁）。一条未闭：BP_GameMode 的 is_dirty 读回 True。
+两项待用户决定（满级后 XP 是否钳制、存档不可字节级还原）。
+
+一 缺陷 13 组件泄漏：改法与读数
+根因：BeginLevelUp 每次执行 3 个 AddComponent，组件挂 GameMode 不回收。
+改法：3 个 S_UpgradeOption 改由 UserConstructionScript 建一次，运行期只写字段。
+静态（Tools/out/_w3_static2.txt，脚本 _w3_static1.py，find_nodes 口径）
+  GRAPHS 18  ADD_TOTAL 5
+  UserConstructionScript nodes=8  add=3  (K2Node_AddComponent_0/1/2)
+  BuildHUDView nodes=56 add=1   BuildResultView nodes=30 add=1
+  BeginLevelUp nodes=45 add=0   PickOption nodes=44 add=0   其余 13 图 add=0
+运行时（Tools/out/_w3_pie8.txt，脚本 _w3_pie8.py，升级 8 次）
+  OPT = get_components(actor=GameMode, component_type=S_UpgradeOption_C) 计数，与 Gate 判缺陷 13 同口径
+  PIE True OPT0 3；step=1..8 Level 0→8，每步 OPT=3，8 次升级后仍 3
+  DMG 0/5/10/15  MaxHP 100/120/140/160 每步点选项后即时生效
+  LEASE_READBACK {'BaseXPToLevel': 5, 'EnemyMaxHealth': 100, 'EnemyMoveSpeed': 200}
+改前 3→6→9→12→15→18→21 见 Tools/out/wave2-verify-20261212.txt:15。
+
+二 缺陷 14 等级上限闸门：改法与读数
+改法：BeginLevelUp 的 K2Node_IfThenElse_1 比较 Level >= MaxUpgradeLevel，then 脚为空（不建组件、不置
+bLevelUpOpen），else 支照常。上限值读配置 CDO（K2Node_GetClassDefaults_3，静态类
+/Game/Game/Data/BP_GameConfig.BP_GameConfig_C），不写死 3。
+引脚级证据见 Tools/out/_w3_b_check.txt / _w3_b_check2.txt：
+  then conn=[]  Condition←K2Node_PromotableOperator_1（数学|整数|integer>=integer）
+  A←GetLevel  B←MaxUpgradeLevel（GCD_3 出脚 → VariableSet_7/12/17 三路全接）
+运行时（Tools/out/_w3_pie10.txt）
+  step=3 CLICK UpgradeMoveSpeedAdd → Level=3 LVopen=False
+  step=4 NO_PANEL {'Level': 3, 'XP': 7, 'XPToNext': 1, 'bLevelUpOpen': False, 'RunDamageBonus': 5,
+                   'MaxHealth': 120, 'Health': 120, 'bRunActive': True, 'Kills': 10, 'RunGold': 10}
+  post-cap t+2/4/6/8s Level=3 LVopen=False OPT=3 active=True alive=0 恒定
+  levelup_button_visible: False   STOP True   LEASE_READBACK 同上
+取舍：满级后 XP 继续累加（XP=7 > XPToNext=1）但不发面板，局可继续、不软锁。闸门落在「不发面板」，
+未钳制 XP，所以 HUD 的 XP 会超过 XPToNext。是否加钳制待用户定。
+
+三 C 项更正（Tools/out/wave2-08-20261212.txt）
+删掉 3 处改前虚值（原第 63/68 行那类「改前 N 节点」），判据 f 只给改后实测，存档段改写为 sha 事实。
+残留的 63/68 只出现在「原写…删去」的说明句（第 17、21 行）。该文件未跟踪，git diff 对它为空。
+
+四 D 项核实：三文件
+BP_WaveSpawner 真实路径 = Content/Game/Waves/BP_WaveSpawner.uasset（不在 Content/Game/Enemies/；
+该目录只有 BP_DummyEnemy.uasset、BP_Enemy_Boss.uasset、README.md）
+  git ls-files "*WaveSpawner*" → 唯一一行 Content/Game/Waves/BP_WaveSpawner.uasset
+  盘上 size=254355 sha16=9ff94322d494e5ce mtime=2026-12-13 00:42:28（+2292 已消退回 HEAD 值）
+  门禁跑完复读同上；git status 的 M 列表无它，git diff 对它为空
+两份被跟踪的固定名门禁报告已还原，门禁跑完仍未变
+  Tools/out/verify_pie_report.txt        sha16=24c64ab4de9d1494 size=3121
+  Tools/out/sim_full_run_gate_report.txt sha16=f24714c7106b5ad5 size=5066
+  两者均不在 git status 的 M 列表
+
+五 E 项：证据文件命名
+Tools/sim_full_run.py    report_name(tag) 第 155 行带 %Y%m%d-%H%M%S，_write 575 行、镜像 596 行同步改
+Tools/verify_pie.py      324 行 verify_pie_report_%s.txt，111/128 行提示同步改
+Tools/verify_gate.py     EVIDENCE_FILES 保留两份固定名，只用于指纹计算（sha 前 12 位）与 MCP 不通时的提示，
+                         只核哈希不改写；docstring 仍准确
+Tools/VERIFY_GATE.md     新增「证据文件命名」节，示例 Tools/out/verify_pie_report_20261213-012500.txt
+生效实证：本次门禁写出
+  Tools/out/verify_pie_report_20261213-013615.txt              3395B
+  Tools/out/sim_full_run_gate_20261213-013626_report.txt       5346B
+  两份固定名文件的 sha 与 mtime（0:42:28）未变
+副作用：每次门禁在 Tools/out/ 多出两份未跟踪带时间戳报告，需决定是否入 .gitignore 或改落临时目录。
+
+六 F 项：门禁实跑
+python Tools\playcheck.py        RESULT PASS pass=22 fail=0   PLAYCHECK_EXIT=0
+python Tools\verify_gate.py      verify_gate PASS 2026-12-13 01:36:26   VERIFY_GATE_EXIT=0
+  五条汇总全 PASS：playcheck exit=0、verify_pie exit=0、sim_full_run exit=0、
+  资产零漂移（50 个 uasset/umap，白名单仅 BP_GameConfig）、25 项正式值全等 formal_defaults.FORMAL_CFG
+  日志 path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log
+       grew=True (980351→1028360) closed_marker=False
+       Error=0 AccessedNone=0 BPRuntimeError=0 PIEError=0 lines=429
+  end_reason=result reached_result=True
+  EVIDENCE before/after verify_pie_report.txt=24c64ab4de9d sim_full_run_gate_report.txt=f24714c7106b
+  summary C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate-run-20261213-013626.txt
+  门禁日志 Tee 到 Tools\out\_gate_run_20261213.log
+门禁后资产读数
+  BP_GameMode.uasset   size=924923 sha16=7c910f810f08f7cf mtime 01:29:13
+  BP_GameConfig.uasset size=48199  sha16=5c150086716d2c31 mtime 01:36:26（写盘，内容同正式值）
+  BP_WaveSpawner.uasset size=254355 sha16=9ff94322d494e5ce mtime 00:42:28
+git status 的 M 共 9 项：BP_GameMode、BP_XPGem、BP_PlayerCharacter、AC_UIFlow、WBP_LevelUp、
+  Tools/VERIFY_GATE.md、Tools/sim_full_run.py、Tools/verify_gate.py、Tools/verify_pie.py
+
+七 未闭与待决
+1 BP_GameMode 的 is_dirty 读回 True（编译零错误、sha 已变说明已写盘）。编辑器退出时若弹「保存内容」会对
+  该包再写一次。收工按第二段判据核：关编辑器后 verify exit 0、磁盘哈希回基线、git status 干净。
+2 满级后 XP 不钳制，HUD 会显示 XP > XPToNext。钳不钳由用户定。
+3 存档不可字节级还原：备份基线与现值的 sha 不同，备份文件已不在盘上；本轮全程未写存档，
+  Progress.sav sha16=447f3a31f3b48325 / 2070B 与轮次开始一致。
+4 Tools/out/ 临时件：已删 39 个纯 API 探测件（_w3_tools*、_w3_types_all.json、_w3_bpnames.txt、
+  _w3_bptools.txt、_w3_dsldocs.txt、_w3_dsl*.json），_w3_ 剩 240 个。报告引用的
+  _w3_static1/2、_w3_b_check*、_w3_count57/58、_w3_pie8/10 必须留；其余删不删待定。
+5 每次门禁多两份带时间戳未跟踪报告（见第五节），入不入 .gitignore 待定。

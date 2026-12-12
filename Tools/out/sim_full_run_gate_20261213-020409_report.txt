@@ -1,0 +1,72 @@
+﻿sim_full_run 报告  2026-12-13 02:04:09 Asia/Shanghai
+tag=gate end_reason=result reached_result=True
+shot=C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate\gate_result.png
+result_texts=TxtTitle=对局结束 | TxtMenu=回主菜单 | TxtRetry=再来一局 | TxtElapsed=时间 -- | TxtKills=击杀 -- | TxtLevel=等级 -- | TxtRunGold=本局金币 -- | ApplyResultView=通关成功 | ApplyResultView=挑战失败 | ApplyResultView=prefix:时间 | ApplyResultView=prefix:击杀 | ApplyResultView=prefix:等级 | ApplyResultView=prefix:本局金币 | runtime_expect_title=挑战失败 (bWon=False)
+
+[PASS] 已写入短局临时数值（快照已存）
+[PASS] 关卡 L_Arena 当前=/Game/Game/Maps/L_Arena
+[PASS] PIE 已启动
+[PASS] 敌人类：刷怪器实际 /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C；formal_defaults /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C
+[PASS] 结算：文案非占位；本局期望「挑战失败」；含回主菜单/再来一局与数值前缀。读到：TxtTitle=对局结束
+TxtMenu=回主菜单
+TxtRetry=再来一局
+TxtElapsed=时间 --
+TxtKills=击杀 --
+TxtLevel=等级 --
+TxtRunGold=本局金币 --
+ApplyResultView=通关成功
+ApplyResultView=挑战失败
+ApplyResultView=prefix:时间
+ApplyResultView=prefix:击杀
+ApplyResultView=prefix:等级
+ApplyResultView=prefix:本局金币
+runtime_expect_title=挑战失败 (bWon=False)
+[PASS] 结算截图已保存（路径写入证据，不在报告贴 base64）：C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate\gate_result.png
+[PASS] StopPIE 后 IsPIERunning=False
+[PASS] 回主菜单：关卡 /Game/Game/Maps/L_MainMenu
+[PASS] 回主菜单：StartPIE=True
+[PASS] 回主菜单：StopPIE 成功
+[PASS] 再来一局：关卡 /Game/Game/Maps/L_Arena
+[PASS] 再来一局：StartPIE=True
+[PASS] 再来一局：StopPIE 成功
+[PASS] 收尾回到主菜单关卡：/Game/Game/Maps/L_MainMenu
+[PASS] 正式默认仍在：GameConfig.OpeningProjectileDamage=20.0
+[PASS] 正式默认仍在：GameConfig.OpeningProjectileSpeed=1800.0
+[PASS] 正式默认仍在：GameConfig.EnemyMaxHealth=100.0
+[PASS] 正式默认仍在：GameConfig.EnemyMoveSpeed=200.0
+[PASS] 正式默认仍在：GameConfig.WaveInterval=60.0
+[PASS] 正式默认仍在：GameConfig.WaveCount=8
+[PASS] 正式默认仍在：GameConfig.InitialEnemyCount=10
+[PASS] 正式默认仍在：GameConfig.EnemyCountPerWave=5
+[PASS] 正式默认仍在：GameConfig.EnemyContactDamage=5.0
+[PASS] 正式默认仍在：GameConfig.EnemyContactInterval=0.5
+[PASS] 正式默认仍在：GameConfig.EnemyContactRadius=160.0
+[PASS] 正式默认仍在：GameConfig.PlayerMaxHealth=100.0
+[PASS] 正式默认仍在：GameConfig.BaseXPToLevel=5
+[PASS] 正式默认仍在：GameConfig.EnemyXP=1
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Health=15
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Sharp=30
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Step=50
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_HeadStart=20
+[PASS] 正式默认仍在：GameConfig.MaxUpgradeLevel=3
+[PASS] 正式默认仍在：GameConfig.UpgradeMaxHealthAdd=20.0
+[PASS] 正式默认仍在：GameConfig.UpgradeRunDamageBonus=5.0
+[PASS] 正式默认仍在：GameConfig.UpgradeMoveSpeedAdd=40.0
+[PASS] 正式默认仍在：GameConfig.EnemyGold=1
+[PASS] 正式默认仍在：GameConfig.MidBossGold=20
+[PASS] 正式默认仍在：GameConfig.BossGold=40
+[PASS] 日志：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1308029→1355056)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=421
+
+合计 通过 40 / 失败 0 / 共 40
+
+摘记：
+  开跑前候选日志：2 份
+    基线 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=1308029 mtime=1797098640
+    基线 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\BigFishRoguelike.log existed=True size=28095 mtime=1797094008
+  采样次数=1 last_gm={"Health": -80, "MaxHealth": 20, "bRunActive": true, "bRunEnded": true, "GateMode": 3, "bLevelUpOpen": false, "bManualPaused": false, "Elapsed": 0, "XP": 0, "Level": 0, "bWon": false, "Kills": 0}
+  结果控件/图论文本：TxtTitle=对局结束 | TxtMenu=回主菜单 | TxtRetry=再来一局 | TxtElapsed=时间 -- | TxtKills=击杀 -- | TxtLevel=等级 -- | TxtRunGold=本局金币 -- | ApplyResultView=通关成功 | ApplyResultView=挑战失败 | ApplyResultView=prefix:时间 | ApplyResultView=prefix:击杀 | ApplyResultView=prefix:等级 | ApplyResultView=prefix:本局金币 | runtime_expect_title=挑战失败 (bWon=False)
+  结算态信号 bRunEnded/GateMode => True
+    候选 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=1308029 after=1355056 delta=47027 mtime=1797098650
+    候选 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\BigFishRoguelike.log existed=True size=28095 after=28095 delta=0 mtime=1797094008
+  日志选择：session_log chosen=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log grew=47027 reason=ok
+  日志扫描：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1308029→1355056)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=421

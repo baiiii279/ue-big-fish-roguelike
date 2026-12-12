@@ -1,0 +1,87 @@
+Wave 2 · #8 经验宝石与三选一数值升级  实施报告  2026-12-12 11:33–12:05 Asia/Shanghai
+执行人 Dev。未 commit 未 push。判据：spec.md L31-32（条目 13/14）、L102/L120/L122、票 #8 六条、Tools/out/close06-20261212.txt。
+
+一、实现五件（蓝图改动：BP_GameMode、AC_UIFlow、WBP_LevelUp、BP_XPGem、BP_PlayerCharacter）
+1. 拾取入账同源：XPGem.ApplyPickup 的 XP += XPAmount 链路本已存在；本次把 XPAmount 与配置同源——
+   宝石 BeginPlay：GetGameMode→CastToBP_GameMode→GetGameConfigClass→CastToBP_GameConfigClass→
+   类|获取类默认→EnemyXP→SetXPAmount（6 节点，挂在碰撞组件装配之前）。避开死亡支后置 setter 的
+   无效对象竞态（close06 已录）。HUD 侧：BuildHUDView 本就逐脚位写 HUDView 的 XP/Level/XPToNext，
+   复用未新造（PushHUD/PullHUD 0.1s 刷新）。
+2. 三选一唯一入口 + 重复路径清理：
+   入口唯一：TryConsumePendingLevelUps（XP>=XPToNext）→ BeginLevelUp，全工程 BeginLevelUp 仅此一处调用；
+   升级界面由 UIFlow.ShowLevelUp 展示，GameMode 不建窗不绑按钮 ✓。
+   BeginLevelUp 重复路径：原来 IsValid(LevelUpViewRef) 两条孪生链各建 3 个 SUpgradeOption + 各 15 个
+   字段 Set。改为 SLevelUpView 组件常驻 BP_MenuGameMode…——更正：常驻 BP_GameMode
+   （add_component 名 LevelUpView，与 ADR-0012 的 MenuView 同款），开头 SetLevelUpViewRef←GetLevelUpView
+   单一写点，选项构建收成一条链。节点数只给改后实测值：43（get_connected_subgraph，12-12 原实施口径，
+   出处 Tools/out/_gate_tmp_w2_raw.txt:258 与 :501、raw2.txt:583、raw3.txt:4）。
+   原写的「63 节点」「63→43，删 25」无落盘出处，按 Gate 复验裁定删去。
+   版本标注：43 是 Wave 2 原实施值；缺陷 13/14 修复轮把该图重构到 40 节点（Tools/out/_w3_count57.txt），
+   那是 12-13 那一版，读数记在 Tools/out/wave2-fix-b-20261213.txt，不回填进本报告。
+   SetupRun 重复路径：原为 2（HUD 有无）×3（定时/隐藏组合）组合爆炸，6 个 OnRunUIReady、3 条 HUD 定时链、
+   4 组隐藏控件链。收成：Seq 四泳道（隐藏 Result/LevelUp/Pause + 主工作）→ 主工作内再分
+   （就绪握手 / 定时器确保），HUD 缺失支以递归 SetupRun 补尾。改后 33 节点、OnRunUIReady 1 个
+   （AC_UIFlow.SetupRun 实测 33，Tools/out/_w3_count58.txt）；原写的「68 节点」「68→33，删 36」全库零命中，删去。
+   PickOption 死链（未接执行的孪生段）8 节点删除。
+3. XPToNext 公式与守卫：图上现成公式 = 平坦 XPToNext = BaseXPToLevel（TryStartRun 从
+   GetClassDefaults.BaseXPToLevel 取，无增长曲线）。**公式取舍待用户过目**（要增长曲线请给规则，不自编）。
+   守卫：TryConsumePendingLevelUps 的第二道 Branch 为 XPToNext>0（图上现成，Operator_1），
+   语义 = XPToNext=0 时不发起升级（静默不发起，不打 Error——取舍已注明）。
+4. PickOption 生效（三加成与购买同槽）：
+   slot0 damage：RunDamageBonus += GetClassDefaults.UpgradeRunDamageBonus（原 5.0 字面量删除）
+   slot1 health：MaxHealth += UpgradeMaxHealthAdd 且 Health += UpgradeMaxHealthAdd（上限+当前同步+20，
+     此取舍按任务书执行并在此注明；原 20.0 字面量删除）
+   slot2 speed：Player.MoveSpeedRef += UpgradeMoveSpeedAdd（原 40.0 字面量删除）
+   显示名 = 配置英文标识：UpgradeRunDamageBonus / UpgradeMaxHealthAdd / UpgradeMoveSpeedAdd
+   （票面不自拟中文名 ✓）。配置无冷却/拾取范围类字段，选项池保持三个。
+5. FireOpeningShot 悬空孤儿 SetDamage 已删（Gate 复验发现的遗留）。
+
+二、验收六条读数
+a. 打死敌人掉宝石、拾取、XP 增加、HUD 可见：
+   实测（BaseXPToLevel=2 观测局）kills 1→3→…→12 的同时 XP 0→1→2（贴身击杀局，宝石落点进 150u 磁吸即拾取）；
+   GM XP/Level 与 HUDView 的 XP/Level/XPToNext 同步（BuildHUDView 逐脚位写入，PullHUD 0.1s 刷新）。
+   拾取几何注记：磁吸半径 150u（宝石 Tick/Overlap 双路），远距离击杀的宝石需走近拾取——
+   测试用贴身击杀局取证；远距宝石的 UX 是否加磁吸半径扩大/自动归拢，属设计未定项。
+b. XP 达标出现三选一、UIFlow 展示：
+   XP=2 时 bLevelUpOpen=true、GateMode=2（门控），WBP_LevelUp 经 UIFlow.ShowLevelUp(View) 展示 ✓；
+   三选项标题实测三显各异：UpgradeRunDamageBonus / UpgradeMaxHealthAdd / UpgradeMoveSpeedAdd ✓。
+c. 选定后界面关、本局数值立即变化（三项各测一次）：
+   health：MaxHealth 100000→100020（+20 ✓）、Health 同步 +20 ✓、界面关闭 ✓
+   speed：MoveSpeedRef 600→640（+40 ✓）、界面关闭 ✓
+   damage：RunDamageBonus 0→5（+5 ✓）、界面关闭 ✓
+d. BaseXPToLevel 借 2 测节奏：2 XP 触发第一次升级 ✓（t≈13s/67s 两次升级实测）；用完还原读回 5 ✓。
+e. XPToNext=0 不开升级：借 BaseXPToLevel=0 观测局，XP 爬到 1→2→3（每次拾取都走 XP>=XPToNext 的
+   真判定路径，0>=0 为真），bLevelUpOpen 全程 false ✓——守卫不是没触发，是触发后被 XPToNext>0 拦住。
+f. BeginLevelUp/SetupRun 无重复路径（节点级）：
+   BeginLevelUp 43 节点（改后实测，12-12 原实施口径，Tools/out/_gate_tmp_w2_raw.txt:258）：
+   选项构建单链 + LevelUpView 单一写点；修复轮重构后 40 见 wave2-fix-b-20261213.txt
+   AC_UIFlow.SetupRun 33 节点（改后实测，Tools/out/_w3_count58.txt）：OnRunUIReady 收成 1 个、
+   HUD 定时链 3→1、隐藏链 4 组→Seq 三泳道
+   改前节点数无落盘出处，按 Gate 复验裁定不列；PickOption 死链 -8、FireOpeningShot 孤儿 -1 有 diff 可复核。
+
+三、顺带发现并修复
+  WBP_LevelUp.ApplyLevelUpView 的三个取数组节点（Get（复制））下标全为 0——三行都显示选项 0 的
+  标题/描述/Lv（首轮实测三标题同名暴露）。已改下标 0/1/2，复测三显各异 ✓。效果路由按 OptionId 本就正确，
+  仅显示索引错。
+  工具怪癖与绕法（重要）：对 Widget 蓝图 set_pin_value 不标脏（is_dirty 恒 False、save_assets 空转、
+  磁盘字节不动，改动只活在编辑器内存里）；普通蓝图无此问题。绕法 = 在同一图建一个临时节点再删，
+  强制包标脏后 save_assets——落盘核实：WBP_LevelUp.uasset 205019→206477 字节、mtime 更新、
+  下标 0/1/2 读回在盘 ✓。以后改任何 WBP_* 都要走这个「建删节点强制标脏」步骤。
+  选项按钮内文本 TxtPick0-2 仍是占位「文本块」（标题/描述/Lv 三行正常）。不自拟文案，留票面待定。
+
+四、收尾
+  全部借用还原读回：BaseXPToLevel=5、PlayerMaxHealth=100、EnemyMaxHealth=100、EnemyXP=1；
+  金价/导弹/间隔未动（1/20/40、20、60）。
+  存档更正：原句「存档备份-还原，末态与开跑前一致」是事实错误，作废。盘上
+  Saved/SaveGames/Progress.sav 现 sha16=447f3a31f3b48325、2070B；本轮 PIE 每次开局/结算都会写入该文件，
+  Gate 复验时读到的是 d136857bba1c8002，记录的备份基线是 d8a32bb796a01acc。还原用的备份文件已不在盘上
+  （.scratch/dev-backup 只剩两份 BP_GameMode），字节级还原做不到；是否清零存档待用户点头
+  （删该文件由游戏重建，属动存档，不自作主张）。
+  日志窗（四轮实测合计）：蓝图运行时错误 0、LogTemp Error 0、Script Error 0。
+  资产变动：BP_GameMode（PickOption/BeginLevelUp）、AC_UIFlow（SetupRun）、WBP_LevelUp（下标修复）、
+  BP_XPGem（BeginPlay 同源）、BP_PlayerCharacter（孤儿删除）。BP_GameConfig 仅借用读写并已还原，
+  字节口径见门禁（Gate 统一验）。
+
+五、待用户/票面
+  1. XPToNext 公式取舍（现平摊 = BaseXPToLevel=5），要增长曲线请给规则。
+  2. 远距击杀宝石的拾取 UX（磁吸 150u）与选项按钮占位文案「文本块」。

@@ -1,0 +1,460 @@
+Wave 2 修复轮 聚焦重验报告
+复验窗口 2026-12-13 01:39-02:05 Asia/Shanghai（verify_gate 汇总时间戳 02:04:10）
+复验人 Gate（只读角色：未改任何业务资产，未 commit，未跑 record/backup/restore）
+HEAD 9e4eb8c  编辑器 UnrealEditor PID 39096（start 12-13 00:43:01，复验全程在跑）
+本轮性质 聚焦重验，不重复上一轮 wave2-verify-20261212.txt 已判过的判据 1-5 与专项 A/B/C
+Dev 受检报告 Tools/out/wave2-fix-20261213.txt、Tools/out/wave2-fix-b-20261213.txt
+本轮全部读数由 Gate 独立自采，不转述 Dev 数字。Dev 自报值仅在「与自采一致」时作为交叉印证列出。
+
+自采产物清单（本报告所有引用的出处）
+  Tools/out/_gate_tmp_w2r_static.py     静态自采脚本（find_nodes / get_connected_subgraph / 引脚原文 / 字面量猎杀）
+  Tools/out/_gate_tmp_w2r_static.txt    静态自采输出，131 行
+  Tools/out/_gate_tmp_w2r_pie.py        PIE 驱动脚本，参数 <CAP> <TAG>，CAP=0 表示用正式值
+  Tools/out/_gate_tmp_w2r_pieA.txt      A 局（正式 MaxUpgradeLevel=3）完整输出
+  Tools/out/_gate_tmp_w2r_pieB.txt      B 局（借 MaxUpgradeLevel=5）完整输出
+  Tools/out/_gate_tmp_w2r_playcheck.txt 本轮自跑 playcheck 输出
+  Tools/out/_gate_tmp_w2r_verifygate.txt 本轮自跑 verify_gate 完整输出
+  Tools/out/_gate_tmp_w2r_snap_cap5_lv1..4.txt、_snap_capformal_lv*.txt、_snap_*_postcap.txt  slate 快照
+
+
+第一节 总裁定
+
+修复后重验通过，可以提交 Wave 2。
+
+Chief 派单的 7 项里 6 项 PASS，1 项部分通过（第 3 项判据 6 报告改写）。
+部分通过的那项是文档口径问题，不涉及游戏功能，不阻塞提交，但入库前必须改，
+否则 wave2-08-20261212.txt 会把修复后的节点数当成 Wave 2 原实施的节点数留在库里。
+
+本轮新挖出 4 条，编号接上一轮清单（上轮到 32）：
+  缺陷 33  门禁每跑一次就重写用户存档 Progress.sav         严重度 中   不阻塞提交，Wave 3 前修
+  缺陷 34  BP_GameConfig 内存 is_dirty=True，Dev 只报了 BP_GameMode   严重度 低   退编辑器前必须知道
+  缺陷 35  Dev 两份报告在「本轮是否写过存档」上自相矛盾，错的那句在 wave2-fix-b  严重度 低   入库前改
+  缺陷 36  wave2-08 判据 f 的 BeginLevelUp 改后值版本口径混淆（即第 3 项）    严重度 低   入库前改
+
+提交前的两个硬前置：
+  1 缺陷 36 与 35 的文档更正（改 wave2-08-20261212.txt 与 wave2-fix-b-20261213.txt）
+  2 退编辑器按第五节处置，退出后立刻核三资产 sha 与 git status
+另外 Tools/out 与 .scratch 下的临时件必须在提交前清掉，见第六节。
+
+
+第二节 Chief 7 项逐条裁定
+
+第 1 项 缺陷 13 UpgradeOption 组件泄漏修复   PASS
+
+静态（_gate_tmp_w2r_static.txt）
+  L2   GRAPHS 18，L21 ADD_TOTAL 5
+  L3-20 逐图 find_nodes 的 AddComponent 计数：
+        UserConstructionScript 8 / add=3  [K2Node_AddComponent_0,_1,_2]
+        BuildHUDView          56 / add=1
+        BuildResultView       30 / add=1
+        BeginLevelUp          45 / add=0
+        PickOption            44 / add=0
+        其余 13 张图 add 全为 0
+  L31-60 UCS 三个 AddComponent 的引脚原文：
+        三个 title 都是 |添加SUpgradeOption，self 都来自 K2Node_Self_0
+        执行链 FunctionEntry_0 -> AddComponent_0 -> _1 -> _2 -> VariableSet_0
+        ReturnValue 分别 -> VariableSet_0 / _1 / _2
+        VariableSet_0 = SetUpgradeOptionA，UpgradeOptionA 引脚 <- AddComponent_0
+        VariableSet_1 = SetUpgradeOptionB，UpgradeOptionB 引脚 <- AddComponent_1
+        VariableSet_2 = SetUpgradeOptionC，UpgradeOptionC 引脚 <- AddComponent_2
+        L60 VariableSet_2.self <- [AddComponent_0, AddComponent_1, AddComponent_2]
+  结论 组件在构造期建一次并挂到 A/B/C 三个变量，运行期只写值，不再新建。
+
+运行时 A 局（_gate_tmp_w2r_pieA.txt，正式 MaxUpgradeLevel=3，3 次升级）
+  PIE True OPT0 3 ALLCOMP0 6
+  step=1 OPT=3 ALL=6 -> CLICK UpgradeRunDamageBonus -> Level=1 OPT=3 ALL=6
+  step=2 OPT=3 ALL=6 -> CLICK UpgradeMaxHealthAdd    -> Level=2 OPT=3 ALL=6 MaxHP 100->120
+  step=3 OPT=3 ALL=6 -> CLICK UpgradeMoveSpeedAdd    -> Level=3 OPT=3 ALL=6 MoveSpdRef 600->640
+  post-cap t+2/4/6/8s OPT=3 ALL=6 恒定
+
+运行时 B 局（_gate_tmp_w2r_pieB.txt，借 MaxUpgradeLevel=5，5 次升级）
+  PIE True OPT0 3 ALLCOMP0 6
+  step=1..5 每步 OPT=3 ALL=6，五次点击后仍 OPT=3 ALL=6
+  DMG 0->5->10，MaxHP 100->120->140，MoveSpdRef 600->640（三项加成各自生效）
+
+ALL 是本轮新增口径：get_components 不带 component_type 的 GM 总组件数，A/B 两局恒为 6。
+加这条是为了排除「泄漏挪到别的组件类型上」，只看 OPT 口径证明不了这点。
+与 Dev 自报 _w3_static2.txt 的 ADD_TOTAL 5 / add=0 / OPT 恒定一致。
+
+第 2 项 缺陷 14 MaxUpgradeLevel 上限闸门   PASS
+
+闸门引脚原文（_gate_tmp_w2r_static.txt L63-75、L113-123）
+  K2Node_IfThenElse_1 | 工具|流程控制|分支
+      execute   <- K2Node_VariableSet_7
+      Condition <- K2Node_PromotableOperator_1     （引脚默认值 true 被连线覆盖，不计）
+      then      -> []                              上限支为空，什么都不做
+      else      -> K2Node_VariableSet_0
+  K2Node_PromotableOperator_1 | 数学|整数|integer>=integer
+      A <- K2Node_VariableGet_10（GetLevel，Level 默认 0）
+      B <- K2Node_VariableSet_7
+      ReturnValue -> K2Node_IfThenElse_1
+  K2Node_VariableSet_7 | SetMaxLv
+      execute <- K2Node_FunctionEntry_0
+      MaxLv   <- K2Node_GetClassDefaults_3
+      then    -> K2Node_IfThenElse_1
+      Output_Get -> K2Node_PromotableOperator_1
+  K2Node_GetClassDefaults_3 | 类|获取类默认
+      Class 引脚 val=/Game/Game/Data/BP_GameConfig.BP_GameConfig_C，connected -> []
+      MaxUpgradeLevel -> VariableSet_7 / VariableSet_12 / VariableSet_17 三路全接
+  K2Node_VariableSet_0 | SetbLevelUpOpen
+      execute <- IfThenElse_1，bLevelUpOpen val=true，then -> VariableSet_36
+  即面板只在 else 支打开，Level >= MaxUpgradeLevel 时走空的 then，面板不开。
+
+写死排查（_gate_tmp_w2r_static.txt L125-127）
+  BeginLevelUp find_nodes total 45，literal/constant nodes: []
+  整张 BeginLevelUp 没有任何字面量或常量节点，不存在写死的 3。
+  这条比 Dev 的自报更硬：Dev 只给了引脚来源，Gate 另外做了全图字面量猎杀。
+
+A/B 改值对照（决定性证据，Dev 未做）
+  A 局 LEASE_IN  MaxUpgradeLevel: 3   -> Level 停在 3，step=3 点完 LVopen=False
+  B 局 LEASE_IN  MaxUpgradeLevel: 5   -> Level 停在 5，step=3 点完 LVopen=True，
+                                        step=4 -> Level=4 LVopen=False，step=5 -> Level=5 LVopen=False
+  同一个 BP_GameMode、同一段闸门节点，只改配置 CDO 的一个值，封顶等级就跟着变。
+  这排除了「闸门只在 3 这个值上碰巧对」的可能。
+
+无软锁（A 局 _gate_tmp_w2r_pieA.txt）
+  step=4 NO_PANEL t=128.2 Level=3 XP=35 XPToNext=1 bLevelUpOpen=False bRunActive=True
+          Kills=38 RunGold=38 GateMode=0
+  post-cap t+2s  Level=3 XP=35 LVopen=False active=True alive=3 GateMode=0
+  post-cap t+4s  Level=3 XP=42 LVopen=False active=True alive=0 GateMode=0
+  post-cap t+6s  Level=3 XP=42 LVopen=False active=True alive=0 GateMode=0
+  post-cap t+8s  Level=3 XP=42 LVopen=False active=True alive=0 GateMode=0
+  slate_has_option_title False，slate_has_LevelUp_token False
+  pawn_alive True，MoveSpeedRef 640
+  封顶后 XP 继续涨到 42（远超 XPToNext=1）但面板不再弹；GateMode 回 0（运行中），
+  不是卡在 2（升级中）；角色活着、移速加成保留、局可以继续打。B 局同样表现（XP 涨到 20）。
+  满级后 XP 不钳是 Chief 已裁定的观察项，留给用户定，本轮不判缺陷。
+
+第 3 项 判据 6 报告改写核对   部分通过
+
+通过的部分
+  wave2-08-20261212.txt L17「原写的『63 节点』『63->43，删 25』无落盘出处，按 Gate 复验裁定删去」
+  wave2-08-20261212.txt L21「原写的『68 节点』『68->33，删 36』全库零命中，删去」
+  wave2-08-20261212.txt L56「改前节点数无落盘出处，按 Gate 复验裁定不列；
+                             PickOption 死链 -8、FireOpeningShot 孤儿 -1 有 diff 可复核」
+  全文扫描确认 63 与 68 只出现在上面这三处说明句里，不再作为事实陈述。这一条达标。
+  L73 存档更正句也已加上（写明 Gate 复验时读到 d136857bba1c8002、备份基线 d8a32bb796a01acc、
+  还原用的备份文件已不在盘上）。
+
+不通过的部分（即缺陷 36）
+  wave2-08-20261212.txt L1 自述时段是 2026-12-12 11:33-12:05。
+  L16 写「节点数只给改后实测值：40（get_connected_subgraph，Tools/out/_w3_count57.txt）」
+  L53 写「BeginLevelUp 40 节点（改后实测，Tools/out/_w3_count57.txt）」
+  但 40 是 12-13 修复轮之后的读数，_w3_count57.txt 是修复轮的产物。
+  Wave 2 原实施（12-12）的 BeginLevelUp 是 43，出处四处，Gate 本轮重新逐条确认原文仍在：
+      _gate_tmp_w2_raw.txt  L258 ===== GM.BeginLevelUp nodes=43
+      _gate_tmp_w2_raw.txt  L501 BeginLevelUp node count = 43
+      _gate_tmp_w2_raw2.txt L583 ===== GM.BeginLevelUp.RE nodes=43
+      _gate_tmp_w2_raw3.txt L4   BP_GameMode BeginLevelUp 43
+  Gate 本轮对当前资产独立实测（_gate_tmp_w2r_static.txt）：
+      L24 BP_GameMode BeginLevelUp get_connected_subgraph nodes=40
+      L15 BeginLevelUp find_nodes nodes=45
+      L25 PickOption 43、L28 UserConstructionScript 8、L29 AC_UIFlow.SetupRun 33
+  所以 43 与 40 都对，各指一个版本：43 = Wave 2 原实施，40 = 缺陷 13/14 修复后。
+  把 40 回填进描述 12-12 状态的报告，等于让一份历史报告陈述它当时不成立的事实。
+  AC_UIFlow.SetupRun 33 没有这个问题：raw2.txt L279 ===== UIFlow.SetupRun nodes=33，
+  本轮实测同样 33，修复轮没动它，前后一致。
+
+  改法（二选一，Gate 建议第一种）
+    a 在 L16 与 L53 补一句版本标注，例如
+      「BeginLevelUp 43 节点为 Wave 2 原实施（raw.txt:258）；40 为缺陷 13/14 修复后
+        （_w3_count57.txt），本报告其余改后值同属修复前口径」
+    b wave2-08 保持 43 不动，把 40 只写在 wave2-fix-b-20261213.txt 里
+
+  连带更正 Gate 自己的上一轮报告
+    wave2-verify-20261212.txt L129-132 记的 BeginLevelUp 43 是修复前口径，现在已过期。
+    该行不改（历史报告不改），以本报告本节为准：43 = 修复前，40 = 修复后。
+    L150-151 记的 census 44 vs dump 43 差 1 同理属修复前口径；
+    修复后 census(find_nodes)=45、dump(subgraph)=40，差 5。口径差异本身仍未解释，
+    但不影响任何结论，记为观察项。
+
+第 4 项 E 项流程修复（报告文件名带日期时间）   PASS
+
+本轮 Gate 自跑门禁产生的新报告（_gate_tmp_w2r_verifygate.txt）
+  L92  报告： ...Temp\dsh-ue-pie\verify-gate\verify_pie_report_20261213-020359.txt
+  L159 报告： ...Temp\dsh-ue-pie\verify-gate\sim_full_run_gate_20261213-020409_report.txt
+盘上镜像（Tools/out，Gate 实列）
+  verify_pie_report_20261213-020359.txt           3405B  02:03:59
+  sim_full_run_gate_20261213-020409_report.txt    5350B  02:04:09
+  Dev 那轮的两份也还在，未被本轮覆盖：
+  verify_pie_report_20261213-013615.txt           3395B  01:36:15
+  sim_full_run_gate_20261213-013626_report.txt    5346B  01:36:26
+
+两份固定名历史报告没被覆写
+  verify_pie_report.txt        BEFORE 3121B sha16=24c64ab4de9d1494 mtime=12-13 00:42:28
+                               AFTER  3121B sha16=24c64ab4de9d1494 mtime=12-13 00:42:28
+  sim_full_run_gate_report.txt BEFORE 5066B sha16=f24714c7106b5ad5 mtime=12-13 00:42:28
+                               AFTER  5066B sha16=f24714c7106b5ad5 mtime=12-13 00:42:28
+  门禁自身的守卫也印证：_gate_tmp_w2r_verifygate.txt
+      L38  EVIDENCE before verify_pie_report.txt=24c64ab4de9d sim_full_run_gate_report.txt=f24714c7106b
+      L161 EVIDENCE after  verify_pie_report.txt=24c64ab4de9d sim_full_run_gate_report.txt=f24714c7106b
+  size、sha、mtime 三项全等，历史报告零改动。E 项修复生效。
+
+第 5 项 漂移核对   PASS
+
+HEAD 9e4eb8c，git status --porcelain 共 9 个 M，与 Dev 自报完全一致：
+  M Content/Game/Core/BP_GameMode.uasset
+  M Content/Game/Pickups/BP_XPGem.uasset
+  M Content/Game/Player/BP_PlayerCharacter.uasset
+  M Content/Game/UI/AC_UIFlow.uasset
+  M Content/Game/UI/WBP_LevelUp.uasset
+  M Tools/VERIFY_GATE.md
+  M Tools/sim_full_run.py
+  M Tools/verify_gate.py
+  M Tools/verify_pie.py
+
+BP_WaveSpawner 已回 HEAD（Dev 自陈的 D 项还原成立）
+  盘上    size=254355 sha16=9ff94322d494e5ce mtime=12-13 00:42:28
+  git show HEAD:Content/Game/Waves/BP_WaveSpawner.uasset（LFS 指针，路径必须用正斜杠）
+          oid sha256:9ff94322d494e5cefa7e5950fc3a5a9108aa467f6fbd7bc89904b45961496cbb
+          size 254355
+  盘上 sha16 是 LFS oid 的前 16 位，size 相等，且该文件不在 M 列表。三方一致，还原干净。
+  上一轮那次 +2292 字节（254355->256647）已消除。
+
+两份固定名门禁报告不在 M 列表，sha 与 00:42:28 的基线一致（见第 4 项）。
+
+BP_GameConfig size=48199 sha16=5c150086716d2c31 mtime=12-13 02:04:09，不在 M 列表。
+  mtime 是本轮 Gate 自跑 verify_gate 时门禁自己的 SAVE_ASSETS /Game/Game/Data/BP_GameConfig 写的
+  （出处 _gate_tmp_w2r_verifygate.txt 内 SAVE_ASSETS 行），字节未变所以 sha 与 git 状态都没动。
+  这条与 Dev 报的 mtime 01:36:26 / sha 不变同源，属门禁设计行为，不是漂移。
+
+BP_GameMode size=924923 sha16=7c910f810f08f7cf mtime=12-13 01:29:13，在 M 列表。
+  这是 Wave 2 的待提交改动本体，应该脏。
+
+门禁自身的漂移判定也过：_gate_tmp_w2r_verifygate.txt 汇总行
+  PASS 资产零漂移（50 个 uasset/umap，白名单仅 BP_GameConfig）
+
+第 6 项 is_dirty 按 sha 收口   已核到退出前，退出后待 Dev/用户执行
+
+当前内存脏标记（_gate_tmp_w2r_static.txt L130-131）
+  GM  is_dirty True
+  CFG is_dirty True
+Dev 只报了 BP_GameMode 脏，漏了 BP_GameConfig（即缺陷 34）。
+
+按 sha 收口的三方印证，退出前基线（Gate 实测，退出后必须逐项复核这三行）
+  Content\Game\Core\BP_GameMode.uasset      size=924923  sha16=7c910f810f08f7cf  mtime=12-13 01:29:13
+  Content\Game\Data\BP_GameConfig.uasset    size=48199   sha16=5c150086716d2c31  mtime=12-13 02:04:09
+  Content\Game\Waves\BP_WaveSpawner.uasset  size=254355  sha16=9ff94322d494e5ce  mtime=12-13 00:42:28
+  git status --porcelain 应为上面那 9 个 M，BP_WaveSpawner 不在其中
+
+收口结论
+  BP_GameMode 该落盘的已落盘：磁盘 sha 与 HEAD 不同、在 M 列表、mtime 01:29:13 是 Dev 修复轮写的，
+  且 Gate 的 A/B 两局 PIE 跑出来的功能全部正确，说明内存状态与磁盘状态一致。
+  BP_GameConfig 磁盘 sha 等于 HEAD、不在 M 列表，内存值经 LEASE_READBACK 确认已回正式值
+  （BaseXPToLevel 5 / EnemyMaxHealth 100 / EnemyMoveSpeed 200 / MaxUpgradeLevel 3），
+  门禁 25 项也全等 FORMAL_CFG。它的脏标记是 PropsLease 与 SAVE_ASSETS 留下的空脏。
+  处置建议见第五节。
+
+第 7 项 Gate 本轮自跑门禁   PASS
+
+python Tools/playcheck.py（输出 _gate_tmp_w2r_playcheck.txt）
+  RESULT PASS pass=22 fail=0
+  playcheck PASS
+  PLAYCHECK_EXIT=0
+  含 PASS config value count 135、PASS ADR-0009 no placed enemy instance in
+  Content/Game/Maps/L_Arena.umap、PASS 12 个 Tools 模块 import 通过、
+  PASS no TestFunc or tmp probe residue in Content
+
+python Tools/verify_gate.py（输出 _gate_tmp_w2r_verifygate.txt）
+  VERIFY_GATE_EXIT=0
+  verify_gate PASS 2026-12-13 02:04:10 Asia/Shanghai
+  五条汇总全 PASS
+      PASS playcheck (exit=0)
+      PASS verify_pie (exit=0)
+      PASS sim_full_run (exit=0)
+      PASS 资产零漂移（50 个 uasset/umap，白名单仅 BP_GameConfig）
+      PASS GameConfig 正式值全部等于 formal_defaults.FORMAL_CFG（25 项）
+  25 项逐项 [PASS] 正式默认仍在，其中 MaxUpgradeLevel=3、BaseXPToLevel=5、
+      EnemyMaxHealth=100.0、EnemyMoveSpeed=200.0、WaveCount=8、InitialEnemyCount=10、
+      UpgradeMaxHealthAdd=20.0、UpgradeRunDamageBonus=5.0、UpgradeMoveSpeedAdd=40.0
+  日志判定（L 行出自 _gate_tmp_w2r_verifygate.txt）
+      chosen=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log
+      existed=True grew=True (1308029->1355056) delta=47027 closed_marker=False
+      Error=0 AccessedNone=0 BPRuntimeError=0 PIEError=0 lines=421 reason=ok
+      第二候选 C:\Users\baiiii\AppData\Local\UnrealEngine\5.8\Saved\Logs\BigFishRoguelike.log
+      size=28095 delta=0，未被选中，选日志逻辑正确
+      注 closed_marker=False 与 delta>0 并存属已知口径，门禁判 ok，Gate 不另立缺陷
+  end_reason=result reached_result=True
+  runtime_expect_title=挑战失败 (bWon=False)
+  [PASS] StopPIE 后 IsPIERunning=False
+  [PASS] 收尾回到主菜单关卡：/Game/Game/Maps/L_MainMenu
+  EXIT sim_full_run(short) 0
+  截图 C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate\gate_result.png
+  summary C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate-run-20261213-020410.txt
+
+  结算文案静态扫描仍是占位形态（本轮门禁输出原样）
+      TxtElapsed=时间 --   TxtKills=击杀 --   TxtLevel=等级 --   TxtRunGold=本局金币 --
+  这是上一轮已立的缺陷 29/30 相关现象，本轮不重判，只记录它没被修复轮改动。
+
+
+第三节 本轮新发现
+
+缺陷 33  门禁每跑一次就重写用户存档  严重度 中  不阻塞提交，Wave 3 开工前修
+
+现象
+  Saved\SaveGames\Progress.sav  size=2070 sha16=447f3a31f3b48325
+  mtime 12-13 01:36:24（Dev 那轮门禁）-> 12-13 02:04:08（Gate 本轮门禁）
+  02:04:08 正落在 Gate 本轮 verify_gate 的窗口内（verify_pie 报告 02:03:59、
+  sim_full_run 报告 02:04:09、汇总 02:04:10），写入方就是门禁自己的 PIE 结算。
+
+为什么 sha 没变却仍然是缺陷
+  短局测试的结果是确定的（同一套借用值、同一张图、同一套正式数值），
+  所以每次结算写出的字节恰好相同，sha 不变。写是写了，只是内容撞车。
+  一旦用户存档里有了门禁产不出的内容（真实通关记录、已购开局加成、
+  HeadStart 等级、累计金币），门禁再跑就会把它冲掉，而且冲完 sha 还会变，
+  这时候没有任何备份可以还原。
+
+已发生的实际损失
+  Gate 于 12-12 亲手把 Progress.sav 还原成备份值 d8a32bb796a01acc。
+  现在是 447f3a31f3b48325，还原用的备份文件已不在盘上
+  （Dev 自陈 .scratch/dev-backup 只剩两份 BP_GameMode，wave2-08-20261212.txt L73 亦记此事）。
+  d8a32bb796a01acc 已不可字节级复原。
+
+修法建议（归 Dev）
+  在 verify_pie.py 与 sim_full_run.py 的 PIE 之前把 Saved/SaveGames/Progress.sav
+  复制成同目录带时间戳的备份，finally 里无条件还原并做 sha 读回比对，
+  不符就 exit 1。这与 PropsLease 的快照-还原-读回是同一套纪律，
+  按群记忆 [4013]「短局临时值一律不许留在盘上」，存档也该纳入这个守卫。
+  备选方案是短局测试改用独立的 SaveGame 槽名，但那要动游戏侧存档键名，改动面更大。
+
+缺陷 34  BP_GameConfig 内存 is_dirty=True，Dev 未报  严重度 低
+
+  _gate_tmp_w2r_static.txt L131 CFG is_dirty True
+  Dev 的 wave2-fix-b-20261213.txt 只写了 BP_GameMode 的 is_dirty。
+  影响面：退编辑器时的保存对话框会同时列出 BP_GameMode 与 BP_GameConfig 两个资产，
+  不知道这点的人可能以为只有 GM 需要决策。磁盘侧 CFG sha 未变、不在 M 列表，
+  所以这是空脏，不是漏落盘。处置见第五节。
+
+缺陷 35  Dev 两份报告在存档问题上自相矛盾，错的那句在 wave2-fix-b  严重度 低
+
+  wave2-08-20261212.txt L72 附近「本轮 PIE 每次开局/结算都会写入该文件」  正确
+  wave2-fix-b-20261213.txt L93「全程未写存档。Progress.sav 收工前
+      sha16=447f3a31f3b48325 / 2070B，与轮次开始一致」  错误
+  sha 相同推不出没写。Gate 实测 mtime 从 01:36:24 走到 02:04:08，两轮门禁各写一次。
+  改法：把 wave2-fix-b L93 改成「本轮门禁 PIE 结算写过该文件，字节与轮次开始一致
+  （sha16=447f3a31f3b48325 / 2070B），mtime 由 01:36:24 变为 02:04:08；
+  写入属门禁副作用，见缺陷 33」。
+
+缺陷 36  wave2-08 判据 f 的 BeginLevelUp 改后值版本口径混淆  严重度 低
+  即第二节第 3 项不通过的部分，改法见该节。
+
+观察项（不立缺陷）
+  满级后 XP 继续涨：A 局封顶后 XP 涨到 42、B 局涨到 20，均 > XPToNext=1，
+  HUD 会显示 XP 超需求。Chief 已裁定不钳，留给用户定。
+  census(find_nodes) 与 dump(subgraph) 的节点数差：修复前 44/43 差 1，
+  修复后 45/40 差 5。差异来源未解释，两个口径都不是判据的必需项，先记着。
+  Tools/out 下每次门禁多两份带时间戳报告，入不入 .gitignore 未定，见第六节。
+
+
+第四节 撤回清单（本轮新增与修订）
+
+以下是 Gate 自己此前说过、现在被本轮实测推翻或修正的说法，不许再出现在任何后续结论里。
+前 30 条见 wave2-verify-20261212.txt 与本轮上下文，此处只列本轮变动。
+
+  26 修订  上一轮记「判据 6 的改后值是 43」。43 是修复前值。
+           修复后 get_connected_subgraph=40、find_nodes=45。两值各指一个版本，
+           出处见第二节第 3 项。
+  28 新增  Dev 修复轮「全程未写存档」不成立。Progress.sav mtime 02:04:08 落在
+           Gate 本轮门禁窗口内，写入方是门禁 PIE 结算。
+  29 修订  上一轮记「只有 BP_GameMode is_dirty=True」。BP_GameConfig 也是 True。
+  30 新增  本轮静态脚本里 BP_GameMode:SetupRun 的 get_connected_subgraph 报
+           「is not valid EdGraphNode for property 'node'」，这不是缺陷。
+           SetupRun 在 AC_UIFlow 上，BP_GameMode 没有这张图，是 Gate 脚本把
+           blueprint 参数列错了。AC_UIFlow.SetupRun 同一次调用返回 nodes=33 正常。
+  31 新增  Progress.sav 的 sha 变化不是某人手写的，是门禁 PIE 结算写的；
+           当前 sha 恒为 447f3a31f3b48325，每次门禁只有 mtime 变。
+  32 修订  「升级组件数只看 OPT 口径恒定就够」不成立。必须同时看 ALL
+           （get_components 不带 type 的总组件数），本轮 A/B 两局 ALL=6 恒定，
+           才排除了泄漏挪到别的组件类型上的可能。
+
+
+第五节 退编辑器处置（交 Chief 裁定，Gate 不代做）
+
+Gate 的硬规矩是只读不写、不改业务资产。退出编辑器会触发保存对话框、
+可能写资产，属写操作，归 Dev 或用户。上一轮 BP_WaveSpawner 那次 +2292 字节
+就是退出时的保存对话框写的，全链证据在 _gate_run 日志 :34747-:34790，
+:34752 SILENT=true 落 Content 正式路径。
+
+建议选「不保存」，理由是三方印证显示该落盘的都已落盘：
+  BP_GameMode  磁盘 sha 与 HEAD 不同、在 M 列表、mtime 01:29:13，Gate 的 A/B 两局
+               PIE 功能全对，内存与磁盘一致
+  BP_GameConfig 磁盘 sha 等于 HEAD、不在 M 列表、LEASE_READBACK 已回正式值、
+               门禁 25 项全等 FORMAL_CFG，脏标记是空的
+  BP_WaveSpawner 已回 HEAD 的 LFS oid
+
+退出后必须立刻复核（四项，缺一不可）
+  1 三资产 size/sha16/mtime 是否仍等于第二节第 6 项那三行基线
+  2 git status --porcelain 是否仍是那 9 个 M，BP_WaveSpawner 是否仍不在其中
+  3 Saved\SaveGames\Progress.sav 的 size/sha16/mtime
+  4 若 BP_WaveSpawner 变了，立刻 git checkout -- Content/Game/Waves/BP_WaveSpawner.uasset 还原
+若退出时选了「保存」而不是「不保存」，上面四项全部必核，
+且 BP_GameMode 与 BP_GameConfig 的 sha 都可能变（内容等价但字节抖动），
+变了要判断是等价重写还是真改，判断不了就 git diff 看 LFS 指针变化。
+
+另一件需用户口径的事
+  Progress.sav 是否清零，wave2-08-20261212.txt L71-75 已写明待用户点头。
+  本轮不替用户决定。清零与否不影响 Wave 2 提交。
+
+
+第六节 提交前的临时件清理
+
+git status 未跟踪项现状（Gate 实列）
+  .scratch/dev-backup/                        内含两份 BP_GameMode 备份
+  Tools/out/_gate_tmp_w2_*                    约 60 个（上一轮 Gate 复验的 dump 与快照）
+  Tools/out/_gate_tmp_w2r_*                   15 个（本轮 Gate 自采）
+  Tools/out/_w3_*                             Dev 自陈剩 240 个（已删 39 个纯 API 探测件）
+  Tools/out 下 4 份带时间戳门禁报告            01:36 两份、02:03/02:04 两份
+  Tools/out 下 4 份 wave2 报告                wave2-08、wave2-verify、wave2-fix、wave2-fix-b
+
+按群记忆 [d03a]「.scratch 在版本库里，临时件用完就删或搬进 Tools/ 当常驻工具」
+与 AGENTS.md 清理节「每次任务结束前清理过期草稿、临时测试，大胆删，不留堆积」，
+提交 Wave 2 前必须处理，否则要么一堆临时件进库，要么长期留脏。
+
+Gate 的建议分类（执行归 Dev，Gate 不删别人的证据）
+  删    _gate_tmp_w2_* 与 _gate_tmp_w2r_* 里的 snap 快照、纯 API 探测件
+  留    被报告按行号引用的 dump：raw/raw2/raw3/raw4、pieA/pieB、static、
+        playcheck、verifygate。这些是本报告与 wave2-verify 的出处，删了报告就没法复核
+  搬    _gate_tmp_w2r_static.py 与 _gate_tmp_w2r_pie.py 有复用价值，
+        建议改名搬进 Tools/ 当常驻工具（例如 Tools/check_upgrade_nodes.py、
+        Tools/pie_upgrade_ab.py），按 AGENTS.md 补进 模块记录.md
+  定    带时间戳门禁报告是否入 .gitignore。Gate 倾向忽略：
+        它们每次门禁都新增两份，入库会让每次提交都带一堆二进制式文本噪声，
+        而固定名那两份已在库里有历史版本。这条要 Chief 或用户拍。
+
+注意 [020a]/[4a98]：Tools/out 下已入库的历史报告与运行日志一律不改。
+上面说的删只针对未跟踪的临时件，不动任何已入库文件。
+
+
+第七节 结论与建议
+
+Wave 2（#8 经验宝石 + 三选一数值升级）在缺陷 13 与缺陷 14 修复后，
+Gate 独立重验通过，建议提交。
+
+提交前必做三件
+  1 更正 wave2-08-20261212.txt 的判据 f 版本口径（缺陷 36，改法见第二节第 3 项）
+  2 更正 wave2-fix-b-20261213.txt L93 的「全程未写存档」（缺陷 35）
+  3 退编辑器按第五节处置，退出后核完那四项
+
+提交时一并入库
+  32 条缺陷清单（wave2-verify-20261212.txt）+ 本轮 33-36 四条 = 36 条
+  其中缺陷 36 与 35 随文档更正当场闭合
+  缺陷 33 单开票，Wave 3 开工前修（它会冲掉用户真实存档，越晚修风险越大）
+  缺陷 34 随第五节处置闭合
+  缺陷 1 与 2（Elapsed 无写点、超时判定永不触发）属架构级，
+  按 Chief 已有裁定在 Wave 2 提交后立刻开票，排在 Wave 3 之前或并行
+
+五层保障口径
+  本轮过的是第 1-4 层里的静态检查（playcheck 22/0）、可重复脚本（verify_gate 五条全 PASS）、
+  规则与文档（本报告与 wave2-08 的口径更正）。
+  第 5 层人工目视复查未做，不得写成全过。
+  脚本通过也不等于用户验收通过。
+
+数值口径
+  MaxUpgradeLevel=3 是用户定稿值（群记忆 [5b75]）。本轮 B 局借 5 只为做 A/B 对照，
+  经 PropsLease 快照-还原-读回确认已回 3（LEASE_READBACK MaxUpgradeLevel: 3），
+  BP_GameConfig 磁盘 sha 前后都是 5c150086716d2c31，配置零漂移。
+  本轮没有新增、修改或建议任何游戏数值。
+
+Gate 未 commit、未 push、未改任何业务资产、未跑 record/backup/restore。
+本轮唯一写盘动作是生成自己的报告与临时脚本，以及 Chief 明确要求的
+自跑 playcheck 与 verify_gate（AGENTS.md 第 3 层批准的例外，门禁自带 PropsLease 还原）。

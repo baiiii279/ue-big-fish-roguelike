@@ -1,0 +1,747 @@
+Wave 2 独立复验报告 — 票 #8 经验宝石与三选一
+复验人 Gate（只读复验，未改业务资产、未 commit、未 push）
+时间 2026-12-12 21:21:06 ~ 21:22:06 Asia/Shanghai 是门禁段；资产核、日志核、git 核与源码核在 20:45 ~ 12-13 00:30
+复验对象 Dev 报告 Tools/out/wave2-08-20261212.txt（75 行）
+仓库 HEAD 9e4eb8c（Wave 1 收口：#5/#6/#7 判据全过，Kills 计数生效，XPGem 竞态修复）
+
+结论先行
+六条判据：判据 1-5 通过，判据 6 部分通过。专项 A、B、C 通过。
+门禁 verify_gate PASS，VERIFY_GATE_EXIT=0。
+判据 6 未全过，本票不能判 [PASS]。缺的是改前节点数的出处，不是功能。
+另有 Dev 报告 6 处与落盘日志不符，见第四节。
+
+建议：修复后重验，范围收窄，不全盘打回。
+阻塞项只有三条，修完重验即可提交 Wave 2：
+  缺陷 13 UpgradeOption 组件泄漏，Wave 2 改 BeginLevelUp 时引入，3→6→9→12→15→18→21 单调涨。
+  缺陷 14 MaxUpgradeLevel=3 不拦局内三选一，三选一是 Wave 2 的功能主体，不封顶就是本票验收缺口。
+    上限值属数值设计，按群记忆 [6980] 需用户点头，Dev 只负责把闸门接上。
+  判据 6 改前值 63 与 68 补落盘出处，或按第九节改写成只核改后值。
+不阻塞 Wave 2 提交的：缺陷 1、2、3、4、5、6、7、8、11、12 全是 Wave 2 之前既有的问题，
+  被这次复验挖出来，应另开票排在 Wave 3 之前或并行，理由见第十节。
+最该先动的一条是缺陷 1+2：Elapsed 无写点导致超时判定永不触发，直接踩 AGENTS.md
+  「RunDuration 不得当结束条件」，属架构级违规，不是数值问题。
+门禁本身可信，五条汇总全 PASS、资产零漂移、25 项正式值全等 FORMAL_CFG，
+  两个分段日志 Error=0 AccessedNone=0 BPRuntimeError=0 PIEError=0。
+
+复验用的证据文件（全在 Tools/out/，一律未改）
+_gate_tmp_w2_p0.txt     61 行  基线与 CFG 逐值
+_gate_tmp_w2_p1a.txt    68 行  判据 1、2
+_gate_tmp_w2_p1b.txt   138 行  判据 3 三项 + 连点四次
+_gate_tmp_w2_p2.txt     66 行  判据 4 的 B 组（BaseXPToLevel=2）
+_gate_tmp_w2_p3a.txt   106 行  判据 5、专项 A 后半、死亡与结算
+_gate_tmp_w2_p3b.txt    80 行  专项 A 前半、菜单购买、再来一局
+_gate_tmp_w2_p3c.txt   136 行  二次再来一局、CDO 复证
+_gate_tmp_w2_p4.txt    270 行  EndRun/BuildResultView/BankGold/ApplyPlayerDamage 图 dump（旧格式）
+_gate_tmp_w2_p4b.txt  1028 行  图头映射与部分图
+_gate_tmp_w2_p4c.txt   537 行  ApplyPlayerDamage/EndRun 连线级（新格式）
+_gate_tmp_w2_p4d.txt   392 行  census 权威读数 98 graphs / 1801 nodes
+_gate_tmp_w2_raw.txt / _raw2.txt / _raw3.txt / _raw4.txt  图 dump 与 census 原始输出
+_gate_tmp_w2_verifygate.txt 169 行  verify_gate 全量输出（UTF-16 LE 带 BOM，read 工具读不了，用 pwsh 转读）
+
+门禁自己落盘的两份报告，被 git 跟踪，本次门禁已覆盖，见缺陷 32 与第十节
+Tools/out/sim_full_run_gate_report.txt  70 行  40 项全 PASS，含 last_gm 与 25 项正式值逐条
+Tools/out/verify_pie_report.txt         46 行  34 项全 PASS，飞弹峰值 0 脚本自标仅记录
+
+编辑器日志与门禁源码，第十节定性 BP_WaveSpawner 写入方的依据
+Saved/Logs/BigFishRoguelike.log  3961732 字节  戳为 UTC，+8 得本地时
+Tools/formal_defaults.py  137 行  CFG_ASSET/WAVE_CDO/GATE_SAVE_ASSETS/FORMAL_CFG 25 项/SHORT_CFG 14 项
+Tools/mcp_ue.py           PropsLease、save_assets、is_dirty、resolve_enemy_class
+Tools/verify_pie.py / Tools/sim_full_run.py / Tools/verify_gate.py / Tools/core_loop_tests.py / Tools/check_cleanup.py
+
+============================================================
+一、六条判据
+============================================================
+
+判据 1 经验宝石掉落与拾取 — 通过
+证据 p1a。
+宝石数从 2 涨到 12（p1a:31-56）。
+走近才捡起：p1a:34 t=14.3s alive=4 gems=5 XP=3/5 Kills=6；p1a:56 t=72.3s XP=6/5。
+HUD 可见且随拾取更新：p1a:21-22 TxtXP 路径 /Engine/Transient.UnrealEdEngine_0:GI_GameInstance_C_65.WBP_HUD_C_0.WidgetTree_0.；
+p1a:23-28 TxtHealth=100 TxtTime=0 TxtLevel=0 TxtXP=0 TxtKills=2 TxtRunGold=2；p1a:56 TxtXP=6 TxtKills=14 TxtRunGold=14。
+借用值 EnemyContactDamage=5 EnemyXP=1 改成 0 与 3 后读回一致（p1a:5-7）。
+开局对象 BP_GameMode_C_0 / BP_PlayerController_C_0 / BP_PlayerCharacter_C_0（p1a:16-18）。
+菜单开局 ref=b235 pos=1789,998 size=223,64，click 返回 true（p1a:14-15）。
+
+判据 2 升级界面弹出与三选项 — 通过
+证据 p1a:56-66。
+触发态 p1a:56 XP=6/5 bLUO=True Gate=2。
+界面持有者 p1a:57 LevelUpViewRef=/Game/.../BP_GameMode_C_0.LevelUpView。
+三选项 p1a:58 Options=[NODE_AddS_UpgradeOption-0, -1, -2]，bFromChest:false。
+p1a:59 snap[levelup1] len=1983。
+7 条标题命中 p1a:60-66：UpgradeRunDamageBonus、UpgradeMaxHealthAdd、UpgradeMoveSpeedAdd、
+OpeningProjectileDamage+、MaxHealth+、MoveSpeed+、按 1/2/3 或点击选择。
+
+判据 3 三选项各自生效 — 通过，三项与标题一一对应，无错位
+证据 p1b。
+opt0 伤害：p1b:22 点前 Lv=0 XP=6/5 RDB=0 HP=100/100 bLUO=True Gate=2 Kills=14 Move=600；
+p1b:23 click b236 true；p1b:24 点后 Lv=1 XP=1/5 RDB=5 bLUO=False Gate=0；p1b:26 RDB 0->5。
+opt1 生命：p1b:37 点前 Lv=1 XP=7/5 RDB=5 HP=100/100；p1b:38 click b237 true；
+p1b:41 变化 Lv 1->2 XP 7->2 RDB 5->5 HP 100->120 MaxHP 100->120 Move 600->600 bLUO True->False Gate 2->0。
+上限与当前血同步涨，这是对的。
+opt2 移速：p1b:66 点前 Lv=2 XP=5/5 RDB=5 HP=120/120 Kills=29 Move=600；
+p1b:67 click b238 true；p1b:68 点后 Lv=3 XP=0/5 RDB=5 Move=640；p1b:70 Move 600->640。
+
+判据 4 借用值不写盘、末态回正式值 — 通过，脏标记已由门禁落盘收口
+正式值基线 p0:6，CFG 逐值 24 项，不符 0 条。刷怪器 4 项 p0:7 亦不符 0 条。
+借用前 is_dirty=False（p0:8）。
+CDO 读回链：p2:3 借前 BaseXPToLevel=5；p3a:4 借前全八项；p3a:8-10 写入 BaseXPToLevel=0 EnemyGold=100 并读回；
+p3a:58-60 恢复 EnemyContactDamage=5；p3b:75 CDO(now) 全八项回正式值；p3c:131 复证。
+A/B 对照成立。A 组正式值 BaseXPToLevel=5（p1a、p1b，XPToNext=5）。
+B 组 p2 全篇 BaseXPToLevel=2：p2:14 开局 XPToNext=2 期望 2；p2:24 触发时 XP=3 XPToNext=2；
+p2:28 XP 扣除 3 -> 1 差 -2；p2:53 第二次触发 XP=4/2；p2:58 扣除差 -2。对照 A 组每次扣 5。
+磁盘字节独立核（pwsh Get-FileHash SHA256 前 16 hex，21:09 前后）：
+BP_GameConfig.uasset    48199B  sha=5c150086716d2c31  mtime=12-12 12:01:43
+WBP_LevelUp.uasset     206477B  sha=88654a73b6c7a597  mtime=12-12 12:04:47
+BP_GameMode.uasset     894627B  sha=740937759f6785fa  mtime=12-12 11:46:10
+AC_UIFlow.uasset       675473B  sha=0ad8e00d20a2854c  mtime=12-12 11:46:10
+BP_XPGem.uasset        183389B  sha=469224d922b6ab7c  mtime=12-12 11:46:53
+BP_PlayerCharacter.uasset 529599B sha=4ac103b3fdd89cf1 mtime=12-12 11:46:10
+六个资产 sha 全部与 p0:11-17 一致，借用值没写进盘。
+门禁复核：verify_gate 报「资产零漂移（50 个 uasset/umap，白名单仅 BP_GameConfig）」与
+「GameConfig 正式值全部等于 formal_defaults.FORMAL_CFG（25 项）」两条 PASS（verifygate:164-165）。
+25 项逐值两处各打印一遍（verifygate:62-86、verifygate:127-151），含 MidBossGold=20。
+
+脏标记收口（这一条推翻了早先「遗留 is_dirty 未清」的写法）：
+借用还原后 is_dirty 确实一度为 True，p2:63、p3a:103、p3b:76、p3c:132 全 True，借用前 p0:8 是 False。
+但它已被 verify_gate 自己清掉，不存在悬空脏状态。证据是磁盘字节：
+BP_GameConfig mtime 从 12-12 12:01:43 变成 21:22:03，而 sha 仍是 5c150086716d2c31，size 仍 48199B。
+mtime 变、sha 不变，说明门禁期间发生了写盘，且写回的内容与还原后的正式值字节完全相同。
+写盘动作有四处调用点对应：verifygate:51、:61、:100、:126 的 SAVE_ASSETS。
+编辑器日志独立印证同一时刻的同一件事：BigFishRoguelike.log:34714「Starting to validate 1 assets」、
+:34716「AssetCheck: /Game/Game/Data/BP_GameConfig 正在验证资产」，时间戳 2026.12.12-13.22.03 UTC 即本地 21:22:03。
+该文件不在 git 的 M 列表里，说明它的字节与 HEAD 一致 ⇒ Wave 2 根本没改配置数值，
+  改动全在蓝图逻辑与 WBP_LevelUp 上，这与 AGENTS.md「数值只放 BP_GameConfig」的分工相符。
+门禁最后一次 MCP 调用是 :34742「AssetTools.is_dirty」，本地 21:22:06.524，与 verifygate 收口 21:22:06 对齐。
+is_dirty 的实测读回值未取得：编辑器已于 21:23:20 退出（日志 :34878），MCP 端口 8000 在 :34853 停止监听，
+  现在探测 127.0.0.1:8000/mcp 返回「无法连接到远程服务器」。
+但磁盘证据比 is_dirty 读回更强：is_dirty 只说内存状态，sha 未变直接证明盘上没被污染。
+
+判据 5 XPToNext=0 时不弹升级 — 通过
+证据 p3a。
+p3a:18 开局 XPToNext=0 期望 0。
+p3a:21-53 XP 一路 0/0 -> 3/0 -> 6/0 -> 9/0 -> 12/0，全程 bLUO=False Gate=0，HP=100 恒定，Kills 1 -> 18。
+p3a:24 SNAP p3a_noLevelUp len=1161。
+p3a:25 XP=3 时快照，三标题命中=0，命中列表空。
+p3a:54 XP 序列=[0, 3, 6, 9]；p3a:55 违规=无；p3a:56 快照已取=True。
+
+判据 6 节点数收敛 — 部分通过，改前值无出处
+改后值坐实，两个图各有多处独立读数。
+BeginLevelUp = 43，四处：raw.txt:258「===== GM.BeginLevelUp nodes=43」、raw.txt:501「BeginLevelUp node count = 43」、
+raw2.txt:583「===== GM.BeginLevelUp.RE nodes=43」、raw3.txt:4「BP_GameMode BeginLevelUp 43」。
+43 节点全清单在 raw3.txt:101-144；其中 raw3.txt:102-104 三个 K2Node_AddComponent_1/2/3 [|添加SUpgradeOption]。
+SetupRun = 33，两处：raw2.txt:279「===== UIFlow.SetupRun nodes=33」、raw3.txt:75「AC_UIFlow SetupRun 33」。
+相关 census 清单 raw3.txt:269-306。
+SetupRun 结构补充：raw2.txt:427 K2Node_CallFunction_25 type_id=|SetupRun 是递归自调（HUD 缺失支补尾）；
+raw2.txt:410-412 SetbSetupRunDone val=true；raw4.txt:385-386 GetbSetupRunDone val=false 接 IfThenElse_0.1。
+
+改前值 63 与 68 在全部 raw*.txt 里零命中。
+改前 63：无任何 nodes=63。
+改前 68：只有 raw3.txt:42「BP_DummyEnemy EventGraph 68」和 raw3.txt:46「BP_Enemy_Boss EventGraph 68」两处，
+是两个敌人蓝图 EventGraph 的节点数，与 SetupRun 无关。疑为误引。
+去重量 25（63-43）与 36（68-33）因此不可核。
+
+同类问题还有两处，改后坐实、改前无出处。
+OnRunUIReady：改后调用点 1 个坐实（census OnRunUIReady (7) 中只有 AC_UIFlow:SetupRun/CallFunction_10 是调用点，
+raw3.txt:107）。改前 6 个无出处。raw3.txt:452「GM.OnRunUIReady nodes=6」是该图的节点数，不是调用点数，两个口径。
+FireOpeningShot：改后 58 坐实（raw4.txt:552「===== PC.FireOpeningShot(dmg) nodes=58」）。
+图内 SetDamage / GetDamage / SetProjectileDamage 全零命中，孤儿确实不在了。改前 59 无出处。
+
+口径差异，不是缺陷：census 与图 dump 差几个节点。
+raw3.txt:101 census 记 BeginLevelUp (44)，图 dump 记 43，差 1。
+raw3.txt:269 census 记 SetupRun (37)，图 dump 记 33，差 4。
+两个口径都记下来了，报告统一以图 dump 的 nodes= 为准。
+
+要让判据 6 全过，需要 Dev 补改前基线的落盘出处：改前那一次的图 dump 文件与行号。
+只有报告里写的数字不算证据。
+
+============================================================
+二、专项 A / B / C
+============================================================
+
+专项 A 菜单-局内-结算全链 — 通过，但「再来一局」第一次点击必失败
+菜单开局 p3b:45-49：click b264 true，t=5.9s 进局，GM=UEDPIE_0_L_Arena.L_Arena:PersistentLevel.BP_GameMode_C_0；
+新局 GM Health=120 MaxHealth=120 XPToNext=5 Level=0 GateMode=0 bRunEnded=false（HealthLv=1 与 StepLv=1 已生效，MoveSpeedRef=640）。
+四次菜单购买真点真涨真落盘（p3b）：
+生命 click b260 -> Gold 2604->2589 HealthLv 0->1 -> sav sha=2b9a3d11466ddb74 size=2128（p3b:15/:17/:19）
+步伐 click b262 -> Gold ->2539 StepLv 0->1 -> sha=0b8390d961748b04 size=2184（p3b:22/:24/:26）
+先机 click b263 -> Gold ->2519 HeadStartLv 0->1 -> sha=51945cd60e957326 size=2245（p3b:29/:31/:33）
+锋利 click b261 -> Gold 2489 SharpLv 1 -> sha=84e86e6c34f9e92f size=2302（p3b:36/:37/:39）
+价格不是占位 --：p3b:11 与 p3a:95 都读到 15/30/50/20，四个 bCanBuy 全 true。
+结算回菜单 p3a:86-93：回主菜单 ref=b258 click true，MenuGM=BP_MenuGameMode_C_0，
+MenuWidget=WBP_MainMenu_C_1，MenuViewRef=BP_MenuGameMode_C_0.MenuView，合 ADR-0012。
+Kills 计数一致：p1a 2->14；p1b ->57；p3a ->26 且 p3a:81 "Kills": 26 与 p3a:85 结算文本「击杀 26」相符；
+p3b/p3c Kills=1 与「击杀 1」相符。
+「再来一局」缺陷见第五节缺陷 5。
+
+专项 B WBP_LevelUp 落盘 — 通过
+Dev 报告 :61 记 206477B。我方磁盘独立核：206477B sha=88654a73b6c7a597 mtime=12-12 12:04:47，与 p0:15 一致。
+Dev 报告 :59-62 记的绕法（WBP 用 set_pin_value 不标脏，同图建临时节点再删掉强制标脏后 save_assets，
+205019->206477）与群记忆 [489e] 一致，绕法有效。
+
+专项 C 三选项文本与按钮不错位 — 通过
+前半 p1b:7/:10/:12：TxtOpt0Title=UpgradeRunDamageBonus、TxtOpt1Title=UpgradeMaxHealthAdd、TxtOpt2Title=UpgradeMoveSpeedAdd。
+p1b:6 TxtHint=按 1/2/3 或点击选择；p1b:15 Visibility=Visible；p1b:9/:11/:13 三个 TxtOptNLv 都是 "0"。
+只有 TxtOpt0Desc 读到（p1b:8 OpeningProjectileDamage+），TxtOpt1Desc 与 TxtOpt2Desc 未出现在日志，属读取覆盖不全，不是缺失。
+后半 p1b:18/:62/:90/:114 四次配对一致：
+UpgradeRunDamageBonus desc=OpeningProjectileDamage+ lv="0" btn=b236
+UpgradeMaxHealthAdd   desc=MaxHealth+              btn=b237
+UpgradeMoveSpeedAdd   desc=MoveSpeed+              btn=b238
+点 b236 -> RDB+5，点 b237 -> HP 与 MaxHP+20，点 b238 -> Move+40。无错位。
+附带：Dev 报告 :56-58 记 ApplyLevelUpView 三个取数组节点下标原全为 0、已改 0/1/2，与我方读到的三显各异一致。
+占位文本未替换：p1b:14 TxtTitle={"Text":"文本块"}，三个按钮 btnlabel="文本块"。见缺陷 15。
+
+============================================================
+三、门禁 verify_gate
+============================================================
+
+命令 python Tools/verify_gate.py，2026-12-12 21:21:06 起，21:22:06 收口，GATE_LOCK pid=2532。
+VERIFY_GATE_EXIT=0，总验证汇总五条全 PASS（verifygate:161-165）：
+PASS playcheck (exit=0)
+PASS verify_pie (exit=0)
+PASS sim_full_run (exit=0)
+PASS 资产零漂移（50 个 uasset/umap，白名单仅 BP_GameConfig）
+PASS GameConfig 正式值全部等于 formal_defaults.FORMAL_CFG（25 项）
+
+分段 exit code：playcheck(static) 0（verifygate:37）、verify_pie(--short) 0（verifygate:91）、sim_full_run(short) 0（verifygate:157）。
+静态段 RESULT PASS pass=22 fail=0（verifygate:32），含 ADR-0009 地图上无预放敌人实例、Content 内无 TestFunc 或 tmp probe 残留、
+12 个 Tools 模块 import 通过、config value count 135。
+敌人口径两处一致：刷怪器实际 /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C，formal_defaults 同类（verifygate:56、:104）。
+敌人开局 10，InitialEnemyCount=10（verifygate:58），与 p2:19 alive=10 互证。
+IsPIERunning 检查在门禁内做了：verify_pie 与 sim_full_run 两段都验了 StopPIE 后 IsPIERunning=False（verifygate:60、:121），
+收尾回到 /Game/Game/Maps/L_MainMenu（verifygate:125）。
+日志核（这段补上了 Dev 报告缺的证据）：
+verify_pie 段 BigFishRoguelike.log grew 3848689->3895708，Error=0 AccessedNone=0 BPRuntimeError=0 PIEError=0，lines=419（verifygate:89）
+sim_full_run 段 grew 3896294->3944357，Error=0 AccessedNone=0 BPRuntimeError=0 PIEError=0，lines=429（verifygate:154）
+
+门禁里新捞到两条证据。
+verifygate:105「[0.2s] hp=-80.0 enemies=10 proj=0 active=True ended=True gate=3 won=False」
+hp 是负的。这独立坐实缺陷 4：ApplyPlayerDamage 全图无 Clamp，Health 可变负。
+verifygate:109-112 结算文本 TxtElapsed=时间 -- / TxtKills=击杀 -- / TxtLevel=等级 -- / TxtRunGold=本局金币 --
+四个数值位还是占位 --，而 verifygate:106 判了 [PASS]「结算：文案非占位」。
+原因是 0.2 秒即死，BuildResultView 还没填值。正常局会填实数，对照 p3a:85 结算文本 ["5","0","0","12","26","2,600",...]。
+但门禁这条判定只看前缀和按钮文案，不看数值位是否仍是 --，是个判定漏洞。见缺陷 30。
+
+============================================================
+四、Dev 报告与落盘日志不符之处
+============================================================
+
+定性结论我方全部独立核到通过。问题在 Dev 引用的具体读数，多处对不上落盘日志。按群记忆 [089a]，转述数字不算证据。
+
+1. Dev :44「health：MaxHealth 100000→100020（+20 ✓）」
+   我方全部日志无 100000 这个读数。p1b:41 实测 HP 100->120 MaxHP 100->120。
+   +20 的结论一致，100000 无出处。
+
+2. Dev :36 判据 a「kills 1→3→…→12 的同时 XP 0→1→2」
+   p2 实测 XP 是 0→3（:23）→1（:27）→4（:53）→2（:57），不是 0→1→2。
+
+3. Dev :47 判据 d「t≈13s/67s 两次升级实测」
+   p2 实测 t=26.2s（:23）与 t=84.4s（:53）。
+
+4. Dev :48-49 判据 e「XP 爬到 1→2→3」
+   p3a:54 实测 XP 序列=[0, 3, 6, 9]，p3a:21-53 是 0/0→3/0→6/0→9/0→12/0。
+
+5. Dev :52「OnRunUIReady 6→1」
+   raw3.txt:452「GM.OnRunUIReady nodes=6」是图节点数，不是调用点数。
+   改后调用点 1 个坐实，改前 6 个调用点无出处。
+
+6. Dev :67「存档备份-还原，末态与开跑前一致」— 事实错误
+   盘上实测 Saved/SaveGames/Progress.sav 为 2070B sha=d136857bba1c8002 mtime=12-12 20:45:21，
+   备份 $env:TEMP\gate_w2_Progress.sav.bak 为 2070B sha=d8a32bb796a01acc mtime=12-12 11:30:35。
+   size 巧合相同，sha 不同，还原没落地。我方已用 Copy-Item -Force 补做还原，
+   after 读数 2070B sha=d8a32bb796a01acc mtime=12-12 11:30:35，与备份一致。
+
+Dev :68「蓝图运行时错误 0、LogTemp Error 0、Script Error 0」原属我方未独立核，现已由 verifygate:89 与 :154 补上，结论一致。
+Dev :14-15 报告内自我更正「常驻 BP_MenuGameMode —— 更正：常驻 BP_GameMode」，更正正确，
+p1b:64 get_components 原始输出含 BP_GameMode_C_0.LevelUpView。
+Dev :63 已自知 TxtPick0-2 仍是占位「文本块」并留票面待定，与我方发现一致。
+Dev :21-24 把 XPToNext 公式取舍交回用户，合群记忆 [6980]，处理正确。
+
+============================================================
+五、缺陷清单
+============================================================
+
+按严重度排。凡标「实测」的都有落盘日志与行号；标「静态」的只有图 dump，未经 PIE 证实的一律注明。
+
+1. GM.Elapsed 无写点，结算时间恒 0.0。五重证明。
+   静态 census：P4d:33-37 SetElapsed 只有 4 处，全写组件
+   （BuildHUDView/VariableSet_13、BuildHUDView/VariableSet_3、BuildResultView/VariableSet_2、BuildResultView/VariableSet_7），
+   1801 节点尺度下无一处写 GM.Elapsed。
+   静态连线：P4c BuildResultView 段同结论。
+   实测三次「时间 0.0」：p3a:85、p3b:63、p3c:117。
+   实测读数 "Elapsed": 0：p0:41、p3a:81、p3b:48/:57/:67、p3c:112。
+   落盘级出处（被 git 跟踪的门禁报告，比我方临时 dump 更权威）：
+   Tools/out/sim_full_run_gate_report.txt:65
+     采样次数=1 last_gm={"Health": -80, "MaxHealth": 20, "bRunActive": true, "bRunEnded": true, "GateMode": 3,
+     "bLevelUpOpen": false, "bManualPaused": false, "Elapsed": 0, "XP": 0, "Level": 0, "bWon": false, "Kills": 0}
+   该文件第 4 行同时给出 result_texts 里 TxtElapsed=时间 --，即结算界面的时间位连实数都没填上。
+   git diff 显示 11:30:40 那次门禁的 last_gm 与 21:22:04 这次完全相同，两次都是 "Elapsed": 0 ⇒ 稳定复现，非偶发。
+
+2. 缺陷 1 的连带：超时判定永不触发。
+   BuildHUDView 用 RunDuration - Elapsed 算剩余时间并判 < 0（P4d:312-323）。
+   Elapsed 恒 0 时判定式恒为 RunDuration < 0，永不成立。
+   AGENTS.md 明写 RunDuration 不得当结束条件，这条正好踩上。
+
+3. Health 死后冻在 EnemyContactDamage 的值上，实测恒 5。
+   三次独立复现：p3a:76 t=135.5s HP=5 ended=True Kills=26；p3b:55 t=12.1s HP=5 Gate=3 ended=True；
+   p3c:122-129 [E2b-02]~[E2b-09] 全 H=5 ended=True Gate=3。
+   A/B 对照四组齐全，与 MaxHealth 无关：
+   MaxHealth=100 时停在 5（p3a:76、p3a:81 "Health": 5 "MaxHealth": 100）
+   MaxHealth=120 时停在 5（p3b:55、p3b:57 "Health": 5 "MaxHealth": 120）
+   EnemyContactDamage=0 时全程不掉血（p1a:31-56 HP 恒 100/100；p1b 到 Lv=7 HP 恒 120/120；p2:19-53 HP 恒 100）
+   EnemyContactDamage=5 时三次都停在 5
+   根因是纯节点二次求值，见缺陷 4 的连线级证据。
+
+4. ApplyPlayerDamage 无 Clamp，Health 可变负；且 bRunEnded 后伤害静默吞掉。
+   实测负值：verifygate:105 hp=-80.0。
+   落盘级出处与机制闭环：sim_full_run_gate_report.txt:65 的 last_gm 是 "Health": -80, "MaxHealth": 20。
+   -80 的来历可在 Tools/formal_defaults.py 的 SHORT_CFG 里逐值对上：
+     :107 "PlayerMaxHealth": 20.0、:104 "EnemyContactDamage": 100.0、:105 "EnemyContactInterval": 0.05。
+     20 - 100 = -80，即一次接触伤害就把血打到 -80，中间没有任何 Clamp。
+   所以 MaxHealth=20 是短局临时值、hp=-80 属门禁预期路径，不是新缺陷；缺陷是「无 Clamp 让负值真的落到 GM.Health 上」。
+   EnemyContactInterval=0.05 也解释了为什么短局能在 0.2 秒内死（verifygate:105 [0.2s] ... ended=True）。
+   静态全图 9 节点零 Clamp（p4c:156-190、p4:236-268 双源）。
+   IfThenElse_0.then 空接（p4c:165、p4:243），bRunEnded=true 后伤害被吞，无日志无提示。
+   根因连线级全文（p4c:156-190）：
+   FunctionEntry_0 [|ApplyPlayerDamage] out then→IfThenElse_0.0、out Damage→PromotableOperator_0.1
+   VariableGet_5 [|GetbRunEnded] val=false→IfThenElse_0.1
+   IfThenElse_0 Condition←VariableGet_5.0、out then 空、out else→VariableSet_1.0
+   VariableGet_6 [|GetHealth] val=0.0→PromotableOperator_0.0
+   PromotableOperator_0 [数学|浮点数|float-float] 纯节点，A←VariableGet_6.0、B←FunctionEntry_0.1，
+     out ReturnValue→VariableSet_1.1 和 PromotableOperator_1.0，两处消费
+   VariableSet_1 [|SetHealth] execute←IfThenElse_0.1、Health←PromotableOperator_0.0、out then→IfThenElse_1.0
+   PromotableOperator_1 [float<=float] A←PromotableOperator_0.0（第二次拉取）、B val=空 conn=空 即默认 0.0、out→IfThenElse_1.1
+   IfThenElse_1 execute←VariableSet_1.0、Condition←PromotableOperator_1.0、out then→CallFunction_0.0、out else 空
+   CallFunction_0 [|NotifyPlayerDead] in self 空（隐式）、out then 空
+   机制：纯节点不缓存结果。SetHealth 第一次拉 H-D 写进 GM.Health；IfThenElse_1 随后第二次拉，
+   GetHealth 读到的已是新值，算出新值-D。当新值恰好等于 D 时得 0，0 <= 0.0 为真，触发 NotifyPlayerDead -> EndRun。
+   这同时解释了「Health 停在 5」与「ended=True」为什么并存。
+   旧格式独立印证同一结构：p4:247-250 ReturnValue conn=[1, 0] 两处消费，p4:251-255 SetHealth 夹在中间，
+   p4:256-259 float<=float 的 B 脚空接。
+
+5. 「再来一局」第一次点击必失败，第二次才生效。
+   p3b:64-73 点 b266 返回 True，随后三个采样点 t=21.3s/25.3s/29.4s 全是
+   Health=5 Kills=1 XP=0 Level=0 bRunEnded=true GateMode=3 RunGold=1 alive=-1，一字不变；
+   p3b:67 [再来一局开局] GM 仍是死亡态，GoldBanked=true。
+   p3c:96-109 十四个连续采样点 t=59.5s→73.8s 全 bTraveling=False Gold=2493 GM0 H=5 ended=True Gate=3 act=True。
+   p3c:110-111 [重开后] GM实例数=1，ref 未变，关卡没重载。
+   p3c:116 结算面板仍在屏，按钮 回主菜单 b277 与 再来一局 b278 都在。
+   p3c:118-120 第二次点 b278 返回 True，t=76.0s 才真重开：H=120 ended=False Gate=0。
+   不是切关锁，bTraveling 全程 False。具体守卫未定位。
+
+6. BankGold 重复入账（实测），但守卫存在且语义正确，矛盾未解。
+   实测：p3b:59 [死后] GI存档 Gold=2520，p3b:69 [再来一局开局] Gold=2521，同一局 RunGold=1 又入账一次，
+   而 GM 始终 GoldBanked: true（p3b:57、p3b:67）。p3c 段 Gold 2491→2492→2493 同样在涨。
+   静态：p4:205-211 BankGold 有守卫，GetGoldBanked val=false 接分支 Condition，
+   out then conn=[] 为空、out else→conn[0]，语义是「已入账就跳过」，写法正确。
+   p4:212-216 SetGoldBanked execute←conn[1]、bGoldBanked val=true。
+   守卫与实测冲突。p4 是旧格式，conn 只给脚序号不给目标节点名，无法确认 SetGoldBanked 的 self 写到哪个对象。
+   根因未定位，只报实测现象。要定位需新格式重 dump BankGold 全图。
+
+7. GI.AddGold 不调 SaveProgress，内存涨而存档不落盘。三重铁证。
+   p3c 落盘级：Gold 2491→2492→2493 而 sav sha 恒 ccaf58519647d854 size=2302。
+   p3a:101 sav sha after=d136857bba1c8002 size=2070 与 p3a:6 before 完全相同，而 p3a:94/:95 都显示 Gold=2604。
+   p3b:60 [死后] sav sha=51945cd60e957326 与 p3b:51 相同，而 p3b:59 Gold 已从 2519 涨到 2520。
+   SaveGameToSlot 全工程仅 1 处，在 SaveProgress 内。
+   对照：菜单购买走 Purchase→SaveProgress，落盘正常（专项 A 四次 sha 全变）。所以问题只在 AddGold 这条路。
+
+8. 开新局时最后一次购买被回滚，且跨会话不一致。
+   p3b:37/:39 锋利购买后 SharpLv:1，sha=84e86e6c34f9e92f size=2302；
+   p3b:50/:51 [新局开局] GI存档 SharpLv:0，sha 退回 51945cd60e957326，正是先机购买后的值；
+   p3b:79 stop_pie 后 sha=d13f69256e474ec4 size=2245。
+   对照 p3c:113 SharpLv=1 保住了。同样操作两种结果，未查清。
+
+9. sav 文件大小随购买单调递增，疑追加而非覆盖。
+   2070→2128→2184→2245→2302，增量 +58/+56/+61/+57（p3b:12/:19/:26/:33/:39）。待判。
+
+10. BP_GameConfig 借用还原后 is_dirty 一度为 True，已由 verify_gate 自己落盘清掉，降为观察项。
+    p0:8 借用前 False，p2:63、p3a:103、p3b:76、p3c:132 全 True。
+    收口证据是磁盘字节：mtime 从 12-12 12:01:43 变成 21:22:03，sha 仍 5c150086716d2c31、size 仍 48199B。
+    mtime 变而 sha 不变 ⇒ 门禁期间发生写盘且写回内容与还原后的正式值字节完全相同，盘上零污染。
+    对应四处 SAVE_ASSETS 调用：verifygate:51、:61、:100、:126。
+    编辑器日志独立印证同刻同事：BigFishRoguelike.log:34714「Starting to validate 1 assets」、
+    :34716「AssetCheck: /Game/Game/Data/BP_GameConfig 正在验证资产」，戳 2026.12.12-13.22.03 UTC 即本地 21:22:03。
+    该文件不在 git 的 M 列表 ⇒ 字节与 HEAD 一致 ⇒ Wave 2 没有改配置数值，改动全在蓝图逻辑与 WBP_LevelUp。
+    降为观察项而非删除的理由：还原到落盘之间有一段脏窗口，这期间若有人手工 save_assets([]) 就会写盘；
+    mcp_ue.py:518-519 已明文禁止全量脏保存（「Full dirty save (asset_paths=[]) is forbidden」），守卫到位。
+    Dev 报告 :66 只写「全部借用还原读回」，未提脏标记，也未提门禁会落盘，这条不算 Dev 的事实错误。
+
+11. HeadStartLv 局内零消费。
+    TryStartRun 的 GetSaveRef 只接 HealthLv / SharpLv / StepLv（P4d:93-96），没有 HeadStartLv。
+    p3b:48 HeadStartLv=1 时新局开局 GM 无对应字段变化。买了不生效。
+
+12. bRunActive 死后仍为 True。
+    p0:36、p3a:81、p3b:57/:67、p3c:112 一致。
+    SetbRunActive 全工程唯一写点在 TryStartRun/VariableSet_0（P4d:31-32），EndRun 不清它。
+
+13. UpgradeOption 组件泄漏。
+    命中数 3→6→9→12→15→18→21（p1b:20/:35/:64/:80/:92/:116/:129）。
+    组件后缀 -0 → -0_0 → -0_1 → -0_2 → -0_3 → -0_4 → -0_5。
+    每次升级 AddComponent 新建 3 个，旧的不销毁。p1b:92 命中=15、p1b:116 命中=18、p1b:129 命中=21。
+
+14. MaxUpgradeLevel=3 不拦局内三选一，只管菜单购买。
+    RDB 一路 0→5→10→15→20→25，Level 到 7（p1b:26/:86/:98/:122/:135）。
+    AGENTS.md 未规定局内升级上限，是否符合设计需用户确认。
+
+15. 占位文本未替换。
+    升级界面 TxtTitle={"Text":"文本块"}（p1b:14），三个按钮 btnlabel="文本块"（p1b:18/:62/:90/:114、p2:25/:55）。
+    结算文本里也出现 "文本块"（p3a:85、p3b:63、p3c:117）。
+    Dev 报告 :63 已自知并注明 TxtPick0-2 留票面待定。文案归用户定，Bot 不自拟。
+
+16. 三处空壳函数。
+    ForceEndRun 1 节点（P4b:151）。
+    NotifyFinalBossDefeated 1 节点，out then 空接（P4b:187）。
+    GetRunDelta 2 节点，恒返 0（P4b:180）。
+    NotifyPlayerDead 仅 2 节点（P4b:155、p4c:155-156 亦记 nodes=2），内含 CallFunction_0 [|EndRun]（P4b:47）。
+
+17. TryStartRun 五重守卫失败时静默放弃，无日志无重试。
+    四个调用点（P4d:60-63）：BP_GameMode:EventGraph/CallFunction_0、BP_GameMode:NotifyPawnPossessed/CallFunction_0、
+    BP_GameMode:OnRunUIReady/CallFunction_0、BP_PlayerCharacter:TryApplyRunInit/CallFunction_1。
+
+18. TryApplyRunInit 静默失败点，部分证实。
+    已证实（P4d:381-389）：VariableSet_1 [|SetbCharacterReady] 的 self←DynamicCast_0.2 写 GM，then→CallFunction_1（TryStartRun）；
+    GetbGameModeReady 的 self 同样←DynamicCast_0.2。P4d:390 SetbCharacterReady 命中图数=1。
+    未证实：CastFailed、IfThenElse_0.then、IfThenElse_1.else 的本体在 p4d:327-378，该段被工具输出剪掉，未直读。
+    这一条只报已证实的部分。
+
+19. MoveSpeedRef 累加隐患，静态。
+    TryStartRun/VariableSet_5 [|SetMoveSpeedRef] 写回 pawn 自身当前值加 StepLv×40
+    （P4d:102 写点、P4d:88 VariableGet_10 [|GetMoveSpeedRef] 读自身）。同一 pawn 重复 TryStartRun 会叠加。
+    未复现：p1b 两次开局都读到 640，p3b:49/:58/:68 三次都 640。同 pawn 重复调用的场景没测到。
+
+20. 孤立死节点。
+    RequestRetry 内一对：CallFunction_1 [GetGameInstance] 与 DynamicCast_1 [CastToGI_GameInstance]，
+    execute 空接，三个 out 全空；另有空接的 Self_0。
+    BuildResultView 的 FunctionResult_0 是死返回：p4:90-92 in execute conn=[]、in View conn=[]。
+    同图另有两个有效返回 FunctionResult_1 与 FunctionResult_2。
+
+21. Config/DefaultInput.ini 的 Restart R 绑定零消费。
+
+22. PrintString 调试残留 10 处。权威出处 raw3.txt:387「-- PrintString (10)」，清单 raw3.txt:388-397：
+    AC_UIFlow:RequestRefreshMenu/K2Node_CallFunction_3
+    AC_UIFlow:SetupMenu/K2Node_CallFunction_21
+    AC_UIFlow:SetupRun/K2Node_CallFunction_1，文案 SetupRun: create WBP_HUD faile..（raw2.txt:307）
+    BP_GameMode:BeginLevelUp/K2Node_CallFunction_3，文案 BeginLevelUp: no AC_UIFlow on ..（raw.txt:405、raw2.txt:730）
+    BP_GameMode:BeginLevelUp/K2Node_CallFunction_6，同上文案（raw.txt:431、raw2.txt:756）
+    BP_MenuGameMode:GetUpgradePrice/K2Node_CallFunction_0
+    GI_GameInstance:AddGold/K2Node_CallFunction_0
+    GI_GameInstance:BeginTravel/K2Node_CallFunction_6
+    GI_GameInstance:SaveProgress/K2Node_CallFunction_1
+    WBP_MainMenu:ApplyMenuView/K2Node_CallFunction_4
+    早先记的「4 条」作废。另有一条「ApplyPlayerDamage 内有 PrintString」不存在，
+    p4c:156-190 与 p4:236-268 全 9 节点均无 PrintString。
+    非残留的 InString：raw.txt:601 val=按 1/2/3 或点击选择；raw.txt:629/:642/:681/:694/:733/:746 val 为空且
+    conn=VariableGet_*，属 SetText 类正常连线。
+
+23. 空场期过长。
+    p2:35-50 alive=0 连续 16 个采样点，t=38.5→76.8s 约 38 秒，最长。
+    p1b:47-56 连续 10 点约 27 秒；p1b:101-109 连续 9 点约 24 秒。
+    p3a:31-45 连续 15 点，t=34.3→70.0s；p3a:66-74 连续 9 点，t=105.1→129.4s。
+    WaveInterval=60 而敌人很快清空，中间大段无怪可杀，割草手感断档。
+
+24. ENEMY_CLASS 解析不稳定，导致 alive 计数在部分脚本里全程无效。
+    p3a:3 解析成功 =/Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C。
+    p3b:5 空，p3b:6「ENEMY_CLASS 解析失败 -> 计数记 -1，不回退常量」。
+    p3c 亦 alive=-1。
+    守卫按群记忆 [44c4] 正确执行（不回退常量、不写假读数），代价是 p3b 与 p3c 的敌人计数全程无效。
+    引用敌人数须注明出处脚本。门禁两段都解析成功（verifygate:56、:104）。
+
+25. P0 开局 1 秒即读到死亡结算态，成因未查清。
+    p0:22 [13:29:35] PIE=True，p0:61 [13:29:36] P0 完成，间隔 1 秒。
+    而 p0:34-50 已是 Health=5 bRunEnded=True GateMode=3 Kills=1 GoldBanked=True，p0:52-55 四个 ready 全 True。
+    p0:27 Enemy(9) 与 p0:45 Kills=1 自洽（10-1=9）。
+    不编造解释。后续脚本开局读数均正常（p1a、p3a:18、p3b:48 都是 HP 满值 ended=False Gate=0），不影响六条判据。
+    疑似与 verifygate:105 同类：接触伤害在极短时间内打死玩家。但 P0 用的是正式值 EnemyContactDamage=5，
+    1 秒内扣 95 血需要约 19 次接触，按 EnemyContactInterval=0.5 算不够，所以不成立。成因仍未查清。
+
+26. Dev 报告引用的读数与落盘日志不符，共 5 处，明细见第四节 1-5 条。
+
+27. Dev 报告 :67「存档末态与开跑前一致」不成立，已由我方补做还原。明细见第四节第 6 条。
+
+28. 判据 6 改前值 63 与 68 无落盘出处，68 疑为误引敌人蓝图 EventGraph 节点数。明细见判据 6。
+
+29. 门禁「结算文案非占位」判定漏检数值位。
+    verifygate:106 判 [PASS]「结算：文案非占位」，而 verifygate:109-112 四个数值位是 时间 -- / 击杀 -- / 等级 -- / 本局金币 --。
+    本次是 0.2 秒即死导致未填值，正常局会填实数（对照 p3a:85）。
+    但判定逻辑只看前缀与按钮文案，数值位停在 -- 也能过，是个漏洞。
+
+30. git 漂移是 8 个 M，不是 5 个，Dev 报告 :4 漏列了 3 个。这一条推翻了早先「5 个 M、与 Dev 清单吻合、无预期外漂移」的写法。
+    git status --porcelain 实测 8 个 M（HEAD=9e4eb8c）：
+      六个 uasset：BP_GameMode、BP_XPGem、BP_PlayerCharacter、AC_UIFlow、WBP_LevelUp、BP_WaveSpawner
+      两个被 git 跟踪的门禁报告：Tools/out/sim_full_run_gate_report.txt、Tools/out/verify_pie_report.txt
+    git diff --stat = 8 files changed, 24 insertions(+), 24 deletions(-)，六个 uasset 各 4 ++--（LFS 指针的 sha256 与 size 两行），
+      两个报告各 12 ++++++------。
+    Dev 报告 :4 只列了前 5 个 uasset，BP_WaveSpawner 与两个报告都没列。
+    其中 BP_WaveSpawner 的漂移发生在 Dev 交报告之后（mtime 21:23:02），不能算 Dev 漏报，见缺陷 31 与第十节。
+    两个报告的漂移是本次门禁覆盖历史入库文件造成的，算流程缺陷，见缺陷 32。
+    verify_gate 的「资产零漂移」是相对本次运行前后、白名单仅 BP_GameConfig，与 git 的「相对 HEAD」是两个口径，不冲突。
+    WBP_HUD 未漂移，p0:16 mtime=12-11 17:04:06，已在 HEAD 内。
+    未跟踪文件：wave2-08-20261212.txt、wave2-verify-20261212.txt（本报告）、
+      15 个 _gate_tmp_w2_*.txt dump、_gate_tmp_w2_verifygate.txt、30 个 _gate_tmp_w2_snap_*.txt 快照。
+
+31. BP_WaveSpawner 在门禁收口之后 56 秒被写盘，违反 formal_defaults.py:24 的既定纪律。
+    盘上现状：size=256647 sha=20d178baf52c0d67 mtime=2026-12-12 21:23:02。
+    LFS 指针 git diff：index a56eef4..d5de601，
+      HEAD 侧 oid sha256:9ff94322d494e5cefa7e5950fc3a5a9108aa467f6fbd7bc89904b45961496cbb size 254355
+      工作树侧 oid sha256:20d178baf52c0d67182bbfb3ac0542c7f432e7106a0c1fb84f9c79493b35c7f9 size 256647
+      ⇒ +2292 字节，不是 GUID 噪声的量级（GUID 改写不动 size），必须定性，见第十节。
+    写入时刻在 verify_gate 收口（21:22:06）之后，所以门禁的五条 PASS 不含对这次写入的把关。
+    写入方已定位：有人退出编辑器时在「保存内容」对话框点了保存。
+      BigFishRoguelike.log:34747「Window '保存内容' being destroyed」、:34748「InternalPromptForCheckoutAndSave started...」、
+      :34749「Saving Package: /Game/Game/Waves/BP_WaveSpawner」、
+      :34752「Cmd: OBJ SAVEPACKAGE PACKAGE="/Game/Game/Waves/BP_WaveSpawner" FILE=".../Content/Game/Waves/BP_WaveSpawner.uasset" SILENT=true」、
+      :34754 Moving tmp 到正式路径、:34759 主窗口销毁、:34790 Cmd: QUIT_EDITOR、:34878「Log file closed, 12/12/26 21:23:20」。
+      对照 :5647 的 autosave 写法带 AUTOSAVING=true 且落 Saved/Autosaves/，:34752 是 SILENT=true 落 Content 正式路径，
+      所以这不是自动保存，是退出时的显式保存。
+    纪律冲突：formal_defaults.py:23-25 明写
+      「# Gate may only save these config assets after temp overrides / restore.
+        # 短局只改配置；波次四项与正式值相同，保存刷怪器会重写蓝图包（曾 247649→254355）。
+        GATE_SAVE_ASSETS = [CFG_ASSET]」
+      即门禁被刻意限制成只保存 BP_GameConfig，就是为了避免重写刷怪器包。这次重写从退出对话框绕过了该限制。
+    谁点的保存无法从日志判定（日志不记录操作者），我方全程只读、未写任何资产。
+
+32. 本次门禁覆盖了两个已被 git 跟踪的历史报告，与群记忆 [020a]「Tools/out/ 下已入库的历史报告不许改」冲突。
+    Tools/out/sim_full_run_gate_report.txt：表头时间戳 11:30:40 → 21:22:04，git diff 12 ++++++------。
+      日志基线 2547411→2595572 lines=430 变成 3896294→3944357 lines=429；基线 mtime=1797046218 → 1797081698。
+      合计仍是 通过 40 / 失败 0 / 共 40。
+    Tools/out/verify_pie_report.txt：11:30:17 → 21:21:35，git diff 12 ++++++------。
+      日志 2497188→2546825 lines=443 delta=49637 变成 3848689→3895708 lines=419 delta=47019。
+      合计仍是 通过 34 / 失败 0 / 共 34。
+    两份的 last_gm 与判定结论两版一致，所以没有证据被篡改，但 11:30 那次的原始读数已从盘上消失，
+      现在只能从 git diff 的减号行读回。这是可复原的，git show HEAD:Tools/out/... 即可，所以不构成伪造。
+    该修的是流程：门禁报告应写带日期的文件名（如 sim_full_run_gate_report-20261212-2122.txt），
+      或把 Tools/out/ 整体移出 git 跟踪。当前写法每跑一次门禁就覆盖一次入库文件，
+      跑 N 次只剩最后一份，历史读数只能靠 git 历史捞，违背 [089a]「证据必须落盘可复核」的初衷。
+    这条不阻塞 Wave 2 提交，但应在 Wave 3 开工前修，否则 Wave 3 的门禁会继续冲掉 Wave 2 的报告。
+
+============================================================
+六、口径差异，不是缺陷，列出以免误报
+============================================================
+
+按钮枚举三种口径不一致，不能据「共 0 个」判定按钮缺失。
+p3a:84 [结算] 全部按钮=[] 而 p3a:86 找到 回主菜单 ref=b258。
+p3a:99 [菜单按钮] 共 0 个，而 p3a:100 菜单文本齐全，p3b:14 找到 b260-b263，p3c:116 找到 b277 与 b278。
+p3b:62 [结算] 按钮=[回主菜单 b265, 再来一局 b266] 又读得到。
+
+p3a:94 [存档对象] 四个 Price 与四个 bCanBuy 全 <READ-FAIL>，而 p3a:95 [菜单视图] 读到 15/30/50/20 与四个 true。
+BP_SaveGame 无价格字段，价格只在 MenuView 组件，属正常。
+
+p3b:53-55 XP=0/None，XPToNext 读成 None，而同脚本 p3b:48 读到 "XPToNext": 5。两种读法口径不同。
+
+p0:48 MoveSpeedRef = <READ-FAIL>，因为该字段在 PAWN 上不在 GM 上，见 p3a:82 与 p3b:49。
+p0:56 UIFlowRef(raw) = <no-prop>。
+p0:22 LEVEL= 为空，p3c:114 level= 为空，p3c:96-109 level=-。
+
+census 口径与图 dump 口径：raw3.txt:101 BeginLevelUp (44) 对 图 dump 43；raw3.txt:269 SetupRun (37) 对 图 dump 33。
+
+P0 的 CFG 逐值打印 24 项，缺 MidBossGold；verify_gate 的 FORMAL_CFG 是 25 项，含 MidBossGold=20（verifygate:84）。
+两处都报「不符 0 条」。差异未查清，以 verify_gate 的 25 项为权威。
+
+pwsh Measure-Object -Line 报的行数比 read 工具少，差在尾行无换行。
+p2 报 60 实为 66，p3a 报 100 实为 106，p4 报 265 实为 270。本报告统一用 read 口径。
+_gate_tmp_w2_verifygate.txt 是 UTF-16 LE 带 BOM，read 工具报 binary file，行号按 pwsh 转读的 169 行口径。
+
+其它 raw census 节点数，供后续复验对齐：
+raw.txt:1 TryConsumePendingLevelUps=17、raw.txt:60 PickOption=44、raw.txt:526 WBP_LevelUp.EventGraph=15、
+raw.txt:584 WBP_LevelUp.ApplyLevelUpView=51、raw2.txt:13 XPGem.EventGraph=41、raw2.txt:218 XPGem.ApplyPickup=9、
+raw2.txt:252 XPGem.UserConstructionScript=1、raw2.txt:431 UIFlow.RequestPickOption=4、raw2.txt:448 UIFlow.ShowLevelUp=18、
+raw2.txt:530 UIFlow.HideLevelUp=13、raw3.txt:452 GM.OnRunUIReady=6、raw3.txt:473 GM.TryStartRun=40、
+raw4.txt:1 WBP_HUD.ApplyHUDView=34、raw4.txt:149 WBP_HUD.EventGraph=3、raw4.txt:162 GM.BuildHUDView=56、
+raw4.txt:382 UIFlow.PullHUD=9、raw4.txt:417 UIFlow.ShowLevelUp=18、raw4.txt:499 UIFlow.HideLevelUp=13、
+raw4.txt:552 PC.FireOpeningShot(dmg)=58。
+P4d:25 census 总计 98 graphs / 1801 nodes；P4d:2-23 各蓝图图数已录。
+
+XPGem 掉宝石同源链 6 节点（Dev :5-9，我方在 raw2.txt:13 XPGem.EventGraph=41 内未逐节点复核）：
+GetGameMode → CastToBP_GameMode → GetGameConfigClass → CastToBP_GameConfigClass → 类|获取类默认 → EnemyXP → SetXPAmount，
+挂在碰撞组件装配之前。功能已由判据 1 实测通过，连线顺序未独立核。
+
+============================================================
+七、借用还原与存档处置
+============================================================
+
+BP_GameConfig CDO 借用值全部还原，读回正式值。p3b:75 与 p3c:131 两处全八项一致：
+BaseXPToLevel=5 EnemyXP=1 EnemyContactDamage=5 EnemyGold=1 PlayerMaxHealth=100
+UpgradeRunDamageBonus=5 UpgradeMaxHealthAdd=20 UpgradeMoveSpeedAdd=40。
+p2:62 单独还原 BaseXPToLevel=5 并读回。p3a:58-60 单独恢复 EnemyContactDamage=5。
+磁盘字节未动，六个 sha 与 p0:11-17 一致。
+遗留：无。is_dirty 已被 verify_gate 于 21:22:03 的 SAVE_ASSETS 落盘清掉，
+BP_GameConfig sha 未变、size 未变、只有 mtime 变，编辑器日志 :34716 同刻印证，
+该文件不在 git 的 M 列表 ⇒ 盘上字节与 HEAD 一致。不存在悬空脏状态。见缺陷 10 与第十节。
+
+Saved/SaveGames/Progress.sav 由我方还原。
+还原前盘上 2070B sha=d136857bba1c8002 mtime=12-12 20:45:21。
+备份 $env:TEMP\gate_w2_Progress.sav.bak 2070B sha=d8a32bb796a01acc mtime=12-12 11:30:35。
+Copy-Item -Force 后 2070B sha=d8a32bb796a01acc mtime=12-12 11:30:35，mtime 一并还原。
+
+verify_gate 运行期间自开自停 PIE 两次（verifygate:55/:60、verifygate:103/:121），
+属 AGENTS.md 批准的例外（编辑器空闲且 MCP 已开时门禁可自动开停 PIE），且两段都验了 StopPIE 后 IsPIERunning=False。
+我方复验脚本各自做了 IsPIERunning 检查：p0:2 PIE_BEFORE=False、p2:2 PIE(before)=True 与 p2:64 PIE(after)=False、
+p3a:104 PIE(keep open)=True、p3b:78 PIE(after)=False、p3c:134 PIE(after)=False level=/Game/Game/Maps/L_MainMenu。
+锁规矩：p0:1 LOCK got=True pid=53732、p2:1 LOCK pid=14800、p3b:1 LOCK pid=37772、verifygate:1 GATE_LOCK pid=2532，
+子进程锁继承见 verifygate:45 与 :96。
+
+我方未做写操作：未改业务资产，未 commit，未 push，未跑 record/backup/restore。
+唯一写盘动作是还原 Progress.sav 与生成本报告。
+
+============================================================
+八、待用户裁定
+============================================================
+
+Dev 报告 :74-75 交回用户的三项，我方复核后认同，均需用户点头：
+XPToNext 公式。当前是平坦 BaseXPToLevel，TryStartRun 从 GetClassDefaults 取值，无增长曲线（Dev :21-24）。
+守卫是 TryConsumePendingLevelUps 第二道 Branch XPToNext>0（Operator_1），为 0 时静默不发起、不打 Error。
+判据 5 实测通过，但曲线形状属数值设计，归用户定。
+远距宝石拾取 UX。磁吸半径 150u，宝石走 Tick 与 Overlap 双路（Dev :38-39）。
+选项按钮占位文案。TxtPick0-2 仍是「文本块」（Dev :63，缺陷 15）。
+
+我方另提请用户裁定两项：
+局内三选一是否要设等级上限。当前 MaxUpgradeLevel=3 只拦菜单购买，局内可无限升（缺陷 14）。
+结算时间恒 0.0 与超时判定失效（缺陷 1、2）是否本波修，还是单独开票。
+
+============================================================
+九、判据 6 补证清单，Dev 交这些就能全过
+============================================================
+
+改前 BeginLevelUp 图 dump 的落盘文件与行号，需能读出 nodes=63。
+改前 SetupRun 图 dump 的落盘文件与行号，需能读出 nodes=68。
+若这两个数字来自编辑器内目视或未落盘的临时输出，按群记忆 [089a] 不算证据，
+需在改前状态重新 dump 一次；而改前状态已随 6 个 uasset 的当前改动消失，
+只能从 HEAD 9e4eb8c 检出旧版资产再 dump，或承认这两项不可核、把判据 6 改写成只核改后值。
+
+============================================================
+十、git 漂移与 BP_WaveSpawner 写入方定位
+============================================================
+
+这一节回答三件事：盘上到底改了哪些文件、多出来的 BP_WaveSpawner 是谁写的、
+哪些缺陷算 Wave 2 引入因而阻塞提交。
+
+git 实为 8 个 M，Dev 报告只列了 5 个 uasset
+
+git status --porcelain 实测 8 个 M，HEAD 是 9e4eb8c：
+  六个 uasset：BP_GameMode、BP_XPGem、BP_PlayerCharacter、AC_UIFlow、WBP_LevelUp、BP_WaveSpawner
+  两份被跟踪的门禁报告：Tools/out/sim_full_run_gate_report.txt、Tools/out/verify_pie_report.txt
+git diff --stat = 8 files changed, 24 insertions(+), 24 deletions(-)。
+  六个 uasset 各 4 ++--，即 LFS 指针的 sha256 与 size 两行；两份报告各 12 ++++++------。
+两个口径不冲突，别混着读：
+  verify_gate 的「资产零漂移」是相对本次运行前后，白名单只有 BP_GameConfig，即 GATE_SAVE_ASSETS。
+  git 的 M 是相对 HEAD 9e4eb8c，涵盖 Wave 2 这几小时里的全部改动。
+BP_WaveSpawner 的漂移发生在 Dev 交报告之后，mtime 21:23:02，不算 Dev 漏报。
+WBP_HUD 未漂移，p0:16 mtime=12-11 17:04:06，已在 HEAD 内。
+未跟踪文件：wave2-08-20261212.txt、本报告、15 个 _gate_tmp_w2_*.txt、
+  _gate_tmp_w2_verifygate.txt、30 个 _gate_tmp_w2_snap_*.txt。详见缺陷 30。
+
+BP_WaveSpawner 多出的 2292 字节是重新序列化，不是行为改动
+
+盘上 size=256647 sha=20d178baf52c0d67 mtime=2026-12-12 21:23:02。
+LFS 指针 index a56eef4..d5de601：
+  HEAD 侧 oid sha256:9ff94322d494e5cefa7e5950fc3a5a9108aa467f6fbd7bc89904b45961496cbb，size 254355
+  工作树侧 oid sha256:20d178baf52c0d67182bbfb3ac0542c7f432e7106a0c1fb84f9c79493b35c7f9，size 256647
+HEAD 侧另用 git show HEAD:Content/Game/Waves/BP_WaveSpawner.uasset 独立复核，exit=0，
+  输出三行 version https://git-lfs.github.com/spec/v1 / oid sha256:9ff94322... / size 254355，与 diff 减号侧一致。
+  注意路径要用正斜杠，反斜杠会报 fatal: path ... exists on disk, but not in 'HEAD'。
+size 变了 2292 字节。GUID 改写不动 size，所以按群记忆 [9a62] 不能只凭哈希下结论，必须定性。
+四条支撑：
+
+支撑一，门禁从没写过刷怪器的参数。
+  verify_pie.py:151 lease = PropsLease(mcp, {CFG_CDO: SHORT_CFG}, GATE_SAVE_ASSETS) if args.short else None
+  sim_full_run.py:349 同式。overrides 字典的键只有 CFG_CDO，WAVE_CDO 全程没进过覆盖表。
+  mcp_ue.py:457 class PropsLease、:464 __init__(self, mcp, overrides, save_paths=None)、
+  :467 self.save_paths = list(save_paths or [])、:484-485 if self.save_paths: save_assets(...)、
+  :502-504 if self.save_paths and not save_assets(...): problems.append("save_assets 未确认落盘")。
+  门禁只保存 save_paths，而 formal_defaults.py:25 GATE_SAVE_ASSETS = [CFG_ASSET]，不含 WAVE_ASSET。
+
+支撑二，刷怪器的 4 项参数在门禁里逐值读回且全 PASS。
+  verify_gate.py:126 _ok_w, bad_w = check_map(wave, FORMAL_WAVE, "WaveSpawner")，四项全等。
+  :125 problems.append("WaveSpawner 字段读不到：%s，判 FAIL（不回退默认）" % key)，读不到就 FAIL，无兜底。
+  :128 problems.append("WaveSpawner 正式值不符：" + line)。
+  敌种类双 PASS：verifygate:56 与 :104、sim_full_run_gate_report.txt:9、verify_pie_report.txt:6，
+  均解析为 /Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C。
+  按群记忆 [6063] 这个类名是运行时从 BP_WaveSpawner CDO 的 EnemyClass 解析的，
+  解析得到且正确，说明落盘前 CDO 的引用字段是好的。
+
+支撑三，size 变化是已知先例，仓库注释自己记过。
+  formal_defaults.py:24 「短局只改配置；波次四项与正式值相同，保存刷怪器会重写蓝图包（曾 247649→254355）。」
+  254355 正是上次重写后的产物，也就是本次 HEAD 侧的值。这次 254355→256647 是同一现象第二次发生。
+
+支撑四，时序上落盘的就是门禁校验通过的那份内存 CDO。
+  最后一次 MCP 调用是 BigFishRoguelike.log:34742 AssetTools.is_dirty，本地 21:22:06.524。
+  保存发生在 :34752，本地 21:23:02。这中间日志里没有任何 MCP 调用，只有 EOS 心跳。
+  写进盘的是 21:22:06 之前那份内存状态，而它刚被 verify_gate 判过 4 项全 PASS。门禁 PASS 覆盖到落盘内容。
+
+未取得：BP_WaveSpawner CDO 的参数级逐值读回没拿到。
+  编辑器 21:23:20 已退出（:34878），端口 8000 在 :34853 停止监听，
+  探测 127.0.0.1:8000/mcp 返回「无法连接到远程服务器」，
+  Get-Process 匹配 UnrealEditor|UE4Editor|BigFish 无输出。
+  上面四条是间接证据链，不是一次直接读数。要直接读数需重开编辑器再跑一次门禁。
+
+写入方是编辑器退出时的「保存内容」对话框
+
+日志全链，Saved/Logs/BigFishRoguelike.log，戳为 UTC，+8 得本地时：
+  :34742 最后一次 MCP 调用 AssetTools.is_dirty，本地 21:22:06.524，verify_gate 在此收口
+  :34747 Window '保存内容' being destroyed
+  :34748 InternalPromptForCheckoutAndSave started...
+  :34749 Saving Package: /Game/Game/Waves/BP_WaveSpawner
+  :34750-34751 Generating thumbnails for [0] asset(s)，[2] browsable assets，随后 Finished
+  :34752 Cmd: OBJ SAVEPACKAGE PACKAGE="/Game/Game/Waves/BP_WaveSpawner"
+         FILE="../../../../Projects/BigFishRoguelike/Content/Game/Waves/BP_WaveSpawner.uasset" SILENT=true
+  :34753-34754 LogSavePackage Moving '.../Saved/BP_WaveSpawner0FFA8616439BFC563CF13B9E23BFFE12.tmp' 到 Content 正式路径
+  :34759 主窗口销毁，:34790 Cmd: QUIT_EDITOR 本地 21:23:03.950，:34878 Log file closed, 12/12/26 21:23:20
+排除另外三种可能：
+  不是 verify_gate。它 21:22:06 已收口，且 GATE_SAVE_ASSETS 里没有 WAVE_ASSET。
+  不是自动保存。autosave 的形态见 :5647，带 AUTOSAVING=true 且落 Saved/Autosaves/；
+    :34752 是 SILENT=true 且落 Content 正式路径。
+  不是我方。全程只读，未写任何资产，见第七节。
+谁点的保存无法从日志判定，日志不记录操作者。
+
+这次写入撞了仓库自己写死的纪律
+
+formal_defaults.py:23-26 四行原文：
+  # Gate may only save these config assets after temp overrides / restore.
+  # 短局只改配置；波次四项与正式值相同，保存刷怪器会重写蓝图包（曾 247649→254355）。
+  GATE_SAVE_ASSETS = [CFG_ASSET]
+  GATE_TOUCHED_ASSETS = GATE_SAVE_ASSETS  # alias
+门禁被刻意限制成只保存 BP_GameConfig，就是为了避免重写刷怪器包。
+这次从退出对话框绕过了该限制。绕法本身不算违规，对话框是人工操作，
+但结果是门禁的「资产零漂移」结论不再覆盖盘上现状，两者相差这一次人工保存。
+建议：退出编辑器前看一眼「保存内容」对话框列了什么，或者退出后立刻跑一次 git status。
+群记忆 [11e8] 说文件级操作前先关编辑器；反过来也成立，关编辑器这一步本身就是文件级写入。
+
+缺陷归属：哪些阻塞 Wave 2，哪些另开票
+
+Wave 2 引入、阻塞提交，两条：
+  缺陷 13 UpgradeOption 组件泄漏，改 BeginLevelUp 时引入，3→6→9→12→15→18→21 单调涨。
+  缺陷 14 MaxUpgradeLevel=3 不拦局内三选一，三选一是本票功能主体。上限值归用户定，闸门归 Dev 接。
+Wave 2 之前既有、另开票：缺陷 1、2、3、4、5、6、7、8、11、12。
+  归属依据是机制判断，不是资产级隔离：这些缺陷的读点落在 EndRun、ApplyPlayerDamage、
+    RequestRetry、BankGold、TryStartRun 上，都是 Wave 1 收口 9e4eb8c 就已存在的图，
+    而缺陷机制与 Wave 2 新增的宝石链、三选一链没有因果关系。
+  缺陷 4 的 hp=-80 由 SHORT_CFG 造成，是门禁短局的预期路径，不是产品缺陷；
+    产品缺陷是没有 Clamp，让负值真的落到 GM.Health 上。
+  最该先动缺陷 1+2，它踩 AGENTS.md「RunDuration 不得当结束条件」，属架构级。
+这一归属没有坐实到落盘证据。BP_GameMode 同时装着 Wave 2 的改动和上述既有图，
+  资产级 diff 分不出来。要坐实只能从 HEAD 9e4eb8c 检出旧版资产、重跑同一套 dump 与 PIE 采样，
+  这一步没做，做法与第九节判据 6 的补证路径相同，可以合并成一次。
+
+两份被跟踪的门禁报告被覆盖，可复原，不构成伪造
+
+sim_full_run_gate_report.txt：表头 11:30:40 → 21:22:04；
+  日志基线 2547411→2595572 lines=430 变成 3896294→3944357 lines=429；
+  基线 mtime 1797046218 → 1797081698；合计仍是 通过 40 / 失败 0 / 共 40。
+verify_pie_report.txt：11:30:17 → 21:21:35；
+  日志 2497188→2546825 lines=443 delta=49637 变成 3848689→3895708 lines=419 delta=47019；
+  合计仍是 通过 34 / 失败 0 / 共 34。
+两版的 last_gm 与判定结论一致，没有证据被篡改。
+11:30 那次的原始读数已从盘上消失，但能从 git diff 的减号行或
+  git show HEAD:Tools/out/sim_full_run_gate_report.txt 捞回，所以可复原。
+要修的是流程：报告应写带日期的文件名，或把 Tools/out/ 整体移出 git 跟踪。
+  当前每跑一次门禁覆盖一次入库文件，跑 N 次只剩最后一份，违背群记忆 [089a] 与 [020a]。
+不阻塞 Wave 2 提交，但要在 Wave 3 开工前修，否则 Wave 3 门禁会继续冲掉 Wave 2 的报告。详见缺陷 32。
+
+本节与全报告未取得的数据汇总
+
+  BP_GameConfig 的 is_dirty 实测读回值。以磁盘 sha 替代论证：sha 未变比 is_dirty 更强，
+    is_dirty 只说内存状态，sha 未变直接证明盘上没被污染。见判据 4 与缺陷 10。
+  BP_WaveSpawner CDO 的 EnemyClass 与刷怪 4 项的参数级逐值读回。只有门禁行为级 PASS 加四条间接支撑。
+  30 个 _gate_tmp_w2_snap_*.txt 快照的内容。只从日志 SNAP ... len= 行知道存在与长度：
+    p1a:59 len=1983、p3a:14 len=1764、p3a:24 len=1161、p3a:98 len=1714、p3c:115 len=1535。
+  改前 BeginLevelUp nodes=63 与改前 SetupRun nodes=68 的落盘出处。见第九节。
+  上述四项都因编辑器已退出、MCP 端口已停而拿不到，不是没去查。

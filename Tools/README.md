@@ -133,6 +133,10 @@ python Tools/check_asset_hash.py verify           # 只读比对
 ```
 python Tools/verify_pie.py --short
 python Tools/sim_full_run.py --tag gate --wall 90
+python Tools/check_upgrade_wiring.py
+python Tools/probe_levelup_cap.py 3 capformal
 ```
+
+`check_upgrade_wiring.py` 只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 的接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。`probe_levelup_cap.py CAP TAG` 要 MCP 在线，借 `MaxUpgradeLevel=CAP`（CAP 给 0 用正式值）跑一局 PIE，逐级点升级、记 `OPT`/`ALL` 组件数、封顶后 post-cap 8 秒，快照写 `Tools/out/_tmp_probe_cap_%s_*.txt`（临时件，已 ignore）。
 
 旧工程的 `verify_pie.py` / `sim_full_run.py` / `sim_probe.py` 只作模式参考；本工程已按新资产路径自备对应脚本，不改旧工程文件。
