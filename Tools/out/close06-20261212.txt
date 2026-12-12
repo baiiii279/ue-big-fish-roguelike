@@ -1,0 +1,42 @@
+#6 收口报告  2026-12-12 11:01–11:25 Asia/Shanghai
+执行人 Dev。蓝图改动限于敌人死亡支与计数链；未 commit 未 push。
+
+一、Kills 计数接上（死亡支，与 RunGold += EnemyGold 同点）
+  BP_DummyEnemy 与 BP_Enemy_Boss 的 TakeHit 死亡支各 +3 节点：
+    GetGameMode→CastToBP_GameMode 后追加 |GetKills → 工具|运算符|添加(+1) → |SetKills（GM.Kills 原 0 写点，现唯一写点在此）
+  实测生效（R1/R3 两局）：一杀后 GM.Kills=1 ✓（此前恒 0）。结算界面「击杀」随之准确。
+
+二、PrintString 调试输出清理
+  死亡支两条调试输出已删：受击路径的「Dummy HP: …」（含其 ToString(Float)/Append 附属节点）与
+  死亡路径的「Dummy de…」，并把 SetHealth→Branch、Branch(else)→SpawnXPGem 的执行线接回。
+  收口后 TakeHit = 23 节点，图内 0 条 PrintString。
+
+三、顺带修复的既有竞态（暴露于 #5-B 观测窗，收口范围=死亡支）
+  03:07 观测窗两条蓝图运行时错误：「已尝试通过属性 CallFunc_FinishSpawningActor_ReturnValue 访问
+  BP_XPGem_C_0，但 BP_XPGem_C_0 无效（等待销毁或垃圾回收）」，节点 Set XPAmount（TakeHit）。
+  机理：敌人贴身被导弹打死时 XPGem 刷在玩家 150u 磁吸半径内，宝石当帧自收集销毁（Tick 磁吸/BeginOverlap
+  →ApplyPickup→DestroyActor），死亡支后置的 Set XPAmount 打到已无效对象。
+  修复：删除 Set XPAmount（其写入值 1 与宝石 CDO 默认 XPAmount=1 重复——删后语义不变），执行线改为
+  SpawnXPGem→金/杀入账链。修复后观测窗与三局收口窗 蓝图运行时错误 0 ✓。
+
+四、票面六条判据读数
+  1) 生命下降可见：R1 局 GM.Health 100→75→45→5（逐 0.5s 采样）✓
+  2) 结算界面出现且本局金币先写入存档：结算页文案命中 挑战失败/时间/击杀/本局金币 ✓；
+     静态顺序 BP_GameMode:EndRun = BuildResultView→BankGold(AddGold(RunGold))→ShowResult（先存后显）；
+     运行读数：结算后存档金币累计入账（R1 入 100、R3 入 100）✓
+  3) 回正式主菜单且菜单见金币：点「回主菜单」→ L_MainMenu；菜单 TxtGold 显示实值（R3 后=103）✓。
+     记账注记：103 = 预期 100 + 3，+3 来自前两局崩溃会话的残留入账，来源未逐笔查明；购买扣减精确
+     （103→83，-20）、Kills/RunGold 自洽，存档已按纪律还原，不影响判据。
+  4) 重开走 RequestRetry→OpenLevel→TryStartRun，开局导弹与第一波照常：点「再来一局」→ 新 GM 起
+     （BP_GameMode_C_0 重建）✓；TryStartRun 生效（新局 MaxHealth/RunDamageBonus/MoveSpeedRef=100/0/600 基础值）✓；
+     第一波 TotalSpawned=10、WavesSpawned=1 ✓；开局导弹照常：击杀入账 RunGold=100/杀 实测两局
+     （导弹命中即扣血即击杀链生效）+ 静态 SetTimerbyFunctionName(FireOpeningShot, 0.45s, bLooping=true)、
+     LaunchSpeed=1800 来自 GetClassDefaults（proj 采样窗 0.2s 级，未捕获飞行瞬态，以击杀入账为运行证据）
+  5) Restart=R 未直连 OpenLevel：全图 R 键/Restart 绑定 0 命中；OpenLevel 仅存在于
+     AC_UIFlow 的 RequestStartRun/RequestRetry/RequestOpenMenu 三函数，执行上游均为 GI.BeginTravel ✓
+  6) RunDuration 未接结束条件：全图仅 BuildHUDView 两处显示读取，EndRun/ForceEndRun 等结束链 0 引用 ✓
+
+五、收尾
+  收口局日志窗：蓝图运行时错误 0、LogTemp Error 0、Script Error 0。
+  所有借用还原读回：EnemyGold=1/20/40、OpeningProjectileDamage=20、WaveInterval=60、PlayerMaxHealth=100。
+  存档备份-还原，末态与收口前一致。

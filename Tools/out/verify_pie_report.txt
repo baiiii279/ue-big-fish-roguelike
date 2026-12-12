@@ -1,4 +1,4 @@
-﻿verify_pie 报告  2026-12-12 02:44:17 Asia/Shanghai
+﻿verify_pie 报告  2026-12-12 11:30:17 Asia/Shanghai
 
 [PASS] 短局临时数值已写入 GameConfig CDO（快照已存）
 [PASS] 关卡：/Game/Game/Maps/L_Arena（前 /Game/Game/Maps/L_MainMenu，现 /Game/Game/Maps/L_Arena）
@@ -33,14 +33,14 @@
 [PASS] 正式默认仍在：GameConfig.EnemyGold=1
 [PASS] 正式默认仍在：GameConfig.MidBossGold=20
 [PASS] 正式默认仍在：GameConfig.BossGold=40
-[PASS] 日志：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1611237→1659876)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=438
+[PASS] 日志：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (2497188→2546825)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=443
 
 合计 通过 34 / 失败 0 / 共 34
 
 摘记：
   开跑前候选日志：1 份
-    基线 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=1611237 mtime=1797014611
+    基线 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=2497188 mtime=1797046196
   飞弹峰值 0（开局可能尚未开火，仅记录）
-    候选 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=1611237 after=1659876 delta=48639 mtime=1797014658
-  日志选择：session_log chosen=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log grew=48639 reason=ok
-  日志扫描：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1611237→1659876)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=438
+    候选 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=2497188 after=2546825 delta=49637 mtime=1797046217
+  日志选择：session_log chosen=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log grew=49637 reason=ok
+  日志扫描：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (2497188→2546825)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=443

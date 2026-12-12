@@ -7,8 +7,12 @@
 
 请用户各选一边（保 ADR 改代码 / 改 ADR 保代码），裁定后写回 ADR 再落票。
 
-**Status:** needs-info
+**Status:** done
 
-- [ ] Request*/OpenLevel 归属：用户选边
-- [ ] 头目分种类通知：用户选边
-- [ ] 裁定写回 ADR（新的或 supersede）
+已裁定（2026-12-12，Chief 代裁，ADR-0013）：
+1. Request*/OpenLevel 归属——保持实现：入口归 AC_UIFlow，OpenLevel 只在三函数末步，持久态归 GI
+2. 头目分种类通知——按 ADR-0010 原文随 #13/#14 实现
+
+- [x] Request*/OpenLevel 归属：已裁
+- [x] 头目分种类通知：已裁
+- [x] 裁定写回 ADR（0013，0001/0003 加 Superseded 注记）

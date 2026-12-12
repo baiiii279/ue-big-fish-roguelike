@@ -1,0 +1,28 @@
+#7 收口报告  2026-12-12 11:01–11:25 Asia/Shanghai
+执行人 Dev。购买链四分支的最后一支（先机）真点击收口；未 commit 未 push。
+
+一、购买先机（SlateInspector.Click 真点击）
+  攒钱：借用 EnemyGold=1→100（PropsLease），R3 局杀 1 只 → RunGold=100 → 结算入账。
+  菜单态（点击前）：Gold=103（100 入账 + 崩溃会话残留 +3，见 close06 注记）、HeadStartLv=0、
+    四价格 15/30/50/20、四购买按钮均可用（金币 ≥ 全部价格）。
+  点击「购买先机」（按钮 ref=b183，点击前 disabled=False）：
+    Gold 103 → 83（-20 = UpgradePrice_HeadStart）✓
+    HeadStartLv 0 → 1 ✓
+    四价格不变 15/30/50/20（TxtHeadStartPrice=20）✓
+    刷新不归零：点击后 RequestRefreshMenu 实测全部文本为实值（金币 83、Lv 1、价格 15/30/50/20）✓
+  截图：Tools/out/screens-20261212/screens-07-headstart.png（购买后态）。
+
+二、四分支覆盖收口（本票链路全景，前四张报告合并索引）
+  生命（-15，Lv 1）：walkthrough-20261212.txt / 02 图
+  锋利（-30，Lv 1）：walkthrough-20261212.txt / 03 图
+  步伐（-50，Lv 1）：walkthrough-20261212.txt / 03 图
+  先机（-20，Lv 1）：本报告（+ 07 图）
+  四支价格全部等于 BP_GameConfig 的 UpgradePrice_*，扣减与等级递增逐笔精确。
+
+三、先机效果说明
+  HeadStartLv 已购、已存档、菜单显示正确；先机的具体战斗效果按 ADR/票面仍未定，未接线、未编数值。
+
+四、收尾
+  借用还原：PropsLease exit ok=True、problems=[]，读回 EnemyGold=1、MidBossGold=20、BossGold=40 ✓。
+  存档备份-还原，末态与收口前一致。
+  日志窗：蓝图运行时错误 0、LogTemp Error 0、Script Error 0。

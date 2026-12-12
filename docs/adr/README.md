@@ -20,6 +20,7 @@
 | [0010](0010-gpt-at-wave-8.md) | 最终头目 GPT 在第 8 波出现 |
 | [0011](0011-partial-cpp.md) | 只在蓝图工具链做不到的边界引入 C++ |
 | [0012](0012-menu-view-single-write.md) | 菜单视图链单入口单写点 |
+| [0013](0013-request-entry-uiflow.md) | 三个切关 Request 的入口归属 UIFlow |
 
 ## 新增一条时
 

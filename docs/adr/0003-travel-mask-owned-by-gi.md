@@ -12,6 +12,8 @@
 
 唯一持久对象是 GI，唯一被允许调用 `OpenLevel` 的也是 GI，所以 TravelMask 改由 GI 持有。
 
+> 部分被 [0013](0013-request-entry-uiflow.md) 取代：OpenLevel 调用点收窄为三个 Request 函数的末步（入口在 UIFlow），持久态与遮罩仍归 GI。
+
 流程：`OpenLevel` 前 GI 显示遮罩并置 `bTraveling`；到达且新关 UIFlow 就绪后，GI 收起遮罩并清除 `bTraveling`。课设不做加载界面，`WBP_TravelMask` 不是加载界面。
 
 ## 后果

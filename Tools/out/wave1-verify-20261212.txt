@@ -1,0 +1,101 @@
+# Gate Wave 1 独立复验报告（#5/#6/#7 收口）
+
+时间 2026-12-12 11:19–11:31 Asia/Shanghai
+执行人 Gate。全部读数自采（MCP 127.0.0.1:8000 走 Tools/mcp_ue.py、Slate 快照真点击、git、sha256、门禁输出）。
+基线 commit a6520f1；改前存档 sha256=d8a32bb796a01acc（2070B）已备份，测毕复原并逐位一致。
+约束达成：业务文件零改动（含门禁后哈希复核）、未 commit 未 push、IsPIERunning 每次启动前检查、gate 锁正常生命周期。
+
+## #5 判据
+
+1 借 OpeningProjectileDamage=7 每击扣血恰 7 —— 通过
+- 借用（内存，快照 20）→ PIE L_Arena，逐 0.28s 扫同一敌人实例 Health：
+  100→93→86→79→72→65→58，六步全部 delta=7（无一例外、无双击混窗）
+- 还原读回 OpeningProjectileDamage=20 ✓
+
+2 借 WaveInterval=5 第二波起间隔 ~5s —— 通过
+- 借用（内存，快照 60，附带 PlayerMaxHealth=100000 观测窗、同表还原）→ 波次时间线：
+  t=0.00 TotalSpawned=10(WavesSpawned=1) → t=3.70 25(2) → t=8.62 45(3) → t=13.77 70(4)
+- 间隔 3.70 / 4.92 / 5.15s，稳态 ≈5.1s 跟借用值走；每波数量 10/15/20/25 = InitialEnemyCount + WavesSpawned×EnemyCountPerWave
+- 还原读回 WaveInterval=60、PlayerMaxHealth=100 ✓
+
+3 正式值全从 BP_GameConfig 读、执行节点无字面量 —— 通过（逐脚位复核）
+- 导弹（BP_PlayerCharacter:FireOpeningShot，59 节点）：SpawnActor.Damage ← GetClassDefaults.OpeningProjectileDamage + GetRunDamageBonus（两输入皆有连线，无字面量）；LaunchSpeed ← GetClassDefaults.OpeningProjectileSpeed
+- 敌人（Dummy/Boss:EventGraph 逐脚位同构）：SetMaxHealth/SetHealth←EnemyMaxHealth、SetMoveSpeed←EnemyMoveSpeed、SetContactDamage/Interval/Radius←EnemyContact* 三件（值脚均占位+连线）
+- 刷怪（BP_WaveSpawner:EventGraph）：SetWaveInterval/WaveCount/InitialEnemyCount/EnemyCountPerWave ← 四脚位（.4/.5/.6/.7）全连线
+- 三处 GetClassDefaults 的 Class 脚都来自 CastToBP_GameConfigClass（← GetGameConfigClass），非字面类引用
+
+4 核对 D —— 通过
+- 两 GameMode CDO.GameConfigClass 均 = /Game/Game/Data/BP_GameConfig.BP_GameConfig_C
+- EnemyCap：六蓝图全图 0 命中，未写成刷怪上限
+- RunDuration：仅 BuildHUDView 两处 GetRunDuration（显示用），结束链 0 引用
+
+## #6 判据
+
+1 Kills 计数生效 —— 通过
+- 静态：两敌人 TakeHit 死亡支同构（22 节点）——RunGold += EnemyGold 之后 SetKills(GetKills+1) 再 DestroyActor
+- 运行时：两轮实测 Kills=2（结算击杀数不再恒 0）
+
+2 死亡支无 PrintString —— 通过
+- 两敌人 TakeHit 22 节点逐节点核过，0 个 PrintString（含附属节点）；Set XPAmount 也已不存在（SpawnActor 返回脚悬空）
+
+3 掉血可见 —— 通过
+- run1 玩家 HP 采样：500→285→250→185→125→110→40→10→5（接触伤害分段清晰，多敌同窗步长不匀属正常）
+
+4 结算先写存档后展示 —— 通过
+- EndRun 19 节点执行序：BuildResultView(建视图) → BankGold(AddGold(RunGold) 入账) → ShowResult(展示) —— 入账在展示之前
+- 运行时佐证：run1/2 各 RunGold=400（2 杀 × 借用 EnemyGold=200），回主菜单后菜单金币=403=3+2×200 入账精确落账
+
+5 回正式主菜单见金币 —— 通过
+- 结算页点「回主菜单」→ 回 L_MainMenu，菜单视图 Gold=403（3 为开局实值），文本侧同步显示
+
+6 重开走 RequestRetry→OpenLevel→TryStartRun —— 通过
+- 静态：RequestRetry = 守卫(bTraveling) → Teardown → BeginTravel → OpenLevel(byName) L_Arena；OpenLevel 全工程仅 3 处（RequestStartRun/RequestRetry/RequestOpenMenu），上游都有 BeginTravel
+- 运行时：结算页点「再来一局」→ 新局 MaxHealth=500（TryStartRun 三式生效）、Kills/RunGold 重新从 0 计、bRunEnded=false
+
+7 R 键未直连 OpenLevel —— 通过
+- DefaultInput.ini 有 ActionMappings Restart=R；但六蓝图（GM/MenuGM/UIFlow/GI/PC/PlayerChar）全图扫描 Restart/Choice/InputAction 零消费点，PC.EventGraph 只有 BeginPlay→SetupRun，PlayerChar 只轮询 WASD+方向键
+- 结论：R 目前什么都没绑（连 RequestRetry 都没接），更不存在直连 OpenLevel；OpenLevel 仅在三张 Request 图
+
+8 XPGem 竞态修复 —— 通过
+- Set XPAmount 节点已删（结构面）；两轮击杀会话日志窗口无「无效对象」/Accessed None/蓝图运行时错误
+- 门禁两步日志判据同证：Error=0、AccessedNone=0、BPRuntimeError=0、PIEError=0
+
+## #7 判据（四分支购买全盖）
+
+真点击（SlateInspector），一轮菜单会话内连续购买：
+```
+购买生命 403→388（-15）  HealthLv 0→1
+购买锋利 388→358（-30）  SharpLv  0→1
+购买步伐 358→308（-50）  StepLv   0→1
+购买先机 308→288（-20）  HeadStartLv 0→1     ← 面上那条，精确 -20
+```
+- 价格恒 15/30/50/20，四次购买后刷新不归零 ✓
+- bCanBuy 判定照旧：菜单金币 403 时四键全可用（全 true，与 InRange 逻辑一致）；金币 3 时四键全禁用（3<15）——两点与昨夜四组矩阵（final-verify-20261212.txt）一致
+
+## 存档与借用纪律
+
+- 金价 1/20/40、导弹 20、间隔 60、血量 100：全部借用均内存操作、测毕还原读回 ✓（cfg_sha 全程 5c150086716d2c31 逐位不变）
+- Progress.sav：测前备份 d8a32bb796a01acc → 两轮购买局改动后按备份复原 → sha256 逐位一致 ✓
+- 「回菜单金币 103=100+3」的 +3 核实：当前存档实值 = Gold 3、Lv 0/0/0/0（PIE 读 SaveRef），即崩溃会话残留入账 +3 后的完整状态——金币与等级无半截矛盾（无「Lv 了但没扣钱」类错位），与 Dev 记录的测试前备份（sha 同）一致；不追历史，当前账面自洽 ✓
+
+## verify_gate 全门禁 —— PASS exit=0（11:29:51–11:30:41）
+```
+playcheck       PASS pass=22 fail=0
+verify_pie      PASS：PropsLease 短局写入→还原→25 项正式值读回全过（FORMAL_CFG 已扩到 25 项）
+                敌人类/开局 10/Pawn 峰值 1/日志 Error=0 AccessedNone=0 grew=49637
+sim_full_run    PASS：结算文案非占位、截图入 TEMP、收尾回 L_MainMenu、grew=48161、日志 0 错误
+资产零漂移 50 文件（白名单仅 BP_GameConfig）；GATE_LOCK 父子继承正常
+```
+
+## 资产漂移（vs a6520f1）——与预期一致
+| 资产 | sha256 前 16 | 大小 | mtime | 定性 |
+|---|---|---|---|---|
+| BP_DummyEnemy.uasset | 7c5c9619fbc1b7f6 | 425805 | 12-12 11:09:29 | 预期 ✓（Kills+1、PrintString 清理、删 Set XPAmount） |
+| BP_Enemy_Boss.uasset | 044eb671ea727238 | 429312 | 12-12 11:09:29 | 预期 ✓（同上，逐节点同构） |
+- 其余任何 uasset/umap 零漂移（含 BP_GameConfig 5c150086716d2c31 全程逐位不变）
+
+## 附注（非判据）
+- 我的工具在 PIE 中调 load_level/current_level 会往日志打两条 LevelEditorSubsystem Error（"currently in a play mode"/"no world"）——工具噪声，非游戏错误，勿计入游戏判据
+- FireOpeningShot 有一个悬空孤儿节点 K2Node_VariableSet_6(|SetDamage，无执行连线)——遗留垃圾节点，不影响行为，建议顺手删
+- 开局瞄准用 GetAllActorsWithTag("Enemy")，未命中时退回前向向量（SelectVector 兜底链），属玩法瞄准设计非读数兜底；如嫌依赖 tag 可在 #11 重构时改类扫描
+- DefaultInput.ini 的 Pause(Esc/P)/Choice1-3 动作同样无蓝图消费（Esc 目前不触发暂停，暂停走 HUD 按钮）——现状如此，是否补接归用户定

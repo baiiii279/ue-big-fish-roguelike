@@ -1,4 +1,4 @@
-﻿sim_full_run 报告  2026-12-12 02:44:28 Asia/Shanghai
+﻿sim_full_run 报告  2026-12-12 11:30:40 Asia/Shanghai
 tag=gate end_reason=result reached_result=True
 shot=C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate\gate_result.png
 result_texts=TxtTitle=对局结束 | TxtMenu=回主菜单 | TxtRetry=再来一局 | TxtElapsed=时间 -- | TxtKills=击杀 -- | TxtLevel=等级 -- | TxtRunGold=本局金币 -- | ApplyResultView=通关成功 | ApplyResultView=挑战失败 | ApplyResultView=prefix:时间 | ApplyResultView=prefix:击杀 | ApplyResultView=prefix:等级 | ApplyResultView=prefix:本局金币 | runtime_expect_title=挑战失败 (bWon=False)
@@ -55,16 +55,16 @@ runtime_expect_title=挑战失败 (bWon=False)
 [PASS] 正式默认仍在：GameConfig.EnemyGold=1
 [PASS] 正式默认仍在：GameConfig.MidBossGold=20
 [PASS] 正式默认仍在：GameConfig.BossGold=40
-[PASS] 日志：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1661460→1708483)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=421
+[PASS] 日志：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (2547411→2595572)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=430
 
 合计 通过 40 / 失败 0 / 共 40
 
 摘记：
   开跑前候选日志：1 份
-    基线 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=1661460 mtime=1797014658
+    基线 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=2547411 mtime=1797046218
   采样次数=1 last_gm={"Health": -80, "MaxHealth": 20, "bRunActive": true, "bRunEnded": true, "GateMode": 3, "bLevelUpOpen": false, "bManualPaused": false, "Elapsed": 0, "XP": 0, "Level": 0, "bWon": false, "Kills": 0}
   结果控件/图论文本：TxtTitle=对局结束 | TxtMenu=回主菜单 | TxtRetry=再来一局 | TxtElapsed=时间 -- | TxtKills=击杀 -- | TxtLevel=等级 -- | TxtRunGold=本局金币 -- | ApplyResultView=通关成功 | ApplyResultView=挑战失败 | ApplyResultView=prefix:时间 | ApplyResultView=prefix:击杀 | ApplyResultView=prefix:等级 | ApplyResultView=prefix:本局金币 | runtime_expect_title=挑战失败 (bWon=False)
   结算态信号 bRunEnded/GateMode => True
-    候选 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=1661460 after=1708483 delta=47023 mtime=1797014669
-  日志选择：session_log chosen=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log grew=47023 reason=ok
-  日志扫描：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1661460→1708483)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=421
+    候选 D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log existed=True size=2547411 after=2595572 delta=48161 mtime=1797046240
+  日志选择：session_log chosen=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log grew=48161 reason=ok
+  日志扫描：path=D:\Projects\BigFishRoguelike\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (2547411→2595572)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=430

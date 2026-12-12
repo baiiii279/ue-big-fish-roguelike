@@ -1,0 +1,44 @@
+#5 收口报告  2026-12-12 11:01–11:20 Asia/Shanghai
+执行人 Dev。数值全部走 mcp_ue.PropsLease 借用-还原；未 commit 未 push。
+
+一、实验 A：开局导弹伤害实测（借 OpeningProjectileDamage 20→7）
+  借用快照 {OpeningProjectileDamage: 20} → 覆盖 7 → 存盘。PIE L_Arena，逐 0.25s 扫敌人实例 Health：
+    t=1.15s 100→86（-7）  t=1.72s 86→79（-7）  t=2.32s 79→65（-14=两次命中同窗）  t=2.91s 65→58（-7）
+  首个扣血恰为 -7 ✓（= 借用值 7 + RunDamageBonus 0）。还原 ok=True、problems=[]，读回 OpeningProjectileDamage=20 ✓。
+
+二、实验 B：波次间隔实测（借 WaveInterval 60→5）
+  首 4 次仅借 WaveInterval=5：4 局全部 ~2.1–2.4s 死亡（10 敌贴身），死亡快于第二波（t≈5.3s），观测不到。
+  按借用纪律加观测窗一条 PlayerMaxHealth=100000（同表借用、同表还原），不死局观测四波：
+    t=0.34s TotalSpawned=10 WavesSpawned=1
+    t=3.69s TotalSpawned=25 WavesSpawned=2
+    t=8.83s TotalSpawned=45 WavesSpawned=3
+    t=13.93s TotalSpawned=70 WavesSpawned=4
+  波次间隔：3.35s / 5.14s / 5.10s —— 稳态间隔 5.1s ✓ 跟借用值 5 秒走（首间隔 3.35s 偏短：计时器起算早于第一波落地）。
+  每波数量 10/15/20/25 与公式 InitialEnemyCount + WavesSpawned×EnemyCountPerWave 一致。
+  还原 ok=True、problems=[]，读回 WaveInterval=60、PlayerMaxHealth=100 ✓。
+
+三、核对 C：正式值逐项来自 BP_GameConfig，执行节点无字面量（节点出处）
+  开局导弹（BP_PlayerCharacter:FireOpeningShot）：
+    K2Node_GetClassDefaults_0（Class ← CastToBP_GameConfigClass）
+      OUT OpeningProjectileDamage → K2Node_PromotableOperator_0.A（+ RunDamageBonus → SpawnActor.Damage）
+      OUT OpeningProjectileSpeed → K2Node_SpawnActorFromClass_2.LaunchSpeed（=1800 来源）
+    消费脚实测：Damage 的 A 脚连 GetClassDefaults、B 脚连 GetRunDamageBonus，无字面量
+  敌人（BP_DummyEnemy/BP_Enemy_Boss:EventGraph BeginPlay）：
+    K2Node_GetClassDefaults_4 → SetMaxHealth/SetHealth←EnemyMaxHealth(100)、SetMoveSpeed←EnemyMoveSpeed(200)、
+    SetContactDamage/Interval/Radius←EnemyContact*（值脚均 val=0.0 占位 + 连线，无字面量）
+  刷怪（BP_WaveSpawner:EventGraph BeginPlay）：
+    K2Node_GetClassDefaults_0 → SetWaveInterval←WaveInterval(60)、SetWaveCount←WaveCount(8)、
+    SetInitialEnemyCount←InitialEnemyCount(10)、SetEnemyCountPerWave←EnemyCountPerWave(5)
+    （SetWaveInterval 值脚实测 val=0.0 占位 + 连线 GetClassDefaults_0 ✓）
+  三处 GetClassDefaults 的 Class 脚全部来自 CastToBP_GameConfigClass 输出，非字面类引用。
+
+四、核对 D
+  配置引用归属：BP_GameMode CDO.GameConfigClass = /Game/Game/Data/BP_GameConfig.BP_GameConfig_C；
+    BP_MenuGameMode CDO.GameConfigClass = 同一路径 ✓ 两个 GameMode 各自持有（ADR-0004）。
+  EnemyCap：全图（GameMode 18 图、MenuGameMode、Spawner、GI）0 命中，未写成刷怪上限 ✓（ADR-0007）。
+  RunDuration：仅 BuildHUDView 两处 GetRunDuration（HUD 显示用）；EndRun/ForceEndRun 等结束链 0 引用 ✓
+    未接结束条件（ADR-0010）。OpenLevel 节点在 GameMode/MenuGM/Spawner/GI 四蓝图 0 命中。
+
+五、收尾读数
+  全部借用已还原并读回：EnemyGold=1、MidBossGold=20、BossGold=40、OpeningProjectileDamage=20、
+  WaveInterval=60、PlayerMaxHealth=100。日志实验窗 蓝图运行时错误 2 条（见 close06 的竞态修复说明，非实验判据）。
