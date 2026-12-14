@@ -230,6 +230,65 @@ def text_is_placeholder(texts: list[str]) -> bool:
     return any(m in blob for m in PLACEHOLDER_TEXT_MARKERS)
 
 
+SLATE_TOOLSET = "SlateInspectorToolset.SlateInspectorToolset"
+RE_SLATE_LINE = re.compile(
+    r"^(?P<ind>\s*)(?P<type>[\w:]+)\s*(?P<rest>.*?)\s*\[ref=(?P<ref>[A-Za-z0-9_]+)\]\s*$"
+)
+RE_TIME_LIVE = re.compile(r"时间\s*(\d+(?:\.\d+)?)")
+
+
+def _slate_nodes(raw: str) -> list[tuple[str, str, str]]:
+    out = []
+    for line in raw.splitlines():
+        mt = RE_SLATE_LINE.match(line)
+        if mt:
+            out.append((mt.group("type"), mt.group("rest"), mt.group("ref")))
+    return out
+
+
+def read_slate_live_texts(mcp: Mcp) -> tuple[list[str], str]:
+    """Read live Slate text of the running PIE window (design-time Text is not live)."""
+    try:
+        root = mcp.call(SLATE_TOOLSET, "Snapshot", {"ref": "", "maxDepth": 2}, 120)
+    except McpError as exc:
+        return [], "SlateInspector 根快照失败：" + str(exc)[:200]
+    win = None
+    for typ, rest, ref in _slate_nodes(root if isinstance(root, str) else str(root)):
+        if typ == "window" and any(k in rest for k in ("[NetMode", "预览", "Preview")):
+            win = ref
+            break
+    if not win:
+        return [], "未找到 PIE 预览窗口"
+    try:
+        snap = mcp.call(SLATE_TOOLSET, "Snapshot", {"ref": win, "maxDepth": 30}, 180)
+    except McpError as exc:
+        return [], "Slate 窗口快照失败：" + str(exc)[:200]
+    texts = []
+    for typ, rest, ref in _slate_nodes(snap if isinstance(snap, str) else str(snap)):
+        if typ in ("text", "textblock", "label") and rest.strip():
+            texts.append(rest.strip())
+    return texts, "" if texts else "窗口内无文本节点"
+
+
+def assert_live_numbers(live: list[str], gm: dict, live_err: str) -> tuple[bool, str]:
+    """Design-time「时间 --」must never pass; require live text matching GM.Elapsed."""
+    if not live:
+        return False, "结算：读不到运行时活文本，时间位无法证明非占位（%s）" % (live_err or "无")
+    blob = "\n".join(live)
+    mt = RE_TIME_LIVE.search(blob)
+    if not mt:
+        return False, "结算：活文本无「时间 <数字>」，设计时占位「时间 --」不得算通过。活文本：" + blob[:300]
+    shown = float(mt.group(1))
+    elapsed = gm.get("Elapsed")
+    try:
+        diff = abs(shown - float(elapsed))
+    except (TypeError, ValueError):
+        return False, "结算：GM.Elapsed 读不到（%r），无法与面板时间对照" % (elapsed,)
+    if diff > 0.6:
+        return False, "结算：面板时间 %.6f 与 GM.Elapsed %r 不一致（差 %.6f）" % (shown, elapsed, diff)
+    return True, "结算：活文本时间 %.6f == GM.Elapsed %r；占位「时间 --」未当作通过" % (shown, elapsed)
+
+
 def assert_result_copy(texts: list[str], gm: dict) -> tuple[bool, str]:
     blob = "\n".join(texts)
     if text_is_placeholder(texts):
@@ -474,6 +533,10 @@ def main() -> int:
             if reached_result or end_reason.startswith("death"):
                 ok_copy, msg = assert_result_copy(result_texts, last_gm)
                 record(ok_copy, msg)
+                live, live_err = read_slate_live_texts(mcp)
+                notes.append("Slate 活文本(%d)：%s" % (len(live), " | ".join(live[:40]) if live else "(未读到) " + live_err))
+                ok_live, msg_live = assert_live_numbers(live, last_gm, live_err)
+                record(ok_live, msg_live)
                 shot = EVIDENCE_DIR / ("%s_result.png" % args.tag)
                 try:
                     shot_path = capture_viewport_to_file(mcp, str(shot)) or ""

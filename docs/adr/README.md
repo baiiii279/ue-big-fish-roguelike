@@ -21,6 +21,7 @@
 | [0011](0011-partial-cpp.md) | 只在蓝图工具链做不到的边界引入 C++ |
 | [0012](0012-menu-view-single-write.md) | 菜单视图链单入口单写点 |
 | [0013](0013-request-entry-uiflow.md) | 三个切关 Request 的入口归属 UIFlow |
+| [0014](0014-run-duration-not-end-condition.md) | RunDuration 不是常规结束条件 |
 
 ## 新增一条时
 

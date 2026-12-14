@@ -19,8 +19,4 @@ __pycache__/
 
 # 本机临时
 *.log
-Tools/out/*.tmp
-Tools/out/.gate.lock
-Tools/out/_gate_tmp_*
-Tools/out/_w3_*
-Tools/out/_tmp_*
+Tools/out/

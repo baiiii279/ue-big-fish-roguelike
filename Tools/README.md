@@ -71,6 +71,8 @@ python Tools/test_gate_guard.py
 
 `verify_gate` 的资产零漂移检查只比 sha256 与字节数，它抓得到「字节变了」，抓不到「变了什么」。17:59 那次 `GI_GameInstance.uasset` 从 534212 掉到 527135，漂移检查只能报「变了」；节点层到底动了哪几个、连线有没有接错，只能靠读图工具，而读图工具（`read_graph_dsl`、`find_nodes`）在这台机器上对多个图返回空。读图不修好之前，漂移检查只能证明「没被偷偷改尺寸」，证明不了「改动是对的」。
 
+2026-12-13 补了两条硬检查：`GameConfig` 成员集合必须恰好等于 `FORMAL_CFG`（多一少一都 FAIL），改动蓝图逐个 `compile_blueprint`。前者堵「多出来的成员被还原抹掉、连线还指着它」，后者堵「字节为 0 漂移但编译不过」。详见 `Tools/VERIFY_GATE.md`。
+
 ## 静态总入口（不自动开停 PIE）
 
 ```

@@ -39,12 +39,14 @@ from formal_defaults import CFG_ASSET, CFG_CDO, FORMAL_CFG, FORMAL_WAVE, WAVE_CD
 from mcp_ue import (  # noqa: E402
     GateLock,
     MCP_URL,
+    TS_BP,
     Mcp,
     McpError,
     get_props,
     is_dirty,
     mcp_endpoint,
     probe_mcp,
+    unwrap,
 )
 
 
@@ -131,6 +133,89 @@ def config_formal_check() -> list[str]:
     if is_dirty(mcp, CFG_ASSET):
         problems.append("BP_GameConfig 未保存或状态未知，正式值未确认落盘，判 FAIL")
     return problems
+
+
+CFG_BP = CFG_ASSET + "." + CFG_ASSET.rsplit("/", 1)[-1]
+
+
+def config_member_check() -> list[str]:
+    try:
+        mcp = Mcp(client_name="verify-gate-member-check")
+        mcp.initialize()
+    except McpError as exc:
+        return ["GameConfig 成员集合核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    try:
+        names = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": CFG_BP}}, 120))
+    except McpError as exc:
+        return ["GameConfig 成员集合读不到，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    names = [n if isinstance(n, str) else str(n.get("name", "")) for n in names or []]
+    problems: list[str] = []
+    for name in sorted(set(names) - set(FORMAL_CFG)):
+        problems.append("GameConfig 多出成员 %s，FORMAL_CFG 里没有（同步 formal_defaults 或删掉该成员）" % name)
+    for name in sorted(set(FORMAL_CFG) - set(names)):
+        problems.append("GameConfig 缺少成员 %s（FORMAL_CFG 要求它存在）" % name)
+    print(
+        "MEMBERS GameConfig=%d FORMAL_CFG=%d 多=%d 少=%d"
+        % (len(names), len(FORMAL_CFG), len(set(names) - set(FORMAL_CFG)), len(set(FORMAL_CFG) - set(names))),
+        flush=True,
+    )
+    return problems
+
+
+def changed_uassets() -> list[str]:
+    try:
+        out = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        print("CHANGED git status 跑不了：%s" % exc, flush=True)
+        return []
+    paths: list[str] = []
+    for line in (out.stdout or "").splitlines():
+        if len(line) < 4:
+            continue
+        status, rel = line[:2], line[3:].strip().strip('"')
+        if "D" in status:
+            continue
+        if " -> " in rel:
+            rel = rel.split(" -> ", 1)[1].strip().strip('"')
+        rel = rel.replace("\\", "/")
+        if rel.startswith("Content/") and rel.lower().endswith(".uasset"):
+            paths.append(rel)
+    return sorted(set(paths))
+
+
+def changed_blueprint_check() -> tuple[list[str], int]:
+    rels = changed_uassets()
+    print("CHANGED uasset %d 个：%s" % (len(rels), " ".join(rels) if rels else "(无)"), flush=True)
+    if not rels:
+        return [], 0
+    try:
+        mcp = Mcp(client_name="verify-gate-compile-check")
+        mcp.initialize()
+    except McpError as exc:
+        return ["改动蓝图编译校验连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]], 0
+    problems: list[str] = []
+    checked = 0
+    for rel in rels:
+        ref = "/Game/" + rel[len("Content/") : -len(".uasset")]
+        bp = ref + "." + ref.rsplit("/", 1)[-1]
+        try:
+            mcp.call(TS_BP, "list_graphs", {"blueprint": {"refPath": bp}}, 120)
+        except McpError as exc:
+            print("SKIP %s 不是蓝图（list_graphs 失败：%s）" % (rel, str(exc)[:100]), flush=True)
+            continue
+        checked += 1
+        try:
+            mcp.call(TS_BP, "compile_blueprint", {"blueprint": {"refPath": bp}, "warnings_as_errors": False}, 300)
+            print("PASS 编译改动蓝图 %s" % rel, flush=True)
+        except McpError as exc:
+            problems.append("改动蓝图编译失败 %s：%s" % (rel, str(exc)[:240]))
+    return problems, checked
 
 
 def _fingerprint() -> str:
@@ -229,6 +314,8 @@ def main() -> int:
 
     assets_before = snapshot_assets()
     print("ASSETS before %d files" % len(assets_before), flush=True)
+    member_problems = config_member_check()
+    compile_problems, compile_checked = changed_blueprint_check()
 
     if not args.skip_pie:
         codes.append(
@@ -294,6 +381,18 @@ def main() -> int:
         worst = 1
     else:
         print("PASS GameConfig 正式值全部等于 formal_defaults.FORMAL_CFG（%d 项）" % len(FORMAL_CFG))
+    if member_problems:
+        for text in member_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS GameConfig 成员集合恰好等于 FORMAL_CFG（%d 项，多一少一都 FAIL）" % len(FORMAL_CFG))
+    if compile_problems:
+        for text in compile_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS 改动蓝图全部编译通过（%d 个）" % compile_checked)
     if worst == 3:
         print("门禁未运行：编辑器被占用（IsPIERunning），不是判据失败", flush=True)
     print("verify_gate", labels.get(worst, "FAIL"), now())
@@ -318,3 +417,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
