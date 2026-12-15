@@ -41,6 +41,7 @@ from formal_defaults import (  # noqa: E402
     GATE_SAVE_ASSETS,
     GM_CLASS,
     GM_SAMPLE_PROPS,
+    MENU_GM_CLASS,
     MENU_LEVEL,
     PLACEHOLDER_TEXT_MARKERS,
     PROJECTILE_CLASS,
@@ -276,6 +277,62 @@ def read_slate_live_texts(mcp: Mcp) -> tuple[list[str], str]:
     return texts, "" if texts else "窗口内无文本节点"
 
 
+def click_slate_button(mcp: Mcp, keyword: str) -> tuple[bool, str]:
+    """Click a live Slate button whose label contains keyword (real mouse path, not a signal read)."""
+    try:
+        root = mcp.call(SLATE_TOOLSET, "Snapshot", {"ref": "", "maxDepth": 2}, 120)
+    except McpError as exc:
+        return False, "SlateInspector 根快照失败：" + str(exc)[:200]
+    win = None
+    for typ, rest, ref in _slate_nodes(root if isinstance(root, str) else str(root)):
+        if typ == "window" and any(k in rest for k in ("[NetMode", "预览", "Preview")):
+            win = ref
+            break
+    if not win:
+        return False, "未找到 PIE 预览窗口，无法点击「%s」" % keyword
+    try:
+        snap = mcp.call(SLATE_TOOLSET, "Snapshot", {"ref": win, "maxDepth": 30}, 180)
+    except McpError as exc:
+        return False, "Slate 窗口快照失败：" + str(exc)[:200]
+    lines = (snap if isinstance(snap, str) else str(snap)).splitlines()
+    ref = ""
+    for i, line in enumerate(lines):
+        if keyword in line:
+            for j in range(i, max(-1, i - 12), -1):
+                nodes = _slate_nodes(lines[j])
+                if nodes and "button" in nodes[0][0].lower():
+                    ref = nodes[0][2]
+                    break
+            if not ref:
+                nodes = _slate_nodes(line)
+                ref = nodes[0][2] if nodes else ""
+            break
+    if not ref:
+        return False, "结算面板上找不到含「%s」的按钮" % keyword
+    try:
+        mcp.call(SLATE_TOOLSET, "Click", {"ref": ref, "button": "left"}, 60)
+    except McpError as exc:
+        return False, "点击「%s」(%s) 失败：%s" % (keyword, ref, str(exc)[:200])
+    return True, str(ref)
+
+
+def wait_menu_level(mcp: Mcp, timeout: float = 6.0) -> tuple[bool, str]:
+    """After the result-screen button click, the PIE world must become L_MainMenu (BP_MenuGameMode present)."""
+    deadline = time.time() + timeout
+    refs = []
+    while time.time() < deadline:
+        refs = [a.get("refPath", "") for a in find_actors(mcp, actor_type=MENU_GM_CLASS)]
+        if refs:
+            break
+        time.sleep(0.5)
+    if not refs:
+        return False, "点击「回主菜单」后 %ds 内未出现 BP_MenuGameMode，未切到 L_MainMenu" % int(timeout)
+    hit = [r for r in refs if "L_MainMenu" in r]
+    if not hit:
+        return False, "BP_MenuGameMode 出现在非主菜单关卡：%s" % refs[0]
+    return True, "点击「回主菜单」后 PIE 世界切到 %s" % hit[0]
+
+
 def assert_live_numbers(live: list[str], gm: dict, live_err: str) -> tuple[bool, str]:
     """Design-time「时间 --」must never pass; require live text matching GM.Elapsed."""
     if not live:
@@ -314,13 +371,6 @@ def assert_result_copy(texts: list[str], gm: dict) -> tuple[bool, str]:
     if missing_prefix:
         return False, "结算：数值行前缀缺失 %s。读到：" % missing_prefix + blob[:400]
     return True, "结算：文案非占位；本局期望「%s」；含回主菜单/再来一局与数值前缀。读到：" % expect + blob[:400]
-
-
-def try_request_open_menu(mcp: Mcp, gm_ref: str) -> bool:
-    if not gm_ref:
-        return False
-    props = get_props(mcp, {"refPath": gm_ref}, ["bRunEnded", "GateMode", "bRunActive", "bWon"])
-    return bool(props.get("bRunEnded") or props.get("GateMode") in (2, 3, 2.0, 3.0))
 
 
 def smoke_level_pie(mcp: Mcp, level: str, label: str, results: list) -> None:
@@ -563,8 +613,12 @@ def main() -> int:
             else:
                 record(False, "结算：本局未进入结算态（end_reason=%s）" % end_reason)
 
-            menu_signal = try_request_open_menu(mcp, gm_ref)
-            notes.append("结算态信号 bRunEnded/GateMode => %s" % menu_signal)
+            clicked, click_msg = click_slate_button(mcp, "回主菜单")
+            record(clicked, "结算面板「回主菜单」按钮点击：%s" % click_msg)
+            if clicked:
+                ok_menu, menu_msg = wait_menu_level(mcp)
+                record(ok_menu, menu_msg)
+                notes.append("回主菜单实测：%s" % menu_msg)
         else:
             record(False, "结算：PIE 已结束，无法读结果控件")
 

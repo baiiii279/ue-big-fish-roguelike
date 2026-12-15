@@ -19,6 +19,72 @@ ENEMY_CLASSES = [
 ]
 ENEMY_BASE_CLASS = "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase_C"
 ENEMY_BASE_ASSET = "/Game/Game/Enemies/BP_EnemyBase"
+# 敌人 CDO 不许持有的玩法数值：一律 BeginPlay 从 BP_GameConfig 读（#31）。
+ENEMY_CDO_ZERO_PROPS = (
+    "MaxHealth",
+    "MoveSpeed",
+    "PlayerStopDistance",
+    "PlayerApproachBand",
+    "SeparationRadius",
+    "SeparationSpeed",
+    "SeparationDamping",
+    "ChargePhase",
+    "ChargeSpeed",
+    "ChargeCooldown",
+    "ChargeDuration",
+    "BaseMoveSpeed",
+)
+# 这些 CDO 里的 ENEMY_CDO_ZERO_PROPS 必须全 0。Boss/Dummy 不是刷怪器成员，但同样是敌人子类。
+ENEMY_ALL_ASSETS = [
+    ENEMY_BASE_ASSET,
+    "/Game/Game/Enemies/BP_Enemy_Normal",
+    "/Game/Game/Enemies/BP_Enemy_Fast",
+    "/Game/Game/Enemies/BP_Enemy_Heavy",
+    "/Game/Game/Enemies/BP_Enemy_Boss",
+    "/Game/Game/Enemies/BP_DummyEnemy",
+    "/Game/Game/Enemies/BP_Enemy_Grok",
+    "/Game/Game/Enemies/BP_Enemy_GLM",
+    "/Game/Game/Enemies/BP_Enemy_GPT",
+]
+# 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5）：只走配置，CDO 不持玩法数值。
+ELITE_ASSET = "/Game/Game/Enemies/BP_Enemy_Grok"
+MIDBOSS_ASSET = "/Game/Game/Enemies/BP_Enemy_GLM"
+ELITE_CLASS = ELITE_ASSET + ".BP_Enemy_Grok_C"
+MIDBOSS_CLASS = MIDBOSS_ASSET + ".BP_Enemy_GLM_C"
+FINALBOSS_ASSET = "/Game/Game/Enemies/BP_Enemy_GPT"
+FINALBOSS_CLASS = FINALBOSS_ASSET + ".BP_Enemy_GPT_C"
+# (资产路径, CDO EnemyKind, 必须为 True 的标记, 必须为 False 的另一个标记)
+SPECIAL_ENEMY_ASSETS = (
+    (ELITE_ASSET, 4, "bElite", "bMidBoss"),
+    (MIDBOSS_ASSET, 5, "bMidBoss", "bElite"),
+    (FINALBOSS_ASSET, 6, "bFinalBoss", "bMidBoss"),
+)
+# 冲锋走纯拉取链：ChargePhase 周期内取 ChargeSpeed，否则取 MoveSpeed（无 bCharging 标记）。
+CHARGE_VARS = ("ChargePhase", "ChargeSpeed", "ChargeCooldown", "ChargeDuration", "BaseMoveSpeed")
+SPECIAL_SPAWN_FIELDS = ("EliteSpawnWave", "EliteSpawnInterval", "MidBossSpawnWave", "GptSpawnWave")
+# 头目血条四处接线：GM 变量/函数、UIFlow 变量/函数、敌人三处 Notify、控件资产。
+BOSS_HP_WIRING = {
+    "gm_var": "BossHPViewRef",
+    "gm_graphs": (
+        "NotifyGLMSpawned",
+        "NotifyGLMHealth",
+        "NotifyGLMDefeated",
+        "NotifyGPTSpawned",
+        "NotifyGPTHealth",
+        "NotifyGPTDefeated",
+    ),
+    "uiflow_var": "BossHPWidget",
+    "uiflow_graphs": ("ShowBossHP", "UpdateBossHP", "HideBossHP"),
+    "enemy_calls": (
+        "NotifyGLMSpawned",
+        "NotifyGLMHealth",
+        "NotifyGLMDefeated",
+        "NotifyGPTSpawned",
+        "NotifyGPTHealth",
+        "NotifyGPTDefeated",
+    ),
+    "widget_asset": "/Game/Game/UI/WBP_BossHP",
+}
 PROJECTILE_CLASS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
 WAVE_CLASS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
 RESULT_WIDGET = "/Game/Game/UI/WBP_Result.WBP_Result_C"
@@ -26,6 +92,7 @@ RESULT_ASSET = "/Game/Game/UI/WBP_Result.WBP_Result"
 MAIN_MENU_WIDGET = "/Game/Game/UI/WBP_MainMenu.WBP_MainMenu_C"
 ARENA_LEVEL = "/Game/Game/Maps/L_Arena"
 MENU_LEVEL = "/Game/Game/Maps/L_MainMenu"
+MENU_GM_CLASS = "/Game/Game/Core/BP_MenuGameMode.BP_MenuGameMode_C"
 
 # Gate may only save these config assets after temp overrides / restore.
 # 短局只改配置；波次四项与正式值相同，保存刷怪器会重写蓝图包（曾 247649→254355）。
@@ -96,10 +163,35 @@ FORMAL_CFG: dict[str, Any] = {
     "EnemyFastMoveSpeed": 320.0,
     "EnemyHeavyHealth": 260.0,
     "EnemyHeavyMoveSpeed": 130.0,
+    # 敌人通用玩法数值：从 BP_EnemyBase CDO 外置（#31），全种类共用一个值
+    "PlayerStopDistance": 120.0,
+    "PlayerApproachBand": 16.0,
+    "EnemySeparationRadius": 100.0,
+    "EnemySeparationSpeed": 160.0,
+    "EnemySeparationDamping": 0.65,
     # 三种杂兵的刷出权重（6:3:1，ADR-0016 授权自定）
     "EnemyWeightNormal": 6.0,
     "EnemyWeightFast": 3.0,
     "EnemyWeightHeavy": 1.0,
+    # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），含波次出场号
+    "GrokMaxHealth": 240.0,
+    "GrokMoveSpeed": 220.0,
+    "GrokChargeSpeed": 900.0,
+    "GrokChargeCooldown": 4.0,
+    "GrokChargeDuration": 0.3,
+    "GrokChargeDamage": 25.0,
+    "MidBossMaxHealth": 1200.0,
+    "MidBossMoveSpeed": 140.0,
+    "EliteSpawnWave": 3,
+    "EliteSpawnInterval": 2,
+    "MidBossSpawnWave": 5,
+    # 最终头目 GPT（EnemyKind=6），第 8 波出场并决定通关
+    "GptMaxHealth": 2400.0,
+    "GptMoveSpeed": 130.0,
+    "GptSpawnWave": 8,
+    # 受击无敌与出生保护（ADR-0016 追加裁定）
+    "PlayerHurtInvuln": 0.6,
+    "SpawnProtectSeconds": 3.0,
 }
 
 FORMAL_WAVE: dict[str, Any] = {
@@ -125,6 +217,7 @@ SHORT_CFG: dict[str, Any] = {
     "PlayerMaxHealth": 20.0,
     "BaseXPToLevel": 5,
     "EnemyXP": 1,
+    "EnemySeparationRadius": 140.0,
 }
 
 PLACEHOLDER_TEXT_MARKERS = (

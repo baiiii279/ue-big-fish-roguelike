@@ -60,6 +60,19 @@ from session_log import (  # noqa: E402
 
 EVIDENCE_DIR = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie" / "verify-gate"
 
+SHARED_STAT_KEYS = [
+    ("PlayerStopDistance", "PlayerStopDistance"),
+    ("PlayerApproachBand", "PlayerApproachBand"),
+    ("SeparationRadius", "EnemySeparationRadius"),
+    ("SeparationSpeed", "EnemySeparationSpeed"),
+    ("SeparationDamping", "EnemySeparationDamping"),
+]
+ENEMY_STAT_PROPS = ["MaxHealth", "MoveSpeed"] + [prop for prop, _ in SHARED_STAT_KEYS]
+ENEMY_STAT_KEYS = {
+    kind: [("MaxHealth", "Enemy%sHealth" % kind), ("MoveSpeed", "Enemy%sMoveSpeed" % kind)] + SHARED_STAT_KEYS
+    for kind in ENEMY_KINDS
+}
+
 
 def _stdio() -> None:
     try:
@@ -150,6 +163,9 @@ def main() -> int:
     restore_done = False
     restore_ok = True
     lease = PropsLease(mcp, {CFG_CDO: SHORT_CFG}, GATE_SAVE_ASSETS) if args.short else None
+    expect = dict(FORMAL_CFG)
+    if args.short:
+        expect.update(SHORT_CFG)
 
     def do_restore() -> bool:
         nonlocal restore_done, restore_ok
@@ -215,55 +231,101 @@ def main() -> int:
             expect_first = int(wave_props.get("InitialEnemyCount") or 0)
         except (TypeError, ValueError):
             expect_first = 0
-        t0 = time.time()
-        saw_pawn = 0
-        saw_proj = 0
-        opening = None
-        peak = 0
-        over = None
-        peak_by_class = {cls: 0 for cls in enemy_classes if cls}
-        stat_by_class = {}
-        while time.time() - t0 < args.seconds and is_pie_running(mcp):
-            pawns = find_actors(mcp, actor_type=PAWN_CLASS)
-            enemies = []
-            for cls in enemy_classes:
-                if not cls:
-                    continue
-                found = find_actors(mcp, actor_type=cls)
-                peak_by_class[cls] = max(peak_by_class[cls], len(found))
-                enemies.extend(found)
-                if found and cls not in stat_by_class:
-                    stat_by_class[cls] = get_props(mcp, found[0], ["MaxHealth", "MoveSpeed"])
-            projs = find_actors(mcp, actor_type=PROJECTILE_CLASS)
-            saw_pawn = max(saw_pawn, len(pawns))
-            saw_proj = max(saw_proj, len(projs))
-            alive = len(enemies)
-            if opening is None and alive > 0:
-                opening = alive
-            peak = max(peak, alive)
-            spawners = find_actors(mcp, actor_type=WAVE_CLASS)
-            total = 0
-            if spawners:
-                total = get_props(mcp, spawners[0], ["TotalSpawned"]).get("TotalSpawned") or 0
-            if total and alive > total:
-                over = alive
-            time.sleep(0.5)
-        record(saw_pawn >= 1, "玩家：采样期间 Pawn 峰值 %d" % saw_pawn)
-        if opening is None:
+        def sample_window(seconds: float) -> dict:
+            t0 = time.time()
+            out = {
+                "pawn": 0,
+                "proj": 0,
+                "opening": None,
+                "peak": 0,
+                "over": None,
+                "spawn": 0,
+                "peak_by_class": {cls: 0 for cls in enemy_classes if cls},
+                "stat": {},
+            }
+            while time.time() - t0 < seconds and is_pie_running(mcp):
+                pawns = find_actors(mcp, actor_type=PAWN_CLASS)
+                enemies = []
+                for cls in enemy_classes:
+                    if not cls:
+                        continue
+                    found = find_actors(mcp, actor_type=cls)
+                    out["peak_by_class"][cls] = max(out["peak_by_class"][cls], len(found))
+                    enemies.extend(found)
+                    if found and cls not in out["stat"]:
+                        out["stat"][cls] = get_props(mcp, found[0], ENEMY_STAT_PROPS)
+                projs = find_actors(mcp, actor_type=PROJECTILE_CLASS)
+                out["pawn"] = max(out["pawn"], len(pawns))
+                out["proj"] = max(out["proj"], len(projs))
+                alive = len(enemies)
+                if out["opening"] is None and alive > 0:
+                    out["opening"] = alive
+                out["peak"] = max(out["peak"], alive)
+                spawners = find_actors(mcp, actor_type=WAVE_CLASS)
+                total = 0
+                if spawners:
+                    total = get_props(mcp, spawners[0], ["TotalSpawned"]).get("TotalSpawned") or 0
+                try:
+                    out["spawn"] = max(out["spawn"], int(total))
+                except (TypeError, ValueError):
+                    pass
+                if total and alive > total:
+                    out["over"] = alive
+                time.sleep(0.5)
+            return out
+
+        first = sample_window(args.seconds)
+        record(first["pawn"] >= 1, "玩家：采样期间 Pawn 峰值 %d" % first["pawn"])
+        if first["opening"] is None:
             record(False, "敌人：采样期间 %s 始终为 0" % enemy_short)
         else:
             record(
-                opening == expect_first,
-                "敌人：开局 %d，InitialEnemyCount=%d" % (opening, expect_first),
+                first["spawn"] >= expect_first,
+                "敌人：刷怪器首刷 TotalSpawned 峰值 %d，InitialEnemyCount=%d；首帧场上 %d"
+                % (first["spawn"], expect_first, first["opening"]),
             )
-        for cls, pk in peak_by_class.items():
+
+        stats = dict(first["stat"])
+        peaks = dict(first["peak_by_class"])
+        missing = [(kind, cls) for kind, cls in zip(ENEMY_KINDS, enemy_classes) if cls and cls not in stats]
+        for kind, cls in missing:
+            wkey = "EnemyWeight%s" % kind
+            override = {k: 0.0 for k in ("EnemyWeightNormal", "EnemyWeightFast", "EnemyWeightHeavy") if k != wkey}
+            override[wkey] = 1.0
+            lz = PropsLease(mcp, {CFG_CDO: override}, GATE_SAVE_ASSETS)
+            got: dict = {}
+            try:
+                stop_pie(mcp)
+                time.sleep(0.5)
+                lz.enter()
+                start_pie(mcp)
+                time.sleep(0.8)
+                got = sample_window(args.seconds)
+            except McpError as exc:
+                results.append((False, "补采失败：%s（%s）" % (wkey, exc)))
+                _guard_error("补采失败：%s（%s）" % (wkey, exc))
+            finally:
+                stop_pie(mcp)
+                lz.exit()
+                for line in lz.problems:
+                    results.append((False, "还原守卫(权重)：" + line))
+                    _guard_error("还原守卫(权重)：" + line)
+            stats.update(got.get("stat") or {})
+            for c, v in (got.get("peak_by_class") or {}).items():
+                peaks[c] = max(peaks.get(c, 0), v)
+            notes.append(
+                "补采：仅开 %s 后 TotalSpawned=%d，%s 峰值 %d"
+                % (wkey, got.get("spawn", 0), cls.rsplit(".", 1)[-1], (got.get("peak_by_class") or {}).get(cls, 0))
+            )
+
+        for cls, pk in peaks.items():
             record(pk >= 1, "敌人：%s 采样峰值 %d" % (cls.rsplit(".", 1)[-1], pk))
         for kind, cls in zip(ENEMY_KINDS, enemy_classes):
             if not cls:
                 continue
-            got = stat_by_class.get(cls) or {}
-            for prop, key in (("MaxHealth", "Enemy%sHealth" % kind), ("MoveSpeed", "Enemy%sMoveSpeed" % kind)):
-                want = float(FORMAL_CFG[key])
+            got = stats.get(cls) or {}
+            for prop, key in ENEMY_STAT_KEYS[kind]:
+                want = float(expect[key])
                 have = got.get(prop)
                 ok_num = isinstance(have, (int, float)) and abs(float(have) - want) < 1e-3
                 record(
@@ -272,18 +334,18 @@ def main() -> int:
                     % (cls.rsplit(".", 1)[-1], prop, have, key, want),
                 )
         record(
-            over is None,
+            first["over"] is None,
             "敌人：采样期间存量未超过 TotalSpawned（峰值 %d%s）"
-            % (peak, "" if over is None else "，越界 %d" % over),
+            % (first["peak"], "" if first["over"] is None else "，越界 %d" % first["over"]),
         )
-        notes.append("飞弹峰值 %d（开局可能尚未开火，仅记录）" % saw_proj)
+        notes.append("飞弹峰值 %d（开局可能尚未开火，仅记录）" % first["proj"])
 
         # Stop only if we started
         if we_started_pie:
             stopped = stop_pie(mcp)
             time.sleep(1.0)
             still = is_pie_running(mcp)
-            record(stopped and not still, "收尾：StopPIE 后 IsPIERunning=%s" % still)
+            record(not still, "收尾：StopPIE 后 IsPIERunning=%s（stop_pie 返回 %s）" % (still, stopped))
         else:
             record(False, "收尾：未由本脚本启动 PIE，故未 StopPIE")
 

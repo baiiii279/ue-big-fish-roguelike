@@ -36,14 +36,22 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 
 from formal_defaults import (  # noqa: E402
+    BOSS_HP_WIRING,
     CFG_ASSET,
     CFG_CDO,
+    CHARGE_VARS,
+    ELITE_CLASS,
+    ENEMY_ALL_ASSETS,
     ENEMY_BASE_ASSET,
     ENEMY_BASE_CLASS,
+    ENEMY_CDO_ZERO_PROPS,
     ENEMY_CLASSES,
     ENEMY_KINDS,
+    FINALBOSS_CLASS,
     FORMAL_CFG,
     FORMAL_WAVE,
+    MIDBOSS_CLASS,
+    SPECIAL_ENEMY_ASSETS,
     WAVE_ASSET,
     WAVE_CDO,
     check_map,
@@ -238,6 +246,372 @@ def enemy_tree_check() -> list[str]:
     return problems
 
 
+def enemy_cdo_zero_check() -> list[str]:
+    problems: list[str] = []
+    try:
+        mcp = Mcp(client_name="verify-gate-enemy-cdo")
+        mcp.initialize()
+    except McpError as exc:
+        return ["敌人 CDO 数值核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    checked = 0
+    for asset in ENEMY_ALL_ASSETS:
+        short = asset.rsplit("/", 1)[-1]
+        props = get_props(mcp, {"refPath": asset + ".Default__" + short + "_C"}, list(ENEMY_CDO_ZERO_PROPS))
+        if not props:
+            problems.append("%s CDO 读不到，判 FAIL（读不到不兜底）" % short)
+            continue
+        checked += 1
+        for name in ENEMY_CDO_ZERO_PROPS:
+            if name not in props:
+                problems.append("%s CDO 缺字段 %s" % (short, name))
+                continue
+            have = props[name]
+            try:
+                val = float(have)
+            except (TypeError, ValueError):
+                problems.append("%s CDO %s=%r 不是数值" % (short, name, have))
+                continue
+            if abs(val) > 1e-6:
+                problems.append("%s CDO %s=%s，玩法数值必须从 BP_GameConfig 读" % (short, name, have))
+    print(
+        "ENEMY_CDO 资产=%d 每资产字段=%d 问题=%d" % (checked, len(ENEMY_CDO_ZERO_PROPS), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
+def _bp_graph_names(mcp, bp: str) -> list[str]:
+    graphs = unwrap(mcp.call(TS_BP, "list_graphs", {"blueprint": {"refPath": bp}}, 300)) or []
+    out = []
+    for g in graphs:
+        ref = str(g.get("refPath", "")) if isinstance(g, dict) else str(g)
+        if ref:
+            out.append(ref.rsplit(":", 1)[-1])
+    return out
+
+
+def _graph_infos(mcp, bp: str, graph: str) -> list[dict]:
+    nodes = unwrap(
+        mcp.call(
+            TS_BP,
+            "find_nodes",
+            {"graph": {"refPath": bp + ":" + graph}, "title": "", "entry_points_only": False},
+            300,
+        )
+    ) or []
+    refs = []
+    for n in nodes:
+        ref = str(n.get("refPath", "")) if isinstance(n, dict) else str(n)
+        if ref:
+            refs.append(ref)
+    if not refs:
+        return []
+    infos = unwrap(mcp.call(TS_BP, "get_node_infos", {"nodes": [{"refPath": r} for r in refs]}, 900)) or []
+    return [i for i in infos if isinstance(i, dict)]
+
+
+
+WAVE_CHAIN_REQUIRED = ("|SetLastWaveCount", "|SetWavesSpawned", "|SetTotalSpawned", "|SetTimeUntilNextWave")
+
+
+def wave_chain_check(mcp, wave_infos) -> list[str]:
+    problems: list[str] = []
+    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in wave_infos}
+    edges = {}
+    start = ""
+    for ref, info in by_ref.items():
+        tid = str(info.get("type_id") or "")
+        if "AddEvent" in tid and "SpawnWave" in tid:
+            start = ref
+        for pin in info.get("output_pins") or []:
+            if pin.get("type_id") != "执行":
+                continue
+            for conn in pin.get("connected_pins") or []:
+                tgt = str((conn.get("node") or {}).get("refPath", ""))
+                if tgt:
+                    edges.setdefault(ref, []).append((str(pin.get("name") or ""), tgt))
+    if not start:
+        return ["BP_WaveSpawner:EventGraph 找不到 SpawnWave 自定义事件入口"]
+    seen = {start}
+    queue = [start]
+    while queue:
+        cur = queue.pop()
+        for _name, tgt in edges.get(cur, []):
+            if tgt not in seen:
+                seen.add(tgt)
+                queue.append(tgt)
+    reached = {str(by_ref[r].get("type_id") or "") for r in seen if r in by_ref}
+    for want in WAVE_CHAIN_REQUIRED:
+        if not any(t.endswith(want) for t in reached):
+            problems.append("刷怪器 SpawnWave 链执行不到 %s（链断）" % want.lstrip("|"))
+    for ref in sorted(seen):
+        info = by_ref.get(ref)
+        if not info or not str(info.get("type_id") or "").endswith("|分支"):
+            continue
+        outs = {
+            str(p.get("name") or ""): list(p.get("connected_pins") or [])
+            for p in info.get("output_pins") or []
+            if p.get("type_id") == "执行"
+        }
+        for branch in ("then", "else"):
+            if not outs.get(branch):
+                problems.append(
+                    "刷怪器波次链分支 %s 的 %s 空着（后续刷怪整段被跳过）"
+                    % (ref.rsplit(".", 1)[-1], branch)
+                )
+    return problems
+
+
+def _pin_source(by_ref, ref, pin_name):
+    info = by_ref.get(ref) or {}
+    for pin in info.get("input_pins") or []:
+        if pin.get("name") != pin_name:
+            continue
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            if src:
+                return src
+        return ""
+    return ""
+
+
+def _pin_type(by_ref, ref, pin_name):
+    src = _pin_source(by_ref, ref, pin_name)
+    if not src:
+        return ""
+    return str((by_ref.get(src) or {}).get("type_id") or "")
+
+
+def charge_wiring_check(eb_infos) -> list[str]:
+    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in eb_infos}
+    if not by_ref:
+        return ["BP_EnemyBase:EventGraph 读不到节点，冲锋判据无法核对（读不到不兜底）"]
+    problems: list[str] = []
+    sel = ""
+    for ref, info in by_ref.items():
+        if str(info.get("type_id") or "") != "数学|浮点数|SelectFloat":
+            continue
+        if _pin_type(by_ref, ref, "A") == "|GetChargeSpeed":
+            sel = ref
+            break
+    if not sel:
+        return ["BP_EnemyBase:EventGraph 找不到 A←|GetChargeSpeed 的 SelectFloat（冲锋速度源断）"]
+    if _pin_type(by_ref, sel, "B") != "|GetMoveSpeed":
+        problems.append("BP_EnemyBase 冲锋 SelectFloat 的 B 没接 |GetMoveSpeed")
+    if _pin_type(by_ref, sel, "bPickA") != "数学|浮点数|InRange(Float)":
+        problems.append("BP_EnemyBase 冲锋 SelectFloat 的 bPickA 没接 InRange(Float)")
+        return problems
+    rng = _pin_source(by_ref, sel, "bPickA")
+    if _pin_type(by_ref, rng, "Max") != "|GetChargeDuration":
+        problems.append("BP_EnemyBase 冲锋 InRange 的 Max 没接 |GetChargeDuration")
+    if _pin_type(by_ref, rng, "Value") != "数学|浮点数|%(Float)":
+        problems.append("BP_EnemyBase 冲锋 InRange 的 Value 没接 %(Float)")
+        return problems
+    mod = _pin_source(by_ref, rng, "Value")
+    if _pin_type(by_ref, mod, "A") != "|GetChargePhase":
+        problems.append("BP_EnemyBase 冲锋 %(Float) 的 A 没接 |GetChargePhase")
+    if _pin_type(by_ref, mod, "B") != "|GetChargeCooldown":
+        got = _pin_source(by_ref, mod, "B")
+        problems.append(
+            "BP_EnemyBase 冲锋 %(Float) 的 B 接的是 %s，应接 |GetChargeCooldown"
+            % (got.rsplit(".", 1)[-1] if got else "空")
+        )
+    downs = set()
+    for pin in (by_ref.get(sel) or {}).get("output_pins") or []:
+        for conn in pin.get("connected_pins") or []:
+            downs.add(str((conn.get("node") or {}).get("refPath", "")))
+    if not any(
+        str((by_ref.get(d) or {}).get("type_id") or "") == "数学|浮点数|float*float" for d in downs
+    ):
+        problems.append("BP_EnemyBase 冲锋 SelectFloat 的输出没进 float*float（速度不参与位移）")
+    return problems
+
+
+BOSS_CALLBACK_CALLS = (
+    ("NotifyGLMSpawned", "ShowBossHP", ("HideBossHP",)),
+    ("NotifyGLMHealth", "UpdateBossHP", ("HideBossHP",)),
+    ("NotifyGLMDefeated", "HideBossHP", ("ShowBossHP", "UpdateBossHP")),
+    ("NotifyGPTSpawned", "ShowBossHP", ("HideBossHP",)),
+    ("NotifyGPTHealth", "UpdateBossHP", ("HideBossHP",)),
+    ("NotifyGPTDefeated", None, ("ShowBossHP", "UpdateBossHP")),
+)
+
+
+def boss_hp_chain_check(mcp) -> list[str]:
+    problems: list[str] = []
+    gm = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    gm_var = BOSS_HP_WIRING["gm_var"]
+    for graph, call, forbidden in BOSS_CALLBACK_CALLS:
+        try:
+            infos = _graph_infos(mcp, gm, graph)
+        except McpError as exc:
+            problems.append("BP_GameMode:%s 节点读不到：%s" % (graph, str(exc)[:120]))
+            continue
+        types = {str(i.get("type_id") or "") for i in infos}
+        if call is None:
+            if not any(t.endswith("|EndRun") for t in types):
+                problems.append("BP_GameMode:%s 里没有调用 EndRun（通关结算断）" % graph)
+            by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
+            won_ok = False
+            for ref, info in by_ref.items():
+                if not str(info.get("type_id") or "").endswith("|EndRun"):
+                    continue
+                for pin in info.get("input_pins") or []:
+                    if pin.get("name") == "bWon" and str(pin.get("value")).lower() == "true":
+                        won_ok = True
+            if not won_ok:
+                problems.append("BP_GameMode:%s 的 EndRun bWon 不是 true（会判负）" % graph)
+            continue
+        if not any(t.endswith("|" + call) for t in types):
+            problems.append("BP_GameMode:%s 里没有调用 %s（头目血条回调断）" % (graph, call))
+            continue
+        for bad in forbidden:
+            if any(t.endswith("|" + bad) for t in types):
+                problems.append("BP_GameMode:%s 里夹了 %s（该图只做 %s）" % (graph, bad, call))
+        if call == "HideBossHP":
+            continue
+        by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
+        view_ok = False
+        for ref, info in by_ref.items():
+            if not str(info.get("type_id") or "").endswith("|" + call):
+                continue
+            src = _pin_source(by_ref, ref, "View")
+            if src and str((by_ref.get(src) or {}).get("type_id") or "") == "|Get" + gm_var:
+                view_ok = True
+        if not view_ok:
+            problems.append("BP_GameMode:%s 的 %s 没接 View←|Get%s" % (graph, call, gm_var))
+    try:
+        uf_infos = _graph_infos(mcp, "/Game/Game/UI/AC_UIFlow.AC_UIFlow", "HideBossHP")
+    except McpError as exc:
+        problems.append("AC_UIFlow:HideBossHP 节点读不到：%s" % str(exc)[:120])
+        uf_infos = []
+    vis = ""
+    for info in uf_infos:
+        if str(info.get("type_id") or "").endswith("|SetVisibility"):
+            for pin in info.get("input_pins") or []:
+                if pin.get("name") == "InVisibility":
+                    vis = str(pin.get("value") or "")
+    if vis not in ("Hidden", "Collapsed"):
+        problems.append("AC_UIFlow:HideBossHP 的 SetVisibility 是 %r，血条会残留" % vis)
+    return problems
+
+
+def special_enemy_check() -> list[str]:
+    problems: list[str] = []
+    want_assets = [a for a, _k, _f, _o in SPECIAL_ENEMY_ASSETS] + [BOSS_HP_WIRING["widget_asset"]]
+    for asset in want_assets:
+        rel = "Content" + asset.split("/Game", 1)[1] + ".uasset"
+        if not (ROOT / rel).is_file():
+            problems.append("资产不存在盘上：%s" % rel)
+    try:
+        mcp = Mcp(client_name="verify-gate-special-enemy")
+        mcp.initialize()
+    except McpError as exc:
+        return problems + ["精英/头目核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
+    for asset, kind, flag, other in SPECIAL_ENEMY_ASSETS:
+        short = asset.rsplit("/", 1)[-1]
+        cdo = asset + ".Default__" + short + "_C"
+        props = get_props(mcp, {"refPath": cdo}, ["EnemyKind", flag, other])
+        if not props:
+            problems.append("%s CDO 读不到，判 FAIL（读不到不兜底）" % short)
+            continue
+        for name in ("EnemyKind", flag, other):
+            if name not in props:
+                problems.append("%s CDO 缺字段 %s" % (short, name))
+        value = props.get("EnemyKind")
+        if not (isinstance(value, (int, float)) and abs(float(value) - kind) < 1e-6):
+            problems.append("%s CDO EnemyKind=%s，应为 %d" % (short, value, kind))
+        if not props.get(flag):
+            problems.append("%s CDO %s=%r，应为 True" % (short, flag, props.get(flag)))
+        if props.get(other):
+            problems.append("%s CDO %s=%r，应为 False（两标记互斥）" % (short, other, props.get(other)))
+
+    eb = ENEMY_BASE_ASSET + "." + ENEMY_BASE_ASSET.rsplit("/", 1)[-1]
+    try:
+        base_names = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": eb}}, 120)) or []
+    except McpError as exc:
+        problems.append("BP_EnemyBase 成员集合读不到：%s" % str(exc)[:120])
+        base_names = []
+    base_names = [n if isinstance(n, str) else str(n.get("name", "")) for n in base_names]
+    for name in CHARGE_VARS:
+        if name not in base_names:
+            problems.append("BP_EnemyBase 缺变量 %s（Grok 冲锋纯拉取链需要它）" % name)
+
+    graph_calls = (
+        ("EventGraph", ("NotifyGLMSpawned", "NotifyGPTSpawned")),
+        ("TakeHit", ("NotifyGLMHealth", "NotifyGLMDefeated", "NotifyGPTHealth", "NotifyGPTDefeated")),
+    )
+    eb_types: set[str] = set()
+    eb_infos: list[dict] = []
+    for graph, calls in graph_calls:
+        try:
+            infos = _graph_infos(mcp, eb, graph)
+        except McpError as exc:
+            problems.append("BP_EnemyBase:%s 节点读不到：%s" % (graph, str(exc)[:120]))
+            continue
+        types = {str(i.get("type_id") or "") for i in infos}
+        if graph == "EventGraph":
+            eb_types = types
+            eb_infos = infos
+        for call in calls:
+            if not any(t.endswith("|" + call) for t in types):
+                problems.append("BP_EnemyBase:%s 缺 %s 调用" % (graph, call))
+    for want in ("数学|浮点数|SelectFloat", "数学|浮点数|InRange(Float)", "数学|浮点数|%(Float)"):
+        if eb_types and not any(t == want for t in eb_types):
+            problems.append("BP_EnemyBase:EventGraph 缺 %s（冲锋节拍判据）" % want)
+    problems.extend(charge_wiring_check(eb_infos))
+    problems.extend(boss_hp_chain_check(mcp))
+
+    wave_bp = WAVE_ASSET + "." + WAVE_ASSET.rsplit("/", 1)[-1]
+    try:
+        wave_infos = _graph_infos(mcp, wave_bp, "EventGraph")
+    except McpError as exc:
+        wave_infos = []
+        problems.append("BP_WaveSpawner:EventGraph 节点读不到：%s" % str(exc)[:120])
+    spawn_classes: set[str] = set()
+    for info in wave_infos:
+        for pin in info.get("input_pins") or []:
+            if pin.get("name") == "Class":
+                val = pin.get("value")
+                if isinstance(val, str) and val:
+                    spawn_classes.add(val)
+    for want in (ELITE_CLASS, MIDBOSS_CLASS, FINALBOSS_CLASS):
+        if want not in spawn_classes:
+            problems.append("刷怪器 EventGraph 没有 Class=%s 的生成节点" % want)
+    problems.extend(wave_chain_check(mcp, wave_infos))
+
+    wiring = (
+        ("/Game/Game/Core/BP_GameMode.BP_GameMode", BOSS_HP_WIRING["gm_var"], BOSS_HP_WIRING["gm_graphs"]),
+        ("/Game/Game/UI/AC_UIFlow.AC_UIFlow", BOSS_HP_WIRING["uiflow_var"], BOSS_HP_WIRING["uiflow_graphs"]),
+    )
+    for bp, var, graphs in wiring:
+        label = bp.rsplit("/", 1)[-1].split(".")[-1]
+        try:
+            names = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": bp}}, 120)) or []
+        except McpError as exc:
+            problems.append("%s 成员集合读不到：%s" % (label, str(exc)[:120]))
+            names = []
+        names = [n if isinstance(n, str) else str(n.get("name", "")) for n in names]
+        if var not in names:
+            problems.append("%s 缺变量 %s（头目血条接线）" % (label, var))
+        try:
+            gnames = _bp_graph_names(mcp, bp)
+        except McpError as exc:
+            problems.append("%s 函数图列表读不到：%s" % (label, str(exc)[:120]))
+            gnames = []
+        for graph in graphs:
+            if graph not in gnames:
+                problems.append("%s 缺函数图 %s（头目血条接线）" % (label, graph))
+
+    print(
+        "SPECIAL_ENEMY 资产=%d CDO=%d 刷怪生成类=%d 问题=%d"
+        % (len(want_assets), len(SPECIAL_ENEMY_ASSETS), len(spawn_classes), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 def changed_uassets() -> list[str]:
     try:
         out = subprocess.run(
@@ -392,6 +766,8 @@ def main() -> int:
     print("ASSETS before %d files" % len(assets_before), flush=True)
     member_problems = config_member_check()
     enemy_problems = enemy_tree_check()
+    cdo_problems = enemy_cdo_zero_check()
+    special_problems = special_enemy_check()
     compile_problems, compile_checked = changed_blueprint_check()
 
     if not args.skip_pie:
@@ -472,6 +848,23 @@ def main() -> int:
         print(
             "PASS 敌人类树：三子类父类=BP_EnemyBase_C、CDO EnemyKind=1/2/3、刷怪器三软类与成员集合齐全（%d 项）"
             % len(ENEMY_CLASSES)
+        )
+    if cdo_problems:
+        for text in cdo_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS 敌人 CDO 不持玩法数值：%d 个资产 x %d 字段全 0（数值只在 BP_GameConfig）"
+            % (len(ENEMY_ALL_ASSETS), len(ENEMY_CDO_ZERO_PROPS))
+        )
+    if special_problems:
+        for text in special_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS 精英/头目：Grok(kind=4)/GLM(kind=5) CDO 标记互斥、冲锋拉取链在、刷怪器两生成类、头目血条四处接线齐全"
         )
     if compile_problems:
         for text in compile_problems:
