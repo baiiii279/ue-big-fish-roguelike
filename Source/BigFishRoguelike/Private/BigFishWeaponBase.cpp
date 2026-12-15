@@ -1,0 +1,101 @@
+#include "BigFishWeaponBase.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "UObject/ConstructorHelpers.h"
+
+AWeaponBase::AWeaponBase()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	BladeMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BladeMesh"));
+	SetRootComponent(BladeMesh);
+	BladeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	if (ConeMesh.Succeeded())
+	{
+		BladeMesh->SetStaticMesh(ConeMesh.Object);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("AWeaponBase: cone mesh not found"));
+	}
+}
+
+void AWeaponBase::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	AActor* Center = GetOwner();
+	if (!bOrbit || !Center)
+	{
+		return;
+	}
+
+	OrbitAngle += OrbitAngularSpeed * DeltaSeconds;
+	const float Radians = FMath::DegreesToRadians(SlotAngle + OrbitAngle);
+	const FVector Offset(FMath::Cos(Radians) * OrbitRadius, FMath::Sin(Radians) * OrbitRadius, 0.0f);
+	SetActorLocation(Center->GetActorLocation() + Offset, false, nullptr, ETeleportType::TeleportPhysics);
+
+	ApplyContact();
+}
+
+void AWeaponBase::ApplyContact()
+{
+	UWorld* World = GetWorld();
+	if (!World || WeaponDamage <= 0.0f || HitInterval <= 0.0f)
+	{
+		return;
+	}
+
+	const float Now = World->GetTimeSeconds();
+	if (Now - LastContactTime < HitInterval)
+	{
+		return;
+	}
+
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+
+	FCollisionQueryParams QueryParams(TEXT("WeaponContact"), false, this);
+	QueryParams.AddIgnoredActor(GetOwner());
+
+	TArray<FOverlapResult> Overlaps;
+	const FVector Origin = GetActorLocation();
+	if (!World->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(ContactRadius), QueryParams))
+	{
+		return;
+	}
+
+	struct FTakeHitParams
+	{
+		double Damage;
+	};
+
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Target = Overlap.GetActor();
+		if (!Target || Target == this)
+		{
+			continue;
+		}
+
+		UFunction* TakeHit = Target->FindFunction(TEXT("TakeHit"));
+		if (!TakeHit)
+		{
+			continue;
+		}
+
+		FTakeHitParams Params;
+		Params.Damage = WeaponDamage;
+		Target->ProcessEvent(TakeHit, &Params);
+		LastContactTime = Now;
+		return;
+	}
+}

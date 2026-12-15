@@ -51,9 +51,12 @@ from formal_defaults import (  # noqa: E402
     FORMAL_CFG,
     FORMAL_WAVE,
     MIDBOSS_CLASS,
+    ORBIT_BLADE_PROPS,
+    PAWN_CLASS,
     SPECIAL_ENEMY_ASSETS,
     WAVE_ASSET,
     WAVE_CDO,
+    WEAPON_PARENTS,
     check_map,
 )
 from mcp_ue import (  # noqa: E402
@@ -312,6 +315,55 @@ def _graph_infos(mcp, bp: str, graph: str) -> list[dict]:
 
 
 WAVE_CHAIN_REQUIRED = ("|SetLastWaveCount", "|SetWavesSpawned", "|SetTotalSpawned", "|SetTimeUntilNextWave")
+
+
+def weapon_tree_check() -> list[str]:
+    problems: list[str] = []
+    for asset in sorted(WEAPON_PARENTS):
+        rel = "Content" + asset.split("/Game", 1)[1] + ".uasset"
+        if not (ROOT / rel).is_file():
+            problems.append("武器资产不存在盘上：%s" % rel)
+    try:
+        mcp = Mcp(client_name="verify-gate-weapon-tree")
+        mcp.initialize()
+    except McpError as exc:
+        return problems + ["武器类树核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    for asset in sorted(WEAPON_PARENTS):
+        want = WEAPON_PARENTS[asset]
+        short = asset.rsplit("/", 1)[-1]
+        bp = asset + "." + short
+        try:
+            parent = unwrap(mcp.call(TS_BP, "get_parent", {"blueprint": {"refPath": bp}}, 60))
+        except McpError as exc:
+            problems.append("父类读不到：%s（%s）" % (short, str(exc)[:120]))
+            continue
+        got = parent.get("refPath") if isinstance(parent, dict) else str(parent or "")
+        if got != want:
+            problems.append("%s 父类=%s，应为 %s" % (short, got or "(读不到)", want))
+    pawn_asset = PAWN_CLASS.rsplit(".", 1)[0]
+    pawn = pawn_asset + "." + pawn_asset.rsplit("/", 1)[-1]
+    try:
+        graphs = _bp_graph_names(mcp, pawn)
+    except McpError as exc:
+        return problems + ["玩家图列表读不到，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    want_nodes = (("TryApplyRunInit", "ApplyRunLoadout"), ("EventGraph", "MaxWalkSpeed"))
+    for graph, needle in want_nodes:
+        if graph not in graphs:
+            problems.append("玩家蓝图缺图 %s（武器加载/移速写入的挂点）" % graph)
+            continue
+        try:
+            infos = _graph_infos(mcp, pawn, graph)
+        except McpError as exc:
+            problems.append("%s 节点读不到（%s）" % (graph, str(exc)[:120]))
+            continue
+        if not any(needle in str(i.get("type_id", "")) for i in infos):
+            problems.append("%s 里没有含 %s 的节点（调用被删了）" % (graph, needle))
+    print(
+        "WEAPON_TREE 资产=%d 父类核对=%d 玩家图=%d 问题=%d"
+        % (len(WEAPON_PARENTS), len(WEAPON_PARENTS), len(graphs), len(problems)),
+        flush=True,
+    )
+    return problems
 
 
 def wave_chain_check(mcp, wave_infos) -> list[str]:
@@ -767,6 +819,7 @@ def main() -> int:
     member_problems = config_member_check()
     enemy_problems = enemy_tree_check()
     cdo_problems = enemy_cdo_zero_check()
+    weapon_problems = weapon_tree_check()
     special_problems = special_enemy_check()
     compile_problems, compile_checked = changed_blueprint_check()
 
@@ -858,6 +911,15 @@ def main() -> int:
             "PASS 敌人 CDO 不持玩法数值：%d 个资产 x %d 字段全 0（数值只在 BP_GameConfig）"
             % (len(ENEMY_ALL_ASSETS), len(ENEMY_CDO_ZERO_PROPS))
         )
+    if weapon_problems:
+        for text in weapon_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS 武器类树：BP_WeaponBase=WeaponBase、BP_OrbitBlade/BP_OpeningProjectile 继承到位，玩家 ApplyRunLoadout 与 MaxWalkSpeed 节点在（%d 项）"
+            % len(ORBIT_BLADE_PROPS)
+        )
     if special_problems:
         for text in special_problems:
             print("FAIL " + text)
@@ -889,6 +951,8 @@ def main() -> int:
         lines.append("drift " + text)
     for text in cfg_problems:
         lines.append("config " + text)
+    for text in weapon_problems:
+        lines.append("weapon " + text)
     lines.append("overall=%s" % labels.get(worst, "FAIL"))
     summary.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
     print("summary", summary)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -27,6 +28,8 @@ from formal_defaults import (
     FORMAL_CFG,
     GATE_SAVE_ASSETS,
     MENU_LEVEL,
+    ORBIT_BLADE_CLASS,
+    ORBIT_BLADE_PROPS,
     PAWN_CLASS,
     PROJECTILE_CLASS,
     SHORT_CFG,
@@ -46,6 +49,7 @@ from mcp_ue import (  # noqa: E402
     load_level,
     probe_mcp,
     PropsLease,
+    ref_path,
     resolve_enemy_classes,
     start_pie,
     stop_pie,
@@ -72,6 +76,139 @@ ENEMY_STAT_KEYS = {
     kind: [("MaxHealth", "Enemy%sHealth" % kind), ("MoveSpeed", "Enemy%sMoveSpeed" % kind)] + SHARED_STAT_KEYS
     for kind in ENEMY_KINDS
 }
+
+
+def _loc(mcp, ref):
+    if not ref:
+        return None
+    v = get_props(mcp, ref, ["RelativeLocation"]).get("RelativeLocation")
+    if not isinstance(v, dict):
+        return None
+    try:
+        return (float(v.get("x", v.get("X"))), float(v.get("y", v.get("Y"))))
+    except (TypeError, ValueError):
+        return None
+
+
+def _root_loc(mcp, actor):
+    root = get_props(mcp, actor, ["RootComponent"]).get("RootComponent")
+    ref = root.get("refPath") if isinstance(root, dict) else ""
+    return _loc(mcp, ref) if ref else None
+
+
+def orbit_blade_check(mcp, expect, enemy_classes, record, notes) -> None:
+    count = int(expect["OrbitBladeCount"])
+    blades = find_actors(mcp, actor_type=ORBIT_BLADE_CLASS)
+    record(len(blades) == count, "环绕刃：运行时数量 %d；配置 OrbitBladeCount=%d" % (len(blades), count))
+    if len(blades) != count:
+        return
+    pawns = find_actors(mcp, actor_type=PAWN_CLASS)
+    ploc = _root_loc(mcp, pawns[0]) if pawns else None
+    if ploc is None:
+        record(False, "环绕刃：玩家根组件位置读不到，无法核半径/旋转中心")
+        return
+    radius = float(expect["OrbitBladeRadius"])
+    speed = float(expect["OrbitBladeAngularSpeed"])
+    contact = float(expect["OrbitBladeContactRadius"])
+    dmg = float(expect["OrbitBladeDamage"])
+    angles = {}
+    for blade in blades:
+        blade_path = ref_path(blade)
+        short = blade_path.rsplit(".", 1)[-1]
+        props = get_props(mcp, blade, list(ORBIT_BLADE_PROPS) + ["bOrbit", "OrbitAngle"])
+        for prop, key in ORBIT_BLADE_PROPS.items():
+            want = float(expect[key])
+            have = props.get(prop)
+            ok = isinstance(have, (int, float)) and abs(float(have) - want) < 1e-3
+            record(ok, "环绕刃：%s %s=%s；配置 %s=%s" % (short, prop, have, key, want))
+        record(bool(props.get("bOrbit")), "环绕刃：%s bOrbit=%s（必须绕角色旋转）" % (short, props.get("bOrbit")))
+        loc = _loc(mcp, blade_path + ".BladeMesh")
+        if loc is None:
+            record(False, "环绕刃：%s 的 BladeMesh 位置读不到" % short)
+        else:
+            dist = math.hypot(loc[0] - ploc[0], loc[1] - ploc[1])
+            record(
+                abs(dist - radius) <= 2.0,
+                "环绕刃：%s 到玩家 %.2f；配置 OrbitBladeRadius=%.2f（容差 2）" % (short, dist, radius),
+            )
+        angles[blade_path] = (props.get("OrbitAngle"), time.time())
+    time.sleep(1.0)
+    for blade_path, (a0, t0) in angles.items():
+        short = blade_path.rsplit(".", 1)[-1]
+        a1 = get_props(mcp, blade_path, ["OrbitAngle"]).get("OrbitAngle")
+        dt = time.time() - t0
+        if isinstance(a0, (int, float)) and isinstance(a1, (int, float)) and dt > 0.2:
+            rate = (float(a1) - float(a0)) / dt
+            tol = max(10.0, speed * 0.15)
+            record(
+                abs(rate - speed) <= tol,
+                "环绕刃：%s 转速 %.1f°/s（%.1f→%.1f / %.2fs）；配置 OrbitBladeAngularSpeed=%.1f，容差 %.1f"
+                % (short, rate, float(a0), float(a1), dt, speed, tol),
+            )
+        else:
+            record(False, "环绕刃：%s 的 OrbitAngle 两次采样读不到，转速无法核" % short)
+    reach = radius + contact + 60.0
+    hits = []
+    other = []
+    prev = {}
+    deadline = time.time() + 6.0
+    while time.time() < deadline and is_pie_running(mcp):
+        alive = []
+        for cls in enemy_classes:
+            if cls:
+                alive.extend(find_actors(mcp, actor_type=cls))
+        blade_locs = [p for p in (_loc(mcp, ref_path(b) + ".BladeMesh") for b in blades) if p]
+        for enemy in alive:
+            short = ref_path(enemy).rsplit(".", 1)[-1]
+            hp = get_props(mcp, enemy, ["health"]).get("health")
+            if not isinstance(hp, (int, float)):
+                continue
+            before = prev.get(short)
+            prev[short] = float(hp)
+            if before is None or before - float(hp) <= 1e-6:
+                continue
+            loc = _root_loc(mcp, enemy)
+            near = min((math.hypot(loc[0] - b[0], loc[1] - b[1]) for b in blade_locs), default=None) if loc else None
+            drop = before - float(hp)
+            if abs(drop - dmg) < 1e-3:
+                hits.append((short, drop, near))
+            else:
+                other.append((short, drop, near))
+        time.sleep(0.5)
+    good = [h for h in hits if h[2] is not None and h[2] <= reach]
+    if hits:
+        notes.append(
+            "刃击 %d 次（%.0f 血）：%s"
+            % (len(hits), dmg, "; ".join("%s-%.0f@%s" % (h[0], h[1], "-" if h[2] is None else "%.0f" % h[2]) for h in hits))
+        )
+    if other:
+        notes.append(
+            "窗口内非刃伤害 %d 次（导弹 20 等）：%s"
+            % (len(other), "; ".join("%s-%.0f@%s" % (o[0], o[1], "-" if o[2] is None else "%.0f" % o[2]) for o in other[:8]))
+        )
+    record(
+        len(good) >= 3,
+        "环绕刃：窗口内出现 %d 次恰好 %.0f 点掉血且敌人离刃 ≤%.0f 内（需 ≥3）" % (len(good), dmg, reach),
+    )
+
+
+def orbit_blade_segment(mcp, record, notes, restore) -> None:
+    try:
+        if is_pie_running(mcp):
+            stop_pie(mcp)
+            time.sleep(1.0)
+        restore()
+        enemy_classes = resolve_enemy_classes(mcp, WAVE_CDO)
+        start_pie(mcp)
+        time.sleep(3.0)
+    except McpError as exc:
+        record(False, "环绕刃：正式值下重启 PIE 失败：%s" % str(exc)[:160])
+        return
+    try:
+        orbit_blade_check(mcp, dict(FORMAL_CFG), enemy_classes, record, notes)
+    finally:
+        stop_pie(mcp)
+        time.sleep(0.8)
 
 
 def _stdio() -> None:
@@ -339,6 +476,8 @@ def main() -> int:
             % (first["peak"], "" if first["over"] is None else "，越界 %d" % first["over"]),
         )
         notes.append("飞弹峰值 %d（开局可能尚未开火，仅记录）" % first["proj"])
+
+        orbit_blade_segment(mcp, record, notes, do_restore)
 
         # Stop only if we started
         if we_started_pie:

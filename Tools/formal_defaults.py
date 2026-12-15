@@ -85,7 +85,30 @@ BOSS_HP_WIRING = {
     ),
     "widget_asset": "/Game/Game/UI/WBP_BossHP",
 }
+WEAPON_BASE_ASSET = "/Game/Game/Weapons/BP_WeaponBase"
+WEAPON_BASE_CLASS = WEAPON_BASE_ASSET + ".BP_WeaponBase_C"
+ORBIT_BLADE_ASSET = "/Game/Game/Weapons/BP_OrbitBlade"
+ORBIT_BLADE_CLASS = ORBIT_BLADE_ASSET + ".BP_OrbitBlade_C"
+PROJECTILE_BASE_ASSET = "/Game/Game/Weapons/BP_Projectile"
+PROJECTILE_BASE_CLASS = PROJECTILE_BASE_ASSET + ".BP_Projectile_C"
+NAIVE_WEAPON_PARENT = "/Script/BigFishRoguelike.WeaponBase"
+
 PROJECTILE_CLASS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
+
+WEAPON_PARENTS = {
+    WEAPON_BASE_ASSET: NAIVE_WEAPON_PARENT,
+    ORBIT_BLADE_ASSET: WEAPON_BASE_CLASS,
+    PROJECTILE_BASE_ASSET: "/Script/Engine.Actor",
+    "/Game/Game/Weapons/BP_OpeningProjectile": PROJECTILE_BASE_CLASS,
+}
+
+ORBIT_BLADE_PROPS = {
+    "OrbitRadius": "OrbitBladeRadius",
+    "OrbitAngularSpeed": "OrbitBladeAngularSpeed",
+    "WeaponDamage": "OrbitBladeDamage",
+    "HitInterval": "OrbitBladeHitInterval",
+    "ContactRadius": "OrbitBladeContactRadius",
+}
 WAVE_CLASS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
 RESULT_WIDGET = "/Game/Game/UI/WBP_Result.WBP_Result_C"
 RESULT_ASSET = "/Game/Game/UI/WBP_Result.WBP_Result"
@@ -192,6 +215,15 @@ FORMAL_CFG: dict[str, Any] = {
     # 受击无敌与出生保护（ADR-0016 追加裁定）
     "PlayerHurtInvuln": 0.6,
     "SpawnProtectSeconds": 3.0,
+    # 玩家基础移速（#5 剩余：移速升级的基准值，取代玩家 CDO 里的 600）
+    "PlayerMoveSpeed": 600.0,
+    # 环绕刃（#15）：数量/半径/转速/伤害/接触间隔/接触半径
+    "OrbitBladeCount": 2,
+    "OrbitBladeRadius": 140.0,
+    "OrbitBladeAngularSpeed": 180.0,
+    "OrbitBladeDamage": 8.0,
+    "OrbitBladeHitInterval": 0.4,
+    "OrbitBladeContactRadius": 40.0,
 }
 
 FORMAL_WAVE: dict[str, Any] = {
