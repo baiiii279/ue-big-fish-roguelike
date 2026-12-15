@@ -10,7 +10,10 @@ public class BigFishRoguelike : ModuleRules
 		{
 			"Core",
 			"CoreUObject",
-			"Engine"
+			"Engine",
+			"UMG",
+			"Slate",
+			"SlateCore"
 		});
 	}
 }

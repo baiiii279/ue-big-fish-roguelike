@@ -1,5 +1,7 @@
 #include "BigFishMenuLibrary.h"
 
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/GameInstance.h"
@@ -118,4 +120,27 @@ bool UBigFishMenuLibrary::BuildMenuFromConfig(UObject* WorldContextObject)
 	ReleaseParams(BuildFunction, Params);
 
 	return true;
+}
+
+int32 UBigFishMenuLibrary::SetUserWidgetClassVisibility(UObject* WorldContextObject, TSubclassOf<UUserWidget> WidgetClass, bool bVisible)
+{
+	if (!WidgetClass)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SetUserWidgetClassVisibility: widget class is empty"));
+		return -1;
+	}
+
+	TArray<UUserWidget*> Found;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(WorldContextObject, Found, WidgetClass, true);
+
+	const ESlateVisibility Target = bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+	for (UUserWidget* Widget : Found)
+	{
+		if (Widget)
+		{
+			Widget->SetVisibility(Target);
+		}
+	}
+
+	return Found.Num();
 }

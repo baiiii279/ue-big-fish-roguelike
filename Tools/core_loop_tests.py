@@ -435,7 +435,7 @@ def layer_runtime(r: Results) -> None:
         wave = call(
             OT,
             "get_properties",
-            {"instance": ref(WAVE_CDO), "properties": ["EnemyClass", "InitialEnemyCount"]},
+            {"instance": ref(WAVE_CDO), "properties": ["EnemyClassNormal", "EnemyClassFast", "EnemyClassHeavy", "InitialEnemyCount"]},
             timeout=30,
         )
         counters = {}
@@ -455,20 +455,23 @@ def layer_runtime(r: Results) -> None:
                 },
                 timeout=30,
             ) or {}
-        enemy_class = ""
-        if isinstance(wave, dict) and isinstance(wave.get("EnemyClass"), dict):
-            enemy_class = wave["EnemyClass"].get("refPath") or ""
-        enemies = (
-            call(
-                SC,
-                "find_actors",
-                {"name": "", "tag": "", "collision_channels": [], "actor_type": ref(enemy_class)},
-                timeout=30,
+        enemy_classes = []
+        if isinstance(wave, dict):
+            for name in ("EnemyClassNormal", "EnemyClassFast", "EnemyClassHeavy"):
+                got = wave.get(name)
+                if isinstance(got, dict) and got.get("refPath"):
+                    enemy_classes.append(got["refPath"])
+        enemies = []
+        for cls in enemy_classes:
+            enemies.extend(
+                call(
+                    SC,
+                    "find_actors",
+                    {"name": "", "tag": "", "collision_channels": [], "actor_type": ref(cls)},
+                    timeout=30,
+                )
+                or []
             )
-            or []
-            if enemy_class
-            else []
-        )
         gems = call(SC, "find_actors", {"name": "BP_XPGem", "tag": "", "collision_channels": []}, timeout=30) or []
         ne = sum(1 for a in enemies if "UEDPIE" in str(a)) if isinstance(enemies, list) else -1
         ng = sum(1 for a in gems if "UEDPIE" in str(a)) if isinstance(gems, list) else -1
@@ -483,13 +486,13 @@ def layer_runtime(r: Results) -> None:
         spawned = _int(counters, "TotalSpawned")
         waves = _int(counters, "WavesSpawned")
         r.note(
-            "PIE enemies=%s gems=%s enemy_class=%s spawner=%s InitialEnemyCount=%s TotalSpawned=%s WavesSpawned=%s"
-            % (ne, ng, enemy_class or "(读不到)", "yes" if spawners else "none", initial, spawned, waves)
+            "PIE enemies=%s gems=%s enemy_classes=%s spawner=%s InitialEnemyCount=%s TotalSpawned=%s WavesSpawned=%s"
+            % (ne, ng, ",".join(c.rsplit(".", 1)[-1] for c in enemy_classes) or "(读不到)", "yes" if spawners else "none", initial, spawned, waves)
         )
         # This layer does not own the PIE start, so the opening window is keyed on
         # the spawner's own clock (first wave still running), not on wall time.
-        if not enemy_class:
-            r.fail("敌人：BP_WaveSpawner 的 EnemyClass 读不到，无法按类计数")
+        if len(enemy_classes) != 3:
+            r.fail("敌人：BP_WaveSpawner 的三类 EnemyClass 只读到 %d 个" % len(enemy_classes))
         elif not spawners:
             r.fail("敌人：PIE 场景里找不到 BP_WaveSpawner 实例，无法判开局窗口")
         elif spawned <= 0:

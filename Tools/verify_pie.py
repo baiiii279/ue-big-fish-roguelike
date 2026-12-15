@@ -22,7 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from formal_defaults import (
     ARENA_LEVEL,
     CFG_CDO,
-    ENEMY_CLASS,
+    ENEMY_CLASSES,
+    ENEMY_KINDS,
     FORMAL_CFG,
     GATE_SAVE_ASSETS,
     MENU_LEVEL,
@@ -45,7 +46,7 @@ from mcp_ue import (  # noqa: E402
     load_level,
     probe_mcp,
     PropsLease,
-    resolve_enemy_class,
+    resolve_enemy_classes,
     start_pie,
     stop_pie,
 )
@@ -202,13 +203,13 @@ def main() -> int:
             return 1
 
         # Sample world briefly
-        enemy_class = resolve_enemy_class(mcp, WAVE_CDO)
+        enemy_classes = resolve_enemy_classes(mcp, WAVE_CDO)
         record(
-            enemy_class == ENEMY_CLASS,
+            enemy_classes == ENEMY_CLASSES,
             "敌人类：刷怪器实际 %s；formal_defaults %s"
-            % (enemy_class or "(读不到)", ENEMY_CLASS),
+            % ([c or "(读不到)" for c in enemy_classes], ENEMY_CLASSES),
         )
-        enemy_short = enemy_class.rsplit(".", 1)[-1] if enemy_class else "(未知)"
+        enemy_short = ",".join(c.rsplit(".", 1)[-1] for c in enemy_classes if c) or "(未知)"
         wave_props = get_props(mcp, {"refPath": WAVE_CDO}, ["InitialEnemyCount"])
         try:
             expect_first = int(wave_props.get("InitialEnemyCount") or 0)
@@ -220,9 +221,19 @@ def main() -> int:
         opening = None
         peak = 0
         over = None
+        peak_by_class = {cls: 0 for cls in enemy_classes if cls}
+        stat_by_class = {}
         while time.time() - t0 < args.seconds and is_pie_running(mcp):
             pawns = find_actors(mcp, actor_type=PAWN_CLASS)
-            enemies = find_actors(mcp, actor_type=enemy_class) if enemy_class else []
+            enemies = []
+            for cls in enemy_classes:
+                if not cls:
+                    continue
+                found = find_actors(mcp, actor_type=cls)
+                peak_by_class[cls] = max(peak_by_class[cls], len(found))
+                enemies.extend(found)
+                if found and cls not in stat_by_class:
+                    stat_by_class[cls] = get_props(mcp, found[0], ["MaxHealth", "MoveSpeed"])
             projs = find_actors(mcp, actor_type=PROJECTILE_CLASS)
             saw_pawn = max(saw_pawn, len(pawns))
             saw_proj = max(saw_proj, len(projs))
@@ -245,6 +256,21 @@ def main() -> int:
                 opening == expect_first,
                 "敌人：开局 %d，InitialEnemyCount=%d" % (opening, expect_first),
             )
+        for cls, pk in peak_by_class.items():
+            record(pk >= 1, "敌人：%s 采样峰值 %d" % (cls.rsplit(".", 1)[-1], pk))
+        for kind, cls in zip(ENEMY_KINDS, enemy_classes):
+            if not cls:
+                continue
+            got = stat_by_class.get(cls) or {}
+            for prop, key in (("MaxHealth", "Enemy%sHealth" % kind), ("MoveSpeed", "Enemy%sMoveSpeed" % kind)):
+                want = float(FORMAL_CFG[key])
+                have = got.get(prop)
+                ok_num = isinstance(have, (int, float)) and abs(float(have) - want) < 1e-3
+                record(
+                    ok_num,
+                    "属性：%s %s=%s；配置 %s=%s"
+                    % (cls.rsplit(".", 1)[-1], prop, have, key, want),
+                )
         record(
             over is None,
             "敌人：采样期间存量未超过 TotalSpawned（峰值 %d%s）"

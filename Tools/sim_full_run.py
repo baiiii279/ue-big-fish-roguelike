@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from formal_defaults import (  # noqa: E402
     ARENA_LEVEL,
     CFG_CDO,
-    ENEMY_CLASS,
+    ENEMY_CLASSES,
     EXPECTED_RESULT_BUTTONS,
     EXPECTED_RESULT_PREFIXES,
     EXPECTED_RESULT_TITLES,
@@ -65,7 +65,7 @@ from mcp_ue import (  # noqa: E402
     load_level,
     probe_mcp,
     PropsLease,
-    resolve_enemy_class,
+    resolve_enemy_classes,
     start_pie,
     stop_pie,
 )
@@ -115,11 +115,17 @@ def find(cls="", tag=""):
 
 def run():
     gm_refs = find(%(gm)s)
-    enemies = find(%(enemy)s)
+    enemies = []
+    by_class = {}
+    for cls in %(enemy)s:
+        got = find(cls)
+        by_class[cls] = len(got)
+        enemies.extend(got)
     projs = find(%(proj)s)
     world = {
         "gm_ref": gm_refs[0] if gm_refs else "",
         "enemy_count": len(enemies),
+        "enemy_by_class": by_class,
         "proj_count": len(projs),
     }
     if gm_refs:
@@ -130,10 +136,10 @@ def run():
 '''
 
 
-def build_sample_script(enemy_class: str) -> str:
+def build_sample_script(enemy_classes: list[str]) -> str:
     return SAMPLE_SCRIPT % {
         "gm": json.dumps(GM_CLASS),
-        "enemy": json.dumps(enemy_class),
+        "enemy": json.dumps(enemy_classes),
         "proj": json.dumps(PROJECTILE_CLASS),
         "gm_props": json.dumps(GM_SAMPLE_PROPS),
     }
@@ -456,19 +462,20 @@ def main() -> int:
             _write(results, notes, args.tag, "start_fail", False, [], "", mirror=False)
             return 1
 
-        enemy_class = resolve_enemy_class(mcp, WAVE_CDO)
+        enemy_classes = resolve_enemy_classes(mcp, WAVE_CDO)
         record(
-            enemy_class == ENEMY_CLASS,
+            enemy_classes == ENEMY_CLASSES,
             "敌人类：刷怪器实际 %s；formal_defaults %s"
-            % (enemy_class or "(读不到)", ENEMY_CLASS),
+            % ([c or "(读不到)" for c in enemy_classes], ENEMY_CLASSES),
         )
         script = ""
-        if enemy_class:
-            script = build_sample_script(enemy_class)
+        if all(enemy_classes):
+            script = build_sample_script(enemy_classes)
         else:
             record(False, "敌人类读不到，跳过采样（不回退到 formal_defaults）")
         t0 = time.time()
         samples = 0
+        peak_by_class = {cls: 0 for cls in enemy_classes if cls}
         while script and time.time() - t0 < args.wall and is_pie_running(mcp):
             try:
                 world = mcp.call(TS_PROG, "execute_tool_script", {"script": script}, 120)
@@ -480,6 +487,8 @@ def main() -> int:
                 time.sleep(0.3)
                 continue
             samples += 1
+            for cls, cnt in (world.get("enemy_by_class") or {}).items():
+                peak_by_class[cls] = max(peak_by_class.get(cls, 0), int(cnt or 0))
             gm = world.get("gm") or {}
             last_gm = gm
             gm_ref = world.get("gm_ref") or gm_ref
@@ -525,6 +534,11 @@ def main() -> int:
         if end_reason == "init":
             end_reason = "timeout"
 
+        notes.append(
+            "每类敌人数峰值：" + ", ".join(
+                "%s=%d" % (cls.rsplit(".", 1)[-1], cnt) for cls, cnt in peak_by_class.items()
+            )
+        )
         notes.append("采样次数=%d last_gm=%s" % (samples, json.dumps(last_gm, ensure_ascii=False, default=str)[:400]))
 
         if is_pie_running(mcp):

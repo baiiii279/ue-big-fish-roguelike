@@ -67,10 +67,13 @@ def feed(m, ecls):
         return False
     ploc = xform(m, pawn).get("location")
     moved = 0
-    for e in mcp_ue.find_actors(m, actor_type=ecls):
-        xform(m, e, "set_actor_transform",
-              {"x": ploc["x"] + 300.0, "y": ploc["y"], "z": ploc["z"]})
-        moved += 1
+    for cls in ecls:
+        for e in mcp_ue.find_actors(m, actor_type=cls):
+            xform(m, e, "set_actor_transform",
+                  {"x": ploc["x"] + 300.0, "y": ploc["y"], "z": ploc["z"]})
+            moved += 1
+            if moved >= 2:
+                break
         if moved >= 2:
             break
     for _ in range(10):
@@ -102,8 +105,8 @@ def main():
     print("PIE_RUNNING_BEFORE", mcp_ue.is_pie_running(m))
     print("GATELOCK", os.path.exists("Tools/out/.gate.lock"))
     print("CFG_FILE_BEFORE size=%d sha16=%s" % fhash(CFG_ASSET))
-    ecls = mcp_ue.resolve_enemy_class(m, WAVE_CDO)
-    print("ENEMY_CLASS", ecls)
+    ecls = mcp_ue.resolve_enemy_classes(m, WAVE_CDO)
+    print("ENEMY_CLASSES", ecls)
     print("LEVEL_LOAD", mcp_ue.load_level(m, ARENA))
 
     ov = {CFG_CDO: {"BaseXPToLevel": 1, "EnemyMaxHealth": 1, "EnemyMoveSpeed": 0}}
@@ -172,7 +175,7 @@ def main():
         for i in range(4):
             time.sleep(2.0)
             p = gmv(m, gm)
-            alive = len(mcp_ue.find_actors(m, actor_type=ecls))
+            alive = sum(len(mcp_ue.find_actors(m, actor_type=c)) for c in ecls)
             print("   t+%ds Level=%s XP=%s XPToNext=%s LVopen=%s OPT=%d ALL=%d active=%s alive=%d GateMode=%s" % (
                 2 * (i + 1), p.get("Level"), p.get("XP"), p.get("XPToNext"), p.get("bLevelUpOpen"),
                 nopt(m, gm), nall(m, gm), p.get("bRunActive"), alive, p.get("GateMode")), flush=True)

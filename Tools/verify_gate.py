@@ -35,7 +35,19 @@ TOOLS = Path(__file__).resolve().parent
 
 sys.path.insert(0, str(TOOLS))
 
-from formal_defaults import CFG_ASSET, CFG_CDO, FORMAL_CFG, FORMAL_WAVE, WAVE_CDO, check_map  # noqa: E402
+from formal_defaults import (  # noqa: E402
+    CFG_ASSET,
+    CFG_CDO,
+    ENEMY_BASE_ASSET,
+    ENEMY_BASE_CLASS,
+    ENEMY_CLASSES,
+    ENEMY_KINDS,
+    FORMAL_CFG,
+    FORMAL_WAVE,
+    WAVE_ASSET,
+    WAVE_CDO,
+    check_map,
+)
 from mcp_ue import (  # noqa: E402
     GateLock,
     MCP_URL,
@@ -46,6 +58,7 @@ from mcp_ue import (  # noqa: E402
     is_dirty,
     mcp_endpoint,
     probe_mcp,
+    resolve_enemy_classes,
     unwrap,
 )
 
@@ -157,6 +170,69 @@ def config_member_check() -> list[str]:
     print(
         "MEMBERS GameConfig=%d FORMAL_CFG=%d 多=%d 少=%d"
         % (len(names), len(FORMAL_CFG), len(set(names) - set(FORMAL_CFG)), len(set(FORMAL_CFG) - set(names))),
+        flush=True,
+    )
+    return problems
+
+
+WAVE_BP = WAVE_ASSET + "." + WAVE_ASSET.rsplit("/", 1)[-1]
+
+
+def enemy_tree_check() -> list[str]:
+    problems: list[str] = []
+    for asset in [ENEMY_BASE_ASSET] + [cls.rsplit(".", 1)[0] for cls in ENEMY_CLASSES]:
+        rel = "Content" + asset.split("/Game", 1)[1] + ".uasset"
+        if not (ROOT / rel).is_file():
+            problems.append("敌人类资产不存在盘上：%s" % rel)
+    try:
+        mcp = Mcp(client_name="verify-gate-enemy-tree")
+        mcp.initialize()
+    except McpError as exc:
+        return problems + ["敌人类树核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    base_problems = 0
+    for kind, cls in zip(ENEMY_KINDS, ENEMY_CLASSES):
+        asset = cls.rsplit(".", 1)[0]
+        short = asset.rsplit("/", 1)[-1]
+        bp = asset + "." + short
+        try:
+            parent = unwrap(mcp.call(TS_BP, "get_parent", {"blueprint": {"refPath": bp}}, 60))
+        except McpError as exc:
+            problems.append("父类读不到：%s（%s）" % (short, str(exc)[:120]))
+            base_problems += 1
+            parent = None
+        got = parent.get("refPath") if isinstance(parent, dict) else str(parent or "")
+        if parent is not None and got != ENEMY_BASE_CLASS:
+            problems.append("%s 父类=%s，应为 %s" % (short, got or "(读不到)", ENEMY_BASE_CLASS))
+        cdo = asset + ".Default__" + cls.rsplit(".", 1)[-1]
+        try:
+            props = get_props(mcp, {"refPath": cdo}, ["EnemyKind"])
+        except McpError as exc:
+            problems.append("%s CDO 读不到（%s）" % (short, str(exc)[:120]))
+            continue
+        want = float(ENEMY_KINDS.index(kind) + 1)
+        have = props.get("EnemyKind")
+        ok_kind = isinstance(have, (int, float)) and abs(float(have) - want) < 1e-6
+        if not ok_kind:
+            problems.append("%s CDO EnemyKind=%s，应为 %s" % (short, have, want))
+    wave_classes = resolve_enemy_classes(mcp, WAVE_CDO)
+    if wave_classes != ENEMY_CLASSES:
+        problems.append("刷怪器三软类=%s，应为 %s" % (wave_classes, ENEMY_CLASSES))
+    try:
+        names = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": WAVE_BP}}, 120))
+    except McpError as exc:
+        problems.append("刷怪器成员集合读不到，判 FAIL（读不到不兜底）：%s" % str(exc)[:120])
+        names = []
+    names = [n if isinstance(n, str) else str(n.get("name", "")) for n in names or []]
+    need = (
+        set(FORMAL_WAVE)
+        | {"EnemyClass" + kind for kind in ENEMY_KINDS}
+        | {"EnemyWeight" + kind for kind in ENEMY_KINDS}
+    )
+    for name in sorted(need - set(names)):
+        problems.append("刷怪器缺少成员 %s（三类软类、三权重、四波次必须都在）" % name)
+    print(
+        "ENEMY_TREE 子类=%d 刷怪器成员=%d 需要=%d 问题=%d"
+        % (len(ENEMY_CLASSES), len(names), len(need), len(problems)),
         flush=True,
     )
     return problems
@@ -315,6 +391,7 @@ def main() -> int:
     assets_before = snapshot_assets()
     print("ASSETS before %d files" % len(assets_before), flush=True)
     member_problems = config_member_check()
+    enemy_problems = enemy_tree_check()
     compile_problems, compile_checked = changed_blueprint_check()
 
     if not args.skip_pie:
@@ -387,6 +464,15 @@ def main() -> int:
         worst = 1
     else:
         print("PASS GameConfig 成员集合恰好等于 FORMAL_CFG（%d 项，多一少一都 FAIL）" % len(FORMAL_CFG))
+    if enemy_problems:
+        for text in enemy_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS 敌人类树：三子类父类=BP_EnemyBase_C、CDO EnemyKind=1/2/3、刷怪器三软类与成员集合齐全（%d 项）"
+            % len(ENEMY_CLASSES)
+        )
     if compile_problems:
         for text in compile_problems:
             print("FAIL " + text)
@@ -404,7 +490,8 @@ def main() -> int:
     lines = ["verify_gate summary %s" % now(), "root=%s" % ROOT]
     for name, code in codes:
         lines.append("%s exit=%d" % (name, code))
-    lines.append("assets=%d drift=%d cfg_problems=%d" % (len(assets_before), len(drift), len(cfg_problems)))
+    lines.append("assets=%d drift=%d cfg_problems=%d enemy_problems=%d" % (
+        len(assets_before), len(drift), len(cfg_problems), len(enemy_problems)))
     for text in drift:
         lines.append("drift " + text)
     for text in cfg_problems:

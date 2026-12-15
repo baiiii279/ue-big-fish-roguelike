@@ -506,10 +506,11 @@ class PropsLease:
         return ok
 
 
-def resolve_enemy_class(mcp: Mcp, wave_cdo: str) -> str:
-    """Class BP_WaveSpawner actually spawns, read from its EnemyClass soft class ref."""
-    props = get_props(mcp, {"refPath": wave_cdo}, ["EnemyClass"])
-    return ref_path(props.get("EnemyClass"))
+def resolve_enemy_classes(mcp: Mcp, wave_cdo: str) -> list[str]:
+    """Classes BP_WaveSpawner spawns: EnemyClassNormal/Fast/Heavy in kind order."""
+    names = ["EnemyClassNormal", "EnemyClassFast", "EnemyClassHeavy"]
+    props = get_props(mcp, {"refPath": wave_cdo}, names)
+    return [ref_path(props.get(n)) for n in names]
 
 
 def save_all(mcp: Mcp) -> None:

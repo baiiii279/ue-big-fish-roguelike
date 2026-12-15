@@ -11,7 +11,14 @@ WAVE_ASSET = "/Game/Game/Waves/BP_WaveSpawner"
 WAVE_CDO = "/Game/Game/Waves/BP_WaveSpawner.Default__BP_WaveSpawner_C"
 PAWN_CLASS = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C"
 GM_CLASS = "/Game/Game/Core/BP_GameMode.BP_GameMode_C"
-ENEMY_CLASS = "/Game/Game/Enemies/BP_Enemy_Boss.BP_Enemy_Boss_C"
+ENEMY_KINDS = ("Normal", "Fast", "Heavy")
+ENEMY_CLASSES = [
+    "/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C",
+    "/Game/Game/Enemies/BP_Enemy_Fast.BP_Enemy_Fast_C",
+    "/Game/Game/Enemies/BP_Enemy_Heavy.BP_Enemy_Heavy_C",
+]
+ENEMY_BASE_CLASS = "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase_C"
+ENEMY_BASE_ASSET = "/Game/Game/Enemies/BP_EnemyBase"
 PROJECTILE_CLASS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
 WAVE_CLASS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
 RESULT_WIDGET = "/Game/Game/UI/WBP_Result.WBP_Result_C"
@@ -65,7 +72,7 @@ FORMAL_CFG: dict[str, Any] = {
     "EnemyCountPerWave": 5,
     "EnemyContactDamage": 5.0,
     "EnemyContactInterval": 0.5,
-    "EnemyContactRadius": 160.0,
+    "EnemyContactRadius": 100.0,
     "PlayerMaxHealth": 100.0,
     "BaseXPToLevel": 5,
     "EnemyXP": 1,
@@ -82,6 +89,17 @@ FORMAL_CFG: dict[str, Any] = {
     "EnemyGold": 1,
     "MidBossGold": 20,
     "BossGold": 40,
+    # 三种杂兵的基础生命与移动速度（ADR-0016 授权自定，见 docs/adr/0016）
+    "EnemyNormalHealth": 100.0,
+    "EnemyNormalMoveSpeed": 200.0,
+    "EnemyFastHealth": 60.0,
+    "EnemyFastMoveSpeed": 320.0,
+    "EnemyHeavyHealth": 260.0,
+    "EnemyHeavyMoveSpeed": 130.0,
+    # 三种杂兵的刷出权重（6:3:1，ADR-0016 授权自定）
+    "EnemyWeightNormal": 6.0,
+    "EnemyWeightFast": 3.0,
+    "EnemyWeightHeavy": 1.0,
 }
 
 FORMAL_WAVE: dict[str, Any] = {
