@@ -24,6 +24,7 @@ Tools/out/sim_full_run_gate_report.txt 这两份已入库的通过证据。
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import subprocess
 import sys
@@ -720,6 +721,162 @@ def changed_blueprint_check() -> tuple[list[str], int]:
     return problems, checked
 
 
+FOLD_TYPE = "BigFish|Run|FoldHeadStartBonus"
+FOLD_ADD_SOURCES = (
+    (20, "UpgradeMaxHealthAdd", "SetMaxHealth"),
+    (19, "UpgradeRunDamageBonus", "SetRunDamageBonus"),
+    (21, "UpgradeMoveSpeedAdd", "SetMoveSpeedRef"),
+)
+GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+
+
+def _pin_conn(by_ref, ref, pin_name):
+    info = by_ref.get(ref) or {}
+    for pin in info.get("input_pins") or []:
+        if pin.get("name") != pin_name:
+            continue
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            if src:
+                return conn.get("index_id"), src
+        return None
+    return None
+
+
+def _pin_name_by_index(by_ref, ref, index_id):
+    if index_id is None:
+        return ""
+    for pin in (by_ref.get(ref) or {}).get("output_pins") or []:
+        pid = pin.get("pin_id") or {}
+        got = pid.get("index_id", pin.get("index_id"))
+        if got == index_id and str(pid.get("direction") or "") in ("", "EGPD_Output"):
+            return str(pin.get("name") or "")
+    return ""
+
+
+def _upstream_chain(by_ref, ref, depth=0, seen=None):
+    seen = seen if seen is not None else set()
+    if ref in seen or depth > 6:
+        return []
+    seen.add(ref)
+    info = by_ref.get(ref) or {}
+    out = [(ref, str(info.get("type_id") or ""), None)]
+    for pin in info.get("input_pins") or []:
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            if not src:
+                continue
+            out.append((src, str((by_ref.get(src) or {}).get("type_id") or ""), conn.get("index_id")))
+            out.extend(_upstream_chain(by_ref, src, depth + 1, seen))
+    return out
+
+
+def head_start_fold_check(mcp) -> list[str]:
+    try:
+        infos = _graph_infos(mcp, GM_BP, "TryStartRun")
+    except McpError as exc:
+        return ["BP_GameMode:TryStartRun 节点读不到，先机折入判据无法核对（读不到不兜底）：%s" % str(exc)[:160]]
+    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
+    folds = [i for i in infos if str(i.get("type_id") or "") == FOLD_TYPE]
+    if len(folds) != len(FOLD_ADD_SOURCES):
+        return [
+            "BP_GameMode:TryStartRun 的 FoldHeadStartBonus 节点 %d 个，应为 %d 个（生命/伤害/移速各一）"
+            % (len(folds), len(FOLD_ADD_SOURCES))
+        ]
+    problems: list[str] = []
+    seen = set()
+    for info in folds:
+        ref = str(info.get("node", {}).get("refPath", ""))
+        short = ref.rsplit(".", 1)[-1]
+        conn = _pin_conn(by_ref, ref, "AddPerLevel")
+        if not conn:
+            problems.append("%s 的 AddPerLevel 没接（先机每级加量无来源）" % short)
+            continue
+        add_idx, add_node = conn
+        if str((by_ref.get(add_node) or {}).get("type_id") or "") != "类|获取类默认":
+            problems.append("%s 的 AddPerLevel 来源不是 GameConfig 类默认" % short)
+            continue
+        expect = {idx: down for idx, _name, down in FOLD_ADD_SOURCES}.get(add_idx)
+        if expect is None:
+            problems.append("%s 的 AddPerLevel 接在 GameConfig 第 %s 号引脚，不在先机三项内" % (short, add_idx))
+            continue
+        seen.add(add_idx)
+        if not _pin_source(by_ref, ref, "Value"):
+            problems.append("%s 的 Value 没接（原有开局算式断了）" % short)
+        if expect == "SetMoveSpeedRef":
+            chain = _upstream_chain(by_ref, ref)
+            if any(t.endswith("|GetMoveSpeedRef") for _r, t, _i in chain):
+                problems.append(
+                    "%s 的 Value 基数读 pawn 自身 MoveSpeedRef，同一角色重复 TryStartRun 会叠加（须取 GameConfig.PlayerMoveSpeed）"
+                    % short
+                )
+            if not any(
+                t == "类|获取类默认" and _pin_name_by_index(by_ref, r, i) == "PlayerMoveSpeed"
+                for r, t, i in chain
+            ):
+                problems.append("%s 的 Value 基数没有取 GameConfig.PlayerMoveSpeed" % short)
+        if _pin_type(by_ref, ref, "HeadStartLevel") != "|GetHeadStartLv":
+            problems.append("%s 的 HeadStartLevel 没接 GI.SaveRef.HeadStartLv" % short)
+        downs = []
+        for pin in info.get("output_pins") or []:
+            for link in pin.get("connected_pins") or []:
+                down = str((link.get("node") or {}).get("refPath", ""))
+                if down:
+                    downs.append(str((by_ref.get(down) or {}).get("type_id") or ""))
+        if "|" + expect not in downs:
+            names = "/".join(d.rsplit("|", 1)[-1] for d in downs if d) or "空"
+            problems.append("%s 的返回值没接到 %s（下游 %s）" % (short, expect, names))
+    if seen and len(seen) != len(FOLD_ADD_SOURCES):
+        problems.append("先机三项加量引脚不齐：只接上 %s" % "/".join(str(x) for x in sorted(seen)))
+    print(
+        "FOLD 节点=%d 加量引脚=%s"
+        % (len(folds), "/".join(str(x) for x in sorted(seen)) if seen else "无"),
+        flush=True,
+    )
+    return problems
+
+
+PROGRESS_SAV = ROOT / "Saved" / "SaveGames" / "Progress.sav"
+
+
+class SaveGuard:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.blob: bytes | None = None
+        self.size = 0
+        self.md5 = ""
+
+    def snapshot(self) -> None:
+        if not self.path.is_file():
+            print("SAVE before 不存在 %s" % self.path, flush=True)
+            return
+        self.blob = self.path.read_bytes()
+        self.size = len(self.blob)
+        self.md5 = hashlib.md5(self.blob).hexdigest().upper()
+        print("SAVE before %d 字节 md5 %s" % (self.size, self.md5), flush=True)
+
+    def restore(self) -> list[str]:
+        if self.blob is None:
+            if self.path.is_file():
+                self.path.unlink()
+                print("SAVE after  跑前不存在，已删掉本次写出的存档", flush=True)
+            return []
+        current = self.path.read_bytes() if self.path.is_file() else b""
+        if current != self.blob:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_bytes(self.blob)
+            current = self.path.read_bytes() if self.path.is_file() else b""
+            print("SAVE after  本次运行改写了存档，已按快照还原", flush=True)
+        got = hashlib.md5(current).hexdigest().upper() if current else "无"
+        print("SAVE after  %d 字节 md5 %s" % (len(current), got), flush=True)
+        if current != self.blob:
+            return [
+                "Progress.sav 还原后与跑前快照不一致：%d 字节 md5 %s，快照 %d 字节 md5 %s"
+                % (len(current), got, self.size, self.md5)
+            ]
+        return []
+
+
 def _fingerprint() -> str:
     import hashlib
 
@@ -822,41 +979,54 @@ def main() -> int:
     weapon_problems = weapon_tree_check()
     special_problems = special_enemy_check()
     compile_problems, compile_checked = changed_blueprint_check()
+    fold_problems: list[str] = []
+    save_problems: list[str] = []
+    try:
+        mcp_fold = Mcp(client_name="verify-gate-fold")
+        mcp_fold.initialize()
+        fold_problems = head_start_fold_check(mcp_fold)
+    except McpError as exc:
+        fold_problems = ["先机折入核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
-    if not args.skip_pie:
-        codes.append(
-            (
-                "verify_pie",
-                run_step(
-                    "verify_pie(--short)",
-                    [
-                        sys.executable,
-                        str(TOOLS / "verify_pie.py"),
-                        "--short",
-                        "--seconds",
-                        str(args.pie_seconds),
-                    ],
-                ),
+    save_guard = SaveGuard(PROGRESS_SAV)
+    save_guard.snapshot()
+    try:
+        if not args.skip_pie:
+            codes.append(
+                (
+                    "verify_pie",
+                    run_step(
+                        "verify_pie(--short)",
+                        [
+                            sys.executable,
+                            str(TOOLS / "verify_pie.py"),
+                            "--short",
+                            "--seconds",
+                            str(args.pie_seconds),
+                        ],
+                    ),
+                )
             )
-        )
 
-    if not args.skip_sim:
-        codes.append(
-            (
-                "sim_full_run",
-                run_step(
-                    "sim_full_run(short)",
-                    [
-                        sys.executable,
-                        str(TOOLS / "sim_full_run.py"),
-                        "--tag",
-                        args.tag,
-                        "--wall",
-                        str(args.sim_wall),
-                    ],
-                ),
+        if not args.skip_sim:
+            codes.append(
+                (
+                    "sim_full_run",
+                    run_step(
+                        "sim_full_run(short)",
+                        [
+                            sys.executable,
+                            str(TOOLS / "sim_full_run.py"),
+                            "--tag",
+                            args.tag,
+                            "--wall",
+                            str(args.sim_wall),
+                        ],
+                    ),
+                )
             )
-        )
+    finally:
+        save_problems = save_guard.restore()
 
     if need_mcp:
         print("EVIDENCE after  ", _fingerprint(), flush=True)
@@ -934,6 +1104,18 @@ def main() -> int:
         worst = 1
     else:
         print("PASS 改动蓝图全部编译通过（%d 个）" % compile_checked)
+    if fold_problems:
+        for text in fold_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS 先机折入：TryStartRun 三个 FoldHeadStartBonus 分别接 UpgradeMaxHealthAdd/UpgradeRunDamageBonus/UpgradeMoveSpeedAdd 与 HeadStartLv，下游落 SetMaxHealth/SetRunDamageBonus/SetMoveSpeedRef")
+    if save_problems:
+        for text in save_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS 存档守卫：Progress.sav 跑前后字节一致（快照-还原-读回比对）")
     if worst == 3:
         print("门禁未运行：编辑器被占用（IsPIERunning），不是判据失败", flush=True)
     print("verify_gate", labels.get(worst, "FAIL"), now())
@@ -947,6 +1129,11 @@ def main() -> int:
         lines.append("%s exit=%d" % (name, code))
     lines.append("assets=%d drift=%d cfg_problems=%d enemy_problems=%d" % (
         len(assets_before), len(drift), len(cfg_problems), len(enemy_problems)))
+    lines.append("fold_problems=%d save_problems=%d" % (len(fold_problems), len(save_problems)))
+    for text in fold_problems:
+        lines.append("fold " + text)
+    for text in save_problems:
+        lines.append("save " + text)
     for text in drift:
         lines.append("drift " + text)
     for text in cfg_problems:

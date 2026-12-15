@@ -1,0 +1,15 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "BigFishRunLibrary.generated.h"
+
+UCLASS()
+class BIGFISHROGUELIKE_API UBigFishRunLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static double FoldHeadStartBonus(double Value, double AddPerLevel, int32 HeadStartLevel);
+};

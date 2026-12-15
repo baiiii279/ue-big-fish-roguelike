@@ -53,3 +53,13 @@
 - EnemyContactDamage=5、EnemyContactInterval=0.5、InitialEnemyCount=10 不动。
 - 升级弹窗期间世界暂停是门控设计（#9），不改；测试需要跳过时按现有 PropsLease 借值处理。
 - #14 第 8 波是否仍刷小怪：仍按现有波次公式刷小怪，GPT 与它们同场，不替代。
+
+## 追加裁定 2026-12-15：先机（HeadStartLv）效果定为三项初始属性各加一档
+
+#29 缺陷 11：先机买后局内零消费。设计文档写「先机效果未定，不要编造」，现由 Chief 裁定：先机每级把开局三项初始属性各加 1 档，与局内选一次对应升级同值，复用现有三项数值，不新增配置字段：
+
+- 初始生命上限 += UpgradeMaxHealthAdd × HeadStartLv（20 × 级）
+- 初始伤害 += UpgradeRunDamageBonus × HeadStartLv（5 × 级）
+- 初始移速 += UpgradeMoveSpeedAdd × HeadStartLv（40 × 级）
+
+不采用旧抄录 MetaHeadStartPerLevel=5。实现折入 TryStartRun/TryApplyRunInit 的初始三式。
