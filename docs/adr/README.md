@@ -22,6 +22,10 @@
 | [0012](0012-menu-view-single-write.md) | 菜单视图链单入口单写点 |
 | [0013](0013-request-entry-uiflow.md) | 三个切关 Request 的入口归属 UIFlow |
 | [0014](0014-run-duration-not-end-condition.md) | RunDuration 不是常规结束条件 |
+| [0015](0015-cpp-allowed.md) | 解除「不写 C++」限制，C++ 与蓝图均可用 |
+| [0016](0016-numeric-authority-contact-radius.md) | 数值决定权移交 Chief，接触半径 160→100 |
+| [0017](0017-time-driven-continuous-spawn.md) | 取消 8 波：15 分钟时间驱动连续刷怪（取代 0010） |
+| [0018](0018-start-weapon-choice-and-facing.md) | 开局自选初始武器与朝向规则 |
 
 ## 新增一条时
 

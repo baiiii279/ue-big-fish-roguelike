@@ -13,7 +13,7 @@
 - OpenLevel 只放在 RequestStartRun、RequestRetry、RequestOpenMenu 的最后一步。切关锁在 GI 的 bTraveling。TravelMask 由 GI 跨关持有。GameMode 不绑定按钮、不 CreateWidget、不调用 OpenLevel。
 - 门控由 `BP_GameMode` 拥有单一互斥状态并广播。控件不得自行 SetGamePaused。
 - 结算时先把本局金币和奖励交给 GI 写入存档，再由 `AC_UIFlow.ShowResult` 展示。
-- 通关只靠击败最终头目 GPT。GPT 在第 8 波出现，以波次为准，不以时间为准。不要把旧抄录 BossSpawnTime=420 当成 GPT 的正式出场条件。120 与 240 也不得当成精英或 GLM 的正式条件，后两者时机仍未定。
+- 通关只靠击败最终头目 GPT。GPT 在第 15 分钟出现，时间驱动连续刷怪、不再按波次（ADR-0017）。不要把旧抄录 BossSpawnTime=420 当成正式出场条件。精英 Grok 自 2:00 起每 2 分钟一只，中途头目 GLM 在 8:00，15:00 出 GPT 并停止普通刷怪。
 - 刷怪入口是 `BP_WaveSpawner`。武器写成 `BP_WeaponBase` 的子类，投射物走统一的 `BP_Projectile`。敌人写成 `BP_EnemyBase` 的子类。角色差异只走数据，不复制整套角色蓝图。
 - 游戏实例是持久对象，不是一堆全局函数。不要做成上帝类。
 - 引擎内的资产路径和文件名只用英文、数字、下划线。
