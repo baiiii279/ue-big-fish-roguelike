@@ -12,4 +12,7 @@ class BIGFISHROGUELIKE_API UBigFishRunLibrary : public UBlueprintFunctionLibrary
 public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
 	static double FoldHeadStartBonus(double Value, double AddPerLevel, int32 HeadStartLevel);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
+	static double GetEnemyMoveSpeed(UObject* Enemy);
 };

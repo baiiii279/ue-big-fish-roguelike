@@ -28,11 +28,6 @@ ENEMY_CDO_ZERO_PROPS = (
     "SeparationRadius",
     "SeparationSpeed",
     "SeparationDamping",
-    "ChargePhase",
-    "ChargeSpeed",
-    "ChargeCooldown",
-    "ChargeDuration",
-    "BaseMoveSpeed",
 )
 # 这些 CDO 里的 ENEMY_CDO_ZERO_PROPS 必须全 0。Boss/Dummy 不是刷怪器成员，但同样是敌人子类。
 ENEMY_ALL_ASSETS = [
@@ -53,14 +48,24 @@ ELITE_CLASS = ELITE_ASSET + ".BP_Enemy_Grok_C"
 MIDBOSS_CLASS = MIDBOSS_ASSET + ".BP_Enemy_GLM_C"
 FINALBOSS_ASSET = "/Game/Game/Enemies/BP_Enemy_GPT"
 FINALBOSS_CLASS = FINALBOSS_ASSET + ".BP_Enemy_GPT_C"
-# (资产路径, CDO EnemyKind, 必须为 True 的标记, 必须为 False 的另一个标记)
+# (资产路径, CDO EnemyKind, 必须为 True 的标记组, 必须为 False 的标记组)
+# 精英不再有 bElite 标记：冲锋归子类后，基类不留「我是不是精英」这种开关。
 SPECIAL_ENEMY_ASSETS = (
-    (ELITE_ASSET, 4, "bElite", "bMidBoss"),
-    (MIDBOSS_ASSET, 5, "bMidBoss", "bElite"),
-    (FINALBOSS_ASSET, 6, "bFinalBoss", "bMidBoss"),
+    (ELITE_ASSET, 4, (), ("bMidBoss", "bFinalBoss")),
+    (MIDBOSS_ASSET, 5, ("bMidBoss",), ("bFinalBoss",)),
+    (FINALBOSS_ASSET, 6, ("bFinalBoss",), ("bMidBoss",)),
 )
-# 冲锋走纯拉取链：ChargePhase 周期内取 ChargeSpeed，否则取 MoveSpeed（无 bCharging 标记）。
-CHARGE_VARS = ("ChargePhase", "ChargeSpeed", "ChargeCooldown", "ChargeDuration", "BaseMoveSpeed")
+# 这些名字出现即代表「按标记判断身份」的老做法回潮。
+RETIRED_ENEMY_FLAGS = ("bElite",)
+# 冲锋是精英子类的招式：Charge* 只存在于 BP_Enemy_Grok，基类一个都不许留。
+CHARGE_VARS = ("ChargeSpeed", "ChargeCooldown", "ChargeDuration")
+CHARGE_OWNER_ASSET = ELITE_ASSET
+# 只有持有 Charge* 的资产才核对这三项 CDO 零值，其余资产核对会报缺字段。
+ENEMY_CDO_ZERO_PROPS_BY_ASSET = {CHARGE_OWNER_ASSET: CHARGE_VARS}
+# 基类里出现这些就等于冲锋又回到基类。
+CHARGE_NODE_MARKERS = ("|GetChargeSpeed", "|GetChargeCooldown", "|GetChargeDuration", "数学|浮点数|%(Float)")
+# 基类可覆盖的「本帧有效移动速度」，Tick 位移只认它。
+MOVE_SPEED_FUNC = "GetCurrentMoveSpeed"
 SPECIAL_SPAWN_FIELDS = ("EliteSpawnWave", "EliteSpawnInterval", "MidBossSpawnWave", "GptSpawnWave")
 # 头目血条四处接线：GM 变量/函数、UIFlow 变量/函数、敌人三处 Notify、控件资产。
 BOSS_HP_WIRING = {

@@ -40,20 +40,25 @@ from formal_defaults import (  # noqa: E402
     BOSS_HP_WIRING,
     CFG_ASSET,
     CFG_CDO,
+    CHARGE_NODE_MARKERS,
+    CHARGE_OWNER_ASSET,
     CHARGE_VARS,
     ELITE_CLASS,
     ENEMY_ALL_ASSETS,
     ENEMY_BASE_ASSET,
     ENEMY_BASE_CLASS,
     ENEMY_CDO_ZERO_PROPS,
+    ENEMY_CDO_ZERO_PROPS_BY_ASSET,
     ENEMY_CLASSES,
     ENEMY_KINDS,
     FINALBOSS_CLASS,
     FORMAL_CFG,
     FORMAL_WAVE,
     MIDBOSS_CLASS,
+    MOVE_SPEED_FUNC,
     ORBIT_BLADE_PROPS,
     PAWN_CLASS,
+    RETIRED_ENEMY_FLAGS,
     SPECIAL_ENEMY_ASSETS,
     WAVE_ASSET,
     WAVE_CDO,
@@ -73,6 +78,9 @@ from mcp_ue import (  # noqa: E402
     resolve_enemy_classes,
     unwrap,
 )
+
+
+BASE_SPEED_CALL_TYPE = "BigFish|Run|GetEnemyMoveSpeed"
 
 
 def _stdio() -> None:
@@ -258,14 +266,17 @@ def enemy_cdo_zero_check() -> list[str]:
     except McpError as exc:
         return ["敌人 CDO 数值核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
     checked = 0
+    field_count = 0
     for asset in ENEMY_ALL_ASSETS:
         short = asset.rsplit("/", 1)[-1]
-        props = get_props(mcp, {"refPath": asset + ".Default__" + short + "_C"}, list(ENEMY_CDO_ZERO_PROPS))
+        fields = tuple(ENEMY_CDO_ZERO_PROPS) + tuple(ENEMY_CDO_ZERO_PROPS_BY_ASSET.get(asset, ()))
+        props = get_props(mcp, {"refPath": asset + ".Default__" + short + "_C"}, list(fields))
         if not props:
             problems.append("%s CDO 读不到，判 FAIL（读不到不兜底）" % short)
             continue
         checked += 1
-        for name in ENEMY_CDO_ZERO_PROPS:
+        field_count = max(field_count, len(fields))
+        for name in fields:
             if name not in props:
                 problems.append("%s CDO 缺字段 %s" % (short, name))
                 continue
@@ -278,7 +289,7 @@ def enemy_cdo_zero_check() -> list[str]:
             if abs(val) > 1e-6:
                 problems.append("%s CDO %s=%s，玩法数值必须从 BP_GameConfig 读" % (short, name, have))
     print(
-        "ENEMY_CDO 资产=%d 每资产字段=%d 问题=%d" % (checked, len(ENEMY_CDO_ZERO_PROPS), len(problems)),
+        "ENEMY_CDO 资产=%d 每资产字段=%d 问题=%d" % (checked, field_count, len(problems)),
         flush=True,
     )
     return problems
@@ -435,10 +446,25 @@ def _pin_type(by_ref, ref, pin_name):
     return str((by_ref.get(src) or {}).get("type_id") or "")
 
 
-def charge_wiring_check(eb_infos) -> list[str]:
-    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in eb_infos}
+def _downstream_types(by_ref, ref):
+    types = set()
+    for pin in (by_ref.get(ref) or {}).get("output_pins") or []:
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            types.add(str((by_ref.get(src) or {}).get("type_id") or ""))
+    return types
+
+
+def charge_wiring_check(mcp) -> list[str]:
+    grok = CHARGE_OWNER_ASSET + "." + CHARGE_OWNER_ASSET.rsplit("/", 1)[-1]
+    label = "BP_Enemy_Grok:" + MOVE_SPEED_FUNC
+    try:
+        infos = _graph_infos(mcp, grok, MOVE_SPEED_FUNC)
+    except McpError as exc:
+        return ["%s 节点读不到：%s" % (label, str(exc)[:120])]
+    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
     if not by_ref:
-        return ["BP_EnemyBase:EventGraph 读不到节点，冲锋判据无法核对（读不到不兜底）"]
+        return ["%s 读不到节点，冲锋判据无法核对（读不到不兜底）" % label]
     problems: list[str] = []
     sel = ""
     for ref, info in by_ref.items():
@@ -448,58 +474,91 @@ def charge_wiring_check(eb_infos) -> list[str]:
             sel = ref
             break
     if not sel:
-        return ["BP_EnemyBase:EventGraph 找不到 A←|GetChargeSpeed 的 SelectFloat（冲锋速度源断）"]
+        return ["%s 找不到 A←|GetChargeSpeed 的 SelectFloat（精英冲锋速度源断）" % label]
     if _pin_type(by_ref, sel, "B") != "|GetMoveSpeed":
-        problems.append("BP_EnemyBase 冲锋 SelectFloat 的 B 没接 |GetMoveSpeed")
-    rng = ""
+        problems.append("BP_Enemy_Grok 冲锋 SelectFloat 的 B 没接 |GetMoveSpeed（窗口外该走基速）")
     pick_type = _pin_type(by_ref, sel, "bPickA")
-    if pick_type == "数学|浮点数|InRange(Float)":
-        rng = _pin_source(by_ref, sel, "bPickA")
-    elif pick_type == "数学|布尔|ANDBoolean":
-        gate = _pin_source(by_ref, sel, "bPickA")
-        gate_types = {}
-        for side in ("A", "B"):
-            src = _pin_source(by_ref, gate, side)
-            gate_types[side] = (_pin_type(by_ref, gate, side), src)
-        got = {t for t, _ in gate_types.values()}
-        if got != {"数学|浮点数|InRange(Float)", "|GetbElite"}:
-            problems.append(
-                "BP_EnemyBase 冲锋 AND 门控的两路输入是 %s，应恰好是 InRange(Float) 与 |GetbElite"
-                % "/".join(sorted(t or "空" for t in got))
-            )
-        else:
-            for side in ("A", "B"):
-                if gate_types[side][0] == "数学|浮点数|InRange(Float)":
-                    rng = gate_types[side][1]
-    else:
+    if pick_type != "数学|浮点数|InRange(Float)":
         problems.append(
-            "BP_EnemyBase 冲锋 SelectFloat 的 bPickA 接的是 %s，应接 InRange(Float) 或 布尔 AND(InRange(Float), |GetbElite)"
+            "BP_Enemy_Grok 冲锋 SelectFloat 的 bPickA 接的是 %s，应接 InRange(Float)（窗口判据）"
             % (pick_type or "空")
         )
-    if not rng:
         return problems
+    rng = _pin_source(by_ref, sel, "bPickA")
     if _pin_type(by_ref, rng, "Max") != "|GetChargeDuration":
-        problems.append("BP_EnemyBase 冲锋 InRange 的 Max 没接 |GetChargeDuration")
+        problems.append("BP_Enemy_Grok 冲锋 InRange 的 Max 没接 |GetChargeDuration")
     if _pin_type(by_ref, rng, "Value") != "数学|浮点数|%(Float)":
-        problems.append("BP_EnemyBase 冲锋 InRange 的 Value 没接 %(Float)")
+        problems.append("BP_Enemy_Grok 冲锋 InRange 的 Value 没接 %(Float)")
         return problems
     mod = _pin_source(by_ref, rng, "Value")
-    if _pin_type(by_ref, mod, "A") != "|GetChargePhase":
-        problems.append("BP_EnemyBase 冲锋 %(Float) 的 A 没接 |GetChargePhase")
+    if _pin_type(by_ref, mod, "A") != "Actor|GetGameTimeSinceCreation":
+        problems.append("BP_Enemy_Grok 冲锋 %(Float) 的 A 没接 Actor|GetGameTimeSinceCreation（节拍源）")
     if _pin_type(by_ref, mod, "B") != "|GetChargeCooldown":
         got = _pin_source(by_ref, mod, "B")
         problems.append(
-            "BP_EnemyBase 冲锋 %(Float) 的 B 接的是 %s，应接 |GetChargeCooldown"
+            "BP_Enemy_Grok 冲锋 %(Float) 的 B 接的是 %s，应接 |GetChargeCooldown"
             % (got.rsplit(".", 1)[-1] if got else "空")
         )
-    downs = set()
-    for pin in (by_ref.get(sel) or {}).get("output_pins") or []:
-        for conn in pin.get("connected_pins") or []:
-            downs.add(str((conn.get("node") or {}).get("refPath", "")))
-    if not any(
-        str((by_ref.get(d) or {}).get("type_id") or "") == "数学|浮点数|float*float" for d in downs
-    ):
-        problems.append("BP_EnemyBase 冲锋 SelectFloat 的输出没进 float*float（速度不参与位移）")
+    if "|返回节点" not in _downstream_types(by_ref, sel):
+        problems.append("BP_Enemy_Grok:%s 的 SelectFloat 输出没接返回节点（冲锋速度没出口）" % MOVE_SPEED_FUNC)
+    return problems
+
+
+def base_charge_free_check(mcp, eb, base_names, eb_types, eb_infos) -> list[str]:
+    problems: list[str] = []
+    for name in CHARGE_VARS:
+        if name in base_names:
+            problems.append("BP_EnemyBase 还有冲锋变量 %s（冲锋归精英子类）" % name)
+    for name in RETIRED_ENEMY_FLAGS:
+        if name in base_names:
+            problems.append("BP_EnemyBase 还有身份标记 %s（身份由类决定，不靠标记）" % name)
+    for marker in CHARGE_NODE_MARKERS:
+        if any(marker in t for t in eb_types):
+            problems.append("BP_EnemyBase:EventGraph 还有 %s（冲锋节点回流基类）" % marker)
+    if "数学|浮点数|MapRangeClamped" in eb_types:
+        problems.append("BP_EnemyBase:EventGraph 还有 MapRangeClamped（接近带变连续减速，杂兵就不匀速）")
+    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in eb_infos}
+    if any(str(info.get("type_id") or "") == "|" + MOVE_SPEED_FUNC for info in eb_infos):
+        problems.append(
+            "BP_EnemyBase:EventGraph 直接调自己的 %s（蓝图纯函数编译期绑基类，子类覆盖不生效）"
+            % MOVE_SPEED_FUNC
+        )
+    callers = [
+        ref
+        for ref, info in by_ref.items()
+        if str(info.get("type_id") or "") == BASE_SPEED_CALL_TYPE
+    ]
+    if not callers:
+        problems.append(
+            "BP_EnemyBase:EventGraph 没有走 C++ 取速节点 %s（位移吃不到子类覆盖的速度）"
+            % BASE_SPEED_CALL_TYPE
+        )
+    elif not any("数学|浮点数|float*float" in _downstream_types(by_ref, ref) for ref in callers):
+        problems.append(
+            "BP_EnemyBase:EventGraph 的 %s 输出没进 float*float（速度乘 dt 断）" % BASE_SPEED_CALL_TYPE
+        )
+    try:
+        finfos = _graph_infos(mcp, eb, MOVE_SPEED_FUNC)
+    except McpError as exc:
+        problems.append("BP_EnemyBase:%s 节点读不到：%s" % (MOVE_SPEED_FUNC, str(exc)[:120]))
+        return problems
+    fby = {str(i.get("node", {}).get("refPath", "")): i for i in finfos}
+    if not fby:
+        problems.append("BP_EnemyBase:%s 读不到节点，基速判据无法核对（读不到不兜底）" % MOVE_SPEED_FUNC)
+        return problems
+    ftypes = {str(i.get("type_id") or "") for i in finfos}
+    for marker in CHARGE_NODE_MARKERS:
+        if any(marker in t for t in ftypes):
+            problems.append("BP_EnemyBase:%s 里出现 %s（冲锋回流基类）" % (MOVE_SPEED_FUNC, marker))
+    results = [r for r, i in fby.items() if str(i.get("type_id") or "") == "|返回节点"]
+    if not results:
+        problems.append("BP_EnemyBase:%s 没有返回节点" % MOVE_SPEED_FUNC)
+    elif _pin_type(fby, results[0], "ReturnValue") != "|GetMoveSpeed":
+        got = _pin_type(fby, results[0], "ReturnValue")
+        problems.append(
+            "BP_EnemyBase:%s 的返回值接的是 %s，应接 |GetMoveSpeed（基类不许自带冲锋）"
+            % (MOVE_SPEED_FUNC, got or "空")
+        )
     return problems
 
 
@@ -585,23 +644,26 @@ def special_enemy_check() -> list[str]:
     except McpError as exc:
         return problems + ["精英/头目核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
-    for asset, kind, flag, other in SPECIAL_ENEMY_ASSETS:
+    for asset, kind, on_flags, off_flags in SPECIAL_ENEMY_ASSETS:
         short = asset.rsplit("/", 1)[-1]
         cdo = asset + ".Default__" + short + "_C"
-        props = get_props(mcp, {"refPath": cdo}, ["EnemyKind", flag, other])
+        fields = ["EnemyKind"] + list(on_flags) + list(off_flags)
+        props = get_props(mcp, {"refPath": cdo}, fields)
         if not props:
             problems.append("%s CDO 读不到，判 FAIL（读不到不兜底）" % short)
             continue
-        for name in ("EnemyKind", flag, other):
+        for name in fields:
             if name not in props:
                 problems.append("%s CDO 缺字段 %s" % (short, name))
         value = props.get("EnemyKind")
         if not (isinstance(value, (int, float)) and abs(float(value) - kind) < 1e-6):
             problems.append("%s CDO EnemyKind=%s，应为 %d" % (short, value, kind))
-        if not props.get(flag):
-            problems.append("%s CDO %s=%r，应为 True" % (short, flag, props.get(flag)))
-        if props.get(other):
-            problems.append("%s CDO %s=%r，应为 False（两标记互斥）" % (short, other, props.get(other)))
+        for name in on_flags:
+            if not props.get(name):
+                problems.append("%s CDO %s=%r，应为 True" % (short, name, props.get(name)))
+        for name in off_flags:
+            if props.get(name):
+                problems.append("%s CDO %s=%r，应为 False（标记互斥）" % (short, name, props.get(name)))
 
     eb = ENEMY_BASE_ASSET + "." + ENEMY_BASE_ASSET.rsplit("/", 1)[-1]
     try:
@@ -610,9 +672,16 @@ def special_enemy_check() -> list[str]:
         problems.append("BP_EnemyBase 成员集合读不到：%s" % str(exc)[:120])
         base_names = []
     base_names = [n if isinstance(n, str) else str(n.get("name", "")) for n in base_names]
+    grok_bp = CHARGE_OWNER_ASSET + "." + CHARGE_OWNER_ASSET.rsplit("/", 1)[-1]
+    try:
+        grok_names = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": grok_bp}}, 120)) or []
+    except McpError as exc:
+        problems.append("BP_Enemy_Grok 成员集合读不到：%s" % str(exc)[:120])
+        grok_names = []
+    grok_names = [n if isinstance(n, str) else str(n.get("name", "")) for n in grok_names]
     for name in CHARGE_VARS:
-        if name not in base_names:
-            problems.append("BP_EnemyBase 缺变量 %s（Grok 冲锋纯拉取链需要它）" % name)
+        if name not in grok_names:
+            problems.append("BP_Enemy_Grok 缺变量 %s（冲锋是精英子类的招式）" % name)
 
     graph_calls = (
         ("EventGraph", ("NotifyGLMSpawned", "NotifyGPTSpawned")),
@@ -633,10 +702,8 @@ def special_enemy_check() -> list[str]:
         for call in calls:
             if not any(t.endswith("|" + call) for t in types):
                 problems.append("BP_EnemyBase:%s 缺 %s 调用" % (graph, call))
-    for want in ("数学|浮点数|SelectFloat", "数学|浮点数|InRange(Float)", "数学|浮点数|%(Float)"):
-        if eb_types and not any(t == want for t in eb_types):
-            problems.append("BP_EnemyBase:EventGraph 缺 %s（冲锋节拍判据）" % want)
-    problems.extend(charge_wiring_check(eb_infos))
+    problems.extend(base_charge_free_check(mcp, eb, base_names, eb_types, eb_infos))
+    problems.extend(charge_wiring_check(mcp))
     problems.extend(boss_hp_chain_check(mcp))
 
     wave_bp = WAVE_ASSET + "." + WAVE_ASSET.rsplit("/", 1)[-1]
@@ -1101,8 +1168,8 @@ def main() -> int:
         worst = 1
     else:
         print(
-            "PASS 敌人 CDO 不持玩法数值：%d 个资产 x %d 字段全 0（数值只在 BP_GameConfig）"
-            % (len(ENEMY_ALL_ASSETS), len(ENEMY_CDO_ZERO_PROPS))
+            "PASS 敌人 CDO 不持玩法数值：%d 个资产核到全 0（数值只在 BP_GameConfig）"
+            % len(ENEMY_ALL_ASSETS)
         )
     if weapon_problems:
         for text in weapon_problems:
