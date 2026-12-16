@@ -451,10 +451,33 @@ def charge_wiring_check(eb_infos) -> list[str]:
         return ["BP_EnemyBase:EventGraph 找不到 A←|GetChargeSpeed 的 SelectFloat（冲锋速度源断）"]
     if _pin_type(by_ref, sel, "B") != "|GetMoveSpeed":
         problems.append("BP_EnemyBase 冲锋 SelectFloat 的 B 没接 |GetMoveSpeed")
-    if _pin_type(by_ref, sel, "bPickA") != "数学|浮点数|InRange(Float)":
-        problems.append("BP_EnemyBase 冲锋 SelectFloat 的 bPickA 没接 InRange(Float)")
+    rng = ""
+    pick_type = _pin_type(by_ref, sel, "bPickA")
+    if pick_type == "数学|浮点数|InRange(Float)":
+        rng = _pin_source(by_ref, sel, "bPickA")
+    elif pick_type == "数学|布尔|ANDBoolean":
+        gate = _pin_source(by_ref, sel, "bPickA")
+        gate_types = {}
+        for side in ("A", "B"):
+            src = _pin_source(by_ref, gate, side)
+            gate_types[side] = (_pin_type(by_ref, gate, side), src)
+        got = {t for t, _ in gate_types.values()}
+        if got != {"数学|浮点数|InRange(Float)", "|GetbElite"}:
+            problems.append(
+                "BP_EnemyBase 冲锋 AND 门控的两路输入是 %s，应恰好是 InRange(Float) 与 |GetbElite"
+                % "/".join(sorted(t or "空" for t in got))
+            )
+        else:
+            for side in ("A", "B"):
+                if gate_types[side][0] == "数学|浮点数|InRange(Float)":
+                    rng = gate_types[side][1]
+    else:
+        problems.append(
+            "BP_EnemyBase 冲锋 SelectFloat 的 bPickA 接的是 %s，应接 InRange(Float) 或 布尔 AND(InRange(Float), |GetbElite)"
+            % (pick_type or "空")
+        )
+    if not rng:
         return problems
-    rng = _pin_source(by_ref, sel, "bPickA")
     if _pin_type(by_ref, rng, "Max") != "|GetChargeDuration":
         problems.append("BP_EnemyBase 冲锋 InRange 的 Max 没接 |GetChargeDuration")
     if _pin_type(by_ref, rng, "Value") != "数学|浮点数|%(Float)":
