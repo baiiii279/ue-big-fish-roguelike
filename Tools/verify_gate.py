@@ -2048,6 +2048,8 @@ HUNYUAN_TARGETS = (
 HUNYUAN_TEMPLATE_SUFFIX = ":Body_0_GEN_VARIABLE"
 HUNYUAN_WORLD_HEIGHT = 180.0
 HUNYUAN_HEIGHT_TOLERANCE = 2.0
+HUNYUAN_MAX_LOD0_TRIS = 200000
+HUNYUAN_MIN_LODS = 3
 HUNYUAN_SOURCE_DIR = ROOT / "设计" / "美术" / "Q版AI娘" / "3D"
 
 
@@ -2077,7 +2079,7 @@ def hunyuan_model_check(mcp) -> list[str]:
             problems.append("%s 还引用占位模型 SM_GPT_Q_Bailong_V7（外观没换）" % short)
         if not (CONTENT / "Game" / "Characters" / folder_name / "README.md").is_file():
             problems.append("%s 目录缺 README.md" % folder_name)
-        source = HUNYUAN_SOURCE_DIR / (folder_name.lower() + "_textured.glb")
+        source = HUNYUAN_SOURCE_DIR / ("hunyuan_" + folder_name.lower() + "_web.glb")
         if not source.is_file() or source.stat().st_size <= 0:
             problems.append("%s 缺模型源文件 %s" % (folder_name, source.name))
 
@@ -2113,6 +2115,16 @@ def hunyuan_model_check(mcp) -> list[str]:
             problems.append("%s 三角面数读不到：%s" % (mesh_name, str(exc)[:120]))
         if tris <= 0:
             problems.append("%s 没有三角面（空网格）" % mesh_name)
+        if tris > HUNYUAN_MAX_LOD0_TRIS:
+            problems.append("%s LOD0 面数 %d，超过 %d（没降面）" % (mesh_name, tris, HUNYUAN_MAX_LOD0_TRIS))
+
+        try:
+            lod_count = int(mcp.call(TS_STATICMESH, "get_lod_count", {"mesh": mesh_ref(mesh)}, 120))
+        except (McpError, TypeError, ValueError) as exc:
+            lod_count = 0
+            problems.append("%s LOD 数读不到：%s" % (mesh_name, str(exc)[:120]))
+        if lod_count < HUNYUAN_MIN_LODS:
+            problems.append("%s LOD 只有 %d 级，应至少 %d 级" % (mesh_name, lod_count, HUNYUAN_MIN_LODS))
 
         try:
             bounds = mcp.call(TS_STATICMESH, "get_bounds", {"mesh": mesh_ref(mesh)}, 120)

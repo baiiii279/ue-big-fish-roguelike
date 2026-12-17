@@ -143,13 +143,16 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - `BP_Enemy_Grok`、`BP_Enemy_GLM` 的引用者列表里不得再出现占位模型 `SM_GPT_Q_Bailong_V7`
 - 新网格 `SM_Grok_Q`、`SM_GLM_Q` 存在，且把对应 BP 列为引用者
 - 网格：材质槽非空且槽名对应资产在同目录、三角面数大于 0、包围盒 `min.z` 在 0 附近
+- LOD0 三角面数不超过 `HUNYUAN_MAX_LOD0_TRIS=200000`，LOD 级数不少于 `HUNYUAN_MIN_LODS=3`（防高模直连）
 - SCS 组件模板 `Body_0_GEN_VARIABLE` 的 `StaticMesh` 指到新网格，`RelativeScale3D` 三轴相等且为正
 - 世界高 = 包围盒 Z 跨度 × 缩放，要求 180±2，与 GPT 模型同高
-- 两个角色目录各有 README.md，源模型 `设计/美术/Q版AI娘/3D/<名>_textured.glb` 在位
+- 两个角色目录各有 README.md，源模型 `设计/美术/Q版AI娘/3D/hunyuan_<名>_web.glb` 在位
 
 打印口径固定一行 `HUNYUAN 外观 2/2 对，问题=0`。
 
 判据非空转的验法：把 `BP_Enemy_GLM` 的 Body 模板 `StaticMesh` 临时改回占位模型，重跑报「BP_Enemy_GLM 外观模型是 SM_GPT_Q_Bailong_V7.SM_GPT_Q_Bailong_V7，应为 SM_GLM_Q」；改回保存后回到 0 条。
+
+面数与 LOD 两条的验法：临时删掉 `SM_GLM_Q` 的 LOD1/LOD2 重跑，报「SM_GLM_Q LOD 只有 1 级，应至少 3 级」。高模直连时 LOD0 面数约 198 万，报「SM_GLM_Q LOD0 面数 1981870，超过 200000（没降面）」。
 
 ## 头目时间轴判据（T2 #40 加）
 
