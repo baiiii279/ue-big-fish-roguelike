@@ -69,7 +69,10 @@ from formal_defaults import (  # noqa: E402
 from mcp_ue import (  # noqa: E402
     GateLock,
     MCP_URL,
+    TS_ACTOR,
+    TS_ASSET,
     TS_BP,
+    TS_STATICMESH,
     TS_UMG,
     Mcp,
     McpError,
@@ -77,6 +80,7 @@ from mcp_ue import (  # noqa: E402
     is_dirty,
     mcp_endpoint,
     probe_mcp,
+    ref_path,
     resolve_enemy_classes,
     unwrap,
 )
@@ -2034,6 +2038,142 @@ def enemy_hitfx_check(mcp) -> list[str]:
     return problems
 
 
+HUNYUAN_PLACEHOLDER_MESH = (
+    "/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/StaticMeshes/SM_GPT_Q_Bailong_V7"
+)
+HUNYUAN_TARGETS = (
+    ("/Game/Game/Enemies/BP_Enemy_Grok", "/Game/Game/Characters/Grok_Q"),
+    ("/Game/Game/Enemies/BP_Enemy_GLM", "/Game/Game/Characters/GLM_Q"),
+)
+HUNYUAN_TEMPLATE_SUFFIX = ":Body_0_GEN_VARIABLE"
+HUNYUAN_WORLD_HEIGHT = 180.0
+HUNYUAN_HEIGHT_TOLERANCE = 2.0
+HUNYUAN_SOURCE_DIR = ROOT / "设计" / "美术" / "Q版AI娘" / "3D"
+
+
+def hunyuan_model_check(mcp) -> list[str]:
+    problems: list[str] = []
+    pairs = 0
+
+    def referencers(asset: str) -> list:
+        try:
+            got = mcp.call(TS_ASSET, "get_referencers", {"asset_path": asset}, 120)
+        except McpError as exc:
+            problems.append("%s 引用者读不到：%s" % (asset.rsplit("/", 1)[-1], str(exc)[:120]))
+            return []
+        return [ref_path(item) for item in got] if isinstance(got, list) else []
+
+    def mesh_ref(mesh: str) -> dict:
+        return {"refPath": mesh + "." + mesh.rsplit("/", 1)[-1]}
+
+    blocked = referencers(HUNYUAN_PLACEHOLDER_MESH)
+    for bp_asset, folder in HUNYUAN_TARGETS:
+        short = bp_asset.rsplit("/", 1)[-1]
+        folder_name = folder.rsplit("/", 1)[-1]
+        mesh = folder + "/SM_" + folder_name
+        mesh_name = mesh.rsplit("/", 1)[-1]
+
+        if bp_asset in blocked:
+            problems.append("%s 还引用占位模型 SM_GPT_Q_Bailong_V7（外观没换）" % short)
+        if not (CONTENT / "Game" / "Characters" / folder_name / "README.md").is_file():
+            problems.append("%s 目录缺 README.md" % folder_name)
+        source = HUNYUAN_SOURCE_DIR / (folder_name.lower() + "_textured.glb")
+        if not source.is_file() or source.stat().st_size <= 0:
+            problems.append("%s 缺模型源文件 %s" % (folder_name, source.name))
+
+        try:
+            kept = bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": mesh}, 120)))
+        except McpError as exc:
+            kept = False
+            problems.append("%s 存在性读不到：%s" % (mesh_name, str(exc)[:120]))
+        if not kept:
+            problems.append("%s 不存在（模型没导入或没保存）" % mesh_name)
+            continue
+
+        try:
+            slots = mcp.call(TS_STATICMESH, "get_material_slots", {"mesh": mesh_ref(mesh)}, 120)
+        except McpError as exc:
+            slots = []
+            problems.append("%s 材质槽读不到：%s" % (mesh_name, str(exc)[:120]))
+        slots = [str(item) for item in slots] if isinstance(slots, list) else []
+        if not slots:
+            problems.append("%s 没有材质槽（白模上阵）" % mesh_name)
+        for slot in slots:
+            try:
+                has_mat = bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": folder + "/" + slot}, 120)))
+            except McpError:
+                has_mat = False
+            if not has_mat:
+                problems.append("%s 的材质 %s 不在 %s" % (mesh_name, slot, folder_name))
+
+        try:
+            tris = int(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": mesh_ref(mesh)}, 120))
+        except (McpError, TypeError, ValueError) as exc:
+            tris = 0
+            problems.append("%s 三角面数读不到：%s" % (mesh_name, str(exc)[:120]))
+        if tris <= 0:
+            problems.append("%s 没有三角面（空网格）" % mesh_name)
+
+        try:
+            bounds = mcp.call(TS_STATICMESH, "get_bounds", {"mesh": mesh_ref(mesh)}, 120)
+        except McpError as exc:
+            bounds = {}
+            problems.append("%s 包围盒读不到：%s" % (mesh_name, str(exc)[:120]))
+        bounds = bounds if isinstance(bounds, dict) else {}
+        try:
+            z_lo = float((bounds.get("min") or {}).get("z"))
+            z_hi = float((bounds.get("max") or {}).get("z"))
+        except (TypeError, ValueError):
+            z_lo = z_hi = 0.0
+            problems.append("%s 包围盒 Z 轴缺数据" % mesh_name)
+        if abs(z_lo) > 0.5:
+            problems.append("%s 脚底不在 Z=0（min.z=%.3f）" % (mesh_name, z_lo))
+
+        try:
+            comps = mcp.call(
+                TS_ACTOR, "get_components", {"actor": {"refPath": bp_asset + ".Default__" + short + "_C"}}, 120
+            )
+        except McpError as exc:
+            problems.append("%s 组件读不到：%s" % (short, str(exc)[:120]))
+            continue
+        templates = [ref_path(item) for item in comps if isinstance(item, dict)] if isinstance(comps, list) else []
+        own = [item for item in templates if item.startswith(bp_asset) and item.endswith(HUNYUAN_TEMPLATE_SUFFIX)]
+        if not own:
+            problems.append("%s 没有 %s 组件模板" % (short, HUNYUAN_TEMPLATE_SUFFIX.lstrip(":")))
+            continue
+        props = get_props(mcp, own[0], ["StaticMesh", "RelativeScale3D"])
+        if not props:
+            problems.append("%s 的 Body 模板属性读不到" % short)
+            continue
+        got_mesh = ref_path(props.get("StaticMesh"))
+        if got_mesh.split(".")[0] != mesh:
+            problems.append(
+                "%s 外观模型是 %s，应为 %s" % (short, got_mesh.rsplit("/", 1)[-1] or "空", mesh_name)
+            )
+        scale = props.get("RelativeScale3D") or {}
+        try:
+            sx = float(scale.get("x"))
+            sy = float(scale.get("y"))
+            sz = float(scale.get("z"))
+        except (TypeError, ValueError):
+            sx = sy = sz = 0.0
+            problems.append("%s 缩放读不到" % short)
+        if max(abs(sx - sy), abs(sy - sz), abs(sx - sz)) > 1e-3:
+            problems.append("%s 三轴缩放不等（%.4f/%.4f/%.4f）" % (short, sx, sy, sz))
+        if sx <= 0.0:
+            problems.append("%s 缩放非正（模型看不到）" % short)
+        height = (z_hi - z_lo) * sx
+        if abs(height - HUNYUAN_WORLD_HEIGHT) > HUNYUAN_HEIGHT_TOLERANCE:
+            problems.append("%s 世界高度 %.2f，应约 %.0f" % (short, height, HUNYUAN_WORLD_HEIGHT))
+
+        if bp_asset not in referencers(mesh):
+            problems.append("%s 没引用 %s（敌人没用上新模型）" % (short, mesh_name))
+        pairs += 1
+
+    print("HUNYUAN 外观 %d/%d 对，问题=%d" % (pairs, len(HUNYUAN_TARGETS), len(problems)), flush=True)
+    return problems
+
+
 PROGRESS_SAV = ROOT / "Saved" / "SaveGames" / "Progress.sav"
 
 
@@ -2223,6 +2363,14 @@ def main() -> int:
     except McpError as exc:
         hitfx_problems = ["受击反馈核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
+    hunyuan_problems: list[str] = []
+    try:
+        mcp_hunyuan = Mcp(client_name="verify-gate-hunyuan")
+        mcp_hunyuan.initialize()
+        hunyuan_problems = hunyuan_model_check(mcp_hunyuan)
+    except McpError as exc:
+        hunyuan_problems = ["混元外观核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
     try:
@@ -2375,6 +2523,14 @@ def main() -> int:
         worst = 1
     else:
         print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，精英头目按 EnemyKind>=4 常显，M_HitFlash 闪白按 HitFlashTime 还原，控件只吃 Apply*View 的派生值")
+    if hunyuan_problems:
+        for text in hunyuan_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS T11 混元外观：Grok/GLM 的 Body_0 模板改用各自 SM_*_Q，占位 SM_GPT_Q_Bailong_V7 不再被两只引用，材质槽接得上、缩放三轴相等、世界高约 180、脚底 Z=0"
+        )
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -2412,6 +2568,9 @@ def main() -> int:
     lines.append("hitfx_problems=%d" % len(hitfx_problems))
     for text in hitfx_problems:
         lines.append("hitfx " + text)
+    lines.append("hunyuan_problems=%d" % len(hunyuan_problems))
+    for text in hunyuan_problems:
+        lines.append("hunyuan " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:

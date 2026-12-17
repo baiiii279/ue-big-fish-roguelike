@@ -136,6 +136,21 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 判据非空转的验法：把 `HITFX_BAR_BP` 指向 `WBP_EnemyHPBar` 重跑，图读不到即报三条 FAIL；门控改动会让 `not_guard` 报「血条消失计时没按常显门控」或「Setup 隐藏血条门控不对」。
 
+## 混元外观判据（T11 #49 加）
+
+`hunyuan_model_check(mcp)`：核「Grok、GLM 换上各自 Q 版模型，占位模型松开，材质与尺寸接得上」。
+
+- `BP_Enemy_Grok`、`BP_Enemy_GLM` 的引用者列表里不得再出现占位模型 `SM_GPT_Q_Bailong_V7`
+- 新网格 `SM_Grok_Q`、`SM_GLM_Q` 存在，且把对应 BP 列为引用者
+- 网格：材质槽非空且槽名对应资产在同目录、三角面数大于 0、包围盒 `min.z` 在 0 附近
+- SCS 组件模板 `Body_0_GEN_VARIABLE` 的 `StaticMesh` 指到新网格，`RelativeScale3D` 三轴相等且为正
+- 世界高 = 包围盒 Z 跨度 × 缩放，要求 180±2，与 GPT 模型同高
+- 两个角色目录各有 README.md，源模型 `设计/美术/Q版AI娘/3D/<名>_textured.glb` 在位
+
+打印口径固定一行 `HUNYUAN 外观 2/2 对，问题=0`。
+
+判据非空转的验法：把 `BP_Enemy_GLM` 的 Body 模板 `StaticMesh` 临时改回占位模型，重跑报「BP_Enemy_GLM 外观模型是 SM_GPT_Q_Bailong_V7.SM_GPT_Q_Bailong_V7，应为 SM_GLM_Q」；改回保存后回到 0 条。
+
 ## 头目时间轴判据（T2 #40 加）
 
 `boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，15:00 后停刷，结束条件不落在刷怪器」。
