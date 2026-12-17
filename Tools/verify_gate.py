@@ -560,6 +560,187 @@ def _tail(tid) -> str:
     return str(tid or "").rsplit("|", 1)[-1]
 
 
+def _pin_ref_index(by_ref, ref, pin_name):
+    info = by_ref.get(ref) or {}
+    for pin in info.get("input_pins") or []:
+        if pin.get("name") != pin_name:
+            continue
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            if src:
+                return src, conn.get("index_id")
+        return "", None
+    return "", None
+
+
+def _member_of(by_ref, src, index_id):
+    for pin in (by_ref.get(src) or {}).get("output_pins") or []:
+        if (pin.get("pin_id") or {}).get("index_id") == index_id:
+            return str(pin.get("name") or "")
+    return ""
+
+
+def _upstream_facts(by_ref, ref, index_id=None, depth=4):
+    tails, members = set(), set()
+    seen = set()
+    stack = [(ref, index_id, 0)]
+    while stack:
+        cur, idx, lvl = stack.pop()
+        if not cur or (cur, idx) in seen or lvl > depth:
+            continue
+        seen.add((cur, idx))
+        info = by_ref.get(cur) or {}
+        tid = str(info.get("type_id") or "")
+        tails.add(_tail(tid))
+        if "GetClassDefaults" in tid and idx is not None:
+            members.add(_member_of(by_ref, cur, idx))
+        for pin in info.get("input_pins") or []:
+            for conn in pin.get("connected_pins") or []:
+                stack.append((str((conn.get("node") or {}).get("refPath", "")), conn.get("index_id"), lvl + 1))
+    return tails, members
+
+
+BOSS_TIME_SLOTS = (
+    (ELITE_CLASS, "精英", "", ()),
+    (MIDBOSS_CLASS, "中途头目", "MidBossSpawnTime", ("GetbMidBossSpawned",)),
+    (FINALBOSS_CLASS, "最终头目", "FinalBossSpawnTime", ("GetbGptSpawned",)),
+)
+BOSS_CFG_FIELDS = (
+    "EliteSpawnStartTime",
+    "EliteSpawnIntervalTime",
+    "EliteSpawnTotal",
+    "MidBossSpawnTime",
+    "FinalBossSpawnTime",
+)
+RUN_END_TOKENS = ("EndRun", "GetRunDuration")
+
+
+def _is_branch(info) -> bool:
+    return _tail((info or {}).get("type_id")) in ("分支", "Branch")
+
+
+def boss_timeline_check(mcp, wave_infos) -> list[str]:
+    problems: list[str] = []
+    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in wave_infos}
+    if not by_ref:
+        return ["BP_WaveSpawner:EventGraph 读不到节点，头目时间轴判据无法核对（读不到不兜底）"]
+    spawn_refs = [r for r, i in by_ref.items() if _is_spawn_actor(i.get("type_id"))]
+    boss_gates: dict[str, str] = {}
+    for cls, label, field, flags in BOSS_TIME_SLOTS:
+        nodes = [
+            r
+            for r in spawn_refs
+            if any(p.get("name") == "Class" and p.get("value") == cls for p in (by_ref[r].get("input_pins") or []))
+        ]
+        if not nodes:
+            problems.append("刷怪器没有%s生成节点（Class=%s）" % (label, cls.rsplit("/", 1)[-1]))
+            continue
+        ref = nodes[0]
+        if not _pin_source(by_ref, ref, "SpawnTransform"):
+            problems.append("%s生成节点 SpawnTransform 没接（出生点无来源）" % label)
+        gate = _pin_source(by_ref, ref, "execute")
+        if not _is_branch(by_ref.get(gate)):
+            problems.append(
+                "%s生成节点的执行前置不是分支（%s），出场时间条件无法成立"
+                % (label, gate.rsplit(".", 1)[-1] if gate else "空")
+            )
+            continue
+        boss_gates[ref] = gate
+        cond_ref, cond_idx = _pin_ref_index(by_ref, gate, "Condition")
+        tails, members = _upstream_facts(by_ref, cond_ref, cond_idx)
+        if "GetElapsed" not in tails:
+            problems.append("%s出场条件没读 |GetElapsed（不按对局时间）" % label)
+        if field and field not in members:
+            problems.append("%s出场条件没读 BP_GameConfig.%s（时间写死或另有来源）" % (label, field))
+        if not any(tok in t for t in tails for tok in ("<", ">")):
+            problems.append("%s出场条件没有比较运算" % label)
+        for flag in flags:
+            if flag not in tails:
+                problems.append("%s出场条件没读 |%s（会重复生成）" % (label, flag))
+        if label == "精英":
+            for term in ("GetEliteSpawned", "GetEliteNextTime"):
+                if term not in tails:
+                    problems.append("精英出场条件没读 |%s" % term)
+            if "EliteSpawnTotal" not in members:
+                problems.append("精英出场条件没读 BP_GameConfig.EliteSpawnTotal（只数不看上限）")
+        marker = {"中途头目": "SetbMidBossSpawned", "最终头目": "SetbGptSpawned"}.get(label)
+        if marker:
+            marks = [r for r, i in by_ref.items() if _tail(i.get("type_id")) == marker]
+            if not marks:
+                problems.append("%s生成后没有置位 %s（会重复生成）" % (label, marker))
+            else:
+                exec_src = _pin_source(by_ref, marks[0], "execute")
+                if _tail((by_ref.get(exec_src) or {}).get("type_id")) != _tail(by_ref[ref].get("type_id")):
+                    problems.append("%s的 %s 没接在生成节点之后" % (label, marker))
+    seed_ok = incr_ok = counter_ok = elite_step_ok = False
+    for ref, info in by_ref.items():
+        tail = _tail(info.get("type_id"))
+        if tail == "SetEliteNextTime":
+            src, idx = _pin_ref_index(by_ref, ref, "EliteNextTime")
+            tails, members = _upstream_facts(by_ref, src, idx, 3)
+            if "EliteSpawnStartTime" in members:
+                seed_ok = True
+            if "EliteSpawnIntervalTime" in members and "GetEliteNextTime" in tails and any("+" in t for t in tails):
+                incr_ok = True
+        elif tail == "SetEliteSpawned":
+            src, idx = _pin_ref_index(by_ref, ref, "EliteSpawned")
+            tails, _members = _upstream_facts(by_ref, src, idx, 3)
+            if "GetEliteSpawned" in tails and any("+" in t for t in tails):
+                counter_ok = True
+            exec_src = _pin_source(by_ref, ref, "execute")
+            if _is_spawn_actor((by_ref.get(exec_src) or {}).get("type_id")):
+                elite_step_ok = True
+    if not seed_ok:
+        problems.append("EliteNextTime 没有按 BP_GameConfig.EliteSpawnStartTime 播种（首只精英时间不可调）")
+    if not incr_ok:
+        problems.append("EliteNextTime 没有按 BP_GameConfig.EliteSpawnIntervalTime 递增（间隔不可调）")
+    if not counter_ok:
+        problems.append("EliteSpawned 没有自增（GetEliteSpawned+1）")
+    if not elite_step_ok:
+        problems.append("EliteSpawned 自增没接在精英生成之后（计数与出场脱节）")
+    stop_gate = False
+    for ref, info in by_ref.items():
+        if not _is_branch(info) or ref in boss_gates.values():
+            continue
+        cond_ref, cond_idx = _pin_ref_index(by_ref, ref, "Condition")
+        tails, _members = _upstream_facts(by_ref, cond_ref, cond_idx)
+        if "GetbGptSpawned" in tails and "NOTBoolean" in tails:
+            stop_gate = True
+    if not stop_gate:
+        problems.append("最终头目出场后普通刷怪没有闸门（条件里缺 NOT |GetbGptSpawned）")
+    for ref, info in by_ref.items():
+        tid = str(info.get("type_id") or "")
+        hit = [tok for tok in RUN_END_TOKENS if tok in tid]
+        if hit:
+            problems.append("刷怪器图里出现 %s（结束条件只能由 BP_GameMode 判定）" % hit[0])
+    try:
+        cfg = get_props(mcp, {"refPath": CFG_CDO}, list(BOSS_CFG_FIELDS)) or {}
+    except McpError as exc:
+        cfg = {}
+        problems.append("BP_GameConfig 时间轴字段读不到：%s" % str(exc)[:120])
+    missing = [n for n in BOSS_CFG_FIELDS if n not in cfg]
+    if missing:
+        problems.append("BP_GameConfig 缺时间轴字段：%s" % "、".join(missing))
+    elif cfg:
+        start = float(cfg["EliteSpawnStartTime"])
+        interval = float(cfg["EliteSpawnIntervalTime"])
+        total = float(cfg["EliteSpawnTotal"])
+        mid = float(cfg["MidBossSpawnTime"])
+        final = float(cfg["FinalBossSpawnTime"])
+        if start <= 0:
+            problems.append("BP_GameConfig.EliteSpawnStartTime=%s，应大于 0" % start)
+        if interval <= 0:
+            problems.append("BP_GameConfig.EliteSpawnIntervalTime=%s，应大于 0" % interval)
+        if total < 1:
+            problems.append("BP_GameConfig.EliteSpawnTotal=%s，至少 1 只" % total)
+        if not start < mid < final:
+            problems.append(
+                "时间轴顺序错：精英 %s / 中途头目 %s / 最终头目 %s，应严格递增" % (start, mid, final)
+            )
+    print("BOSS_TIMELINE 生成节点=%d 停刷闸门=%s 问题=%d" % (len(spawn_refs), stop_gate, len(problems)), flush=True)
+    return problems
+
+
 def charge_wiring_check(mcp) -> list[str]:
     grok = CHARGE_OWNER_ASSET + "." + CHARGE_OWNER_ASSET.rsplit("/", 1)[-1]
     label = "BP_Enemy_Grok:" + MOVE_SPEED_FUNC
@@ -835,6 +1016,7 @@ def special_enemy_check() -> list[str]:
         if want not in spawn_classes:
             problems.append("刷怪器 EventGraph 没有 Class=%s 的生成节点" % want)
     problems.extend(wave_chain_check(mcp, wave_infos))
+    problems.extend(boss_timeline_check(mcp, wave_infos))
 
     wiring = (
         ("/Game/Game/Core/BP_GameMode.BP_GameMode", BOSS_HP_WIRING["gm_var"], BOSS_HP_WIRING["gm_graphs"]),

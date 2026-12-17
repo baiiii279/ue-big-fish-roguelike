@@ -70,10 +70,16 @@ ENEMY_CDO_ZERO_PROPS_BY_ASSET = {CHARGE_OWNER_ASSET: CHARGE_VARS}
 CHARGE_NODE_MARKERS = ("|GetChargeSpeed", "|GetChargeCooldown", "|GetChargeDuration", "%(Float)")
 # 基类可覆盖的「本帧有效移动速度」，Tick 位移只认它。
 MOVE_SPEED_FUNC = "GetCurrentMoveSpeed"
-SPECIAL_SPAWN_FIELDS = ("EliteSpawnWave", "EliteSpawnInterval", "MidBossSpawnWave", "GptSpawnWave")
+SPECIAL_SPAWN_FIELDS = (
+    "EliteSpawnStartTime",
+    "EliteSpawnIntervalTime",
+    "EliteSpawnTotal",
+    "MidBossSpawnTime",
+    "FinalBossSpawnTime",
+)
 
-# T2（票 #40）落地前，刷怪器里还没有精英/头目出场节点
-BOSS_TIMELINE_IMPLEMENTED = False
+# T2（票 #40）：刷怪器按时间轴出精英与两头目，GPT 出场后停普通刷怪
+BOSS_TIMELINE_IMPLEMENTED = True
 # 头目血条四处接线：GM 变量/函数、UIFlow 变量/函数、敌人三处 Notify、控件资产。
 BOSS_HP_WIRING = {
     "gm_var": "BossHPViewRef",
@@ -238,13 +244,14 @@ FORMAL_CFG: dict[str, Any] = {
     "GrokChargeDamage": 25.0,
     "MidBossMaxHealth": 1200.0,
     "MidBossMoveSpeed": 140.0,
-    "EliteSpawnWave": 3,
-    "EliteSpawnInterval": 2,
-    "MidBossSpawnWave": 5,
+    "EliteSpawnStartTime": 120.0,
+    "EliteSpawnIntervalTime": 120.0,
+    "EliteSpawnTotal": 7,
+    "MidBossSpawnTime": 480.0,
     # 最终头目 GPT（EnemyKind=6），第 8 波出场并决定通关
     "GptMaxHealth": 2400.0,
     "GptMoveSpeed": 130.0,
-    "GptSpawnWave": 8,
+    "FinalBossSpawnTime": 900.0,
     # 受击无敌与出生保护（ADR-0016 追加裁定）
     "PlayerHurtInvuln": 0.6,
     "SpawnProtectSeconds": 3.0,

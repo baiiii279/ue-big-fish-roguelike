@@ -98,6 +98,26 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 运行期口径：冲击波与分裂都是「配置读得到、调用不报错」级别的 PIE 覆盖，范围扣血与分裂小弹的实际命中数要人工试玩确认。
 
+## 头目时间轴判据（T2 #40 加）
+
+`boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，15:00 后停刷，结束条件不落在刷怪器」。
+
+- `BP_WaveSpawner:EventGraph` 有三个生成节点，`Class` 分别是 `BP_Enemy_Grok`、`BP_Enemy_GLM`、`BP_Enemy_GPT`；三者 `SpawnTransform` 都有来源，exec 前置都是分支
+- 三条分支的条件上游追得到 `GetElapsed` 与比较运算符；中途门读 `BP_GameConfig.MidBossSpawnTime` 和 `NOT GetbMidBossSpawned`，最终门读 `FinalBossSpawnTime` 和 `NOT GetbGptSpawned`
+- 精英门读 `GetEliteSpawned`、`GetEliteNextTime`、`BP_GameConfig.EliteSpawnTotal`
+- `SetEliteNextTime` 播种读 `EliteSpawnStartTime`，递增是 `GetEliteNextTime + EliteSpawnIntervalTime`
+- `SetEliteSpawned` 的值是 `GetEliteSpawned + 1`，exec 接在精英生成之后
+- 图里有分支条件同时含 `GetbGptSpawned` 与 `NOTBoolean`，且这一条不是三个头目门，即普通刷怪的停刷闸门
+- 图里没有 `EndRun`、`GetRunDuration`：结束条件只归 `BP_GameMode`
+- CDO 五个时间字段齐全，起始与间隔大于 0，`EliteSpawnTotal` 至少 1，且 精英 < 中途 < 最终
+- 血条与分种类通知：`BP_EnemyBase` 的 `EventGraph` 调 `NotifyGLMSpawned`/`NotifyGPTSpawned`，`TakeHit` 调 `NotifyGLMHealth`/`NotifyGLMDefeated`/`NotifyGPTHealth`/`NotifyGPTDefeated`；`BP_GameMode` 侧四个回调分别接 `ShowBossHP`/`UpdateBossHP`/`HideBossHP`。GPT 支路自己 cast 到 `BP_GameMode`，不借 GLM 支路的 cast
+
+打印口径固定一行 `BOSS_TIMELINE 生成节点=4 停刷闸门=True 问题=0`。
+
+判据非空转的验法：只动内存里的图数据，重跑 `boss_timeline_check`，四例都要报错。清空 GLM 生成节点的 `Class` 报「刷怪器没有中途头目生成节点」；断开 `K2Node_IfThenElse_1` 的 `Condition` 报「精英出场条件没读」五条；断开 `SetEliteNextTime` 的 `EliteNextTime` 源报「没有按 EliteSpawnStartTime 播种」；删掉 `K2Node_CallFunction_4` 后停刷闸门变 False。资产不动。
+
+运行期口径在 `verify_pie.py` 的 `boss_timeline_segment`：把五个时间字段临时改成 2/2/3/9/26 秒、第一档场上上限改到 4 后重开 PIE（中途与最终之间留够 17 秒，普通刷怪的增长窗口才够采样），核 `EliteSpawned` 峰值等于 `EliteSpawnTotal`、首只精英落在起始秒、`EliteNextTime` 按间隔递增、GLM 与 GPT 在各自秒数出现且血量等于配置、最终头目出场后刷怪计数不再涨、击杀 GPT 置 `bWon` 并进结算、生命归零走失败、时间到点本身不结束对局，测完还原 CDO。
+
 ## 短整局要覆盖什么
 
 `sim_full_run.py` 应能跑到 win / death / timeout，并检查：
