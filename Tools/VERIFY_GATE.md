@@ -197,6 +197,26 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 采样对象必须是活着的敌人。被击杀的敌人在销毁前 tick 就停了，`AnimPhase`／`AnimBlend` 会冻在残值上，看起来像「站定不跑动画」，其实是 pending kill。核站定要先把玩家挪到 `(20000, 20000, 300)` 让敌人打不到，再给敌人设 `MoveSpeed=0`：20261217 那次 `AnimBlend` 0.0661→0.0047→0.0003→0、`AnimPhase` 8.53→23.29 持续增长，站定后正常收敛到待机。
 
+## 音效与 BGM 判据（T13 #51 加）
+
+`audio_check(mcp)`：静态核「11 个音效 + 1 条循环 BGM 在盘，10 类事件 15 个触发点的 PlaySound2D 接在入口执行链上并指向正确资产，BGM 由配置音量驱动」。
+
+- 资产：`Content/Game/Audio/SFX/` 下 11 个 `S_SFX_*.uasset` 与 `Content/Game/Audio/BGM/S_BGM_Loop.uasset` 都在盘；`S_BGM_Loop` 的 `bLooping` 为 True
+- 触发点，逐图读节点：`PlaySound2D` 的 Sound 引脚值含目标资产名，且从该图函数/事件入口沿 Exec 边可达
+  - 导弹射出：`BP_Projectile:EventGraph` 的 EventBeginPlay，`S_SFX_Shot`
+  - 命中、击杀：`BP_EnemyBase:TakeHit`，入口链上 `S_SFX_Hit`；`S_SFX_Kill` 须在 `SpawnActorBPXPGem` 的下游（死亡分支才响）
+  - 受伤：`BP_GameMode:ApplyPlayerDamage`，`S_SFX_Hurt` 须在 `SetHealth` 下游（冷却挡掉的伤害不响）
+  - 升级弹出：`BP_GameMode:BeginLevelUp`，`S_SFX_LevelUp`
+  - 选卡确认：`BP_GameMode:PickOption`，`S_SFX_CardConfirm`
+  - 拾取经验：`BP_XPGem:ApplyPickup`，`S_SFX_XPPickup` 须在 `TryConsumePendingLevelUps` 下游且能走到 `DestroyActor`
+  - GPT 出场：`BP_GameMode:NotifyGPTSpawned`，`S_SFX_GptSpawn`
+  - 结算成功／失败：`BP_GameMode:NotifyGPTDefeated` 的 `S_SFX_ResultWin`、`BP_GameMode:NotifyPlayerDead` 的 `S_SFX_ResultLose`
+  - 按钮：`AC_UIFlow` 的 `RequestStartRun`、`RequestRetry`、`RequestOpenMenu`、`RequestTogglePause`、`RequestPurchase`、`RequestChooseWeapon` 六个入口各挂 `S_SFX_Button`
+- BGM：`BP_GameMode:EventGraph` 有 `SpawnSound2D`，Sound 是 `S_BGM_Loop`；VolumeMultiplier 的来源引脚名为 `BgmVolume` 且源节点是 Class 指向 `BP_GameConfig` 的 `GetClassDefaults`；EventBeginPlay 可达它，它又接回 `SetbGameModeReady`
+- 判据非空转的验法：把任一 `PlaySound2D` 的 Sound 引脚改指别的资产，报「没有播放 S_SFX_X 的 PlaySound2D 节点」；把 `SpawnSound2D.then` 断开，报「之后没接回 SetbGameModeReady」；把 VolumeMultiplier 断线，报「悬空，没读 BP_GameConfig.BgmVolume」。改回保存即归零
+
+音源：11 个音效由 `Tools/gen_sfx.py` 程序化合成；BGM `S_BGM_Loop.wav` 是外部现成曲目《Determined Pursuit (epic orchestra loop)》（Emma_MA，CC0 公有领域，OpenGameArt），108 秒立体声，`import_audio.py` 导入时置 `bLooping`。`SfxVolume` 未进配置：音效响度烘焙在 WAV 振幅里，配置只留 BGM 音量 `BgmVolume=0.65`（`FORMAL_CFG` 118 项）。听感验收归耳朵，脚本只核事件接线与资产存在。
+
 ## 短整局要覆盖什么
 
 `sim_full_run.py` 应能跑到 win / death / timeout，并检查：

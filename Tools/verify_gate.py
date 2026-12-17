@@ -2467,6 +2467,207 @@ class SaveGuard:
         return []
 
 
+AUDIO_SFX = (
+    "S_SFX_Shot",
+    "S_SFX_Hit",
+    "S_SFX_Kill",
+    "S_SFX_Hurt",
+    "S_SFX_LevelUp",
+    "S_SFX_CardConfirm",
+    "S_SFX_XPPickup",
+    "S_SFX_Button",
+    "S_SFX_GptSpawn",
+    "S_SFX_ResultWin",
+    "S_SFX_ResultLose",
+)
+AUDIO_BGM = "S_BGM_Loop"
+AUDIO_SITES = (
+    ("导弹射出", "/Game/Game/Weapons/BP_Projectile.BP_Projectile", "EventGraph", ("S_SFX_Shot",)),
+    ("命中/击杀", "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", "TakeHit", ("S_SFX_Hit", "S_SFX_Kill")),
+    ("受伤", "/Game/Game/Core/BP_GameMode.BP_GameMode", "ApplyPlayerDamage", ("S_SFX_Hurt",)),
+    ("升级弹出", "/Game/Game/Core/BP_GameMode.BP_GameMode", "BeginLevelUp", ("S_SFX_LevelUp",)),
+    ("选卡确认", "/Game/Game/Core/BP_GameMode.BP_GameMode", "PickOption", ("S_SFX_CardConfirm",)),
+    ("拾取经验", "/Game/Game/Pickups/BP_XPGem.BP_XPGem", "ApplyPickup", ("S_SFX_XPPickup",)),
+    ("GPT 出场", "/Game/Game/Core/BP_GameMode.BP_GameMode", "NotifyGPTSpawned", ("S_SFX_GptSpawn",)),
+    ("结算成功", "/Game/Game/Core/BP_GameMode.BP_GameMode", "NotifyGPTDefeated", ("S_SFX_ResultWin",)),
+    ("结算失败", "/Game/Game/Core/BP_GameMode.BP_GameMode", "NotifyPlayerDead", ("S_SFX_ResultLose",)),
+    ("按钮-开始", "/Game/Game/UI/AC_UIFlow.AC_UIFlow", "RequestStartRun", ("S_SFX_Button",)),
+    ("按钮-重试", "/Game/Game/UI/AC_UIFlow.AC_UIFlow", "RequestRetry", ("S_SFX_Button",)),
+    ("按钮-回主菜单", "/Game/Game/UI/AC_UIFlow.AC_UIFlow", "RequestOpenMenu", ("S_SFX_Button",)),
+    ("按钮-暂停", "/Game/Game/UI/AC_UIFlow.AC_UIFlow", "RequestTogglePause", ("S_SFX_Button",)),
+    ("按钮-购买", "/Game/Game/UI/AC_UIFlow.AC_UIFlow", "RequestPurchase", ("S_SFX_Button",)),
+    ("按钮-选武器", "/Game/Game/UI/AC_UIFlow.AC_UIFlow", "RequestChooseWeapon", ("S_SFX_Button",)),
+)
+
+
+def _exec_edges(infos: list[dict]) -> dict[str, list[str]]:
+    edges: dict[str, list[str]] = {}
+    for info in infos:
+        src = info["node"]["refPath"]
+        out: list[str] = []
+        for pin in info.get("output_pins") or []:
+            if str(pin.get("type_id")) in ("Exec", "执行"):
+                for conn in pin.get("connected_pins") or []:
+                    out.append(conn["node"]["refPath"])
+        edges[src] = out
+    return edges
+
+
+def _exec_reachable(edges: dict[str, list[str]], start: str, target: str) -> bool:
+    seen: set[str] = set()
+    stack = [start]
+    while stack:
+        cur = stack.pop()
+        if cur == target:
+            return True
+        if cur in seen:
+            continue
+        seen.add(cur)
+        stack.extend(edges.get(cur, []))
+    return False
+
+
+def _exec_roots(infos: list[dict]) -> list[str]:
+    roots: list[str] = []
+    for info in infos:
+        tid = str(info.get("type_id") or "")
+        if not (tid.startswith("|") or tid.startswith("AddEvent")):
+            continue
+        has_exec_in = any(str(p.get("type_id")) in ("Exec", "执行") for p in info.get("input_pins") or [])
+        if not has_exec_in:
+            roots.append(info["node"]["refPath"])
+    return roots
+
+
+def audio_check(mcp) -> list[str]:
+    problems: list[str] = []
+    for name in AUDIO_SFX:
+        rel = Path("Content/Game/Audio/SFX") / (name + ".uasset")
+        if not (ROOT / rel).is_file():
+            problems.append("缺音效资产 %s" % rel)
+    bgm_rel = Path("Content/Game/Audio/BGM") / (AUDIO_BGM + ".uasset")
+    if not (ROOT / bgm_rel).is_file():
+        problems.append("缺 BGM 资产 %s" % bgm_rel)
+    else:
+        try:
+            looping = get_props(mcp, {"refPath": "/Game/Game/Audio/BGM/S_BGM_Loop.S_BGM_Loop"}, ["bLooping"])
+            if not looping.get("bLooping"):
+                problems.append("BGM S_BGM_Loop 未开循环（bLooping=%s）" % looping)
+        except McpError as exc:
+            problems.append("读 S_BGM_Loop.bLooping 失败：%s" % str(exc)[:160])
+
+    cache: dict[tuple[str, str], list[dict]] = {}
+
+    def infos_of(bp: str, graph: str) -> list[dict]:
+        key = (bp, graph)
+        if key not in cache:
+            cache[key] = _graph_infos(mcp, bp, graph)
+        return cache[key]
+
+    def play_nodes(infos: list[dict], sound: str) -> list[str]:
+        hits: list[str] = []
+        for info in infos:
+            if "PlaySound2D" not in str(info.get("type_id") or ""):
+                continue
+            for pin in info.get("input_pins") or []:
+                if pin.get("name") == "Sound" and sound + "." in str(pin.get("value") or ""):
+                    hits.append(info["node"]["refPath"])
+        return hits
+
+    found: dict[tuple[str, str, str], str] = {}
+    for label, bp, graph, sounds in AUDIO_SITES:
+        infos = infos_of(bp, graph)
+        gname = bp.rsplit("/", 1)[-1] + ":" + graph
+        if not infos:
+            problems.append("%s：%s 节点读不到" % (label, gname))
+            continue
+        edges = _exec_edges(infos)
+        roots = _exec_roots(infos)
+        if not roots:
+            problems.append("%s：%s 找不到事件或函数入口" % (label, gname))
+            continue
+        for snd in sounds:
+            hits = play_nodes(infos, snd)
+            if not hits:
+                problems.append("%s：%s 没有播放 %s 的 PlaySound2D 节点" % (label, gname, snd))
+                continue
+            if not any(_exec_reachable(edges, r, h) for r in roots for h in hits):
+                problems.append("%s：%s 的 PlaySound2D 没接在入口执行链上" % (label, gname))
+                continue
+            found[(bp, graph, snd)] = hits[0]
+
+    gm = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    eb = "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase"
+    xg = "/Game/Game/Pickups/BP_XPGem.BP_XPGem"
+
+    kill = found.get((eb, "TakeHit", "S_SFX_Kill"))
+    if kill:
+        infos = infos_of(eb, "TakeHit")
+        edges = _exec_edges(infos)
+        spawn = [i["node"]["refPath"] for i in infos if "SpawnActorBPXPGem" in str(i.get("type_id") or "")]
+        if not spawn or not _exec_reachable(edges, spawn[0], kill):
+            problems.append("击杀音效不在死亡分支（应在生成经验球之后）")
+
+    hurt = found.get((gm, "ApplyPlayerDamage", "S_SFX_Hurt"))
+    if hurt:
+        infos = infos_of(gm, "ApplyPlayerDamage")
+        edges = _exec_edges(infos)
+        set_hp = [i["node"]["refPath"] for i in infos if str(i.get("type_id") or "") == "|SetHealth"]
+        if not set_hp or not _exec_reachable(edges, set_hp[0], hurt):
+            problems.append("受伤音效不在扣血之后（应在 SetHealth 下游）")
+
+    pickup = found.get((xg, "ApplyPickup", "S_SFX_XPPickup"))
+    if pickup:
+        infos = infos_of(xg, "ApplyPickup")
+        edges = _exec_edges(infos)
+        consume = [i["node"]["refPath"] for i in infos if str(i.get("type_id") or "") == "|TryConsumePendingLevelUps"]
+        destroy = [i["node"]["refPath"] for i in infos if str(i.get("type_id") or "") == "Actor|DestroyActor"]
+        if not consume or not _exec_reachable(edges, consume[0], pickup):
+            problems.append("拾取音效不在 TryConsumePendingLevelUps 之后")
+        if not destroy or not _exec_reachable(edges, pickup, destroy[0]):
+            problems.append("拾取音效没接回 DestroyActor（经验球不会消失）")
+
+    eg = infos_of(gm, "EventGraph")
+    spawn_nodes = [i for i in eg if "SpawnSound2D" in str(i.get("type_id") or "")]
+    if not spawn_nodes:
+        problems.append("BP_GameMode:EventGraph 没有 SpawnSound2D（BGM 没接）")
+    else:
+        snd_node = spawn_nodes[0]
+        sref = snd_node["node"]["refPath"]
+        sound_pin = [p for p in snd_node.get("input_pins") or [] if p.get("name") == "Sound"]
+        if not sound_pin or AUDIO_BGM + "." not in str(sound_pin[0].get("value") or ""):
+            problems.append("BGM SpawnSound2D 的 Sound 不是 S_BGM_Loop")
+        vol_pin = [p for p in snd_node.get("input_pins") or [] if p.get("name") == "VolumeMultiplier"]
+        conns = (vol_pin[0].get("connected_pins") or []) if vol_pin else []
+        if not conns:
+            problems.append("BGM SpawnSound2D 的 VolumeMultiplier 悬空，没读 BP_GameConfig.BgmVolume")
+        else:
+            src_ref = conns[0]["node"]["refPath"]
+            src_idx = conns[0]["index_id"]
+            src = next((x for x in eg if x["node"]["refPath"] == src_ref), None)
+            out_name = ""
+            if src:
+                for pin in src.get("output_pins") or []:
+                    if pin["pin_id"]["index_id"] == src_idx:
+                        out_name = str(pin.get("name") or "")
+            if "GetClassDefaults" not in str((src or {}).get("type_id") or "") or out_name != "BgmVolume":
+                problems.append(
+                    "BGM 音量来源不是 BP_GameConfig.BgmVolume（实际 %s.%s）" % ((src or {}).get("type_id"), out_name)
+                )
+            else:
+                class_pin = [p for p in src.get("input_pins") or [] if p.get("name") == "Class"]
+                if not class_pin or "BP_GameConfig" not in str(class_pin[0].get("value") or ""):
+                    problems.append("BGM 的 GetClassDefaults 没指向 BP_GameConfig")
+        edges = _exec_edges(eg)
+        ev = [i["node"]["refPath"] for i in eg if str(i.get("type_id") or "") == "AddEvent|EventBeginPlay"]
+        ready = [i["node"]["refPath"] for i in eg if str(i.get("type_id") or "") == "|SetbGameModeReady"]
+        if not ev or not _exec_reachable(edges, ev[0], sref):
+            problems.append("BGM SpawnSound2D 不在 EventBeginPlay 执行链上")
+        if not ready or not _exec_reachable(edges, sref, ready[0]):
+            problems.append("BGM SpawnSound2D 之后没接回 SetbGameModeReady")
+    return problems
+
+
 def _fingerprint() -> str:
     import hashlib
 
@@ -2630,6 +2831,14 @@ def main() -> int:
         anim_problems = anim_check(mcp_anim)
     except McpError as exc:
         anim_problems = ["骨骼动画核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
+    audio_problems: list[str] = []
+    try:
+        mcp_audio = Mcp(client_name="verify-gate-audio")
+        mcp_audio.initialize()
+        audio_problems = audio_check(mcp_audio)
+    except McpError as exc:
+        audio_problems = ["音效核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
@@ -2799,6 +3008,14 @@ def main() -> int:
         print(
             "PASS T12 骨骼动画：待机/走路共十项调到 BP_GameConfig，玩家两段程序化动画每帧写 BodyMesh(位置+旋转)，敌人 UpdateAnim 在 tick 上按 GetComponentsByClass 逐组件弹跳与摆动，SetAnimPrevLoc 在 ForEachLoop 之后（惰性求值不再把速度打成 0）"
         )
+    if audio_problems:
+        for text in audio_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS T13 音效/BGM：11 个 SoundWave 与 S_BGM_Loop 在盘且 bLooping，15 个触发点（10 类事件含 6 个按钮入口）各挂指向正确资产的 PlaySound2D 并在入口执行链上，击杀在死亡分支、受伤在扣血后、拾取在 TryConsume 之后 Destroy 之前，EventBeginPlay 的 SpawnSound2D 播循环 BGM 且 VolumeMultiplier 来自 BP_GameConfig.BgmVolume"
+        )
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -2842,6 +3059,9 @@ def main() -> int:
     lines.append("anim_problems=%d" % len(anim_problems))
     for text in anim_problems:
         lines.append("anim " + text)
+    lines.append("audio_problems=%d" % len(audio_problems))
+    for text in audio_problems:
+        lines.append("audio " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:

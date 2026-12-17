@@ -305,6 +305,8 @@ FORMAL_CFG: dict[str, Any] = {
     "AnimSquash": 0.06,
     "AnimBlendSpeed": 6.0,
     "AnimWalkSpeedRef": 40.0,
+    # 音频（#51）：BGM 音量
+    "BgmVolume": 0.65,
 }
 
 FORMAL_WAVE: dict[str, Any] = {
