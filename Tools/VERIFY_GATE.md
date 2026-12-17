@@ -171,6 +171,29 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 运行期口径在 `verify_pie.py` 的 `boss_timeline_segment`：把五个时间字段临时改成 2/2/3/9/26 秒、第一档场上上限改到 4 后重开 PIE（中途与最终之间留够 17 秒，普通刷怪的增长窗口才够采样），核 `EliteSpawned` 峰值等于 `EliteSpawnTotal`、首只精英落在起始秒、`EliteNextTime` 按间隔递增、GLM 与 GPT 在各自秒数出现且血量等于配置、最终头目出场后刷怪计数不再涨、击杀 GPT 置 `bWon` 并进结算、生命归零走失败、时间到点本身不结束对局，测完还原 CDO。
 
+## 骨骼动画判据（T12 #50 加）
+
+`anim_check(mcp)`：静态核「待机与走路两段程序化动画，落在模型组件上，每帧跑，混合不被速度算成 0」。打印固定一行 `ANIM 玩家图=2 敌人图=1 tick挂点=3 字段=10 问题=0`。
+
+- `BP_GameConfig` CDO 有十项 `Anim*` 字段且为数值：`AnimIdleBobAmp`、`AnimIdleBobFreq`、`AnimWalkBobAmp`、`AnimWalkBobFreq`、`AnimSwayAngle`、`AnimNodAngle`、`AnimTailAngle`、`AnimSquash`、`AnimBlendSpeed`、`AnimWalkSpeedRef`
+- 弹跳幅度与步频为正，且 `AnimWalkBobAmp > AnimIdleBobAmp`（走路的弹跳要比待机大）；三项摆角为正；`AnimSquash` 不为负
+- `0 < AnimWalkSpeedRef < 最慢敌速 130`：低于 0 会让混合恒 1，高过慢速敌人会让走路混合卡 0
+- 玩家 `UpdateRunAnim`、`UpdateIdleAnim` 各有 `SetRelativeLocation` 与 `SetWorldRotation` 且 Target 接 `GetBodyMesh`，图里有 `VectorLengthXY`
+- 敌人 `UpdateAnim` 有 `GetComponentsByClass`（组件类 `/Script/Engine.ActorComponent`）与 `CastToStaticMeshComponent`，`SetRelativeLocation`／`SetRelativeRotation` 的 Target 来自该 cast，旋转上游含三项摆角变量
+- 敌人 `SetAnimPrevLoc` 的 exec 上一步必须是 `ForEachLoop`：挪到函数入口会让「本帧位置减 prev」恒为 0，速度恒 0、混合卡 0，这是本轮真根因，单列回归判据
+- `AnimBlend` 上游要有 `GetAnimWalkSpeedRef` 与 `FInterpTo`，图里有 `GetActorLocation` 与 `VectorLength`
+- 两个 `EventGraph` 里对三个函数（玩家两个、敌人一个）的调用点，沿 exec 反向深搜（上限 60 个节点）要摸到 `EventTick`；`_exec_upstream_events` 深度只有 8，敌人那条链从 tick 到 `UpdateAnim` 中间隔了四个分支，用它必假阴性
+
+判据非空转的验法（都不改正式资产，只在内存或临时资产上做）：
+
+- 负例图不留在仓库里。复现法：临时把 `BP_EnemyBase` 复制成 `/Game/Tests/tmp_AnimNeg`，在副本的 `UpdateAnim` 里把 `SetAnimPrevLoc` 的 exec 入口接回函数入口，把 `ANIM_ENEMY_BP`／`ANIM_ENEMY_GRAPH` 指过去重跑，必报「SetAnimPrevLoc exec 上一步是 …, 应是 ForEachLoop」；该副本没有 EventGraph 调用时还要报「EventGraph 里没有调用」。跑完删副本。
+- `AnimWalkSpeedRef` 设 0 必报「不在 (0, 最慢敌速 130) 内」，设 500 同样报，设回 40 归零；设 5 不报（5 在区间内，旧 bug 里 blend 卡 0 的成因是 prev-loc 惰性求值，不是这个区间）
+- 删掉某个 `SetRelativeLocation` 的 Target 连线（改成接别的组件），必报「Target 接 GetBodyMesh」或「Target 来自 CastToStaticMeshComponent」
+
+运行期口径在 `Tools/probe_anim.py`：把玩家挪到远处后按秒采样模型组件的世界位置与旋转，写 `Tools/out/anim_*.json`。20261217 那次：玩家待机 `z_span=12.00cm amp=6.00 period=1.253s`（配置 `AnimIdleBobAmp=6`，`AnimIdleBobFreq=0.8`），pitch 3.18、roll 9.09（配置摆角 5 与 6 的一半幅度的合成）；敌人走路 `z_span=13.95cm amp=6.98 freq=5.05Hz`（`AnimWalkBobAmp=14` 的一半、`AnimWalkBobFreq=2.6` 取绝对值后倍频），pitch 10.00、yaw 15.99、roll 11.99；同批采样 62 个 `AnimBlend` 从 0.987 收敛到 1。这些数字是判断「弹跳真的发生了」的证据，眼睛验收归用户。
+
+采样对象必须是活着的敌人。被击杀的敌人在销毁前 tick 就停了，`AnimPhase`／`AnimBlend` 会冻在残值上，看起来像「站定不跑动画」，其实是 pending kill。核站定要先把玩家挪到 `(20000, 20000, 300)` 让敌人打不到，再给敌人设 `MoveSpeed=0`：20261217 那次 `AnimBlend` 0.0661→0.0047→0.0003→0、`AnimPhase` 8.53→23.29 持续增长，站定后正常收敛到待机。
+
 ## 短整局要覆盖什么
 
 `sim_full_run.py` 应能跑到 win / death / timeout，并检查：

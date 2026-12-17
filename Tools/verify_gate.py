@@ -2174,6 +2174,246 @@ def hunyuan_model_check(mcp) -> list[str]:
     return problems
 
 
+ANIM_CFG_KEYS = (
+    "AnimIdleBobAmp",
+    "AnimIdleBobFreq",
+    "AnimWalkBobAmp",
+    "AnimWalkBobFreq",
+    "AnimSwayAngle",
+    "AnimNodAngle",
+    "AnimTailAngle",
+    "AnimSquash",
+    "AnimBlendSpeed",
+    "AnimWalkSpeedRef",
+)
+ANIM_PLAYER_GRAPHS = ("UpdateRunAnim", "UpdateIdleAnim")
+ANIM_ENEMY_GRAPH = "UpdateAnim"
+ANIM_COMPONENT_CLASS = "/Script/Engine.ActorComponent"
+_PLAYER_ASSET = PAWN_CLASS.rsplit(".", 1)[0]
+ANIM_PLAYER_BP = _PLAYER_ASSET + "." + _PLAYER_ASSET.rsplit("/", 1)[-1]
+ANIM_ENEMY_BP = ENEMY_BASE_ASSET + "." + ENEMY_BASE_ASSET.rsplit("/", 1)[-1]
+
+
+def _exec_source(by_ref, ref):
+    for pin in (by_ref.get(ref) or {}).get("input_pins") or []:
+        if str(pin.get("type_id") or "") not in EXEC_PIN_TYPES:
+            continue
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            if src:
+                return src
+    return ""
+
+
+def _pin_value_of(by_ref, ref, pin_name):
+    for pin in (by_ref.get(ref) or {}).get("input_pins") or []:
+        if pin.get("name") == pin_name:
+            return str(pin.get("value") or "")
+    return ""
+
+
+def _reaches_tick(by_ref, start, limit=60) -> bool:
+    seen: set[str] = set()
+    queue = [start]
+    while queue:
+        cur = queue.pop()
+        if not cur or cur in seen:
+            continue
+        seen.add(cur)
+        tid = str((by_ref.get(cur) or {}).get("type_id") or "")
+        if tid.startswith("AddEvent|") and "EventTick" in tid:
+            return True
+        if len(seen) > limit:
+            continue
+        for pin in (by_ref.get(cur) or {}).get("input_pins") or []:
+            if str(pin.get("type_id") or "") not in EXEC_PIN_TYPES:
+                continue
+            for conn in pin.get("connected_pins") or []:
+                queue.append(str((conn.get("node") or {}).get("refPath", "")))
+    return False
+
+
+def anim_check(mcp) -> list[str]:
+    problems: list[str] = []
+    cfg = get_props(mcp, {"refPath": CFG_CDO}, list(ANIM_CFG_KEYS))
+    vals: dict[str, float] = {}
+    for key in ANIM_CFG_KEYS:
+        if key not in cfg:
+            problems.append("GameConfig 字段读不到：%s，判 FAIL（不回退默认）" % key)
+            continue
+        try:
+            vals[key] = float(cfg[key])
+        except (TypeError, ValueError):
+            problems.append("GameConfig 的 %s 不是数值：%r" % (key, cfg[key]))
+    if len(vals) == len(ANIM_CFG_KEYS):
+        for key in ("AnimIdleBobAmp", "AnimWalkBobAmp"):
+            if vals[key] <= 0.0:
+                problems.append("%s=%g 非正，模型不会上下弹" % (key, vals[key]))
+        if vals["AnimWalkBobAmp"] <= vals["AnimIdleBobAmp"]:
+            problems.append(
+                "AnimWalkBobAmp=%g 不大于 AnimIdleBobAmp=%g，走路弹不出比待机更大的幅度"
+                % (vals["AnimWalkBobAmp"], vals["AnimIdleBobAmp"])
+            )
+        for key in ("AnimIdleBobFreq", "AnimWalkBobFreq", "AnimBlendSpeed"):
+            if vals[key] <= 0.0:
+                problems.append("%s=%g 非正，相位或混合不会推进" % (key, vals[key]))
+        for key in ("AnimSwayAngle", "AnimNodAngle", "AnimTailAngle"):
+            if vals[key] <= 0.0:
+                problems.append("%s=%g 非正，手脚尾巴头不摆" % (key, vals[key]))
+        if vals["AnimSquash"] < 0.0:
+            problems.append("AnimSquash=%g 为负" % vals["AnimSquash"])
+        speeds = [
+            float(FORMAL_CFG[key])
+            for key in ("EnemyNormalMoveSpeed", "EnemyFastMoveSpeed", "EnemyHeavyMoveSpeed")
+            if key in FORMAL_CFG
+        ]
+        slowest = min(speeds) if speeds else 0.0
+        ref = vals["AnimWalkSpeedRef"]
+        if not (0.0 < ref < slowest):
+            problems.append(
+                "AnimWalkSpeedRef=%g 不在 (0, 最慢敌速 %g) 内，走路混合会卡 0 或恒 1" % (ref, slowest)
+            )
+
+    player_graphs = 0
+    for graph in ANIM_PLAYER_GRAPHS:
+        try:
+            infos = _graph_infos(mcp, ANIM_PLAYER_BP, graph)
+        except McpError as exc:
+            problems.append("玩家 %s 节点读不到（%s）" % (graph, str(exc)[:120]))
+            continue
+        by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
+        if not by_ref:
+            problems.append("玩家 %s 读不到节点，判 FAIL（读不到不兜底）" % graph)
+            continue
+        player_graphs += 1
+        for call_tail in ("SetRelativeLocation", "SetWorldRotation"):
+            hits = [
+                ref
+                for ref, info in by_ref.items()
+                if _tail(info.get("type_id")) == call_tail and _tail(_pin_type(by_ref, ref, "self")) == "GetBodyMesh"
+            ]
+            if not hits:
+                problems.append("玩家 %s 缺 %s 且 Target 接 GetBodyMesh（摆动落点不在模型上）" % (graph, call_tail))
+        if not any("VectorLengthXY" in str(i.get("type_id") or "") for i in infos):
+            problems.append("玩家 %s 没有 VectorLengthXY，待机与走路分不开" % graph)
+
+    enemy_by_ref: dict[str, dict] = {}
+    try:
+        enemy_infos = _graph_infos(mcp, ANIM_ENEMY_BP, ANIM_ENEMY_GRAPH)
+        enemy_by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in enemy_infos}
+    except McpError as exc:
+        problems.append("BP_EnemyBase:%s 节点读不到（%s）" % (ANIM_ENEMY_GRAPH, str(exc)[:120]))
+    if not enemy_by_ref:
+        problems.append("BP_EnemyBase:%s 读不到节点，判 FAIL（读不到不兜底）" % ANIM_ENEMY_GRAPH)
+    else:
+        comps = [ref for ref, info in enemy_by_ref.items() if "GetComponentsByClass" in str(info.get("type_id") or "")]
+        if not comps:
+            problems.append("BP_EnemyBase:%s 没有 GetComponentsByClass，按组件摆动的通道断了" % ANIM_ENEMY_GRAPH)
+        elif not any(
+            _pin_value_of(enemy_by_ref, ref, "ComponentClass") == ANIM_COMPONENT_CLASS for ref in comps
+        ):
+            problems.append(
+                "BP_EnemyBase:%s 的 GetComponentsByClass 组件类不是 %s" % (ANIM_ENEMY_GRAPH, ANIM_COMPONENT_CLASS)
+            )
+        if not any(_tail(i.get("type_id")) == "CastToStaticMeshComponent" for i in enemy_infos):
+            problems.append("BP_EnemyBase:%s 没有 CastToStaticMeshComponent，拿不到模型组件" % ANIM_ENEMY_GRAPH)
+        for call_tail, need in (("SetRelativeLocation", "上下弹跳"), ("SetRelativeRotation", "摆动")):
+            hits = [
+                ref
+                for ref, info in enemy_by_ref.items()
+                if _tail(info.get("type_id")) == call_tail
+                and _tail(_pin_type(enemy_by_ref, ref, "self")) == "CastToStaticMeshComponent"
+            ]
+            if not hits:
+                problems.append(
+                    "BP_EnemyBase:%s 缺 %s 且 Target 来自 CastToStaticMeshComponent（%s没落点）"
+                    % (ANIM_ENEMY_GRAPH, call_tail, need)
+                )
+        for ref in [
+            r
+            for r, info in enemy_by_ref.items()
+            if _tail(info.get("type_id")) == "SetRelativeLocation"
+            and _tail(_pin_type(enemy_by_ref, r, "self")) == "CastToStaticMeshComponent"
+        ]:
+            guard = _exec_source(enemy_by_ref, ref)
+            guard_tail = _tail((enemy_by_ref.get(guard) or {}).get("type_id"))
+            if guard_tail != "IsValid":
+                problems.append(
+                    "BP_EnemyBase:%s 的 SetRelativeLocation exec 上游是 %s，应是 IsValid 守卫"
+                    "（组件可能已 pending kill，直写会刷蓝图运行时错误）" % (ANIM_ENEMY_GRAPH, guard_tail or "空")
+                )
+                continue
+            guard_src = _pin_source(enemy_by_ref, guard, "InputObject")
+            guard_src_tail = _tail((enemy_by_ref.get(guard_src) or {}).get("type_id"))
+            if guard_src_tail != "CastToStaticMeshComponent":
+                problems.append(
+                    "BP_EnemyBase:%s 的 IsValid 守卫 InputObject 来自 %s，应来自 CastToStaticMeshComponent"
+                    % (ANIM_ENEMY_GRAPH, guard_src_tail or "空")
+                )
+        prev_sets = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "SetAnimPrevLoc"]
+        if not prev_sets:
+            problems.append("BP_EnemyBase:%s 没有 SetAnimPrevLoc，下帧位移差算不出来" % ANIM_ENEMY_GRAPH)
+        for ref in prev_sets:
+            src = _exec_source(enemy_by_ref, ref)
+            src_tail = _tail((enemy_by_ref.get(src) or {}).get("type_id"))
+            if src_tail != "ForEachLoop":
+                problems.append(
+                    "BP_EnemyBase:%s 的 SetAnimPrevLoc exec 上一步是 %s，应是 ForEachLoop（先算本帧位移再覆盖 prev，"
+                    "挪到入口前会让速度恒 0）" % (ANIM_ENEMY_GRAPH, src_tail or "空")
+                )
+        blend_sets = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "SetAnimBlend"]
+        if not blend_sets:
+            problems.append("BP_EnemyBase:%s 没有 SetAnimBlend，待机与走路不会混合" % ANIM_ENEMY_GRAPH)
+        else:
+            facts, _members = _upstream_facts(enemy_by_ref, blend_sets[0])
+            for need in ("GetAnimWalkSpeedRef", "FInterpTo"):
+                if need not in facts:
+                    problems.append("BP_EnemyBase:%s 的 AnimBlend 上游缺 %s" % (ANIM_ENEMY_GRAPH, need))
+        speeds_src = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "GetActorLocation"]
+        if not speeds_src:
+            problems.append("BP_EnemyBase:%s 没有 GetActorLocation，速度源断了" % ANIM_ENEMY_GRAPH)
+        if not any(_tail(i.get("type_id")) == "VectorLength" for i in enemy_infos):
+            problems.append("BP_EnemyBase:%s 没有 VectorLength，位移差不转成速度" % ANIM_ENEMY_GRAPH)
+        rot = [
+            ref
+            for ref, info in enemy_by_ref.items()
+            if _tail(info.get("type_id")) == "SetRelativeRotation"
+        ]
+        if rot:
+            rot_facts, _rot_members = _upstream_facts(enemy_by_ref, rot[0], depth=6)
+            for need in ("GetAnimSwayAngle", "GetAnimNodAngle", "GetAnimTailAngle"):
+                if need not in rot_facts:
+                    problems.append("BP_EnemyBase:%s 的旋转上游缺 %s" % (ANIM_ENEMY_GRAPH, need))
+
+    tick_sites = 0
+    for bp, label, funcs in (
+        (ANIM_PLAYER_BP, "玩家", ANIM_PLAYER_GRAPHS),
+        (ANIM_ENEMY_BP, "敌人", (ANIM_ENEMY_GRAPH,)),
+    ):
+        try:
+            event_infos = _graph_infos(mcp, bp, "EventGraph")
+        except McpError as exc:
+            problems.append("%s EventGraph 读不到（%s）" % (label, str(exc)[:120]))
+            continue
+        event_ref = {str(i.get("node", {}).get("refPath", "")): i for i in event_infos}
+        for func in funcs:
+            sites = [ref for ref, info in event_ref.items() if _tail(info.get("type_id")) == func]
+            if not sites:
+                problems.append("%s EventGraph 里没有调用 %s，每帧不跑动画" % (label, func))
+                continue
+            if not any(_reaches_tick(event_ref, ref) for ref in sites):
+                problems.append("%s EventGraph 的 %s 调用不在 EventTick 链上，每帧不跑动画" % (label, func))
+                continue
+            tick_sites += 1
+
+    print(
+        "ANIM 玩家图=%d 敌人图=%d tick挂点=%d 字段=%d 问题=%d"
+        % (player_graphs, 1 if enemy_by_ref else 0, tick_sites, len(vals), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 PROGRESS_SAV = ROOT / "Saved" / "SaveGames" / "Progress.sav"
 
 
@@ -2371,6 +2611,14 @@ def main() -> int:
     except McpError as exc:
         hunyuan_problems = ["混元外观核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
+    anim_problems: list[str] = []
+    try:
+        mcp_anim = Mcp(client_name="verify-gate-anim")
+        mcp_anim.initialize()
+        anim_problems = anim_check(mcp_anim)
+    except McpError as exc:
+        anim_problems = ["骨骼动画核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
     try:
@@ -2531,6 +2779,14 @@ def main() -> int:
         print(
             "PASS T11 混元外观：Grok/GLM 的 Body_0 模板改用各自 SM_*_Q，占位 SM_GPT_Q_Bailong_V7 不再被两只引用，材质槽接得上、缩放三轴相等、世界高约 180、脚底 Z=0"
         )
+    if anim_problems:
+        for text in anim_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS T12 骨骼动画：待机/走路共十项调到 BP_GameConfig，玩家两段程序化动画每帧写 BodyMesh(位置+旋转)，敌人 UpdateAnim 在 tick 上按 GetComponentsByClass 逐组件弹跳与摆动，SetAnimPrevLoc 在 ForEachLoop 之后（惰性求值不再把速度打成 0）"
+        )
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -2571,6 +2827,9 @@ def main() -> int:
     lines.append("hunyuan_problems=%d" % len(hunyuan_problems))
     for text in hunyuan_problems:
         lines.append("hunyuan " + text)
+    lines.append("anim_problems=%d" % len(anim_problems))
+    for text in anim_problems:
+        lines.append("anim " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:
