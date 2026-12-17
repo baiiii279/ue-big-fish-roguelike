@@ -73,6 +73,8 @@ python Tools/test_gate_guard.py
 
 2026-12-13 补了两条硬检查：`GameConfig` 成员集合必须恰好等于 `FORMAL_CFG`（多一少一都 FAIL），改动蓝图逐个 `compile_blueprint`。前者堵「多出来的成员被还原抹掉、连线还指着它」，后者堵「字节为 0 漂移但编译不过」。详见 `Tools/VERIFY_GATE.md`。
 
+2026-12-17 补 `weapon_choice_check`：静态核开局自选武器（主菜单二选一接线、只有开始按钮进局、`FireOpeningShot` 由 `UsesOpeningProjectile` 门控、伤害升级按武器分叉、菜单回显）。`verify_pie.py` 的环绕刃段按 `StartWeaponId` 分叉，导弹局只核刃数量为 0。
+
 ## 静态总入口（不自动开停 PIE）
 
 ```

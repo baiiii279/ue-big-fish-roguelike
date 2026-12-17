@@ -52,6 +52,22 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 两条都要能造红：插一个多余成员或让改动画布编译失败，门禁必须 exit 1，改回去再跑必须绿。
 
+## 开局武器判据（T3 #41 加）
+
+`weapon_choice_check()`：静态核「主菜单自选武器 + 两把武器分离」。
+
+- 主菜单控件树有 `BtnWeaponMissile`、`BtnWeaponBlade`、`TxtWeapon`
+- `RequestChooseWeapon` 恰好 2 个，`WeaponId` 分别 0/1，各由对应按钮的 `OnClicked` 直连，后面接 `RequestRefreshMenu`
+- `RequestStartRun` 恰好 1 个，exec 上游只有 `AddEvent|OnClicked(BtnStart)`（点别处不进局）
+- `AC_UIFlow:RequestChooseWeapon` 含 `SetStartWeaponId`
+- `FireOpeningShot` 的 spawn 上游有 Condition 取自 `UsesOpeningProjectile` 的 Branch（镰刀局不发导弹）
+- `BP_GameMode:BeginLevelUp` 含 `GetWeaponDamageUpgradeStep`/`GetWeaponDamageUpgradeLevel`，且不直读 `UpgradeRunDamageBonus`
+- `ApplyMenuView` 用 `GetWeaponChoice` 回显 `TxtWeapon`
+
+运行期在 `verify_pie.py` 里按 `StartWeaponId` 分叉：镰刀局核刃数量/参数/转速/8 点掉血，导弹局只核刃数量为 0，不回退去测不存在的刃。
+
+判据非空转的验法：把 `WEAPON_MENU_CHOICES` 里两按钮的期望值对调，`weapon_choice_check` 必须报两条 `WeaponId` 不符。
+
 ## 短整局要覆盖什么
 
 `sim_full_run.py` 应能跑到 win / death / timeout，并检查：

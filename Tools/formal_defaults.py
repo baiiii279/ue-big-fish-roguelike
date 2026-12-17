@@ -11,6 +11,10 @@ WAVE_ASSET = "/Game/Game/Waves/BP_WaveSpawner"
 WAVE_CDO = "/Game/Game/Waves/BP_WaveSpawner.Default__BP_WaveSpawner_C"
 PAWN_CLASS = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C"
 GM_CLASS = "/Game/Game/Core/BP_GameMode.BP_GameMode_C"
+GI_ASSET = "/Game/Game/Core/GI_GameInstance"
+GI_CDO = GI_ASSET + ".Default__GI_GameInstance_C"
+START_WEAPON_MISSILE = 0
+START_WEAPON_BLADE = 1
 ENEMY_KINDS = ("Normal", "Fast", "Heavy")
 ENEMY_CLASSES = [
     "/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C",
@@ -179,6 +183,7 @@ FORMAL_CFG: dict[str, Any] = {
     # 每级加成与金价：迁自 设计/GameConfig数值.json 与配置现值（金价待用户点头）
     "UpgradeMaxHealthAdd": 20.0,
     "UpgradeRunDamageBonus": 5.0,
+    "UpgradeBladeDamageBonus": 5.0,
     "UpgradeMoveSpeedAdd": 40.0,
     "EnemyGold": 1,
     "MidBossGold": 20,

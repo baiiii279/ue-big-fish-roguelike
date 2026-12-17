@@ -28,10 +28,14 @@ from formal_defaults import (
     FORMAL_CFG,
     FORMAL_WAVE,
     GATE_SAVE_ASSETS,
+    GI_ASSET,
+    GI_CDO,
     MENU_LEVEL,
     ORBIT_BLADE_CLASS,
     ORBIT_BLADE_PROPS,
     PAWN_CLASS,
+    START_WEAPON_BLADE,
+    START_WEAPON_MISSILE,
     PROJECTILE_CLASS,
     SHORT_CFG,
     WAVE_CDO,
@@ -97,11 +101,15 @@ def _root_loc(mcp, actor):
     return _loc(mcp, ref) if ref else None
 
 
-def orbit_blade_check(mcp, expect, enemy_classes, record, notes) -> None:
+def orbit_blade_check(mcp, expect, enemy_classes, record, notes, choice) -> None:
     count = int(expect["OrbitBladeCount"])
     blades = find_actors(mcp, actor_type=ORBIT_BLADE_CLASS)
-    record(len(blades) == count, "环绕刃：运行时数量 %d；配置 OrbitBladeCount=%d" % (len(blades), count))
-    if len(blades) != count:
+    if choice == START_WEAPON_BLADE:
+        record(len(blades) == count, "环绕刃：镰刀局运行时数量 %d；配置 OrbitBladeCount=%d" % (len(blades), count))
+        if len(blades) != count:
+            return
+    else:
+        record(not blades, "环绕刃：导弹局运行时数量 %d（选导弹不自带镰刀，须为 0）" % len(blades))
         return
     pawns = find_actors(mcp, actor_type=PAWN_CLASS)
     ploc = _root_loc(mcp, pawns[0]) if pawns else None
@@ -193,7 +201,7 @@ def orbit_blade_check(mcp, expect, enemy_classes, record, notes) -> None:
     )
 
 
-def orbit_blade_segment(mcp, record, notes, restore) -> None:
+def orbit_blade_segment(mcp, record, notes, restore, choice) -> None:
     override = dict(SPAWN_SURVIVE_OVERRIDE)
     override.update({
         "SpawnTierEnd1": 9999.0,
@@ -201,7 +209,7 @@ def orbit_blade_segment(mcp, record, notes, restore) -> None:
         "SpawnBatch1": 2,
         "SpawnCap1": 40,
     })
-    lease = PropsLease(mcp, {CFG_CDO: override}, GATE_SAVE_ASSETS)
+    lease = PropsLease(mcp, {CFG_CDO: override, GI_CDO: {"StartWeaponId": choice}}, GATE_SAVE_ASSETS)
     try:
         if is_pie_running(mcp):
             stop_pie(mcp)
@@ -212,14 +220,14 @@ def orbit_blade_segment(mcp, record, notes, restore) -> None:
         start_pie(mcp)
         time.sleep(3.0)
     except McpError as exc:
-        record(False, "环绕刃：高密度样本下重启 PIE 失败：%s" % str(exc)[:160])
+        record(False, "环绕刃：武器 %d 样本下重启 PIE 失败：%s" % (choice, str(exc)[:160]))
         stop_pie(mcp)
         lease.exit()
         return
     expect = dict(FORMAL_CFG)
     expect.update(override)
     try:
-        orbit_blade_check(mcp, expect, enemy_classes, record, notes)
+        orbit_blade_check(mcp, expect, enemy_classes, record, notes, choice)
     finally:
         stop_pie(mcp)
         time.sleep(0.8)
@@ -736,7 +744,8 @@ def main() -> int:
         spawn_clear_segment(mcp, record, notes, enemy_classes, do_restore)
         spawn_cap_segment(mcp, record, notes, enemy_classes, do_restore)
 
-        orbit_blade_segment(mcp, record, notes, do_restore)
+        orbit_blade_segment(mcp, record, notes, do_restore, START_WEAPON_BLADE)
+        orbit_blade_segment(mcp, record, notes, do_restore, START_WEAPON_MISSILE)
 
         # Stop only if we started
         if we_started_pie:

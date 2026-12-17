@@ -70,6 +70,7 @@ from mcp_ue import (  # noqa: E402
     GateLock,
     MCP_URL,
     TS_BP,
+    TS_UMG,
     Mcp,
     McpError,
     get_props,
@@ -1045,6 +1046,193 @@ def head_start_fold_check(mcp) -> list[str]:
     return problems
 
 
+MM_BP = "/Game/Game/UI/WBP_MainMenu.WBP_MainMenu"
+UIFLOW_BP = "/Game/Game/UI/AC_UIFlow.AC_UIFlow"
+WEAPON_MENU_WIDGETS = ("BtnWeaponMissile", "BtnWeaponBlade", "TxtWeapon")
+WEAPON_MENU_CHOICES = (
+    ("AddEvent|OnClicked(BtnWeaponMissile)", "0"),
+    ("AddEvent|OnClicked(BtnWeaponBlade)", "1"),
+)
+
+
+def _pin_value(by_ref, ref, pin_name):
+    for pin in (by_ref.get(ref) or {}).get("input_pins") or []:
+        if pin.get("name") == pin_name:
+            return str(pin.get("value") or "")
+    return ""
+
+
+def _pin_downstream(by_ref, ref, pin_name):
+    out = []
+    for pin in (by_ref.get(ref) or {}).get("output_pins") or []:
+        if pin.get("name") != pin_name:
+            continue
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            if src:
+                out.append(src)
+    return out
+
+
+def _exec_upstream_refs(by_ref, ref, depth=0, seen=None):
+    seen = seen if seen is not None else set()
+    if ref in seen or depth > 8:
+        return []
+    seen.add(ref)
+    out = [ref]
+    for pin in (by_ref.get(ref) or {}).get("input_pins") or []:
+        if str(pin.get("type_id") or "") not in EXEC_PIN_TYPES:
+            continue
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            if src:
+                out.extend(_exec_upstream_refs(by_ref, src, depth + 1, seen))
+    return out
+
+
+def _exec_upstream_events(by_ref, ref):
+    out = []
+    for r in _exec_upstream_refs(by_ref, ref):
+        tid = str((by_ref.get(r) or {}).get("type_id") or "")
+        if tid.startswith("AddEvent|"):
+            out.append(tid)
+    return sorted(set(out))
+
+
+def weapon_choice_check(mcp) -> list[str]:
+    problems: list[str] = []
+    try:
+        widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": MM_BP}}, 200)) or {}
+    except McpError as exc:
+        return ["主菜单控件树读不到，武器二选一无法核对（读不到不兜底）：%s" % str(exc)[:160]]
+    names = [str(w.get("widgetName") or "") for w in widgets.get("widgets") or []]
+    for want in WEAPON_MENU_WIDGETS:
+        if want not in names:
+            problems.append("主菜单缺控件 %s（武器二选一的按钮/回显）" % want)
+
+    try:
+        ev_infos = _graph_infos(mcp, MM_BP, "EventGraph")
+    except McpError as exc:
+        return problems + ["主菜单事件图读不到（%s）" % str(exc)[:160]]
+    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in ev_infos}
+    expect_by_event = dict(WEAPON_MENU_CHOICES)
+    chooses = [i for i in ev_infos if str(i.get("type_id") or "").endswith("|RequestChooseWeapon")]
+    if len(chooses) != len(WEAPON_MENU_CHOICES):
+        problems.append(
+            "主菜单 RequestChooseWeapon 节点 %d 个，应为 %d 个（导弹/镰刀各一）" % (len(chooses), len(WEAPON_MENU_CHOICES))
+        )
+    for info in chooses:
+        ref = str(info["node"]["refPath"])
+        short = ref.rsplit(".", 1)[-1]
+        value = _pin_value(by_ref, ref, "WeaponId")
+        events = _exec_upstream_events(by_ref, ref)
+        if len(events) != 1:
+            problems.append(
+                "%s 的 exec 上游事件 %d 个（%s），应恰好 1 个" % (short, len(events), "/".join(events) or "无")
+            )
+            continue
+        expect = expect_by_event.get(events[0])
+        if expect is None:
+            problems.append("%s 的入口事件是 %s，不在武器两按钮内" % (short, events[0]))
+            continue
+        if value != expect:
+            problems.append("%s 的 WeaponId=%s，应为 %s（%s）" % (short, value or "空", expect, events[0]))
+        downs = _pin_downstream(by_ref, ref, "then")
+        if not any(str((by_ref.get(d) or {}).get("type_id") or "").endswith("|RequestRefreshMenu") for d in downs):
+            problems.append("%s 之后没接 RequestRefreshMenu（选完不回刷菜单）" % short)
+
+    starts = [i for i in ev_infos if str(i.get("type_id") or "").endswith("|RequestStartRun")]
+    if len(starts) != 1:
+        problems.append("主菜单 RequestStartRun 节点 %d 个，应为 1 个（只有开始按钮进对局）" % len(starts))
+    for info in starts:
+        events = _exec_upstream_events(by_ref, str(info["node"]["refPath"]))
+        if events != ["AddEvent|OnClicked(BtnStart)"]:
+            problems.append(
+                "RequestStartRun 的 exec 上游事件 %s，应只有 AddEvent|OnClicked(BtnStart)"
+                % ("/".join(events) or "无")
+            )
+
+    try:
+        flow_infos = _graph_infos(mcp, UIFLOW_BP, "RequestChooseWeapon")
+    except McpError as exc:
+        flow_infos = []
+        problems.append("AC_UIFlow:RequestChooseWeapon 节点读不到（%s）" % str(exc)[:120])
+    if flow_infos and not any("SetStartWeaponId" in str(i.get("type_id") or "") for i in flow_infos):
+        problems.append("AC_UIFlow:RequestChooseWeapon 没写 StartWeaponId（选了没落 GI）")
+
+    try:
+        level_infos = _graph_infos(mcp, GM_BP, "BeginLevelUp")
+    except McpError as exc:
+        level_infos = []
+        problems.append("BP_GameMode:BeginLevelUp 节点读不到（%s）" % str(exc)[:120])
+    level_types = [str(i.get("type_id") or "") for i in level_infos]
+    for want in ("|GetWeaponDamageUpgradeStep", "|GetWeaponDamageUpgradeLevel"):
+        if not any(t.endswith(want) for t in level_types):
+            problems.append("BP_GameMode:BeginLevelUp 缺 %s（伤害升级没按武器分叉）" % want.lstrip("|"))
+    if any("UpgradeRunDamageBonus" in t for t in level_types):
+        problems.append("BP_GameMode:BeginLevelUp 仍直读 UpgradeRunDamageBonus（伤害升级没按武器分叉）")
+
+    pawn_asset = PAWN_CLASS.rsplit(".", 1)[0]
+    pawn_bp = pawn_asset + "." + pawn_asset.rsplit("/", 1)[-1]
+    try:
+        fire_infos = _graph_infos(mcp, pawn_bp, "FireOpeningShot")
+    except McpError as exc:
+        fire_infos = []
+        problems.append("BP_PlayerCharacter:FireOpeningShot 节点读不到（%s）" % str(exc)[:120])
+    fire_by = {str(i.get("node", {}).get("refPath", "")): i for i in fire_infos}
+    if fire_infos and not any("UsesOpeningProjectile" in str(i.get("type_id") or "") for i in fire_infos):
+        problems.append("FireOpeningShot 没有 UsesOpeningProjectile（选镰刀也不发导弹，门缺失）")
+    spawns = [i for i in fire_infos if _is_spawn_actor(i.get("type_id"))]
+    if fire_infos and not spawns:
+        problems.append("FireOpeningShot 没有 SpawnActor 节点（开局导弹链路断了）")
+    for info in spawns:
+        chain = _exec_upstream_refs(fire_by, str(info["node"]["refPath"]))
+        gated = False
+        for r in chain:
+            if "|Branch" not in str((fire_by.get(r) or {}).get("type_id") or ""):
+                continue
+            src = _pin_source(fire_by, r, "Condition")
+            if src and "UsesOpeningProjectile" in str((fire_by.get(src) or {}).get("type_id") or ""):
+                gated = True
+                break
+        if not gated:
+            problems.append("FireOpeningShot 的 spawn 没被 UsesOpeningProjectile 分支挡住（选镰刀仍发导弹）")
+
+    try:
+        apply_infos = _graph_infos(mcp, MM_BP, "ApplyMenuView")
+    except McpError as exc:
+        apply_infos = []
+        problems.append("主菜单 ApplyMenuView 节点读不到（%s）" % str(exc)[:120])
+    apply_by = {str(i.get("node", {}).get("refPath", "")): i for i in apply_infos}
+    if apply_infos:
+        echo_ok = False
+        for info in apply_infos:
+            if not str(info.get("type_id") or "").endswith("|SetText(Text)"):
+                continue
+            ref = str(info["node"]["refPath"])
+            self_src = _pin_source(apply_by, ref, "self")
+            text_src = _pin_source(apply_by, ref, "InText")
+            if not self_src or not text_src:
+                continue
+            if "|GetTxtWeapon" not in str((apply_by.get(self_src) or {}).get("type_id") or ""):
+                continue
+            if not str((apply_by.get(text_src) or {}).get("type_id") or "").endswith("|Select"):
+                continue
+            index_src = _pin_source(apply_by, text_src, "Index")
+            if index_src and "|GetWeaponChoice" in str((apply_by.get(index_src) or {}).get("type_id") or ""):
+                echo_ok = True
+                break
+        if not echo_ok:
+            problems.append("ApplyMenuView 没把 GetWeaponChoice 回显到 TxtWeapon（选完看不到当前武器）")
+
+    print(
+        "WEAPON_CHOICE 控件=%d 二选一节点=%d 开始节点=%d 问题=%d"
+        % (len(names), len(chooses), len(starts), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 PROGRESS_SAV = ROOT / "Saved" / "SaveGames" / "Progress.sav"
 
 
@@ -1196,6 +1384,13 @@ def main() -> int:
         fold_problems = head_start_fold_check(mcp_fold)
     except McpError as exc:
         fold_problems = ["先机折入核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    weapon_choice_problems: list[str] = []
+    try:
+        mcp_weapon = Mcp(client_name="verify-gate-weapon-choice")
+        mcp_weapon.initialize()
+        weapon_choice_problems = weapon_choice_check(mcp_weapon)
+    except McpError as exc:
+        weapon_choice_problems = ["武器选择核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
@@ -1319,6 +1514,12 @@ def main() -> int:
         worst = 1
     else:
         print("PASS 先机折入：TryStartRun 三个 FoldHeadStartBonus 分别接 UpgradeMaxHealthAdd/UpgradeRunDamageBonus/UpgradeMoveSpeedAdd 与 HeadStartLv，下游落 SetMaxHealth/SetRunDamageBonus/SetMoveSpeedRef")
+    if weapon_choice_problems:
+        for text in weapon_choice_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS 开局武器：主菜单二选一按钮各调 RequestChooseWeapon(0/1) 接 RequestRefreshMenu，只有 BtnStart 调 RequestStartRun，RequestChooseWeapon 写 GI.StartWeaponId，FireOpeningShot 由 UsesOpeningProjectile 门控，BeginLevelUp 按武器取伤害升级，ApplyMenuView 回显 TxtWeapon")
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -1341,6 +1542,9 @@ def main() -> int:
     lines.append("fold_problems=%d save_problems=%d" % (len(fold_problems), len(save_problems)))
     for text in fold_problems:
         lines.append("fold " + text)
+    lines.append("weapon_choice_problems=%d" % len(weapon_choice_problems))
+    for text in weapon_choice_problems:
+        lines.append("weapon_choice " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:

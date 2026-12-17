@@ -27,3 +27,16 @@
 
 - 原规格「开局只有导弹」作废；旧「大肥鱼自带镰刀」是实现 bug，修掉。
 - 武器与投射物基类、伤害结算按武器分开（开局导弹、BP_OrbitBlade 各自独立）。
+
+## 实现落点
+
+- `GI_GameInstance.StartWeaponId`：0 导弹、1 镰刀，默认 0。
+- 主菜单 `WBP_MainMenu`：`BtnWeaponMissile` / `BtnWeaponBlade` 各调 `AC_UIFlow.RequestChooseWeapon(WeaponId)`，再调 `RequestRefreshMenu` 回显；只有 `BtnStart` 调 `RequestStartRun`。
+- `AC_UIFlow.RequestChooseWeapon` 写 `StartWeaponId`；`ApplyMenuView` 末尾用 `GetWeaponChoice` 回显 `TxtWeapon`。
+- `UBigFishWeaponLibrary.ApplyRunLoadout` 读 `StartWeaponId` 决定是否发镰刀；`UsesOpeningProjectile` 作 `FireOpeningShot` 的分支条件，镰刀局不发导弹。
+- 伤害升级按武器分叉：`GetWeaponDamageUpgradeStep` / `GetWeaponDamageUpgradeLevel` / `AddWeaponDamageUpgrade`，`BP_GameMode.BeginLevelUp` 只用这三个，不再直读 `UpgradeRunDamageBonus`。
+- 朝向：`BP_PlayerCharacter.UpdateRunAnim` 按 `bAimHasBeenSet` 在 `AimDirection` 与 `Velocity` 间选择目标朝向，再 `RInterpTo`。
+
+## 张力
+
+`ApplyMenuView` 里读 `GetWeaponChoice`，属控件侧读 GI，与「控件不直送 GI」约定方向相反。取的是只读选择值、不写状态，暂按此放宽；后续若要收回，把武器选择塞进 `S_MenuView`，由 `BP_MenuGameMode` 填。
