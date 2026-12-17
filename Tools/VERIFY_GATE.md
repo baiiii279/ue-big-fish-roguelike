@@ -98,6 +98,23 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 运行期口径：冲击波与分裂都是「配置读得到、调用不报错」级别的 PIE 覆盖，范围扣血与分裂小弹的实际命中数要人工试玩确认。
 
+## HUD 数值判据（T4 #42 加）
+
+`hud_stats_check()`：静态核「生命显示当前/上限，攻击与移速含加成，原有五项不动」。
+
+- `S_HUDView` 变量含 `AttackPower`、`MoveSpeed`
+- `BP_GameMode:BuildHUDView` 里那条 `SelectFloat`：A 支 `RunDamageBonus + OpeningProjectileDamage`，B 支 `BladeDamageBonus + OrbitBladeDamage`，基础值取自配置 CDO，`bPickA` 直连 `UsesOpeningProjectile` 的返回值
+- `SetAttackPower` 的值直连这条 `SelectFloat`；`SetMoveSpeed` 的值取 `MoveSpeedRef`、self 取 `PlayerCharacterRef`；两条 self 各有两处，复用走 `GetHUDViewRef`、新建走 `AddS_HUDView` 返回值
+- 这两条 set 的 exec 上游是 `SetRunGold`，串在原有五项之后
+- `ApplyHUDView` 的 `TxtAttack`、`TxtSpeed` 走 `SetText(Text) <- ToText(Float) <- 从 View 取字段`；`TxtHealth` 走 `FormatText`，参数 0 是 `Health`、参数 1 是 `MaxHealth`
+- 原有 `TxtTime`、`TxtLevel`、`TxtXP`、`TxtKills`、`TxtRunGold` 的 SetText 都在，exec 上游含 `Is Valid`
+
+打印口径固定一行 `HUD_STATS view_vars=11 Select=1 Set=2/2 Apply=8 问题=0`。
+
+判据非空转的验法：把 self 判据的期望缩成单一分支时，本轮实测会报「SetAttackPower 的 self 只覆盖 K2Node_AddComponent_0/K2Node_VariableGet_0，复用(HUDViewRef)与新建(AddSHUDView 返回值)两条分支缺一条」；把 `SetAttackPower` 的值改接别处时，报「AttackPower 不是 SelectFloat 的直接输出（攻击力没算加成）」。
+
+运行期口径在 `sim_full_run.py` 的采样循环：从 `GameMode.HUDViewRef` 读 `Health/MaxHealth/AttackPower/MoveSpeed`，与 GameMode 的生命、角色 `MoveSpeedRef`、配置基础加加成三方对齐，再读 Slate 活文本，要求出现「当前/上限」、「攻击」、「移速」三处数值。短局实测一行：`HUD：活文本 60/60 / 攻击 20 / 移速 640；视图与 GameMode 一致，伤害加成 20、移速加成 40`。加成为 0 直接 FAIL，免得「显示的就是基础值」被当成含加成。
+
 ## 头目时间轴判据（T2 #40 加）
 
 `boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，15:00 后停刷，结束条件不落在刷怪器」。

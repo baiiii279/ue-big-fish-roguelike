@@ -156,6 +156,8 @@ RESULT_TEXT_WIDGETS = (
 GM_SAMPLE_PROPS = [
     "Health",
     "MaxHealth",
+    "RunDamageBonus",
+    "BladeDamageBonus",
     "bRunActive",
     "bRunEnded",
     "GateMode",

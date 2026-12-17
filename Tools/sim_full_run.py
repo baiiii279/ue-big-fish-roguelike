@@ -43,6 +43,7 @@ from formal_defaults import (  # noqa: E402
     GM_SAMPLE_PROPS,
     MENU_GM_CLASS,
     MENU_LEVEL,
+    PAWN_CLASS,
     PLACEHOLDER_TEXT_MARKERS,
     PROJECTILE_CLASS,
     RESULT_ASSET,
@@ -79,6 +80,7 @@ from session_log import (  # noqa: E402
 )
 
 EVIDENCE_DIR = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie" / "verify-gate"
+HUD_VIEW_PROPS = ["Health", "MaxHealth", "AttackPower", "MoveSpeed"]
 
 SAMPLE_SCRIPT = r'''
 import json
@@ -133,6 +135,15 @@ def run():
         # Only request props known to exist on BP_GameMode. Missing names
         # (e.g. EndState) abort the entire tool script.
         world["gm"] = gp(gm_refs[0], %(gm_props)s)
+        hud_var = gp(gm_refs[0], ["HUDViewRef"]).get("HUDViewRef")
+        hud_ref = hud_var.get("refPath") if isinstance(hud_var, dict) else ""
+        world["hud_ref"] = hud_ref or ""
+        if hud_ref:
+            world["hud"] = gp(hud_ref, %(hud_props)s)
+        pc_refs = find(%(pawn)s)
+        world["pc_ref"] = pc_refs[0] if pc_refs else ""
+        if pc_refs:
+            world["pc"] = gp(pc_refs[0], ["MoveSpeedRef"])
     return world
 '''
 
@@ -143,6 +154,8 @@ def build_sample_script(enemy_classes: list[str]) -> str:
         "enemy": json.dumps(enemy_classes),
         "proj": json.dumps(PROJECTILE_CLASS),
         "gm_props": json.dumps(GM_SAMPLE_PROPS),
+        "hud_props": json.dumps(HUD_VIEW_PROPS),
+        "pawn": json.dumps(PAWN_CLASS),
     }
 
 
@@ -352,6 +365,72 @@ def assert_live_numbers(live: list[str], gm: dict, live_err: str) -> tuple[bool,
     return True, "结算：活文本时间 %.6f == GM.Elapsed %r；占位「时间 --」未当作通过" % (shown, elapsed)
 
 
+def fmt_num(value: float) -> str:
+    return str(int(round(value))) if abs(value - round(value)) < 1e-6 else ("%g" % value)
+
+
+def assert_hud_view(world: dict, live: list[str], live_err: str, cfg: dict) -> tuple[bool, str]:
+    """HUD stats: view data feeds the widget; live Slate text must show current/max, 攻击, 移速."""
+    hud = world.get("hud") or {}
+    if not (world.get("hud_ref") or ""):
+        return False, "HUD：GameMode.HUDViewRef 为空，读不到 S_HUDView"
+    missing = [k for k in HUD_VIEW_PROPS if hud.get(k) is None]
+    if missing:
+        return False, "HUD：S_HUDView 缺 %s（读到 %s）" % (missing, hud)
+    try:
+        hp = float(hud["Health"])
+        maxhp = float(hud["MaxHealth"])
+        atk = float(hud["AttackPower"])
+        spd = float(hud["MoveSpeed"])
+    except (TypeError, ValueError):
+        return False, "HUD：视图数值不是数字 %s" % hud
+    if maxhp <= 0 or hp < 0 or hp > maxhp + 1e-3:
+        return False, "HUD：生命视图越界 %s/%s" % (fmt_num(hp), fmt_num(maxhp))
+    gm = world.get("gm") or {}
+    if abs(hp - float(gm.get("Health") or 0.0)) > 0.5 or abs(maxhp - float(gm.get("MaxHealth") or 0.0)) > 1e-3:
+        return False, "HUD：视图生命 %s/%s 与 GameMode %r/%r 不一致" % (
+            fmt_num(hp),
+            fmt_num(maxhp),
+            gm.get("Health"),
+            gm.get("MaxHealth"),
+        )
+    run_bonus = float(gm.get("RunDamageBonus") or 0.0)
+    blade_bonus = float(gm.get("BladeDamageBonus") or 0.0)
+    base_proj = float(cfg.get("OpeningProjectileDamage") or 0.0)
+    base_blade = float(cfg.get("OrbitBladeDamage") or 0.0)
+    cands = (base_proj + run_bonus, base_blade + blade_bonus)
+    if not any(abs(atk - c) < 1e-3 for c in cands):
+        return False, "HUD：攻击力 %s 不等于 配置基础+加成 %s" % (
+            fmt_num(atk),
+            [fmt_num(c) for c in cands],
+        )
+    if run_bonus <= 0.0 and blade_bonus <= 0.0:
+        return False, "HUD：本局伤害加成为 0，攻击力未含加成"
+    base_speed = float(cfg.get("PlayerMoveSpeed") or 0.0)
+    pc_speed = float((world.get("pc") or {}).get("MoveSpeedRef") or 0.0)
+    if pc_speed and abs(spd - pc_speed) > 1e-3:
+        return False, "HUD：移速 %s 与角色 MoveSpeedRef %s 不一致" % (fmt_num(spd), fmt_num(pc_speed))
+    if spd <= base_speed:
+        return False, "HUD：移速 %s 未高于配置基础 %s，未含加成" % (fmt_num(spd), fmt_num(base_speed))
+    if not live:
+        return False, "HUD：读不到运行时活文本（%s）" % (live_err or "无")
+    blob = "\n".join(live)
+    for label in ("生命", "攻击", "移速"):
+        if label not in blob:
+            return False, "HUD：活文本缺标签「%s」。读到：%s" % (label, blob[:300])
+    pair = "%s/%s" % (fmt_num(hp), fmt_num(maxhp))
+    for token, name in ((pair, "生命"), (fmt_num(atk), "攻击"), (fmt_num(spd), "移速")):
+        if not re.search(r"(?<![\d.])%s(?![\d.])" % re.escape(token), blob):
+            return False, "HUD：活文本没有「%s」的%s数值。读到：%s" % (token, name, blob[:300])
+    return True, "HUD：活文本 %s / 攻击 %s / 移速 %s；视图与 GameMode 一致，伤害加成 %s、移速加成 %s" % (
+        pair,
+        fmt_num(atk),
+        fmt_num(spd),
+        fmt_num(run_bonus if run_bonus > 0 else blade_bonus),
+        fmt_num(pc_speed - base_speed),
+    )
+
+
 def assert_result_copy(texts: list[str], gm: dict) -> tuple[bool, str]:
     blob = "\n".join(texts)
     if text_is_placeholder(texts):
@@ -430,6 +509,7 @@ def main() -> int:
     we_started = False
     end_reason = "init"
     reached_result = False
+    hud_checked = False
     result_texts: list[str] = []
     shot_path = ""
     last_gm: dict = {}
@@ -463,6 +543,9 @@ def main() -> int:
         notes.append("  基线 " + b.line())
 
     use_short = not args.no_short
+    cfg_effective = dict(FORMAL_CFG)
+    if use_short:
+        cfg_effective.update(SHORT_CFG)
     restore_done = False
     restore_ok = True
     lease = PropsLease(mcp, {CFG_CDO: SHORT_CFG}, GATE_SAVE_ASSETS) if use_short else None
@@ -560,6 +643,11 @@ def main() -> int:
                 ),
                 flush=True,
             )
+            if not hud_checked and samples >= 2 and world.get("hud_ref"):
+                live_hud, live_hud_err = read_slate_live_texts(mcp)
+                ok_hud, msg_hud = assert_hud_view(world, live_hud, live_hud_err, cfg_effective)
+                record(ok_hud, msg_hud)
+                hud_checked = True
             if ended or gate in (2, 3, 2.0, 3.0):
                 end_reason = "result"
                 reached_result = True
