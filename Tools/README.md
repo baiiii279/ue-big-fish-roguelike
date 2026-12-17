@@ -75,6 +75,8 @@ python Tools/test_gate_guard.py
 
 2026-12-17 补 `weapon_choice_check`：静态核开局自选武器（主菜单二选一接线、只有开始按钮进局、`FireOpeningShot` 由 `UsesOpeningProjectile` 门控、伤害升级按武器分叉、菜单回显）。`verify_pie.py` 的环绕刃段按 `StartWeaponId` 分叉，导弹局只核刃数量为 0。
 
+同日补 `quality_card_check`：静态核三选一质变卡（`BeginLevelUp` 调 `FillUpgradeOptions` 且保住按武器分伤害步长、`PickOption` 三支各调 `ApplyUpgradeOption`、`FireOpeningShot` 用 `GetOpeningShotOffsets` 循环加 `GetOpeningShotDirection` 分角）。卡池权重与每级效果由正式默认核对。运行期只做 CDO 前置覆盖的 A/B 齐射对照，升级面板要点按钮，仍需人工试玩确认。
+
 ## 静态总入口（不自动开停 PIE）
 
 ```

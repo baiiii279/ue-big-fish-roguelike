@@ -1233,6 +1233,80 @@ def weapon_choice_check(mcp) -> list[str]:
     return problems
 
 
+def quality_card_check(mcp) -> list[str]:
+    problems: list[str] = []
+    try:
+        level_infos = _graph_infos(mcp, GM_BP, "BeginLevelUp")
+    except McpError as exc:
+        return ["BP_GameMode:BeginLevelUp 读不到，三选一质变卡无法核对（读不到不兜底）：%s" % str(exc)[:160]]
+    level_types = [str(i.get("type_id") or "") for i in level_infos]
+    if not any(t.endswith("|FillUpgradeOptions") for t in level_types):
+        problems.append("BeginLevelUp 没调 FillUpgradeOptions（三选一卡池没接 C++ 抽卡）")
+    for want in ("|GetWeaponDamageUpgradeStep", "|GetWeaponDamageUpgradeLevel"):
+        if not any(t.endswith(want) for t in level_types):
+            problems.append("BeginLevelUp 缺 %s（T3 按武器分伤害步长被破坏）" % want.lstrip("|"))
+    if any("UpgradeRunDamageBonus" in t for t in level_types):
+        problems.append("BeginLevelUp 仍直读 UpgradeRunDamageBonus（伤害升级没按武器分叉）")
+
+    try:
+        pick_infos = _graph_infos(mcp, GM_BP, "PickOption")
+    except McpError as exc:
+        pick_infos = []
+        problems.append("BP_GameMode:PickOption 读不到（%s）" % str(exc)[:160])
+    pick_types = [str(i.get("type_id") or "") for i in pick_infos]
+    applies = sum(1 for t in pick_types if t.endswith("|ApplyUpgradeOption"))
+    if pick_infos and applies != 3:
+        problems.append("PickOption 的 ApplyUpgradeOption %d 个，应为 3 个（三张卡各一条应用链）" % applies)
+    if any(t.endswith("|AddWeaponDamageUpgrade") for t in pick_types):
+        problems.append("PickOption 仍直接 AddWeaponDamageUpgrade（绕过 ApplyUpgradeOption 统一入口）")
+
+    pawn_asset = PAWN_CLASS.rsplit(".", 1)[0]
+    pawn_bp = pawn_asset + "." + pawn_asset.rsplit("/", 1)[-1]
+    try:
+        fire_infos = _graph_infos(mcp, pawn_bp, "FireOpeningShot")
+    except McpError as exc:
+        fire_infos = []
+        problems.append("BP_PlayerCharacter:FireOpeningShot 读不到（%s）" % str(exc)[:160])
+    fire_by = {str(i.get("node", {}).get("refPath", "")): i for i in fire_infos}
+    fire_types = [str(i.get("type_id") or "") for i in fire_infos]
+    for want in ("|GetOpeningShotOffsets", "|GetOpeningShotDirection"):
+        if fire_infos and not any(t.endswith(want) for t in fire_types):
+            problems.append("FireOpeningShot 缺 %s（齐射角度没走 C++ 分角）" % want.lstrip("|"))
+    spawns = [i for i in fire_infos if _is_spawn_actor(i.get("type_id"))]
+    for info in spawns:
+        ref = str(info["node"]["refPath"])
+        loops = [
+            r
+            for r in _exec_upstream_refs(fire_by, ref)
+            if "ForEachLoop" in str((fire_by.get(r) or {}).get("type_id") or "")
+        ]
+        if not loops:
+            problems.append("%s 的 exec 上游没有 ForEachLoop（每发只出一颗，多重射击无效）" % ref.rsplit(".", 1)[-1])
+            continue
+        ok = False
+        for r in loops:
+            src = _pin_source(fire_by, r, "Array")
+            if src and str((fire_by.get(src) or {}).get("type_id") or "").endswith("|GetOpeningShotOffsets"):
+                ok = True
+                break
+        if not ok:
+            problems.append("%s 的 ForEachLoop 数组来源不是 GetOpeningShotOffsets（齐射偏移没接上）" % ref.rsplit(".", 1)[-1])
+    for info in fire_infos:
+        if not str(info.get("type_id") or "").endswith("|MakeRotFromX"):
+            continue
+        ref = str(info["node"]["refPath"])
+        src = _pin_source(fire_by, ref, "X")
+        if not src or not str((fire_by.get(src) or {}).get("type_id") or "").endswith("|GetOpeningShotDirection"):
+            problems.append("%s 的 X 方向不是 GetOpeningShotDirection（扩散角度没接上）" % ref.rsplit(".", 1)[-1])
+
+    print(
+        "QUALITY_CARD BeginLevelUp=%d PickOption=%d ApplyUpgradeOption=%d FireOpeningShot=%d spawn=%d 问题=%d"
+        % (len(level_infos), len(pick_infos), applies, len(fire_infos), len(spawns), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 PROGRESS_SAV = ROOT / "Saved" / "SaveGames" / "Progress.sav"
 
 
@@ -1391,6 +1465,13 @@ def main() -> int:
         weapon_choice_problems = weapon_choice_check(mcp_weapon)
     except McpError as exc:
         weapon_choice_problems = ["武器选择核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    quality_card_problems: list[str] = []
+    try:
+        mcp_card = Mcp(client_name="verify-gate-quality-card")
+        mcp_card.initialize()
+        quality_card_problems = quality_card_check(mcp_card)
+    except McpError as exc:
+        quality_card_problems = ["三选一质变卡核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
@@ -1520,6 +1601,12 @@ def main() -> int:
         worst = 1
     else:
         print("PASS 开局武器：主菜单二选一按钮各调 RequestChooseWeapon(0/1) 接 RequestRefreshMenu，只有 BtnStart 调 RequestStartRun，RequestChooseWeapon 写 GI.StartWeaponId，FireOpeningShot 由 UsesOpeningProjectile 门控，BeginLevelUp 按武器取伤害升级，ApplyMenuView 回显 TxtWeapon")
+    if quality_card_problems:
+        for text in quality_card_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS 三选一质变卡：BeginLevelUp 调 FillUpgradeOptions 并保住按武器分伤害步长，PickOption 三支各调 ApplyUpgradeOption，FireOpeningShot 走 GetOpeningShotOffsets 循环 + GetOpeningShotDirection 分角")
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -1545,6 +1632,9 @@ def main() -> int:
     lines.append("weapon_choice_problems=%d" % len(weapon_choice_problems))
     for text in weapon_choice_problems:
         lines.append("weapon_choice " + text)
+    lines.append("quality_card_problems=%d" % len(quality_card_problems))
+    for text in quality_card_problems:
+        lines.append("quality_card " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:

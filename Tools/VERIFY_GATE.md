@@ -68,6 +68,20 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 判据非空转的验法：把 `WEAPON_MENU_CHOICES` 里两按钮的期望值对调，`weapon_choice_check` 必须报两条 `WeaponId` 不符。
 
+## 三选一质变卡判据（T7 #45 加）
+
+`quality_card_check()`：静态核「质变卡进池 + 效果走统一入口」。
+
+- `BP_GameMode:BeginLevelUp` 含 `FillUpgradeOptions`，同时保住 `GetWeaponDamageUpgradeStep`/`GetWeaponDamageUpgradeLevel`，且不直读 `UpgradeRunDamageBonus`（不许为了加卡破坏 T3 的按武器分叉）
+- `BP_GameMode:PickOption` 恰好 3 个 `ApplyUpgradeOption`，且不再直接调 `AddWeaponDamageUpgrade`
+- `BP_PlayerCharacter:FireOpeningShot` 含 `GetOpeningShotOffsets` 与 `GetOpeningShotDirection`；spawn 的 exec 上游有 `ForEachLoop`，其 `Array` 取自 `GetOpeningShotOffsets`；`MakeRotFromX` 的 `X` 取自 `GetOpeningShotDirection`
+
+卡池权重与每级效果由 `config_member_check()` 与正式默认核对（`UpgradeWeight*`、`UpgradeMultiShotAdd`、`UpgradeSpreadAdd`、`UpgradeMultiShotFanStep`、`UpgradeBladeAdd`），蓝图里不写死。
+
+判据非空转的验法：把 `PickOption` 里任一 `ApplyUpgradeOption` 改回 `AddWeaponDamageUpgrade`，必须报「ApplyUpgradeOption 2 个」与「绕过统一入口」两条。
+
+运行期证据只能靠 CDO 前置覆盖：`set_properties` 对 PIE 存活实例一律失败，改 `BP_GameMode` CDO 的 `RunMultiShotCount`/`RunSpreadLevel` 再开 PIE，同一 8 秒窗口内投射物唯一数从 16 涨到 85、同时存活峰值从 2 涨到 18（Count=1+2+1=4）。卡面标题与实际效果仍要人工试玩确认，PIE 无法无头触发升级面板。
+
 ## 短整局要覆盖什么
 
 `sim_full_run.py` 应能跑到 win / death / timeout，并检查：
