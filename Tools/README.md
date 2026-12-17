@@ -38,7 +38,7 @@ python Tools/verify_gate.py
 - 探针不许往 `Content/` 里丢：非 UE 包会被资产注册表判 unloadable，日志刷 Error，把日志判据弄红。要造漂移用 `Content/` 外的文件
 - 强制读会话日志：`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/BigFishRoguelike.log`
 - 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取，候选全不存在就判 FAIL——那一条红是日志缺失，不是资产问题
-- 测完恢复正式默认（导弹 20/1800，敌人 100/200，波次 60/8/10/5，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
+- 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 1.5/1/30…0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
 
 **脚本通过 ≠ 用户验收通过。** 手感 / 镜头 / 美术仍归用户看。
@@ -109,7 +109,7 @@ python Tools/check_asset_hash.py verify           # 只读比对
 
 还原判据分两段，各自在能生效的时候生效。
 
-**第一段，实验期间（编辑器开着，每轮都验）**：`get_properties` 读回 `OpeningProjectileDamage=20`、`WaveInterval=60`，与 `formal_defaults.py` 一致；资产在编辑器里不 dirty。
+**第一段，实验期间（编辑器开着，每轮都验）**：`get_properties` 读回 `OpeningProjectileDamage=20`、`SpawnInterval1=1.5`，与 `formal_defaults.py` 一致；资产在编辑器里不 dirty。
 
 **第二段，收工后（关掉编辑器，整轮做一次）**：`restore` 或 `git checkout --` 把字节弄回去，`verify` exit 0、磁盘回到 `0D85EEAF…`、`git status` 干净。
 
@@ -128,7 +128,7 @@ python Tools/check_asset_hash.py verify           # 只读比对
 
 默认只查 `Content/Game/Data/BP_GameConfig.uasset`，用 `--asset 相对路径` 可追加。
 
-`check_cleanup.py` 的 KEY_CHECKS 读的是 `设计/GameConfig数值.json`，只证明旧 json 没被动，证明不了蓝图 CDO 已恢复；`OpeningProjectileDamage` 和 `WaveInterval` 不在它的检查范围。还原证据看这套基线，不看 playcheck 全绿。
+`check_cleanup.py` 的 KEY_CHECKS 读的是 `设计/GameConfig数值.json`，只证明旧 json 没被动，证明不了蓝图 CDO 已恢复；`OpeningProjectileDamage` 和 `SpawnInterval1` 不在它的检查范围。还原证据看这套基线，不看 playcheck 全绿。
 
 ## 单独可跑
 

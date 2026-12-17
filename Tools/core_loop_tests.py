@@ -50,10 +50,6 @@ FORMAL_CFG = {
     "OpeningProjectileSpeed": 1800.0,
     "EnemyMaxHealth": 100.0,
     "EnemyMoveSpeed": 200.0,
-    "WaveInterval": 60.0,
-    "WaveCount": 8,
-    "InitialEnemyCount": 10,
-    "EnemyCountPerWave": 5,
     "BaseXPToLevel": 5,
     "PlayerMaxHealth": 100.0,
     "EnemyXP": 1,
@@ -62,10 +58,28 @@ FORMAL_CFG = {
     "EnemyContactRadius": 160.0,
 }
 FORMAL_WAVE = {
-    "WaveInterval": 60.0,
-    "WaveCount": 8,
-    "InitialEnemyCount": 10,
-    "EnemyCountPerWave": 5,
+    "SpawnTierEnd1": 60.0,
+    "SpawnTierEnd2": 180.0,
+    "SpawnTierEnd3": 300.0,
+    "SpawnTierEnd4": 480.0,
+    "SpawnInterval1": 1.5,
+    "SpawnInterval2": 1.0,
+    "SpawnInterval3": 0.8,
+    "SpawnInterval4": 0.6,
+    "SpawnInterval5": 0.5,
+    "SpawnBatch1": 1,
+    "SpawnBatch2": 2,
+    "SpawnBatch3": 3,
+    "SpawnBatch4": 4,
+    "SpawnBatch5": 4,
+    "SpawnCap1": 30,
+    "SpawnCap2": 80,
+    "SpawnCap3": 150,
+    "SpawnCap4": 150,
+    "SpawnCap5": 200,
+    "SpawnWeightNormalLate": 4.0,
+    "SpawnWeightFastLate": 3.0,
+    "SpawnWeightHeavyLate": 3.0,
 }
 FORMAL_GEM_PICKUP_B = 200.0
 
@@ -435,7 +449,7 @@ def layer_runtime(r: Results) -> None:
         wave = call(
             OT,
             "get_properties",
-            {"instance": ref(WAVE_CDO), "properties": ["EnemyClassNormal", "EnemyClassFast", "EnemyClassHeavy", "InitialEnemyCount"]},
+            {"instance": ref(WAVE_CDO), "properties": ["EnemyClassNormal", "EnemyClassFast", "EnemyClassHeavy"]},
             timeout=30,
         )
         counters = {}
@@ -451,7 +465,7 @@ def layer_runtime(r: Results) -> None:
                 "get_properties",
                 {
                     "instance": spawners[0],
-                    "properties": ["TotalSpawned", "WavesSpawned", "LastWaveCount", "InitialEnemyCount"],
+                    "properties": ["TotalSpawned", "Elapsed", "CurrentInterval", "CurrentBatch", "CurrentCap"],
                 },
                 timeout=30,
             ) or {}
@@ -482,28 +496,22 @@ def layer_runtime(r: Results) -> None:
             except (AttributeError, TypeError, ValueError):
                 return 0
 
-        initial = _int(counters if counters else wave, "InitialEnemyCount")
         spawned = _int(counters, "TotalSpawned")
-        waves = _int(counters, "WavesSpawned")
         r.note(
-            "PIE enemies=%s gems=%s enemy_classes=%s spawner=%s InitialEnemyCount=%s TotalSpawned=%s WavesSpawned=%s"
-            % (ne, ng, ",".join(c.rsplit(".", 1)[-1] for c in enemy_classes) or "(读不到)", "yes" if spawners else "none", initial, spawned, waves)
+            "PIE enemies=%s gems=%s enemy_classes=%s spawner=%s TotalSpawned=%s Elapsed=%s 间隔=%s 每批=%s 上限=%s"
+            % (ne, ng, ",".join(c.rsplit(".", 1)[-1] for c in enemy_classes) or "(读不到)",
+               "yes" if spawners else "none", spawned, counters.get("Elapsed"),
+               counters.get("CurrentInterval"), counters.get("CurrentBatch"), counters.get("CurrentCap"))
         )
-        # This layer does not own the PIE start, so the opening window is keyed on
-        # the spawner's own clock (first wave still running), not on wall time.
+        # 时间驱动连续刷怪：判据只看刷怪器自己的时钟与累计生成量，不看波次。
         if len(enemy_classes) != 3:
             r.fail("敌人：BP_WaveSpawner 的三类 EnemyClass 只读到 %d 个" % len(enemy_classes))
         elif not spawners:
-            r.fail("敌人：PIE 场景里找不到 BP_WaveSpawner 实例，无法判开局窗口")
+            r.fail("敌人：PIE 场景里找不到 BP_WaveSpawner 实例，无法判连续刷怪")
         elif spawned <= 0:
             r.fail("敌人：刷怪器一个都没生成（TotalSpawned=0）")
-        elif waves <= 1 and ne == initial:
-            r.ok("敌人：开局窗口内 %d 个，与 InitialEnemyCount=%d 一致" % (ne, initial))
         elif ne <= spawned:
-            r.ok(
-                "敌人：场上 %d 个未超过 TotalSpawned=%d（已出开局窗口，WavesSpawned=%d）"
-                % (ne, spawned, waves)
-            )
+            r.ok("敌人：场上有 %d 个，累计生成 TotalSpawned=%d（时间驱动，无波次概念）" % (ne, spawned))
         else:
             r.fail("敌人：场上 %d 个超过累计生成 TotalSpawned=%d" % (ne, spawned))
 

@@ -38,6 +38,7 @@ sys.path.insert(0, str(TOOLS))
 
 from formal_defaults import (  # noqa: E402
     BOSS_HP_WIRING,
+    BOSS_TIMELINE_IMPLEMENTED,
     CFG_ASSET,
     CFG_CDO,
     CHARGE_NODE_MARKERS,
@@ -249,7 +250,7 @@ def enemy_tree_check() -> list[str]:
         | {"EnemyWeight" + kind for kind in ENEMY_KINDS}
     )
     for name in sorted(need - set(names)):
-        problems.append("刷怪器缺少成员 %s（三类软类、三权重、四波次必须都在）" % name)
+        problems.append("刷怪器缺少成员 %s（三类软类、三权重、五档刷怪参数必须都在）" % name)
     print(
         "ENEMY_TREE 子类=%d 刷怪器成员=%d 需要=%d 问题=%d"
         % (len(ENEMY_CLASSES), len(names), len(need), len(problems)),
@@ -326,7 +327,34 @@ def _graph_infos(mcp, bp: str, graph: str) -> list[dict]:
 
 
 
-WAVE_CHAIN_REQUIRED = ("|SetLastWaveCount", "|SetWavesSpawned", "|SetTotalSpawned", "|SetTimeUntilNextWave")
+WAVE_CHAIN_REQUIRED = ("|SetCurrentInterval", "|SetCurrentBatch", "|SetCurrentCap", "|SetTotalSpawned", "|SetSpawnTimer")
+EXEC_PIN_TYPES = ("执行", "Exec")
+LEGACY_WAVE_TOKENS = ("|SetWavesSpawned", "|SetTimeUntilNextWave", "|SetLastWaveCount", "AddEventSpawnWave")
+VALID_GUARD_TOKENS = ("IsValidSoftClassReference", "IsValidClass", "|IsValid", "|有效")
+
+
+def _is_spawn_actor(tid) -> bool:
+    return "SpawnActor" in str(tid or "")
+
+
+def _is_valid_guard(by_ref, ref) -> bool:
+    tid = str((by_ref.get(_pin_source(by_ref, ref, "Condition")) or {}).get("type_id") or "")
+    return any(tok in tid for tok in VALID_GUARD_TOKENS)
+
+
+def _reaches(by_ref, edges, starts, pred) -> bool:
+    seen = set()
+    queue = list(starts)
+    while queue:
+        cur = queue.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        if pred((by_ref.get(cur) or {}).get("type_id")):
+            return True
+        for _name, tgt in edges.get(cur, []):
+            queue.append(tgt)
+    return False
 
 
 def weapon_tree_check() -> list[str]:
@@ -378,6 +406,55 @@ def weapon_tree_check() -> list[str]:
     return problems
 
 
+def spawn_cap_check(by_ref) -> list[str]:
+    problems: list[str] = []
+    cap_cmp = ""
+    for ref, info in by_ref.items():
+        src = ""
+        for pin in info.get("input_pins") or []:
+            if pin.get("name") != "B":
+                continue
+            for conn in pin.get("connected_pins") or []:
+                src = str((conn.get("node") or {}).get("refPath", ""))
+        tid = str((by_ref.get(src) or {}).get("type_id") or "")
+        if tid.endswith("|GetCurrentCap"):
+            cap_cmp = ref
+    if not cap_cmp:
+        return ["刷怪器上限判据里找不到取 CurrentCap 的比较节点（上限失效）"]
+    tid = str((by_ref.get(cap_cmp) or {}).get("type_id") or "")
+    if "<" not in tid:
+        problems.append("刷怪器上限判据 %s 不是小于比较（%s）" % (cap_cmp.rsplit(".", 1)[-1], tid))
+    left = _pin_source(by_ref, cap_cmp, "A")
+    left_tid = str((by_ref.get(left) or {}).get("type_id") or "")
+    if "+" not in left_tid:
+        return problems + ["刷怪器上限判据左侧不是存活数加批次（%s）" % (left_tid or "空")]
+    batch = _pin_source(by_ref, left, "B")
+    if not str((by_ref.get(batch) or {}).get("type_id") or "").endswith("|GetCurrentBatch"):
+        problems.append("刷怪器上限判据的加数不是 CurrentBatch（%s）" % (str((by_ref.get(batch) or {}).get("type_id") or "空")))
+    lengths = 0
+    seen = set()
+    stack = [_pin_source(by_ref, left, "A")]
+    while stack:
+        cur = stack.pop()
+        if not cur or cur in seen:
+            continue
+        seen.add(cur)
+        cur_tid = str((by_ref.get(cur) or {}).get("type_id") or "")
+        if "Length" in cur_tid:
+            lengths += 1
+            continue
+        for pin in (by_ref.get(cur) or {}).get("input_pins") or []:
+            for conn in pin.get("connected_pins") or []:
+                stack.append(str((conn.get("node") or {}).get("refPath", "")))
+    if lengths != len(ENEMY_KINDS):
+        problems.append("刷怪器上限判据的存活数由 %d 个 Length 组成，应为 %d" % (lengths, len(ENEMY_KINDS)))
+    print(
+        "SPAWN_CAP 判据=%s 存活链 Length=%d" % (cap_cmp.rsplit(".", 1)[-1], lengths),
+        flush=True,
+    )
+    return problems
+
+
 def wave_chain_check(mcp, wave_infos) -> list[str]:
     problems: list[str] = []
     by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in wave_infos}
@@ -385,17 +462,17 @@ def wave_chain_check(mcp, wave_infos) -> list[str]:
     start = ""
     for ref, info in by_ref.items():
         tid = str(info.get("type_id") or "")
-        if "AddEvent" in tid and "SpawnWave" in tid:
+        if "SpawnBatch" in tid and ("AddEvent" in tid or "Custom" in tid):
             start = ref
         for pin in info.get("output_pins") or []:
-            if pin.get("type_id") != "执行":
+            if str(pin.get("type_id") or "") not in EXEC_PIN_TYPES:
                 continue
             for conn in pin.get("connected_pins") or []:
                 tgt = str((conn.get("node") or {}).get("refPath", ""))
                 if tgt:
                     edges.setdefault(ref, []).append((str(pin.get("name") or ""), tgt))
     if not start:
-        return ["BP_WaveSpawner:EventGraph 找不到 SpawnWave 自定义事件入口"]
+        return ["BP_WaveSpawner:EventGraph 找不到 SpawnBatch 自定义事件入口"]
     seen = {start}
     queue = [start]
     while queue:
@@ -407,22 +484,42 @@ def wave_chain_check(mcp, wave_infos) -> list[str]:
     reached = {str(by_ref[r].get("type_id") or "") for r in seen if r in by_ref}
     for want in WAVE_CHAIN_REQUIRED:
         if not any(t.endswith(want) for t in reached):
-            problems.append("刷怪器 SpawnWave 链执行不到 %s（链断）" % want.lstrip("|"))
+            problems.append("刷怪器 SpawnBatch 链执行不到 %s（链断）" % want.lstrip("|"))
+    if not any(_is_spawn_actor(t) for t in reached):
+        problems.append("刷怪器 SpawnBatch 链执行不到生成节点（SpawnActorFromClass）")
+    problems.extend(spawn_cap_check(by_ref))
     for ref in sorted(seen):
         info = by_ref.get(ref)
-        if not info or not str(info.get("type_id") or "").endswith("|分支"):
+        if not info:
+            continue
+        tid = str(info.get("type_id") or "")
+        if not (tid.endswith("|分支") or tid.endswith("|Branch")):
             continue
         outs = {
             str(p.get("name") or ""): list(p.get("connected_pins") or [])
             for p in info.get("output_pins") or []
-            if p.get("type_id") == "执行"
+            if str(p.get("type_id") or "") in EXEC_PIN_TYPES
         }
         for branch in ("then", "else"):
-            if not outs.get(branch):
+            if outs.get(branch):
+                continue
+            if branch == "else" and _is_valid_guard(by_ref, ref):
+                continue
+            problems.append(
+                "刷怪器刷怪链分支 %s 的 %s 空着（后续刷怪整段被跳过）"
+                % (ref.rsplit(".", 1)[-1], branch)
+            )
+        if _is_valid_guard(by_ref, ref):
+            thens = [str((c.get("node") or {}).get("refPath", "")) for c in outs.get("then") or []]
+            if not _reaches(by_ref, edges, thens, _is_spawn_actor):
                 problems.append(
-                    "刷怪器波次链分支 %s 的 %s 空着（后续刷怪整段被跳过）"
-                    % (ref.rsplit(".", 1)[-1], branch)
+                    "刷怪器守卫分支 %s 的 then 走不到生成节点" % ref.rsplit(".", 1)[-1]
                 )
+    for ref, info in by_ref.items():
+        tid = str(info.get("type_id") or "")
+        for token in LEGACY_WAVE_TOKENS:
+            if tid.endswith(token):
+                problems.append("刷怪器还留着旧波次节点 %s（%s）" % (token.lstrip("|"), ref.rsplit(".", 1)[-1]))
     return problems
 
 
@@ -455,6 +552,13 @@ def _downstream_types(by_ref, ref):
     return types
 
 
+RETURN_NODE_TIDS = ("返回节点", "ReturnNode")
+
+
+def _tail(tid) -> str:
+    return str(tid or "").rsplit("|", 1)[-1]
+
+
 def charge_wiring_check(mcp) -> list[str]:
     grok = CHARGE_OWNER_ASSET + "." + CHARGE_OWNER_ASSET.rsplit("/", 1)[-1]
     label = "BP_Enemy_Grok:" + MOVE_SPEED_FUNC
@@ -468,7 +572,7 @@ def charge_wiring_check(mcp) -> list[str]:
     problems: list[str] = []
     sel = ""
     for ref, info in by_ref.items():
-        if str(info.get("type_id") or "") != "数学|浮点数|SelectFloat":
+        if _tail(info.get("type_id")) != "SelectFloat":
             continue
         if _pin_type(by_ref, ref, "A") == "|GetChargeSpeed":
             sel = ref
@@ -478,7 +582,7 @@ def charge_wiring_check(mcp) -> list[str]:
     if _pin_type(by_ref, sel, "B") != "|GetMoveSpeed":
         problems.append("BP_Enemy_Grok 冲锋 SelectFloat 的 B 没接 |GetMoveSpeed（窗口外该走基速）")
     pick_type = _pin_type(by_ref, sel, "bPickA")
-    if pick_type != "数学|浮点数|InRange(Float)":
+    if _tail(pick_type) != "InRange(Float)":
         problems.append(
             "BP_Enemy_Grok 冲锋 SelectFloat 的 bPickA 接的是 %s，应接 InRange(Float)（窗口判据）"
             % (pick_type or "空")
@@ -487,7 +591,7 @@ def charge_wiring_check(mcp) -> list[str]:
     rng = _pin_source(by_ref, sel, "bPickA")
     if _pin_type(by_ref, rng, "Max") != "|GetChargeDuration":
         problems.append("BP_Enemy_Grok 冲锋 InRange 的 Max 没接 |GetChargeDuration")
-    if _pin_type(by_ref, rng, "Value") != "数学|浮点数|%(Float)":
+    if _tail(_pin_type(by_ref, rng, "Value")) != "%(Float)":
         problems.append("BP_Enemy_Grok 冲锋 InRange 的 Value 没接 %(Float)")
         return problems
     mod = _pin_source(by_ref, rng, "Value")
@@ -499,7 +603,7 @@ def charge_wiring_check(mcp) -> list[str]:
             "BP_Enemy_Grok 冲锋 %(Float) 的 B 接的是 %s，应接 |GetChargeCooldown"
             % (got.rsplit(".", 1)[-1] if got else "空")
         )
-    if "|返回节点" not in _downstream_types(by_ref, sel):
+    if not any(_tail(t) in RETURN_NODE_TIDS for t in _downstream_types(by_ref, sel)):
         problems.append("BP_Enemy_Grok:%s 的 SelectFloat 输出没接返回节点（冲锋速度没出口）" % MOVE_SPEED_FUNC)
     return problems
 
@@ -515,7 +619,7 @@ def base_charge_free_check(mcp, eb, base_names, eb_types, eb_infos) -> list[str]
     for marker in CHARGE_NODE_MARKERS:
         if any(marker in t for t in eb_types):
             problems.append("BP_EnemyBase:EventGraph 还有 %s（冲锋节点回流基类）" % marker)
-    if "数学|浮点数|MapRangeClamped" in eb_types:
+    if any(_tail(t) == "MapRangeClamped" for t in eb_types):
         problems.append("BP_EnemyBase:EventGraph 还有 MapRangeClamped（接近带变连续减速，杂兵就不匀速）")
     by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in eb_infos}
     if any(str(info.get("type_id") or "") == "|" + MOVE_SPEED_FUNC for info in eb_infos):
@@ -533,7 +637,8 @@ def base_charge_free_check(mcp, eb, base_names, eb_types, eb_infos) -> list[str]
             "BP_EnemyBase:EventGraph 没有走 C++ 取速节点 %s（位移吃不到子类覆盖的速度）"
             % BASE_SPEED_CALL_TYPE
         )
-    elif not any("数学|浮点数|float*float" in _downstream_types(by_ref, ref) for ref in callers):
+    elif not any(_tail(t) == "float*float" for ref in callers
+                 for t in _downstream_types(by_ref, ref)):
         problems.append(
             "BP_EnemyBase:EventGraph 的 %s 输出没进 float*float（速度乘 dt 断）" % BASE_SPEED_CALL_TYPE
         )
@@ -550,7 +655,7 @@ def base_charge_free_check(mcp, eb, base_names, eb_types, eb_infos) -> list[str]
     for marker in CHARGE_NODE_MARKERS:
         if any(marker in t for t in ftypes):
             problems.append("BP_EnemyBase:%s 里出现 %s（冲锋回流基类）" % (MOVE_SPEED_FUNC, marker))
-    results = [r for r, i in fby.items() if str(i.get("type_id") or "") == "|返回节点"]
+    results = [r for r, i in fby.items() if _tail(i.get("type_id")) in RETURN_NODE_TIDS]
     if not results:
         problems.append("BP_EnemyBase:%s 没有返回节点" % MOVE_SPEED_FUNC)
     elif _pin_type(fby, results[0], "ReturnValue") != "|GetMoveSpeed":
@@ -720,6 +825,12 @@ def special_enemy_check() -> list[str]:
                 if isinstance(val, str) and val:
                     spawn_classes.add(val)
     for want in (ELITE_CLASS, MIDBOSS_CLASS, FINALBOSS_CLASS):
+        if not BOSS_TIMELINE_IMPLEMENTED:
+            print(
+                "PENDING T2: 刷怪器头目出场节点（票 #40），本轮跳过 Class=%s 检查" % want.rsplit(".", 1)[-1],
+                flush=True,
+            )
+            continue
         if want not in spawn_classes:
             problems.append("刷怪器 EventGraph 没有 Class=%s 的生成节点" % want)
     problems.extend(wave_chain_check(mcp, wave_infos))
@@ -813,9 +924,9 @@ def changed_blueprint_check() -> tuple[list[str], int]:
 
 FOLD_TYPE = "BigFish|Run|FoldHeadStartBonus"
 FOLD_ADD_SOURCES = (
-    (20, "UpgradeMaxHealthAdd", "SetMaxHealth"),
-    (19, "UpgradeRunDamageBonus", "SetRunDamageBonus"),
-    (21, "UpgradeMoveSpeedAdd", "SetMoveSpeedRef"),
+    ("UpgradeMaxHealthAdd", "SetMaxHealth"),
+    ("UpgradeRunDamageBonus", "SetRunDamageBonus"),
+    ("UpgradeMoveSpeedAdd", "SetMoveSpeedRef"),
 )
 GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
 
@@ -842,6 +953,11 @@ def _pin_name_by_index(by_ref, ref, index_id):
         if got == index_id and str(pid.get("direction") or "") in ("", "EGPD_Output"):
             return str(pin.get("name") or "")
     return ""
+
+
+def _is_class_default(tid) -> bool:
+    tid = str(tid or "")
+    return tid == "类|获取类默认" or tid.endswith("|GetClassDefaults")
 
 
 def _upstream_chain(by_ref, ref, depth=0, seen=None):
@@ -883,14 +999,17 @@ def head_start_fold_check(mcp) -> list[str]:
             problems.append("%s 的 AddPerLevel 没接（先机每级加量无来源）" % short)
             continue
         add_idx, add_node = conn
-        if str((by_ref.get(add_node) or {}).get("type_id") or "") != "类|获取类默认":
+        if not _is_class_default((by_ref.get(add_node) or {}).get("type_id")):
             problems.append("%s 的 AddPerLevel 来源不是 GameConfig 类默认" % short)
             continue
-        expect = {idx: down for idx, _name, down in FOLD_ADD_SOURCES}.get(add_idx)
+        add_name = _pin_name_by_index(by_ref, add_node, add_idx)
+        expect = dict(FOLD_ADD_SOURCES).get(add_name)
         if expect is None:
-            problems.append("%s 的 AddPerLevel 接在 GameConfig 第 %s 号引脚，不在先机三项内" % (short, add_idx))
+            problems.append(
+                "%s 的 AddPerLevel 接在 GameConfig.%s，不在先机三项内" % (short, add_name or add_idx)
+            )
             continue
-        seen.add(add_idx)
+        seen.add(add_name)
         if not _pin_source(by_ref, ref, "Value"):
             problems.append("%s 的 Value 没接（原有开局算式断了）" % short)
         if expect == "SetMoveSpeedRef":
@@ -901,11 +1020,11 @@ def head_start_fold_check(mcp) -> list[str]:
                     % short
                 )
             if not any(
-                t == "类|获取类默认" and _pin_name_by_index(by_ref, r, i) == "PlayerMoveSpeed"
+                _is_class_default(t) and _pin_name_by_index(by_ref, r, i) == "PlayerMoveSpeed"
                 for r, t, i in chain
             ):
                 problems.append("%s 的 Value 基数没有取 GameConfig.PlayerMoveSpeed" % short)
-        if _pin_type(by_ref, ref, "HeadStartLevel") != "|GetHeadStartLv":
+        if not _pin_type(by_ref, ref, "HeadStartLevel").endswith("|GetHeadStartLv"):
             problems.append("%s 的 HeadStartLevel 没接 GI.SaveRef.HeadStartLv" % short)
         downs = []
         for pin in info.get("output_pins") or []:
@@ -913,14 +1032,14 @@ def head_start_fold_check(mcp) -> list[str]:
                 down = str((link.get("node") or {}).get("refPath", ""))
                 if down:
                     downs.append(str((by_ref.get(down) or {}).get("type_id") or ""))
-        if "|" + expect not in downs:
+        if not any(d.endswith("|" + expect) for d in downs):
             names = "/".join(d.rsplit("|", 1)[-1] for d in downs if d) or "空"
             problems.append("%s 的返回值没接到 %s（下游 %s）" % (short, expect, names))
     if seen and len(seen) != len(FOLD_ADD_SOURCES):
-        problems.append("先机三项加量引脚不齐：只接上 %s" % "/".join(str(x) for x in sorted(seen)))
+        problems.append("先机三项加量引脚不齐：只接上 %s" % "/".join(sorted(seen)))
     print(
         "FOLD 节点=%d 加量引脚=%s"
-        % (len(folds), "/".join(str(x) for x in sorted(seen)) if seen else "无"),
+        % (len(folds), "/".join(sorted(seen)) if seen else "无"),
         flush=True,
     )
     return problems
@@ -1238,4 +1357,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

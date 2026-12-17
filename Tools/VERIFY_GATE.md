@@ -37,7 +37,8 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 - 导弹伤害/速度：20 / 1800
 - 敌人 Health / MoveSpeed：100 / 200
-- 波次：WaveInterval=60，WaveCount=8，InitialEnemyCount=10，EnemyCountPerWave=5（数量 10,15,…,45）
+- 刷怪五档（间隔秒/每批/上限）：1.5/1/30、1.0/2/80、0.8/3/150、0.6/4/150、0.5/4/200；档位边界 60/180/300/480 秒
+- 权重 Normal:Fast:Heavy = 6:3:1，480 秒起 4:3:3；清场后继续刷，不等下一波；上限判据 `alive + batch < cap`
 - Contact：5 / 0.5 / 160
 - PlayerMaxHealth=100，BaseXPToLevel=5，EnemyXP=1
 - **不要**加 EnemyCap；**不要**用 RunDuration 当结局

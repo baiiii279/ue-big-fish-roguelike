@@ -26,6 +26,7 @@ from formal_defaults import (
     ENEMY_CLASSES,
     ENEMY_KINDS,
     FORMAL_CFG,
+    FORMAL_WAVE,
     GATE_SAVE_ASSETS,
     MENU_LEVEL,
     ORBIT_BLADE_CLASS,
@@ -193,22 +194,39 @@ def orbit_blade_check(mcp, expect, enemy_classes, record, notes) -> None:
 
 
 def orbit_blade_segment(mcp, record, notes, restore) -> None:
+    override = dict(SPAWN_SURVIVE_OVERRIDE)
+    override.update({
+        "SpawnTierEnd1": 9999.0,
+        "SpawnInterval1": 0.3,
+        "SpawnBatch1": 2,
+        "SpawnCap1": 40,
+    })
+    lease = PropsLease(mcp, {CFG_CDO: override}, GATE_SAVE_ASSETS)
     try:
         if is_pie_running(mcp):
             stop_pie(mcp)
             time.sleep(1.0)
         restore()
+        lease.enter()
         enemy_classes = resolve_enemy_classes(mcp, WAVE_CDO)
         start_pie(mcp)
         time.sleep(3.0)
     except McpError as exc:
-        record(False, "环绕刃：正式值下重启 PIE 失败：%s" % str(exc)[:160])
+        record(False, "环绕刃：高密度样本下重启 PIE 失败：%s" % str(exc)[:160])
+        stop_pie(mcp)
+        lease.exit()
         return
+    expect = dict(FORMAL_CFG)
+    expect.update(override)
     try:
-        orbit_blade_check(mcp, dict(FORMAL_CFG), enemy_classes, record, notes)
+        orbit_blade_check(mcp, expect, enemy_classes, record, notes)
     finally:
         stop_pie(mcp)
         time.sleep(0.8)
+        lease.exit()
+        for line in lease.problems:
+            record(False, "还原守卫(环绕刃)：" + line)
+            _guard_error("还原守卫(环绕刃)：" + line)
 
 
 def _stdio() -> None:
@@ -225,15 +243,257 @@ def now() -> str:
 
 def read_formal(mcp: Mcp) -> tuple[dict, dict]:
     cfg = get_props(mcp, {"refPath": CFG_CDO}, list(FORMAL_CFG.keys()))
-    wave = get_props(mcp, {"refPath": WAVE_CDO}, list(FORMAL_CFG.keys()))
-    # Wave CDO may only have wave fields
-    wave = get_props(mcp, {"refPath": WAVE_CDO}, ["WaveInterval", "WaveCount", "InitialEnemyCount", "EnemyCountPerWave"])
+    wave = get_props(mcp, {"refPath": WAVE_CDO}, list(FORMAL_WAVE.keys()))
     return cfg, wave
 
 
 def _guard_error(text: str) -> None:
     print("Error: " + text, flush=True)
     print("Error: " + text, file=sys.stderr, flush=True)
+
+
+SPAWN_SAMPLE_PROPS = [
+    "Elapsed",
+    "SpawnTimer",
+    "CurrentInterval",
+    "CurrentBatch",
+    "CurrentCap",
+    "TotalSpawned",
+    "EnemyWeightNormal",
+    "EnemyWeightFast",
+    "EnemyWeightHeavy",
+]
+SPAWN_SURVIVE_OVERRIDE = {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0}
+
+
+def _spawner_sample(mcp: Mcp, enemy_classes: list[str]) -> dict | None:
+    spawners = find_actors(mcp, actor_type=WAVE_CLASS)
+    if not spawners:
+        return None
+    props = get_props(mcp, spawners[0], SPAWN_SAMPLE_PROPS)
+    if not props:
+        return None
+    alive = 0
+    for cls in enemy_classes:
+        if cls:
+            alive += len(find_actors(mcp, actor_type=cls))
+    props["Alive"] = alive
+    return props
+
+
+def _collect(mcp: Mcp, enemy_classes: list[str], seconds: float) -> list[dict]:
+    series: list[dict] = []
+    t0 = time.time()
+    while time.time() - t0 < seconds and is_pie_running(mcp):
+        sample = _spawner_sample(mcp, enemy_classes)
+        if sample:
+            series.append(sample)
+        time.sleep(0.5)
+    return series
+
+
+def _num(sample: dict, key: str):
+    value = sample.get(key)
+    if isinstance(value, (int, float)):
+        return float(value)
+    return None
+
+
+def spawn_tier_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_restore) -> None:
+    """五档档位 + 8:00 权重切换 + 清场后继续刷（压缩时间轴）。"""
+    override = dict(SPAWN_SURVIVE_OVERRIDE)
+    override.update({
+        "SpawnTierEnd1": 3.0,
+        "SpawnTierEnd2": 6.0,
+        "SpawnTierEnd3": 9.0,
+        "SpawnTierEnd4": 12.0,
+        "SpawnInterval1": 0.4,
+    })
+    tiers = [(3.0, "SpawnInterval1", "SpawnBatch1", "SpawnCap1"),
+             (6.0, "SpawnInterval2", "SpawnBatch2", "SpawnCap2"),
+             (9.0, "SpawnInterval3", "SpawnBatch3", "SpawnCap3"),
+             (12.0, "SpawnInterval4", "SpawnBatch4", "SpawnCap4"),
+             (1e9, "SpawnInterval5", "SpawnBatch5", "SpawnCap5")]
+    lease = PropsLease(mcp, {CFG_CDO: override}, GATE_SAVE_ASSETS)
+    series: list[dict] = []
+    try:
+        stop_pie(mcp)
+        time.sleep(0.5)
+        lease.enter()
+        start_pie(mcp)
+        time.sleep(0.8)
+        record(True, "档位采样：临时压缩档位边界到 3/6/9/12 秒")
+        series = _collect(mcp, enemy_classes, 14.5)
+    except McpError as exc:
+        record(False, "档位采样失败：%s" % str(exc)[:160])
+    finally:
+        stop_pie(mcp)
+        time.sleep(0.4)
+        lease.exit()
+        for line in lease.problems:
+            record(False, "还原守卫(档位)：" + line)
+            _guard_error("还原守卫(档位)：" + line)
+    if not series:
+        record(False, "档位采样：没有读到刷怪器样本")
+        return
+
+    def want(key):
+        return override.get(key, FORMAL_CFG[key])
+
+    def want_tier(ikey, bkey, ckey):
+        return (float(want(ikey)), int(want(bkey)), int(want(ckey)))
+
+    early = [s for s in series if 0.6 <= (_num(s, "Elapsed") or 0.0) < 2.6]
+    interval1, batch1, cap1 = want_tier("SpawnInterval1", "SpawnBatch1", "SpawnCap1")
+    ok_early = bool(early) and all(
+        abs((_num(s, "CurrentInterval") or -1) - interval1) < 1e-3
+        and int(_num(s, "CurrentBatch") or -1) == batch1
+        and int(_num(s, "CurrentCap") or -1) == cap1
+        for s in early
+    )
+    record(ok_early, "档位 1（<3 秒）：间隔 %s 每批 %s 上限 %s，样本 %d 条"
+           % (interval1, batch1, cap1, len(early)))
+
+    tier_of = {}
+    for idx, (_limit, ikey, bkey, ckey) in enumerate(tiers, start=1):
+        ival, batch, cap = want_tier(ikey, bkey, ckey)
+        tier_of[(round(ival, 3), batch, cap)] = idx
+    seq = []
+    unknown = []
+    for sample in series:
+        elapsed = _num(sample, "Elapsed")
+        if elapsed is None or elapsed < 0.6:
+            continue
+        got = (round(float(_num(sample, "CurrentInterval") or -1.0), 3),
+               int(_num(sample, "CurrentBatch") or -1),
+               int(_num(sample, "CurrentCap") or -1))
+        idx = tier_of.get(got)
+        if idx is None:
+            unknown.append("Elapsed=%.1f %s" % (elapsed, got))
+        else:
+            seq.append(idx)
+    mono = all(b >= a for a, b in zip(seq, seq[1:]))
+    seen = sorted(set(seq))
+    record(not unknown and mono and seen == list(range(1, len(tiers) + 1)),
+           "档位随 Elapsed 推进：样本 %d 条，档位序列 %s，单调 %s，无法识别 %d 条%s"
+           % (len(seq), "-".join(str(i) for i in seen), "是" if mono else "否", len(unknown),
+              "" if not unknown else "（" + unknown[0] + "）"))
+
+    late = [s for s in series if (_num(s, "Elapsed") or 0.0) >= 12.5]
+    ok_late = bool(late) and all(
+        abs((_num(s, "EnemyWeightNormal") or -1) - float(want("SpawnWeightNormalLate"))) < 1e-3
+        and abs((_num(s, "EnemyWeightFast") or -1) - float(want("SpawnWeightFastLate"))) < 1e-3
+        and abs((_num(s, "EnemyWeightHeavy") or -1) - float(want("SpawnWeightHeavyLate"))) < 1e-3
+        for s in late
+    )
+    first_w = series[0]
+    ok_early_w = (
+        abs((_num(first_w, "EnemyWeightNormal") or -1) - float(want("EnemyWeightNormal"))) < 1e-3
+        and abs((_num(first_w, "EnemyWeightFast") or -1) - float(want("EnemyWeightFast"))) < 1e-3
+        and abs((_num(first_w, "EnemyWeightHeavy") or -1) - float(want("EnemyWeightHeavy"))) < 1e-3
+    )
+    record(ok_early_w, "权重前段：Normal/Fast/Heavy = %s/%s/%s（配置 6/3/1）"
+           % (_num(first_w, "EnemyWeightNormal"), _num(first_w, "EnemyWeightFast"),
+              _num(first_w, "EnemyWeightHeavy")))
+    record(ok_late, "权重切换（8:00 档）：Normal/Fast/Heavy = 4/3/3，样本 %d 条" % len(late))
+
+    notes.append("档位采样：TotalSpawned 峰值 %d，场上峰值 %d，样本 %d 条"
+                 % (max(int(_num(s, "TotalSpawned") or 0) for s in series),
+                    max(int(_num(s, "Alive") or 0) for s in series), len(series)))
+
+
+def spawn_cap_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_restore) -> None:
+    """上限：第一档上限压到 4，场上不得越过。"""
+    override = dict(SPAWN_SURVIVE_OVERRIDE)
+    override.update({
+        "SpawnTierEnd1": 9999.0,
+        "SpawnInterval1": 0.2,
+        "SpawnBatch1": 3,
+        "SpawnCap1": 4,
+    })
+    lease = PropsLease(mcp, {CFG_CDO: override}, GATE_SAVE_ASSETS)
+    series: list[dict] = []
+    try:
+        stop_pie(mcp)
+        time.sleep(0.5)
+        lease.enter()
+        start_pie(mcp)
+        time.sleep(0.8)
+        series = _collect(mcp, enemy_classes, 6.0)
+    except McpError as exc:
+        record(False, "上限采样失败：%s" % str(exc)[:160])
+    finally:
+        stop_pie(mcp)
+        time.sleep(0.4)
+        lease.exit()
+        for line in lease.problems:
+            record(False, "还原守卫(上限)：" + line)
+            _guard_error("还原守卫(上限)：" + line)
+    if not series:
+        record(False, "上限采样：没有读到刷怪器样本")
+        return
+    cap = int(override["SpawnCap1"])
+    peak = max(int(_num(s, "Alive") or 0) for s in series)
+    total = max(int(_num(s, "TotalSpawned") or 0) for s in series)
+    record(peak <= cap and peak >= 1,
+           "上限：上限压到 %d，场上峰值 %d，TotalSpawned 峰值 %d（越界则 >%d）"
+           % (cap, peak, total, cap))
+    notes.append("上限采样：场上峰值 %d，TotalSpawned 峰值 %d，样本 %d 条" % (peak, total, len(series)))
+
+
+def spawn_clear_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_restore) -> None:
+    """清场后仍继续刷：只留第一档（低密度），场上被清空后看总刷怪数继续涨。"""
+    override = dict(SPAWN_SURVIVE_OVERRIDE)
+    override.update({
+        "SpawnTierEnd1": 9999.0,
+        "SpawnInterval1": 2.0,
+        "SpawnBatch1": 1,
+        "SpawnCap1": 30,
+        "OpeningProjectileDamage": 999.0,
+        "EnemyMaxHealth": 1.0,
+    })
+    lease = PropsLease(mcp, {CFG_CDO: override}, GATE_SAVE_ASSETS)
+    series: list[dict] = []
+    try:
+        stop_pie(mcp)
+        time.sleep(0.5)
+        lease.enter()
+        start_pie(mcp)
+        time.sleep(0.8)
+        series = _collect(mcp, enemy_classes, 18.0)
+    except McpError as exc:
+        record(False, "清场采样失败：%s" % str(exc)[:160])
+    finally:
+        stop_pie(mcp)
+        time.sleep(0.4)
+        lease.exit()
+        for line in lease.problems:
+            record(False, "还原守卫(清场)：" + line)
+            _guard_error("还原守卫(清场)：" + line)
+    if not series:
+        record(False, "清场采样：没有读到刷怪器样本")
+        return
+    empty = [i for i, s in enumerate(series) if int(_num(s, "Alive") or 0) == 0]
+    found = None
+    for i in empty:
+        before = _num(series[i], "TotalSpawned") or 0.0
+        for j in range(i + 1, len(series)):
+            after = _num(series[j], "TotalSpawned") or 0.0
+            alive = int(_num(series[j], "Alive") or 0)
+            if after > before and alive >= 1:
+                found = (i, before, j, after, alive)
+                break
+        if found:
+            break
+    record(found is not None,
+           "清场后仍刷：场上清空样本 %d 次，%s"
+           % (len(empty),
+              "第 %d 条清零后 TotalSpawned %s→%s、场上 %s 只"
+              % (found[0], found[1], found[3], found[4]) if found else "未出现清零后继续出怪"))
+    notes.append("清场采样：场上峰值 %d，Alive 清零样本 %d 条，TotalSpawned %d→%d，样本 %d 条"
+                 % (max(int(_num(s, "Alive") or 0) for s in series), len(empty),
+                    int(_num(series[0], "TotalSpawned") or 0),
+                    int(_num(series[-1], "TotalSpawned") or 0), len(series)))
 
 
 def main() -> int:
@@ -363,11 +623,6 @@ def main() -> int:
             % ([c or "(读不到)" for c in enemy_classes], ENEMY_CLASSES),
         )
         enemy_short = ",".join(c.rsplit(".", 1)[-1] for c in enemy_classes if c) or "(未知)"
-        wave_props = get_props(mcp, {"refPath": WAVE_CDO}, ["InitialEnemyCount"])
-        try:
-            expect_first = int(wave_props.get("InitialEnemyCount") or 0)
-        except (TypeError, ValueError):
-            expect_first = 0
         def sample_window(seconds: float) -> dict:
             t0 = time.time()
             out = {
@@ -417,9 +672,9 @@ def main() -> int:
             record(False, "敌人：采样期间 %s 始终为 0" % enemy_short)
         else:
             record(
-                first["spawn"] >= expect_first,
-                "敌人：刷怪器首刷 TotalSpawned 峰值 %d，InitialEnemyCount=%d；首帧场上 %d"
-                % (first["spawn"], expect_first, first["opening"]),
+                first["spawn"] >= 1,
+                "敌人：刷怪器连续刷怪 TotalSpawned 峰值 %d；首帧场上 %d"
+                % (first["spawn"], first["opening"]),
             )
 
         stats = dict(first["stat"])
@@ -477,6 +732,10 @@ def main() -> int:
         )
         notes.append("飞弹峰值 %d（开局可能尚未开火，仅记录）" % first["proj"])
 
+        spawn_tier_segment(mcp, record, notes, enemy_classes, do_restore)
+        spawn_clear_segment(mcp, record, notes, enemy_classes, do_restore)
+        spawn_cap_segment(mcp, record, notes, enemy_classes, do_restore)
+
         orbit_blade_segment(mcp, record, notes, do_restore)
 
         # Stop only if we started
@@ -499,12 +758,7 @@ def main() -> int:
             record(False, "正式默认被改坏：" + line)
         _ok_w, bad_w = check_map(
             wave,
-            {
-                "WaveInterval": FORMAL_CFG["WaveInterval"],
-                "WaveCount": FORMAL_CFG["WaveCount"],
-                "InitialEnemyCount": FORMAL_CFG["InitialEnemyCount"],
-                "EnemyCountPerWave": FORMAL_CFG["EnemyCountPerWave"],
-            },
+            dict(FORMAL_WAVE),
             "WaveSpawner",
         )
         for line in bad_w:
@@ -574,5 +828,3 @@ def _write_report(results: list[tuple[bool, str]], notes: list[str], mirror: boo
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
