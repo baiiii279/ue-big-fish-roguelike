@@ -47,6 +47,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static int32 SpawnSplitMissiles(UObject* WorldContextObject, AActor* Source, TSubclassOf<AActor> MissileClass);
 
+	static float GetOrbitBladeCurrentDamage(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static TArray<float> GetOpeningShotOffsets(UObject* WorldContextObject);
 

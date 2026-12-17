@@ -1,5 +1,6 @@
 #include "BigFishWeaponBase.h"
 
+#include "BigFishWeaponLibrary.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
@@ -33,6 +34,12 @@ void AWeaponBase::Tick(float DeltaSeconds)
 	if (!bOrbit || !Center)
 	{
 		return;
+	}
+
+	const float CurrentDamage = UBigFishWeaponLibrary::GetOrbitBladeCurrentDamage(this);
+	if (CurrentDamage > 0.0f)
+	{
+		WeaponDamage = CurrentDamage;
 	}
 
 	OrbitAngle += OrbitAngularSpeed * DeltaSeconds;

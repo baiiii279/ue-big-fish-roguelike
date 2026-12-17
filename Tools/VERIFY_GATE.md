@@ -217,6 +217,18 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 音源：11 个音效由 `Tools/gen_sfx.py` 程序化合成；BGM `S_BGM_Loop.wav` 是外部现成曲目《Determined Pursuit (epic orchestra loop)》（Emma_MA，CC0 公有领域，OpenGameArt），108 秒立体声，`import_audio.py` 导入时置 `bLooping`。`SfxVolume` 未进配置：音效响度烘焙在 WAV 振幅里，配置只留 BGM 音量 `BgmVolume=0.65`（`FORMAL_CFG` 118 项）。听感验收归耳朵，脚本只核事件接线与资产存在。
 
+## code review 修复判据（T13 后修复单）
+
+`review_fix_check(mcp)` 静态核四处修复，另在 `sim_full_run.assert_hud_view` 做运行期核对。
+
+- `Tools/formal_defaults.py` 不得残留旧波次措辞「含波次出场号」「第 8 波出场」（ADR-0017 为 15 分钟时间线），数值不动
+- 移速：`BigFishWeaponLibrary.cpp` 的 `ApplyUpgradeOption` case 2 必须同时写 `MoveSpeedRef` 与 `MaxWalkSpeed`；`BP_PlayerCharacter:EventGraph` 的 `SetMaxWalkSpeed` 的 MaxWalkSpeed 引脚来源是 `GetMoveSpeedRef` 且 exec 上游可达 `EventTick`
+- 扩散：`GetOpeningShotOffsets` 弹数必须是 `1 + MultiShot`，`SpreadLevel` 只进 `SpreadLevel * SpreadAdd` 的扇形角
+- 锋利：`ReadBladeDamageBonus` 并入 `RunDamageBonus`；`BigFishWeaponBase.cpp` 每帧调 `GetOrbitBladeCurrentDamage` 写回 `WeaponDamage`
+- 运行期：`sim_full_run.py` 采样玩家 `CharacterMovement.MaxWalkSpeed`，`assert_hud_view` 核 `MaxWalkSpeed == MoveSpeedRef`（容差 0.05），`verify_pie` 的环绕刃伤害期望改为 `OrbitBladeDamage + 运行时 RunDamageBonus`
+
+造红记录：把 case 2 的 `MaxWalkSpeed` 写入临时去掉、把 `Count` 改回 `1 + MultiShot + SpreadLevel`、把 `ReadBladeDamageBonus` 里的 `RunDamageBonus` 临时去掉，重跑 `review_fix_check` 各报对应一条 FAIL；`assert_hud_view` 用 `MaxWalkSpeed=600` 对 `MoveSpeedRef=640` 的假世界返回 False「角色 MaxWalkSpeed 600 与 MoveSpeedRef 640 不一致」。恢复后全部归零。
+
 ## 短整局要覆盖什么
 
 `sim_full_run.py` 应能跑到 win / death / timeout，并检查：

@@ -2668,6 +2668,82 @@ def audio_check(mcp) -> list[str]:
     return problems
 
 
+REVIEW_LIB_CPP = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp"
+REVIEW_BASE_CPP = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp"
+
+
+def _cpp_section(text: str, start: str, end: str) -> str:
+    i = text.find(start)
+    if i < 0:
+        return ""
+    j = text.find(end, i + len(start))
+    return text[i:j] if j > 0 else text[i:]
+
+
+def review_fix_check(mcp) -> list[str]:
+    problems: list[str] = []
+    formal_text = (TOOLS / "formal_defaults.py").read_text(encoding="utf-8", errors="replace")
+    for token in ("含波次出场号", "第 8 波出场"):
+        if token in formal_text:
+            problems.append("formal_defaults.py 残留旧波次措辞「%s」，应改为 ADR-0017 的 15 分钟时间线说法" % token)
+
+    if REVIEW_LIB_CPP.is_file():
+        lib_text = REVIEW_LIB_CPP.read_text(encoding="utf-8", errors="replace")
+        apply_sec = _cpp_section(
+            lib_text, "bool UBigFishWeaponLibrary::ApplyUpgradeOption", "TArray<float> UBigFishWeaponLibrary::GetOpeningShotOffsets"
+        )
+        case2 = _cpp_section(apply_sec, "case 2:", "case 3:")
+        if not case2:
+            problems.append("C++ ApplyUpgradeOption 里找不到 case 2（移速强化分支）")
+        else:
+            if "MoveSpeedRef" not in case2:
+                problems.append("C++ ApplyUpgradeOption case 2 没写 MoveSpeedRef")
+            if "MaxWalkSpeed" not in case2:
+                problems.append("C++ ApplyUpgradeOption case 2 没写 MaxWalkSpeed（移速升级只改 MoveSpeedRef，实际行走不跟着变）")
+        offsets_sec = _cpp_section(
+            lib_text, "TArray<float> UBigFishWeaponLibrary::GetOpeningShotOffsets", "FVector UBigFishWeaponLibrary::GetOpeningShotDirection"
+        )
+        if "const int32 Count = 1 + MultiShot;" not in offsets_sec:
+            problems.append("C++ GetOpeningShotOffsets 的弹数不是 1 + MultiShot（扩散不能再贡献弹数）")
+        if "MultiShot + SpreadLevel" in offsets_sec:
+            problems.append("C++ GetOpeningShotOffsets 仍把 SpreadLevel 计入弹数（扩散偷偷加弹）")
+        if "SpreadLevel * SpreadAdd" not in offsets_sec:
+            problems.append("C++ GetOpeningShotOffsets 的扇形角没含 SpreadLevel * SpreadAdd（扩散不是纯角度）")
+        blade_sec = _cpp_section(lib_text, "double ReadBladeDamageBonus(", "double ReadWeaponDamageBonus(")
+        if not blade_sec or "RunDamageBonus" not in blade_sec or "Bonus + SharpBonus" not in blade_sec:
+            problems.append("C++ ReadBladeDamageBonus 不含 RunDamageBonus（商店锋利对镰刀不生效）")
+        if "GetOrbitBladeCurrentDamage" not in lib_text:
+            problems.append("C++ BigFishWeaponLibrary 缺 GetOrbitBladeCurrentDamage（镰刀拿不到含锋利的当前伤害）")
+    else:
+        problems.append("找不到 %s，C++ 修复无法核对" % REVIEW_LIB_CPP)
+
+    if REVIEW_BASE_CPP.is_file():
+        base_text = REVIEW_BASE_CPP.read_text(encoding="utf-8", errors="replace")
+        if "GetOrbitBladeCurrentDamage" not in base_text or "WeaponDamage = CurrentDamage" not in base_text:
+            problems.append("BigFishWeaponBase 每帧没把含锋利的镰刀伤害写回 WeaponDamage（SharpLv 仍进不了近战）")
+    else:
+        problems.append("找不到 %s，镰刀伤害无法核对" % REVIEW_BASE_CPP)
+
+    pawn_asset = PAWN_CLASS.rsplit(".", 1)[0]
+    pawn_bp = pawn_asset + "." + pawn_asset.rsplit("/", 1)[-1]
+    try:
+        player_infos = _graph_infos(mcp, pawn_bp, "EventGraph")
+    except McpError as exc:
+        player_infos = []
+        problems.append("BP_PlayerCharacter:EventGraph 读不到（%s）" % str(exc)[:160])
+    player_by = {str(i.get("node", {}).get("refPath", "")): i for i in player_infos}
+    walk_sets = [ref for ref, info in player_by.items() if _tail(info.get("type_id")) == "SetMaxWalkSpeed"]
+    if player_infos and not walk_sets:
+        problems.append("BP_PlayerCharacter:EventGraph 没有 SetMaxWalkSpeed（移速变化不会同步到行走）")
+    for ref in walk_sets:
+        src_type = _pin_type(player_by, ref, "MaxWalkSpeed")
+        if "GetMoveSpeedRef" not in src_type:
+            problems.append("%s 的 MaxWalkSpeed 来源不是 GetMoveSpeedRef（实际行走没读升级后的移速）" % ref.rsplit(".", 1)[-1])
+        if "EventTick" not in " ".join(_exec_upstream_events(player_by, ref)):
+            problems.append("%s 的 exec 上游摸不到 EventTick（每帧同步没挂上）" % ref.rsplit(".", 1)[-1])
+    return problems
+
+
 def _fingerprint() -> str:
     import hashlib
 
@@ -2839,6 +2915,14 @@ def main() -> int:
         audio_problems = audio_check(mcp_audio)
     except McpError as exc:
         audio_problems = ["音效核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
+    review_problems: list[str] = []
+    try:
+        mcp_review = Mcp(client_name="verify-gate-review")
+        mcp_review.initialize()
+        review_problems = review_fix_check(mcp_review)
+    except McpError as exc:
+        review_problems = ["code review 修复核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
@@ -3016,6 +3100,14 @@ def main() -> int:
         print(
             "PASS T13 音效/BGM：11 个 SoundWave 与 S_BGM_Loop 在盘且 bLooping，15 个触发点（10 类事件含 6 个按钮入口）各挂指向正确资产的 PlaySound2D 并在入口执行链上，击杀在死亡分支、受伤在扣血后、拾取在 TryConsume 之后 Destroy 之前，EventBeginPlay 的 SpawnSound2D 播循环 BGM 且 VolumeMultiplier 来自 BP_GameConfig.BgmVolume"
         )
+    if review_problems:
+        for text in review_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS code review 修复：formal_defaults 无旧波次措辞；ApplyUpgradeOption case 2 同写 MoveSpeedRef 与 MaxWalkSpeed，玩家 EventTick 的 SetMaxWalkSpeed 取自 GetMoveSpeedRef；GetOpeningShotOffsets 弹数=1+MultiShot 且扩散只进扇形角；锋利(RunDamageBonus)并入 ReadBladeDamageBonus，镰刀每帧写回含锋利的 WeaponDamage；sim_full_run.assert_hud_view 核 MaxWalkSpeed==MoveSpeedRef"
+        )
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -3062,6 +3154,9 @@ def main() -> int:
     lines.append("audio_problems=%d" % len(audio_problems))
     for text in audio_problems:
         lines.append("audio " + text)
+    lines.append("review_problems=%d" % len(review_problems))
+    for text in review_problems:
+        lines.append("review " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:

@@ -122,7 +122,9 @@ namespace
 	{
 		double Bonus = 0.0;
 		ReadDoubleField(GameMode, TEXT("BladeDamageBonus"), Bonus);
-		return Bonus;
+		double SharpBonus = 0.0;
+		ReadDoubleField(GameMode, TEXT("RunDamageBonus"), SharpBonus);
+		return Bonus + SharpBonus;
 	}
 
 	double ReadWeaponDamageBonus(const AGameModeBase* GameMode, int32 Choice)
@@ -738,6 +740,25 @@ bool UBigFishWeaponLibrary::UsesOpeningProjectile(UObject* WorldContextObject)
 	return ReadWeaponChoice(WorldOf(WorldContextObject)) == 0;
 }
 
+float UBigFishWeaponLibrary::GetOrbitBladeCurrentDamage(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	if (!World || !GameMode || !ConfigCDO || ReadWeaponChoice(World) != 1)
+	{
+		return 0.0f;
+	}
+
+	double BladeDamage = 0.0;
+	if (!ReadDoubleField(ConfigCDO, TEXT("OrbitBladeDamage"), BladeDamage))
+	{
+		return 0.0f;
+	}
+
+	return static_cast<float>(BladeDamage + ReadBladeDamageBonus(GameMode));
+}
+
 double UBigFishWeaponLibrary::GetWeaponDamageUpgradeStep(UObject* WorldContextObject)
 {
 	UWorld* World = WorldOf(WorldContextObject);
@@ -972,7 +993,19 @@ bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int3
 			return false;
 		}
 
-		return WriteDoubleField(Pawn, TEXT("MoveSpeedRef"), Speed + SpeedAdd);
+		const double NewSpeed = Speed + SpeedAdd;
+		if (!WriteDoubleField(Pawn, TEXT("MoveSpeedRef"), NewSpeed))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: pawn has no field MoveSpeedRef"));
+			return false;
+		}
+
+		if (UCharacterMovementComponent* Movement = Pawn->FindComponentByClass<UCharacterMovementComponent>())
+		{
+			Movement->MaxWalkSpeed = static_cast<float>(NewSpeed);
+		}
+
+		return true;
 	}
 	case 3:
 	{
@@ -1094,7 +1127,7 @@ TArray<float> UBigFishWeaponLibrary::GetOpeningShotOffsets(UObject* WorldContext
 	ReadDoubleField(ConfigCDO, TEXT("UpgradeSpreadAdd"), SpreadAdd);
 	ReadDoubleField(ConfigCDO, TEXT("UpgradeMultiShotFanStep"), MultiShotFan);
 
-	const int32 Count = 1 + MultiShot + SpreadLevel;
+	const int32 Count = 1 + MultiShot;
 	TArray<float> Offsets;
 	if (Count <= 1)
 	{

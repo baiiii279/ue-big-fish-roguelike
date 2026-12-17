@@ -144,6 +144,11 @@ def run():
         world["pc_ref"] = pc_refs[0] if pc_refs else ""
         if pc_refs:
             world["pc"] = gp(pc_refs[0], ["MoveSpeedRef"])
+            move_var = gp(pc_refs[0], ["CharacterMovement"]).get("CharacterMovement")
+            move_ref = move_var.get("refPath") if isinstance(move_var, dict) else ""
+            world["pc_move_ref"] = move_ref or ""
+            if move_ref:
+                world["pc_move"] = gp(move_ref, ["MaxWalkSpeed"])
     return world
 '''
 
@@ -410,6 +415,17 @@ def assert_hud_view(world: dict, live: list[str], live_err: str, cfg: dict) -> t
     pc_speed = float((world.get("pc") or {}).get("MoveSpeedRef") or 0.0)
     if pc_speed and abs(spd - pc_speed) > 1e-3:
         return False, "HUD：移速 %s 与角色 MoveSpeedRef %s 不一致" % (fmt_num(spd), fmt_num(pc_speed))
+    if not (world.get("pc_move_ref") or ""):
+        return False, "HUD：读不到玩家 CharacterMovement 组件，MaxWalkSpeed 无法核对"
+    max_walk_raw = (world.get("pc_move") or {}).get("MaxWalkSpeed")
+    if max_walk_raw is None:
+        return False, "HUD：CharacterMovement.MaxWalkSpeed 读不到（读到 %s）" % world.get("pc_move")
+    max_walk = float(max_walk_raw)
+    if not pc_speed or abs(max_walk - pc_speed) > 0.05:
+        return False, "HUD：角色 MaxWalkSpeed %s 与 MoveSpeedRef %s 不一致（移速升级没落到实际行走）" % (
+            fmt_num(max_walk),
+            fmt_num(pc_speed),
+        )
     if spd <= base_speed:
         return False, "HUD：移速 %s 未高于配置基础 %s，未含加成" % (fmt_num(spd), fmt_num(base_speed))
     if not live:
@@ -422,12 +438,13 @@ def assert_hud_view(world: dict, live: list[str], live_err: str, cfg: dict) -> t
     for token, name in ((pair, "生命"), (fmt_num(atk), "攻击"), (fmt_num(spd), "移速")):
         if not re.search(r"(?<![\d.])%s(?![\d.])" % re.escape(token), blob):
             return False, "HUD：活文本没有「%s」的%s数值。读到：%s" % (token, name, blob[:300])
-    return True, "HUD：活文本 %s / 攻击 %s / 移速 %s；视图与 GameMode 一致，伤害加成 %s、移速加成 %s" % (
+    return True, "HUD：活文本 %s / 攻击 %s / 移速 %s；视图与 GameMode 一致，伤害加成 %s、移速加成 %s、MaxWalkSpeed %s" % (
         pair,
         fmt_num(atk),
         fmt_num(spd),
         fmt_num(run_bonus if run_bonus > 0 else blade_bonus),
         fmt_num(pc_speed - base_speed),
+        fmt_num(max_walk),
     )
 
 
