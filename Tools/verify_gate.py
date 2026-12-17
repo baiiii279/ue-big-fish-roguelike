@@ -1307,6 +1307,102 @@ def quality_card_check(mcp) -> list[str]:
     return problems
 
 
+PROJ_BP = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
+PROJ_CDO = "/Game/Game/Weapons/BP_OpeningProjectile.Default__BP_OpeningProjectile_C"
+SKILL_CPP = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp"
+T8_GM_VARS = ("RunShockwaveLevel", "RunShockwaveReadyTime", "RunSplitLevel", "RunBladeSpeedBonus", "RunBladeRadiusBonus")
+T8_CPP_TOKENS = (
+    "UpgradeWeightShockwave",
+    "UpgradeWeightSplit",
+    "UpgradeWeightBladeSpeed",
+    "UpgradeWeightBladeRadius",
+    "UpgradeSplitCount",
+    "UpgradeShockwaveCooldown",
+    'WriteBoolField(Missile, TEXT("bCanSplit"), false)',
+    "CardId == 8",
+    "CardId == 9",
+)
+
+
+def upgrade_skill_check(mcp) -> list[str]:
+    problems: list[str] = []
+    try:
+        gm_vars = [str(v) for v in (unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": GM_BP}}, 200)) or [])]
+    except McpError as exc:
+        gm_vars = []
+        problems.append("BP_GameMode 变量读不到，升级技能无法核对（读不到不兜底）：%s" % str(exc)[:160])
+    for name in T8_GM_VARS:
+        if gm_vars and name not in gm_vars:
+            problems.append("BP_GameMode 缺变量 %s（升级技能的本局状态没地方存）" % name)
+
+    pawn_asset = PAWN_CLASS.rsplit(".", 1)[0]
+    pawn_bp = pawn_asset + "." + pawn_asset.rsplit("/", 1)[-1]
+    try:
+        tick_infos = _graph_infos(mcp, pawn_bp, "EventGraph")
+    except McpError as exc:
+        tick_infos = []
+        problems.append("BP_PlayerCharacter:EventGraph 读不到（%s）" % str(exc)[:160])
+    tick_by = {str(i.get("node", {}).get("refPath", "")): i for i in tick_infos}
+    shock_refs = [ref for ref, info in tick_by.items() if _tail(info.get("type_id")) == "TryFireShockwave"]
+    if tick_infos and not shock_refs:
+        problems.append("BP_PlayerCharacter:EventGraph 没有 TryFireShockwave（冲击波不会释放）")
+    for ref in shock_refs:
+        if not any("EventTick" in e for e in _exec_upstream_events(tick_by, ref)):
+            problems.append("%s 的 exec 上游不是 EventTick（冲击波没挂在每帧冷却链上）" % ref.rsplit(".", 1)[-1])
+
+    try:
+        proj_vars = [str(v) for v in (unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": PROJ_BP}}, 200)) or [])]
+    except McpError as exc:
+        proj_vars = []
+        problems.append("BP_OpeningProjectile 变量读不到（%s）" % str(exc)[:160])
+    if proj_vars and "bCanSplit" not in proj_vars:
+        problems.append("BP_OpeningProjectile 缺 bool 变量 bCanSplit（C++ 分裂判断读不到）")
+    try:
+        cdo = get_props(mcp, {"refPath": PROJ_CDO}, ["bCanSplit"]) or {}
+    except McpError as exc:
+        cdo = {}
+        problems.append("BP_OpeningProjectile CDO 读不到（%s）" % str(exc)[:160])
+    if cdo and cdo.get("bCanSplit") is not True:
+        problems.append("BP_OpeningProjectile CDO 的 bCanSplit 不是 True（主弹不分裂，子弹出不来）")
+
+    try:
+        proj_infos = _graph_infos(mcp, PROJ_BP, "EventGraph")
+    except McpError as exc:
+        proj_infos = []
+        problems.append("BP_OpeningProjectile:EventGraph 读不到（%s）" % str(exc)[:160])
+    proj_by = {str(i.get("node", {}).get("refPath", "")): i for i in proj_infos}
+    split_refs = [ref for ref, info in proj_by.items() if _tail(info.get("type_id")) == "SpawnSplitMissiles"]
+    if proj_infos and not split_refs:
+        problems.append("BP_OpeningProjectile:EventGraph 没有 SpawnSplitMissiles（命中不分裂）")
+    for ref in split_refs:
+        short = ref.rsplit(".", 1)[-1]
+        ups = [_tail((proj_by.get(r) or {}).get("type_id")) for r in _exec_upstream_refs(proj_by, ref)]
+        if "TakeHit" not in ups:
+            problems.append("%s 的 exec 上游没有 TakeHit（分裂没挂在命中之后）" % short)
+        if not any(_tail((proj_by.get(r) or {}).get("type_id")) == "DestroyActor" for r in _pin_downstream(proj_by, ref, "then") + _pin_downstream(proj_by, ref, "ReturnValue")):
+            problems.append("%s 下游没有 DestroyActor（命中后主弹不消失）" % short)
+        src = _pin_source(proj_by, ref, "Source")
+        if not src or _tail((proj_by.get(src) or {}).get("type_id")) not in ("Self-Reference", "Getareferencetoself"):
+            problems.append("%s 的 Source 没接 Self（分裂拿不到自身当母弹）" % short)
+
+    if SKILL_CPP.is_file():
+        text = SKILL_CPP.read_text(encoding="utf-8", errors="replace")
+        for token in T8_CPP_TOKENS:
+            if token not in text:
+                problems.append("C++ 卡池缺 %s（升级技能没进三选一或没按武器门控）" % token)
+        if text.count("ApplyBladeOrbit(") < 3:
+            problems.append("C++ ApplyBladeOrbit 调用不足 3 处（镰刀专属卡选中后没立即生效）")
+    else:
+        problems.append("找不到 %s，升级技能卡池无法核对" % SKILL_CPP)
+
+    print(
+        "UPGRADE_SKILL GM=%d EventTick=%d Split=%d self=%d 问题=%d"
+        % (len(gm_vars), len(shock_refs), len(split_refs), len([r for r in split_refs if _pin_source(proj_by, r, "Source")]), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 PROGRESS_SAV = ROOT / "Saved" / "SaveGames" / "Progress.sav"
 
 
@@ -1472,6 +1568,13 @@ def main() -> int:
         quality_card_problems = quality_card_check(mcp_card)
     except McpError as exc:
         quality_card_problems = ["三选一质变卡核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    upgrade_skill_problems: list[str] = []
+    try:
+        mcp_skill = Mcp(client_name="verify-gate-upgrade-skill")
+        mcp_skill.initialize()
+        upgrade_skill_problems = upgrade_skill_check(mcp_skill)
+    except McpError as exc:
+        upgrade_skill_problems = ["升级技能核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
@@ -1607,6 +1710,12 @@ def main() -> int:
         worst = 1
     else:
         print("PASS 三选一质变卡：BeginLevelUp 调 FillUpgradeOptions 并保住按武器分伤害步长，PickOption 三支各调 ApplyUpgradeOption，FireOpeningShot 走 GetOpeningShotOffsets 循环 + GetOpeningShotDirection 分角")
+    if upgrade_skill_problems:
+        for text in upgrade_skill_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS 升级技能：GameMode 持冲击波/分裂/刃转速范围五项本局状态，EventTick 链调 TryFireShockwave，裂变弹命中后 TakeHit→SpawnSplitMissiles→DestroyActor 且 Source 接 Self，C++ 卡池含四条技能权重与镰刀专属门控、子弹 bCanSplit 置 false、ApplyBladeOrbit 三处立即生效")
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -1635,6 +1744,9 @@ def main() -> int:
     lines.append("quality_card_problems=%d" % len(quality_card_problems))
     for text in quality_card_problems:
         lines.append("quality_card " + text)
+    lines.append("upgrade_skill_problems=%d" % len(upgrade_skill_problems))
+    for text in upgrade_skill_problems:
+        lines.append("upgrade_skill " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:

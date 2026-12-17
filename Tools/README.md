@@ -77,6 +77,10 @@ python Tools/test_gate_guard.py
 
 同日补 `quality_card_check`：静态核三选一质变卡（`BeginLevelUp` 调 `FillUpgradeOptions` 且保住按武器分伤害步长、`PickOption` 三支各调 `ApplyUpgradeOption`、`FireOpeningShot` 用 `GetOpeningShotOffsets` 循环加 `GetOpeningShotDirection` 分角）。卡池权重与每级效果由正式默认核对。运行期只做 CDO 前置覆盖的 A/B 齐射对照，升级面板要点按钮，仍需人工试玩确认。
 
+同日补 `upgrade_skill_check`：静态核升级技能（`BP_GameMode` 五项本局状态、`TryFireShockwave` 在 EventTick 链上、裂变弹 `TakeHit→SpawnSplitMissiles→DestroyActor` 且 `Source` 接 Self、主弹 CDO `bCanSplit`、C++ 四条技能权重且 `ApplyBladeOrbit(` 至少 3 处）。细节与造红验法见 `Tools/VERIFY_GATE.md`。
+
+排障：曾经在一次编辑器会话里，Slate 点击与资产注册表同时整体失灵（磁盘资产正常），关掉编辑器按原参数重开即恢复。遇到「工具找不到东西但磁盘上都在」先重启编辑器，别改资产也别改判据。
+
 ## 静态总入口（不自动开停 PIE）
 
 ```

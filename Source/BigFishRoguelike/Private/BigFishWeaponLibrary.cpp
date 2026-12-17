@@ -2,6 +2,7 @@
 
 #include "BigFishWeaponBase.h"
 #include "Engine/Engine.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -83,6 +84,38 @@ namespace
 		int32 Choice = 0;
 		ReadIntField(GameInstance, TEXT("StartWeaponId"), Choice);
 		return Choice;
+	}
+
+	bool ReadBoolField(const UObject* Object, const TCHAR* Field, bool& bOutValue)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+
+		if (const FBoolProperty* BoolProperty = FindFProperty<FBoolProperty>(Object->GetClass(), Field))
+		{
+			bOutValue = BoolProperty->GetPropertyValue_InContainer(Object);
+			return true;
+		}
+
+		return false;
+	}
+
+	bool WriteBoolField(UObject* Object, const TCHAR* Field, bool Value)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+
+		if (FBoolProperty* BoolProperty = FindFProperty<FBoolProperty>(Object->GetClass(), Field))
+		{
+			BoolProperty->SetPropertyValue_InContainer(Object, Value);
+			return true;
+		}
+
+		return false;
 	}
 
 	double ReadBladeDamageBonus(const AGameModeBase* GameMode)
@@ -222,6 +255,23 @@ namespace
 		}
 	}
 
+	void ApplyBladeOrbit(UWorld* World, const APawn* Owner, double AngularBonus, double RadiusBonus)
+	{
+		const UObject* ConfigCDO = ReadConfigCDO(World ? UGameplayStatics::GetGameMode(World) : nullptr);
+		double BaseAngular = 0.0;
+		double BaseRadius = 0.0;
+		ReadDoubleField(ConfigCDO, TEXT("OrbitBladeAngularSpeed"), BaseAngular);
+		ReadDoubleField(ConfigCDO, TEXT("OrbitBladeRadius"), BaseRadius);
+
+		TArray<AWeaponBase*> Blades;
+		CollectOwnedBlades(World, Owner, Blades);
+		for (AWeaponBase* Blade : Blades)
+		{
+			Blade->OrbitAngularSpeed = static_cast<float>(BaseAngular + AngularBonus);
+			Blade->OrbitRadius = static_cast<float>(BaseRadius + RadiusBonus);
+		}
+	}
+
 	int32 ReadUpgradeMaxLevel(const UObject* ConfigCDO)
 	{
 		int32 MaxLevel = 0;
@@ -296,6 +346,42 @@ namespace
 			ReadIntField(GameMode, TEXT("RunSpreadLevel"), Level);
 			return Level;
 		}
+		case 6:
+		{
+			int32 Level = 0;
+			ReadIntField(GameMode, TEXT("RunShockwaveLevel"), Level);
+			return FMath::Max(0, Level);
+		}
+		case 7:
+		{
+			int32 Level = 0;
+			ReadIntField(GameMode, TEXT("RunSplitLevel"), Level);
+			return FMath::Max(0, Level);
+		}
+		case 8:
+		{
+			double Step = 0.0;
+			double Bonus = 0.0;
+			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeSpeedAdd"), Step) || Step <= 0.0
+				|| !ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), Bonus))
+			{
+				return 0;
+			}
+
+			return FMath::TruncToInt(Bonus / Step);
+		}
+		case 9:
+		{
+			double Step = 0.0;
+			double Bonus = 0.0;
+			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeRadiusAdd"), Step) || Step <= 0.0
+				|| !ReadDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), Bonus))
+			{
+				return 0;
+			}
+
+			return FMath::TruncToInt(Bonus / Step);
+		}
 		default:
 			return 0;
 		}
@@ -309,7 +395,11 @@ namespace
 			TEXT("UpgradeWeightSpeed"),
 			TEXT("UpgradeWeightMultiShot"),
 			TEXT("UpgradeWeightBlade"),
-			TEXT("UpgradeWeightSpread")
+			TEXT("UpgradeWeightSpread"),
+			TEXT("UpgradeWeightShockwave"),
+			TEXT("UpgradeWeightSplit"),
+			TEXT("UpgradeWeightBladeSpeed"),
+			TEXT("UpgradeWeightBladeRadius")
 		};
 
 		if (CardId < 0 || CardId >= UE_ARRAY_COUNT(Fields))
@@ -324,17 +414,17 @@ namespace
 
 	bool IsCardAvailable(int32 Choice, int32 CardId)
 	{
-		if (CardId < 0 || CardId > 5)
+		if (CardId < 0 || CardId > 9)
 		{
 			return false;
 		}
 
-		if (CardId == 3 || CardId == 5)
+		if (CardId == 3 || CardId == 5 || CardId == 6 || CardId == 7)
 		{
 			return Choice == 0;
 		}
 
-		if (CardId == 4)
+		if (CardId == 4 || CardId == 8 || CardId == 9)
 		{
 			return Choice == 1;
 		}
@@ -358,6 +448,14 @@ namespace
 			return FText::FromString(TEXT("环绕刃 +1"));
 		case 5:
 			return FText::FromString(TEXT("扩散"));
+		case 6:
+			return FText::FromString(TEXT("冲击波"));
+		case 7:
+			return FText::FromString(TEXT("裂变飞弹"));
+		case 8:
+			return FText::FromString(TEXT("刃转速"));
+		case 9:
+			return FText::FromString(TEXT("刃范围"));
 		default:
 			return FText::FromString(TEXT("未知强化"));
 		}
@@ -391,6 +489,22 @@ namespace
 		case 5:
 			ReadDoubleField(ConfigCDO, TEXT("UpgradeSpreadAdd"), Value);
 			return FText::FromString(FString::Printf(TEXT("弹道扩散 +%s 度／级"), *FormatStep(Value)));
+		case 6:
+		{
+			double Cooldown = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveDamage"), Value);
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveCooldown"), Cooldown);
+			return FText::FromString(FString::Printf(TEXT("每 %s 秒释放冲击波，伤害 %s×等级"), *FormatStep(Cooldown), *FormatStep(Value)));
+		}
+		case 7:
+			ReadIntField(ConfigCDO, TEXT("UpgradeSplitCount"), Count);
+			return FText::FromString(FString::Printf(TEXT("命中后分裂 %d 颗小弹／级"), Count));
+		case 8:
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeSpeedAdd"), Value);
+			return FText::FromString(FString::Printf(TEXT("环绕刃转速 +%s／级"), *FormatStep(Value)));
+		case 9:
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeRadiusAdd"), Value);
+			return FText::FromString(FString::Printf(TEXT("环绕刃范围 +%s／级"), *FormatStep(Value)));
 		default:
 			return FText::FromString(TEXT("未知强化"));
 		}
@@ -561,12 +675,21 @@ bool UBigFishWeaponLibrary::ApplyRunLoadout(UObject* WorldContextObject, APawn* 
 
 	const float TotalDamage = BladeDamage + static_cast<float>(ReadBladeDamageBonus(GameMode));
 
+	double SpeedBonus = 0.0;
+	double RadiusBonus = 0.0;
+	ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus);
+	ReadDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), RadiusBonus);
+	const float TotalAngularSpeed = BladeAngularSpeed + static_cast<float>(SpeedBonus);
+	const float TotalRadius = BladeRadius + static_cast<float>(RadiusBonus);
+
 	bool bHasBlade = false;
 	for (TActorIterator<AWeaponBase> It(World); It; ++It)
 	{
 		if (It->GetOwner() == Owner)
 		{
 			It->WeaponDamage = TotalDamage;
+			It->OrbitAngularSpeed = TotalAngularSpeed;
+			It->OrbitRadius = TotalRadius;
 			bHasBlade = true;
 		}
 	}
@@ -595,8 +718,8 @@ bool UBigFishWeaponLibrary::ApplyRunLoadout(UObject* WorldContextObject, APawn* 
 
 		Blade->WeaponDamage = TotalDamage;
 		Blade->HitInterval = BladeHitInterval;
-		Blade->OrbitRadius = BladeRadius;
-		Blade->OrbitAngularSpeed = BladeAngularSpeed;
+		Blade->OrbitRadius = TotalRadius;
+		Blade->OrbitAngularSpeed = TotalAngularSpeed;
 		Blade->ContactRadius = BladeContactRadius;
 		Blade->SlotAngle = SlotAngle;
 		Blade->bOrbit = true;
@@ -713,7 +836,7 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 	const int32 MaxLevel = ReadUpgradeMaxLevel(ConfigCDO);
 	const int32 Choice = ReadWeaponChoice(World);
 	TArray<int32> Pool;
-	for (int32 CardId = 0; CardId <= 5; ++CardId)
+	for (int32 CardId = 0; CardId <= 9; ++CardId)
 	{
 		if (!IsCardAvailable(Choice, CardId))
 		{
@@ -877,6 +1000,72 @@ bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int3
 
 		return WriteIntField(GameMode, TEXT("RunSpreadLevel"), SpreadLevel + 1);
 	}
+	case 6:
+	{
+		int32 Level = 0;
+		if (!ReadIntField(GameMode, TEXT("RunShockwaveLevel"), Level))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunShockwaveLevel"));
+			return false;
+		}
+
+		return WriteIntField(GameMode, TEXT("RunShockwaveLevel"), Level + 1);
+	}
+	case 7:
+	{
+		int32 Level = 0;
+		if (!ReadIntField(GameMode, TEXT("RunSplitLevel"), Level))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunSplitLevel"));
+			return false;
+		}
+
+		return WriteIntField(GameMode, TEXT("RunSplitLevel"), Level + 1);
+	}
+	case 8:
+	{
+		double Add = 0.0;
+		double SpeedBonus = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeSpeedAdd"), Add)
+			|| !ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: blade speed fields missing"));
+			return false;
+		}
+
+		if (!WriteDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus + Add))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunBladeSpeedBonus"));
+			return false;
+		}
+
+		double RadiusBonus = 0.0;
+		ReadDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), RadiusBonus);
+		ApplyBladeOrbit(World, UGameplayStatics::GetPlayerPawn(World, 0), SpeedBonus + Add, RadiusBonus);
+		return true;
+	}
+	case 9:
+	{
+		double Add = 0.0;
+		double RadiusBonus = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeRadiusAdd"), Add)
+			|| !ReadDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), RadiusBonus))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: blade radius fields missing"));
+			return false;
+		}
+
+		if (!WriteDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), RadiusBonus + Add))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunBladeRadiusBonus"));
+			return false;
+		}
+
+		double SpeedBonus = 0.0;
+		ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus);
+		ApplyBladeOrbit(World, UGameplayStatics::GetPlayerPawn(World, 0), SpeedBonus, RadiusBonus + Add);
+		return true;
+	}
 	default:
 		UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: unknown option %d"), OptionId);
 		return false;
@@ -932,4 +1121,166 @@ FVector UBigFishWeaponLibrary::GetOpeningShotDirection(FVector BaseDirection, fl
 	}
 
 	return Direction.RotateAngleAxis(YawDegrees, FVector::UpVector);
+}
+
+bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!World || !GameMode)
+	{
+		return false;
+	}
+
+	int32 Level = 0;
+	if (!ReadIntField(GameMode, TEXT("RunShockwaveLevel"), Level) || Level <= 0)
+	{
+		return false;
+	}
+
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!Pawn)
+	{
+		return false;
+	}
+
+	double ReadyTime = 0.0;
+	ReadDoubleField(GameMode, TEXT("RunShockwaveReadyTime"), ReadyTime);
+	const double Now = World->GetTimeSeconds();
+	if (Now < ReadyTime)
+	{
+		return false;
+	}
+
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	double Damage = 0.0;
+	double Radius = 0.0;
+	double Cooldown = 0.0;
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveDamage"), Damage);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveRadius"), Radius);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveCooldown"), Cooldown);
+	if (Damage <= 0.0 || Radius <= 0.0 || Cooldown <= 0.0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("TryFireShockwave: shockwave config is %f/%f/%f"), Damage, Radius, Cooldown);
+		return false;
+	}
+
+	if (!WriteDoubleField(GameMode, TEXT("RunShockwaveReadyTime"), Now + Cooldown))
+	{
+		UE_LOG(LogTemp, Error, TEXT("TryFireShockwave: game mode has no field RunShockwaveReadyTime"));
+		return false;
+	}
+
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+
+	FCollisionQueryParams QueryParams(TEXT("Shockwave"), false, Pawn);
+	QueryParams.AddIgnoredActor(Pawn);
+
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByObjectType(Overlaps, Pawn->GetActorLocation(), FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(static_cast<float>(Radius)), QueryParams);
+
+	struct FTakeHitParams
+	{
+		double Damage;
+	};
+
+	const double FinalDamage = Damage * Level;
+	int32 Hits = 0;
+	TSet<AActor*> Seen;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Target = Overlap.GetActor();
+		if (!Target || Target == Pawn || Seen.Contains(Target))
+		{
+			continue;
+		}
+
+		UFunction* TakeHit = Target->FindFunction(TEXT("TakeHit"));
+		if (!TakeHit)
+		{
+			continue;
+		}
+
+		Seen.Add(Target);
+		FTakeHitParams Params;
+		Params.Damage = FinalDamage;
+		Target->ProcessEvent(TakeHit, &Params);
+		++Hits;
+	}
+
+	return Hits > 0;
+}
+
+int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AActor* Source, TSubclassOf<AActor> MissileClass)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	if (!World || !Source)
+	{
+		return 0;
+	}
+
+	bool bCanSplit = false;
+	if (!ReadBoolField(Source, TEXT("bCanSplit"), bCanSplit) || !bCanSplit)
+	{
+		return 0;
+	}
+
+	AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
+	int32 Level = 0;
+	if (!GameMode || !ReadIntField(GameMode, TEXT("RunSplitLevel"), Level) || Level <= 0)
+	{
+		return 0;
+	}
+
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	int32 PerLevel = 0;
+	double AngleStep = 0.0;
+	double DamageScale = 0.0;
+	ReadIntField(ConfigCDO, TEXT("UpgradeSplitCount"), PerLevel);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeSplitAngle"), AngleStep);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeSplitDamageScale"), DamageScale);
+	const int32 Count = PerLevel * Level;
+	if (Count <= 0 || DamageScale <= 0.0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SpawnSplitMissiles: split config is %d/%f"), PerLevel, DamageScale);
+		return 0;
+	}
+
+	if (!MissileClass)
+	{
+		MissileClass = Source->GetClass();
+	}
+
+	double ParentDamage = 0.0;
+	double ParentSpeed = 0.0;
+	ReadDoubleField(Source, TEXT("Damage"), ParentDamage);
+	ReadDoubleField(Source, TEXT("LaunchSpeed"), ParentSpeed);
+
+	const FRotator BaseRotation = Source->GetActorRotation();
+	int32 Spawned = 0;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const double Ratio = Count > 1 ? static_cast<double>(Index) / static_cast<double>(Count - 1) - 0.5 : 0.0;
+		const FRotator Rotation = BaseRotation + FRotator(0.0, AngleStep * Ratio, 0.0);
+		const FTransform Transform(Rotation, Source->GetActorLocation());
+
+		AActor* Missile = World->SpawnActorDeferred<AActor>(MissileClass, Transform, Source->GetOwner(), Cast<APawn>(Source->GetOwner()), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Missile)
+		{
+			UE_LOG(LogTemp, Error, TEXT("SpawnSplitMissiles: spawn %d failed"), Index);
+			continue;
+		}
+
+		WriteDoubleField(Missile, TEXT("Damage"), ParentDamage * DamageScale);
+		WriteDoubleField(Missile, TEXT("LaunchSpeed"), ParentSpeed);
+		WriteBoolField(Missile, TEXT("bCanSplit"), false);
+		UGameplayStatics::FinishSpawningActor(Missile, Transform);
+		++Spawned;
+	}
+
+	return Spawned;
 }
