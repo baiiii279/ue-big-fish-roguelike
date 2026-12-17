@@ -290,6 +290,10 @@ FORMAL_CFG: dict[str, Any] = {
     "UpgradeBladeRadiusAdd": 40.0,
     "UpgradeWeightBladeSpeed": 2.0,
     "UpgradeWeightBladeRadius": 2.0,
+    # 受击表现（#43）：血条停留、飘字寿命、闪白时长
+    "EnemyHPBarShowTime": 2.0,
+    "DamageTextLife": 0.9,
+    "HitFlashTime": 0.12,
 }
 
 FORMAL_WAVE: dict[str, Any] = {

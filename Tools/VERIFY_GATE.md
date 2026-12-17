@@ -115,6 +115,27 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 运行期口径在 `sim_full_run.py` 的采样循环：从 `GameMode.HUDViewRef` 读 `Health/MaxHealth/AttackPower/MoveSpeed`，与 GameMode 的生命、角色 `MoveSpeedRef`、配置基础加加成三方对齐，再读 Slate 活文本，要求出现「当前/上限」、「攻击」、「移速」三处数值。短局实测一行：`HUD：活文本 60/60 / 攻击 20 / 移速 640；视图与 GameMode 一致，伤害加成 20、移速加成 40`。加成为 0 直接 FAIL，免得「显示的就是基础值」被当成含加成。
 
+## 受击反馈判据（T5 #43 加）
+
+`enemy_hitfx_check(mcp)`：静态核「受伤出血条、两秒消失、精英头目常显、闪白、飘字，派生值仍在调用方」。
+
+- `BP_EnemyBase:TakeHit`：`ShowEnemyHPBar` 的 exec 上游含 `SetHealth`，`Damage` 来自入口
+- `FlashBody`：`SetHitFlashTime <- GetClassDefaults.HitFlashTime`，`SetMaterial` 的 0 号槽写 `M_HitFlash` 且先经 `SetBodyMaterial0` 存原材质，计时器 `FunctionName=FlashBodyEnd`、时长取 `GetHitFlashTime`
+- `FlashBodyEnd`：`SetMaterial` 的 0 号槽回填 `GetBodyMaterial0`
+- `InitEnemyData`：spawn `BP_EnemyHPBar` 后 `AttachActorToActor(ParentActor=Self)`，`Setup(Always)` 的入参来自 `EnemyKind >= 4`，之后置 `bBarReady`
+- `InitEnemyData` 末步调 `InitEnemyChargeData`（子类玩法初始化的唯一入口）
+- 除基类外的敌人资产不得有 `InitEnemyData` 函数图或 `EventInitEnemyData` 事件节点（否则顶掉基类血条段）
+- `BP_Enemy_Grok` 的 `EventGraph` 必须有 `EventInitEnemyChargeData`
+- `ShowEnemyHPBar`：spawn 飘字并 `Show(Amount=Damage)`，再 `ShowHPBar(Health/MaxHealth)`，再 `FlashBody`
+- `BP_EnemyHPBar:ShowHPBar`：取消隐藏，`ApplyEnemyHPBarView(Ratio=入口)`，隐藏计时读 `EnemyHPBarShowTime` 且外面 Branch 条件为 `NOTBoolean(GetbAlways)`
+- `BP_EnemyHPBar:Setup`：写 `bAlways`，非常显时 `HideHPBar`，门控同为 `NOTBoolean`
+- `BP_EnemyHPBar` 与 `BP_DamageText` 的 `EventGraph` 分别从配置读 `EnemyHPBarShowTime`、`DamageTextLife`
+- 两个控件只吃入参：`SetPercent(InPercent=Ratio)`、`SetText(InText=ToText(String))`
+
+打印口径固定一行 `HITFX TakeHit=1 闪白=1 血条=1 飘字=1 问题=0`。
+
+判据非空转的验法：把 `HITFX_BAR_BP` 指向 `WBP_EnemyHPBar` 重跑，图读不到即报三条 FAIL；门控改动会让 `not_guard` 报「血条消失计时没按常显门控」或「Setup 隐藏血条门控不对」。
+
 ## 头目时间轴判据（T2 #40 加）
 
 `boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，15:00 后停刷，结束条件不落在刷怪器」。

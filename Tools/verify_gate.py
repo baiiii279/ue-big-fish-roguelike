@@ -1771,6 +1771,269 @@ def hud_stats_check(mcp) -> list[str]:
     return problems
 
 
+HITFX_ENEMY_BP = ENEMY_BASE_ASSET + "." + ENEMY_BASE_ASSET.rsplit("/", 1)[-1]
+HITFX_BAR_BP = "/Game/Game/UI/BP_EnemyHPBar.BP_EnemyHPBar"
+HITFX_TEXT_BP = "/Game/Game/UI/BP_DamageText.BP_DamageText"
+HITFX_BAR_WIDGET = "/Game/Game/UI/WBP_EnemyHPBar.WBP_EnemyHPBar"
+HITFX_TEXT_WIDGET = "/Game/Game/UI/WBP_DamageText.WBP_DamageText"
+HITFX_FLASH_MATERIAL = "/Game/Game/Art/M_HitFlash.M_HitFlash"
+
+
+def enemy_hitfx_check(mcp) -> list[str]:
+    problems: list[str] = []
+
+    def table(bp, graph):
+        try:
+            infos = _graph_infos(mcp, bp, graph)
+        except McpError as exc:
+            problems.append("%s:%s 节点读不到，受击反馈无法核对：%s" % (bp.rsplit("/", 1)[-1], graph, str(exc)[:120]))
+            return {}
+        out = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
+        if not out:
+            problems.append("%s:%s 读不到节点，受击反馈无法核对" % (bp.rsplit("/", 1)[-1], graph))
+        return out
+
+    def tail(by, ref):
+        return _tail((by.get(ref) or {}).get("type_id"))
+
+    def src(by, ref, pin):
+        s, idx = _pin_ref_index(by, ref, pin)
+        return s, tail(by, s), _member_of(by, s, idx)
+
+    def with_tail(by, name):
+        return [r for r in by if tail(by, r) == name]
+
+    def facts(by, ref, pin):
+        s, idx = _pin_ref_index(by, ref, pin)
+        return _upstream_facts(by, s, idx)
+
+    def not_guard(by, ref):
+        for r in _exec_upstream_refs(by, ref):
+            if tail(by, r) != "Branch":
+                continue
+            cond, ct, _ = src(by, r, "Condition")
+            if ct != "NOTBoolean":
+                return "Branch 条件不是 NOTBoolean（%s）" % (ct or "空")
+            if src(by, cond, "A")[1] not in ("GetbAlways", "Setup"):
+                return "NOTBoolean 取反的不是常显标记（%s）" % (src(by, cond, "A")[1] or "空")
+            return ""
+        return "外面没有 Branch 门控"
+
+    hit_by = table(HITFX_ENEMY_BP, "TakeHit")
+    hit_calls = with_tail(hit_by, "ShowEnemyHPBar")
+    if hit_by and not hit_calls:
+        problems.append("BP_EnemyBase:TakeHit 没调 ShowEnemyHPBar（受击不出血条/飘字/闪白）")
+    for ref in hit_calls:
+        ups = [tail(hit_by, r) for r in _exec_upstream_refs(hit_by, ref)]
+        if "SetHealth" not in ups:
+            problems.append("TakeHit 的 ShowEnemyHPBar 不在 SetHealth 之后（血条拿到旧血量）")
+        _, st, sp = src(hit_by, ref, "Damage")
+        if st != "TakeHit" or sp != "Damage":
+            problems.append("TakeHit 的 ShowEnemyHPBar 伤害来源不是入口 Damage（飘字数值不对）")
+
+    flash_by = table(HITFX_ENEMY_BP, "FlashBody")
+    hit_sets = [r for r in with_tail(flash_by, "SetMaterial") if HITFX_FLASH_MATERIAL in _pin_value(flash_by, r, "Material")]
+    if flash_by and not hit_sets:
+        problems.append("FlashBody 没把材质换成 M_HitFlash（受击不闪白）")
+    for ref in hit_sets:
+        if _pin_value(flash_by, ref, "ElementIndex") != "0":
+            problems.append("FlashBody 的 SetMaterial 不是 0 号材质槽（换错槽位不闪）")
+        ups = [tail(flash_by, r) for r in _exec_upstream_refs(flash_by, ref)]
+        if "SetBodyMaterial0" not in ups:
+            problems.append("FlashBody 换材质前没存原材质（还原不回去）")
+    flash_sets = with_tail(flash_by, "SetHitFlashTime")
+    if flash_by and not flash_sets:
+        problems.append("FlashBody 没读 HitFlashTime（闪白时长写死在蓝图）")
+    for ref in flash_sets:
+        _, _, member = src(flash_by, ref, "HitFlashTime")
+        if member != "HitFlashTime":
+            problems.append("FlashBody 的 HitFlashTime 不是 BP_GameConfig 的 HitFlashTime（%s）" % (member or "空"))
+    timers = [r for r in with_tail(flash_by, "SetTimerbyFunctionName") if _pin_value(flash_by, r, "FunctionName") == "FlashBodyEnd"]
+    if flash_by and not timers:
+        problems.append("FlashBody 没起 FlashBodyEnd 计时器（白闪不会收）")
+    for ref in timers:
+        _, st, _ = src(flash_by, ref, "Time")
+        if st != "GetHitFlashTime":
+            problems.append("FlashBody 的计时器时长不是 HitFlashTime 变量（%s）" % (st or "空"))
+
+    end_by = table(HITFX_ENEMY_BP, "FlashBodyEnd")
+    restored = [r for r in with_tail(end_by, "SetMaterial") if src(end_by, r, "Material")[1] == "GetBodyMaterial0"]
+    if end_by and not restored:
+        problems.append("FlashBodyEnd 没把原材质还原回去（敌人一直白）")
+
+    init_by = table(HITFX_ENEMY_BP, "InitEnemyData")
+    if init_by and not with_tail(init_by, "SpawnActorBPEnemyHPBar"):
+        problems.append("InitEnemyData 没 spawn BP_EnemyHPBar（敌人头上没有血条）")
+    attach = with_tail(init_by, "AttachActorToActor")
+    if init_by and not attach:
+        problems.append("InitEnemyData 没把血条挂到敌人身上（血条不跟随）")
+    for ref in attach:
+        if src(init_by, ref, "ParentActor")[1] != "Self-Reference":
+            problems.append("InitEnemyData 的挂接父对象不是敌人自己（血条不跟随）")
+    setups = with_tail(init_by, "Setup")
+    if init_by and not setups:
+        problems.append("InitEnemyData 没调血条 Setup（精英/头目常显没传进去）")
+    for ref in setups:
+        _, st, _ = src(init_by, ref, "Always")
+        if st != "integer>=integer":
+            problems.append("血条 Setup 的 Always 不是 EnemyKind 阈值比较（%s）" % (st or "空"))
+            continue
+        if src(init_by, src(init_by, ref, "Always")[0], "A")[1] != "GetEnemyKind":
+            problems.append("血条 Setup 的 Always 比较项不是 EnemyKind（精英/头目判错）")
+    if init_by and not with_tail(init_by, "SetbBarReady"):
+        problems.append("InitEnemyData 没置 bBarReady（血条就绪标记丢了）")
+    if init_by and not with_tail(init_by, "InitEnemyChargeData"):
+        problems.append("InitEnemyData 没调 InitEnemyChargeData（子类玩法初始化没有入口）")
+
+    for asset in ENEMY_ALL_ASSETS:
+        if asset == ENEMY_BASE_ASSET:
+            continue
+        name = asset.rsplit("/", 1)[-1]
+        sub_bp = asset + "." + name
+        try:
+            funcs = unwrap(mcp.call(TS_BP, "list_functions", {"blueprint": {"refPath": sub_bp}}, 300)) or []
+        except McpError as exc:
+            problems.append("%s 函数列表读不到：%s" % (name, str(exc)[:100]))
+            funcs = []
+        if any(str(f.get("name")) == "InitEnemyData" for f in funcs if isinstance(f, dict)):
+            problems.append("%s 覆盖了基类 InitEnemyData（血条段被顶掉，HPBarActor 不会建）" % name)
+        try:
+            events = _graph_infos(mcp, sub_bp, "EventGraph")
+        except McpError as exc:
+            problems.append("%s:EventGraph 读不到：%s" % (name, str(exc)[:100]))
+            events = []
+        for info in events:
+            if _tail(info.get("type_id")) == "EventInitEnemyData":
+                problems.append("%s 用 EventInitEnemyData 顶掉了基类 InitEnemyData（血条段不执行）" % name)
+
+    charge_asset = CHARGE_OWNER_ASSET
+    charge_name = charge_asset.rsplit("/", 1)[-1]
+    try:
+        charge_events = _graph_infos(mcp, charge_asset + "." + charge_name, "EventGraph")
+    except McpError as exc:
+        problems.append("%s:EventGraph 读不到：%s" % (charge_name, str(exc)[:100]))
+        charge_events = []
+    if not any(_tail(i.get("type_id")) == "EventInitEnemyChargeData" for i in charge_events):
+        problems.append("%s 没实现 InitEnemyChargeData（冲锋参数读不到配置）" % charge_name)
+
+    show_by = table(HITFX_ENEMY_BP, "ShowEnemyHPBar")
+    spawns = [r for r in with_tail(show_by, "Show")]
+    if show_by and not spawns:
+        problems.append("ShowEnemyHPBar 没调 BP_DamageText:Show（不出伤害飘字）")
+    for ref in spawns:
+        if "SpawnActorBPDamageText" not in [tail(show_by, r) for r in _exec_upstream_refs(show_by, ref)]:
+            problems.append("ShowEnemyHPBar 的 Show 不在飘字 spawn 之后（飘字没有对象）")
+        _, st, sp = src(show_by, ref, "Amount")
+        if st != "ShowEnemyHPBar" or sp != "Damage":
+            problems.append("飘字数值不是入口 Damage（显示的不是这一下伤害）")
+    bar_calls = with_tail(show_by, "ShowHPBar")
+    if show_by and not bar_calls:
+        problems.append("ShowEnemyHPBar 没调血条 ShowHPBar（血条不刷新）")
+    for ref in bar_calls:
+        ratio_ref, st, _ = src(show_by, ref, "Ratio")
+        if st != "float/float":
+            problems.append("ShowHPBar 的 Ratio 不是 Health/MaxHealth（血条比例不对）")
+            continue
+        if src(show_by, ratio_ref, "A")[1] != "GetHealth" or src(show_by, ratio_ref, "B")[1] != "GetMaxHealth":
+            problems.append("ShowHPBar 的 Ratio 分子分母不是 Health/MaxHealth（血条比例不对）")
+    if show_by and not with_tail(show_by, "FlashBody"):
+        problems.append("ShowEnemyHPBar 没调 FlashBody（受击不闪白）")
+
+    bar_by = table(HITFX_BAR_BP, "ShowHPBar")
+    unhide = with_tail(bar_by, "SetActorHiddenInGame")
+    if bar_by and not unhide:
+        problems.append("BP_EnemyHPBar:ShowHPBar 没取消隐藏（打过的敌人血条不再出现）")
+    for ref in unhide:
+        if _pin_value(bar_by, ref, "bNewHidden") not in ("false", "False", ""):
+            problems.append("BP_EnemyHPBar:ShowHPBar 的 SetActorHiddenInGame 传的是 true（越打越隐藏）")
+    applies = with_tail(bar_by, "ApplyEnemyHPBarView")
+    if bar_by and not applies:
+        problems.append("BP_EnemyHPBar:ShowHPBar 没调 ApplyEnemyHPBarView（控件不更新）")
+    for ref in applies:
+        _, st, sp = src(bar_by, ref, "Ratio")
+        if st != "ShowHPBar" or sp != "Ratio":
+            problems.append("ApplyEnemyHPBarView 的 Ratio 不是函数入口参数（控件自己算派生值）")
+    hide_timers = [r for r in with_tail(bar_by, "SetTimerbyFunctionName") if _pin_value(bar_by, r, "FunctionName") == "HideHPBar"]
+    if bar_by and not hide_timers:
+        problems.append("BP_EnemyHPBar:ShowHPBar 没起 HideHPBar 计时器（血条不会消失）")
+    for ref in hide_timers:
+        _, st, _ = src(bar_by, ref, "Time")
+        if st != "GetEnemyHPBarShowTime":
+            problems.append("血条消失计时不是 EnemyHPBarShowTime（%s）" % (st or "空"))
+        bad = not_guard(bar_by, ref)
+        if bad:
+            problems.append("血条消失计时没按常显门控：%s（精英/头目的血条也会消失）" % bad)
+    for ref in with_tail(bar_by, "SetbAlways"):
+        _, st, sp = src(bar_by, ref, "bAlways")
+        if st != "Setup" or sp != "Always":
+            problems.append("BP_EnemyHPBar:Setup 没把 Always 写进 bAlways（常显判据丢了）")
+
+    setup_by = table(HITFX_BAR_BP, "Setup")
+    if setup_by and not with_tail(setup_by, "HideHPBar"):
+        problems.append("BP_EnemyHPBar:Setup 没在非常显时先隐藏（一次血条会挂到打完）")
+    hide_refs = with_tail(setup_by, "HideHPBar")
+    for ref in hide_refs:
+        bad = not_guard(setup_by, ref)
+        if bad:
+            problems.append("BP_EnemyHPBar:Setup 隐藏血条门控不对：%s" % bad)
+
+    bar_ev_by = table(HITFX_BAR_BP, "EventGraph")
+    ready_sets = with_tail(bar_ev_by, "SetEnemyHPBarShowTime")
+    if bar_ev_by and not ready_sets:
+        problems.append("BP_EnemyHPBar 没从配置读 EnemyHPBarShowTime（血条时长写死）")
+    for ref in ready_sets:
+        _, _, member = src(bar_ev_by, ref, "EnemyHPBarShowTime")
+        if member != "EnemyHPBarShowTime":
+            problems.append("BP_EnemyHPBar 的 EnemyHPBarShowTime 来源不是 BP_GameConfig（%s）" % (member or "空"))
+
+    text_by = table(HITFX_TEXT_BP, "Show")
+    text_applies = with_tail(text_by, "ApplyDamageTextView")
+    if text_by and not text_applies:
+        problems.append("BP_DamageText:Show 没调 ApplyDamageTextView（飘字不上屏）")
+    for ref in text_applies:
+        _, st, _ = src(text_by, ref, "Text")
+        if st != "ToString(Text)":
+            problems.append("飘字文本不是 Amount 转出来的（%s）" % (st or "空"))
+    lives = with_tail(text_by, "SetLifeSpan")
+    if text_by and not lives:
+        problems.append("BP_DamageText:Show 没设寿命（飘字不散）")
+    for ref in lives:
+        _, st, _ = src(text_by, ref, "InLifespan")
+        if st != "GetDamageTextLife":
+            problems.append("飘字寿命不是 DamageTextLife 变量（%s）" % (st or "空"))
+    text_ev_by = table(HITFX_TEXT_BP, "EventGraph")
+    life_sets = with_tail(text_ev_by, "SetDamageTextLife")
+    if text_ev_by and not life_sets:
+        problems.append("BP_DamageText 没从配置读 DamageTextLife（飘字时长写死）")
+    for ref in life_sets:
+        _, _, member = src(text_ev_by, ref, "DamageTextLife")
+        if member != "DamageTextLife":
+            problems.append("BP_DamageText 的 DamageTextLife 来源不是 BP_GameConfig（%s）" % (member or "空"))
+
+    bar_w_by = table(HITFX_BAR_WIDGET, "ApplyEnemyHPBarView")
+    percents = with_tail(bar_w_by, "SetPercent")
+    if bar_w_by and not percents:
+        problems.append("WBP_EnemyHPBar:ApplyEnemyHPBarView 没设 BarHP 百分比（血条不变化）")
+    for ref in percents:
+        _, st, sp = src(bar_w_by, ref, "InPercent")
+        if st != "ApplyEnemyHPBarView" or sp != "Ratio":
+            problems.append("BarHP 百分比不是视图入参 Ratio（控件自己算派生值）")
+    text_w_by = table(HITFX_TEXT_WIDGET, "ApplyDamageTextView")
+    if text_w_by and not with_tail(text_w_by, "SetText(Text)"):
+        problems.append("WBP_DamageText:ApplyDamageTextView 没设 TxtDamage 文本")
+    for ref in with_tail(text_w_by, "SetText(Text)"):
+        _, st, _ = src(text_w_by, ref, "InText")
+        if st != "ToText(String)":
+            problems.append("TxtDamage 文本不是入参 Text 转出来的（%s）" % (st or "空"))
+
+    print(
+        "HITFX TakeHit=%d 闪白=%d 血条=%d 飘字=%d 问题=%d"
+        % (len(hit_calls), len(hit_sets), len(with_tail(bar_by, "ApplyEnemyHPBarView")), len(text_applies), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 PROGRESS_SAV = ROOT / "Saved" / "SaveGames" / "Progress.sav"
 
 
@@ -1952,6 +2215,14 @@ def main() -> int:
     except McpError as exc:
         hud_problems = ["HUD 数值核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
+    hitfx_problems: list[str] = []
+    try:
+        mcp_hitfx = Mcp(client_name="verify-gate-hitfx")
+        mcp_hitfx.initialize()
+        hitfx_problems = enemy_hitfx_check(mcp_hitfx)
+    except McpError as exc:
+        hitfx_problems = ["受击反馈核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
     try:
@@ -2098,6 +2369,12 @@ def main() -> int:
         worst = 1
     else:
         print("PASS HUD 数值：BuildHUDView 两条分支各写 AttackPower=SelectFloat(配置基础值+本局加成, bPickA=UsesOpeningProjectile) 与 MoveSpeed=PlayerCharacterRef.MoveSpeedRef，ApplyHUDView 用 FormatText 出 当前/上限、ToText 出攻击力与移速，原有五项仍在链上")
+    if hitfx_problems:
+        for text in hitfx_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，精英头目按 EnemyKind>=4 常显，M_HitFlash 闪白按 HitFlashTime 还原，控件只吃 Apply*View 的派生值")
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -2132,6 +2409,9 @@ def main() -> int:
     lines.append("hud_problems=%d" % len(hud_problems))
     for text in hud_problems:
         lines.append("hud " + text)
+    lines.append("hitfx_problems=%d" % len(hitfx_problems))
+    for text in hitfx_problems:
+        lines.append("hitfx " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:
