@@ -70,10 +70,16 @@ ENEMY_CDO_ZERO_PROPS_BY_ASSET = {CHARGE_OWNER_ASSET: CHARGE_VARS}
 CHARGE_NODE_MARKERS = ("|GetChargeSpeed", "|GetChargeCooldown", "|GetChargeDuration", "%(Float)")
 # 基类可覆盖的「本帧有效移动速度」，Tick 位移只认它。
 MOVE_SPEED_FUNC = "GetCurrentMoveSpeed"
-SPECIAL_SPAWN_FIELDS = ("EliteSpawnWave", "EliteSpawnInterval", "MidBossSpawnWave", "GptSpawnWave")
+SPECIAL_SPAWN_FIELDS = (
+    "EliteSpawnStartTime",
+    "EliteSpawnIntervalTime",
+    "EliteSpawnTotal",
+    "MidBossSpawnTime",
+    "FinalBossSpawnTime",
+)
 
-# T2（票 #40）落地前，刷怪器里还没有精英/头目出场节点
-BOSS_TIMELINE_IMPLEMENTED = False
+# T2（票 #40）：刷怪器按时间轴出精英与两头目，GPT 出场后停普通刷怪
+BOSS_TIMELINE_IMPLEMENTED = True
 # 头目血条四处接线：GM 变量/函数、UIFlow 变量/函数、敌人三处 Notify、控件资产。
 BOSS_HP_WIRING = {
     "gm_var": "BossHPViewRef",
@@ -150,6 +156,8 @@ RESULT_TEXT_WIDGETS = (
 GM_SAMPLE_PROPS = [
     "Health",
     "MaxHealth",
+    "RunDamageBonus",
+    "BladeDamageBonus",
     "bRunActive",
     "bRunEnded",
     "GateMode",
@@ -229,7 +237,7 @@ FORMAL_CFG: dict[str, Any] = {
     "SpawnWeightNormalLate": 4.0,
     "SpawnWeightFastLate": 3.0,
     "SpawnWeightHeavyLate": 3.0,
-    # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），含波次出场号
+    # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），按 ADR-0017 的 15 分钟时间线出场
     "GrokMaxHealth": 240.0,
     "GrokMoveSpeed": 220.0,
     "GrokChargeSpeed": 900.0,
@@ -238,13 +246,14 @@ FORMAL_CFG: dict[str, Any] = {
     "GrokChargeDamage": 25.0,
     "MidBossMaxHealth": 1200.0,
     "MidBossMoveSpeed": 140.0,
-    "EliteSpawnWave": 3,
-    "EliteSpawnInterval": 2,
-    "MidBossSpawnWave": 5,
-    # 最终头目 GPT（EnemyKind=6），第 8 波出场并决定通关
+    "EliteSpawnStartTime": 120.0,
+    "EliteSpawnIntervalTime": 120.0,
+    "EliteSpawnTotal": 7,
+    "MidBossSpawnTime": 480.0,
+    # 最终头目 GPT（EnemyKind=6），15:00 时间线出场并决定通关
     "GptMaxHealth": 2400.0,
     "GptMoveSpeed": 130.0,
-    "GptSpawnWave": 8,
+    "FinalBossSpawnTime": 900.0,
     # 受击无敌与出生保护（ADR-0016 追加裁定）
     "PlayerHurtInvuln": 0.6,
     "SpawnProtectSeconds": 3.0,
@@ -257,6 +266,47 @@ FORMAL_CFG: dict[str, Any] = {
     "OrbitBladeDamage": 8.0,
     "OrbitBladeHitInterval": 0.4,
     "OrbitBladeContactRadius": 40.0,
+    # 三选一质变卡（#45）：卡池权重与每级效果
+    "UpgradeWeightDamage": 3.0,
+    "UpgradeWeightHealth": 3.0,
+    "UpgradeWeightSpeed": 3.0,
+    "UpgradeWeightMultiShot": 2.0,
+    "UpgradeWeightBlade": 2.0,
+    "UpgradeWeightSpread": 2.0,
+    "UpgradeMultiShotAdd": 1,
+    "UpgradeSpreadAdd": 15.0,
+    "UpgradeMultiShotFanStep": 12.0,
+    "UpgradeBladeAdd": 1,
+    # 升级技能（#46）：冲击波、裂变飞弹、镰刀专属
+    "UpgradeShockwaveDamage": 25.0,
+    "UpgradeShockwaveRadius": 350.0,
+    "UpgradeShockwaveCooldown": 4.0,
+    "UpgradeWeightShockwave": 2.0,
+    "UpgradeSplitAngle": 25.0,
+    "UpgradeSplitDamageScale": 0.6,
+    "UpgradeWeightSplit": 2.0,
+    "UpgradeSplitCount": 2,
+    "UpgradeBladeSpeedAdd": 60.0,
+    "UpgradeBladeRadiusAdd": 40.0,
+    "UpgradeWeightBladeSpeed": 2.0,
+    "UpgradeWeightBladeRadius": 2.0,
+    # 受击表现（#43）：血条停留、飘字寿命、闪白时长
+    "EnemyHPBarShowTime": 2.0,
+    "DamageTextLife": 0.9,
+    "HitFlashTime": 0.12,
+    # 程序化动画（#50）：待机呼吸、走路弹跳、摆动幅度、混合速度
+    "AnimIdleBobAmp": 6.0,
+    "AnimIdleBobFreq": 0.8,
+    "AnimWalkBobAmp": 14.0,
+    "AnimWalkBobFreq": 2.6,
+    "AnimSwayAngle": 6.0,
+    "AnimNodAngle": 5.0,
+    "AnimTailAngle": 8.0,
+    "AnimSquash": 0.06,
+    "AnimBlendSpeed": 6.0,
+    "AnimWalkSpeedRef": 40.0,
+    # 音频（#51）：BGM 音量
+    "BgmVolume": 0.65,
 }
 
 FORMAL_WAVE: dict[str, Any] = {

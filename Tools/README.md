@@ -75,6 +75,12 @@ python Tools/test_gate_guard.py
 
 2026-12-17 补 `weapon_choice_check`：静态核开局自选武器（主菜单二选一接线、只有开始按钮进局、`FireOpeningShot` 由 `UsesOpeningProjectile` 门控、伤害升级按武器分叉、菜单回显）。`verify_pie.py` 的环绕刃段按 `StartWeaponId` 分叉，导弹局只核刃数量为 0。
 
+同日补 `quality_card_check`：静态核三选一质变卡（`BeginLevelUp` 调 `FillUpgradeOptions` 且保住按武器分伤害步长、`PickOption` 三支各调 `ApplyUpgradeOption`、`FireOpeningShot` 用 `GetOpeningShotOffsets` 循环加 `GetOpeningShotDirection` 分角）。卡池权重与每级效果由正式默认核对。运行期只做 CDO 前置覆盖的 A/B 齐射对照，升级面板要点按钮，仍需人工试玩确认。
+
+同日补 `upgrade_skill_check`：静态核升级技能（`BP_GameMode` 五项本局状态、`TryFireShockwave` 在 EventTick 链上、裂变弹 `TakeHit→SpawnSplitMissiles→DestroyActor` 且 `Source` 接 Self、主弹 CDO `bCanSplit`、C++ 四条技能权重且 `ApplyBladeOrbit(` 至少 3 处）。细节与造红验法见 `Tools/VERIFY_GATE.md`。
+
+排障：曾经在一次编辑器会话里，Slate 点击与资产注册表同时整体失灵（磁盘资产正常），关掉编辑器按原参数重开即恢复。遇到「工具找不到东西但磁盘上都在」先重启编辑器，别改资产也别改判据。
+
 ## 静态总入口（不自动开停 PIE）
 
 ```
@@ -142,5 +148,13 @@ python Tools/probe_levelup_cap.py 3 capformal
 ```
 
 `check_upgrade_wiring.py` 只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 的接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。`probe_levelup_cap.py CAP TAG` 要 MCP 在线，借 `MaxUpgradeLevel=CAP`（CAP 给 0 用正式值）跑一局 PIE，逐级点升级、记 `OPT`/`ALL` 组件数、封顶后 post-cap 8 秒，快照写 `Tools/out/_tmp_probe_cap_%s_*.txt`（临时件，已 ignore）。
+
+`glb_to_obj.py` 把外部 GLB 转成 UE 能导的 OBJ：
+
+```
+python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DIR
+```
+
+一个 GLB 配一个输出目录，可给多组。顶点按 `x*100 / -z*100 / y*100` 换成 UE 坐标系（GLB 是 Y 朝上、UE 是 Z 朝上），材质名取文件名加 `_mat`，贴图另存 `<名>_basecolor.jpg`，同时写 `.mtl`。末尾打印 `模型高` 与 `缩放 = 180/模型高`，这个缩放就是换外观时 `RelativeScale3D` 要填的值。实测与手写转换结果字节一致（`grok_q` 58416D49…、`glm_q` 162DA262…）。
 
 旧工程的 `verify_pie.py` / `sim_full_run.py` / `sim_probe.py` 只作模式参考；本工程已按新资产路径自备对应脚本，不改旧工程文件。

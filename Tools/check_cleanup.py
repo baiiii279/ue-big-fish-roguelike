@@ -36,6 +36,7 @@ REQUIRED_FOLDERS = [
     "Content/Game/UI",
     "Content/Game/Weapons",
     "Content/Game/Pickups",
+    "Content/Game/Characters",
     "Content/Tests",
     "Tools",
     "设计",

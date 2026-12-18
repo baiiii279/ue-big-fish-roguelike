@@ -2,6 +2,7 @@
 
 #include "BigFishWeaponBase.h"
 #include "Engine/Engine.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -85,11 +86,45 @@ namespace
 		return Choice;
 	}
 
+	bool ReadBoolField(const UObject* Object, const TCHAR* Field, bool& bOutValue)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+
+		if (const FBoolProperty* BoolProperty = FindFProperty<FBoolProperty>(Object->GetClass(), Field))
+		{
+			bOutValue = BoolProperty->GetPropertyValue_InContainer(Object);
+			return true;
+		}
+
+		return false;
+	}
+
+	bool WriteBoolField(UObject* Object, const TCHAR* Field, bool Value)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+
+		if (FBoolProperty* BoolProperty = FindFProperty<FBoolProperty>(Object->GetClass(), Field))
+		{
+			BoolProperty->SetPropertyValue_InContainer(Object, Value);
+			return true;
+		}
+
+		return false;
+	}
+
 	double ReadBladeDamageBonus(const AGameModeBase* GameMode)
 	{
 		double Bonus = 0.0;
 		ReadDoubleField(GameMode, TEXT("BladeDamageBonus"), Bonus);
-		return Bonus;
+		double SharpBonus = 0.0;
+		ReadDoubleField(GameMode, TEXT("RunDamageBonus"), SharpBonus);
+		return Bonus + SharpBonus;
 	}
 
 	double ReadWeaponDamageBonus(const AGameModeBase* GameMode, int32 Choice)
@@ -163,6 +198,398 @@ namespace
 		UE_LOG(LogTemp, Error, TEXT("ApplyRunLoadout: %s has no field %s"), *ConfigCDO->GetClass()->GetName(), Field);
 		bOutOk = false;
 		return 0;
+	}
+
+	bool WriteIntField(UObject* Object, const TCHAR* Field, int32 Value)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+
+		if (FIntProperty* IntProperty = FindFProperty<FIntProperty>(Object->GetClass(), Field))
+		{
+			IntProperty->SetPropertyValue_InContainer(Object, Value);
+			return true;
+		}
+
+		return false;
+	}
+
+	void WriteStructInt(UStruct* Struct, uint8* Base, const TCHAR* Field, int32 Value)
+	{
+		if (!Struct || !Base)
+		{
+			return;
+		}
+
+		if (FIntProperty* IntProperty = FindFProperty<FIntProperty>(Struct, Field))
+		{
+			IntProperty->SetPropertyValue_InContainer(Base, Value);
+			return;
+		}
+
+		if (FDoubleProperty* DoubleProperty = FindFProperty<FDoubleProperty>(Struct, Field))
+		{
+			DoubleProperty->SetPropertyValue_InContainer(Base, static_cast<double>(Value));
+			return;
+		}
+
+		if (FFloatProperty* FloatProperty = FindFProperty<FFloatProperty>(Struct, Field))
+		{
+			FloatProperty->SetPropertyValue_InContainer(Base, static_cast<float>(Value));
+		}
+	}
+
+	void CollectOwnedBlades(UWorld* World, const APawn* Owner, TArray<AWeaponBase*>& OutBlades)
+	{
+		if (!World || !Owner)
+		{
+			return;
+		}
+
+		for (TActorIterator<AWeaponBase> It(World); It; ++It)
+		{
+			if (It->GetOwner() == Owner)
+			{
+				OutBlades.Add(*It);
+			}
+		}
+	}
+
+	void ApplyBladeOrbit(UWorld* World, const APawn* Owner, double AngularBonus, double RadiusBonus)
+	{
+		const UObject* ConfigCDO = ReadConfigCDO(World ? UGameplayStatics::GetGameMode(World) : nullptr);
+		double BaseAngular = 0.0;
+		double BaseRadius = 0.0;
+		ReadDoubleField(ConfigCDO, TEXT("OrbitBladeAngularSpeed"), BaseAngular);
+		ReadDoubleField(ConfigCDO, TEXT("OrbitBladeRadius"), BaseRadius);
+
+		TArray<AWeaponBase*> Blades;
+		CollectOwnedBlades(World, Owner, Blades);
+		for (AWeaponBase* Blade : Blades)
+		{
+			Blade->OrbitAngularSpeed = static_cast<float>(BaseAngular + AngularBonus);
+			Blade->OrbitRadius = static_cast<float>(BaseRadius + RadiusBonus);
+		}
+	}
+
+	int32 ReadUpgradeMaxLevel(const UObject* ConfigCDO)
+	{
+		int32 MaxLevel = 0;
+		ReadIntField(ConfigCDO, TEXT("MaxUpgradeLevel"), MaxLevel);
+		return MaxLevel;
+	}
+
+	int32 ReadCardLevel(UWorld* World, AGameModeBase* GameMode, int32 CardId)
+	{
+		const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+		if (!World || !GameMode || !ConfigCDO)
+		{
+			return 0;
+		}
+
+		switch (CardId)
+		{
+		case 0:
+			return UBigFishWeaponLibrary::GetWeaponDamageUpgradeLevel(World);
+		case 1:
+		{
+			double Step = 0.0;
+			double MaxHealth = 0.0;
+			double BaseHealth = 0.0;
+			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeMaxHealthAdd"), Step) || Step <= 0.0
+				|| !ReadDoubleField(GameMode, TEXT("MaxHealth"), MaxHealth)
+				|| !ReadDoubleField(ConfigCDO, TEXT("PlayerMaxHealth"), BaseHealth))
+			{
+				return 0;
+			}
+
+			return FMath::TruncToInt((MaxHealth - BaseHealth) / Step);
+		}
+		case 2:
+		{
+			double Step = 0.0;
+			double Speed = 0.0;
+			double BaseSpeed = 0.0;
+			APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeMoveSpeedAdd"), Step) || Step <= 0.0
+				|| !ReadDoubleField(Pawn, TEXT("MoveSpeedRef"), Speed)
+				|| !ReadDoubleField(ConfigCDO, TEXT("PlayerMoveSpeed"), BaseSpeed))
+			{
+				return 0;
+			}
+
+			return FMath::TruncToInt((Speed - BaseSpeed) / Step);
+		}
+		case 3:
+		{
+			int32 Step = 0;
+			int32 Count = 0;
+			if (!ReadIntField(ConfigCDO, TEXT("UpgradeMultiShotAdd"), Step) || Step <= 0
+				|| !ReadIntField(GameMode, TEXT("RunMultiShotCount"), Count))
+			{
+				return 0;
+			}
+
+			return Count / Step;
+		}
+		case 4:
+		{
+			int32 BaseCount = 0;
+			ReadIntField(ConfigCDO, TEXT("OrbitBladeCount"), BaseCount);
+			TArray<AWeaponBase*> Blades;
+			CollectOwnedBlades(World, UGameplayStatics::GetPlayerPawn(World, 0), Blades);
+			return FMath::Max(0, Blades.Num() - BaseCount);
+		}
+		case 5:
+		{
+			int32 Level = 0;
+			ReadIntField(GameMode, TEXT("RunSpreadLevel"), Level);
+			return Level;
+		}
+		case 6:
+		{
+			int32 Level = 0;
+			ReadIntField(GameMode, TEXT("RunShockwaveLevel"), Level);
+			return FMath::Max(0, Level);
+		}
+		case 7:
+		{
+			int32 Level = 0;
+			ReadIntField(GameMode, TEXT("RunSplitLevel"), Level);
+			return FMath::Max(0, Level);
+		}
+		case 8:
+		{
+			double Step = 0.0;
+			double Bonus = 0.0;
+			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeSpeedAdd"), Step) || Step <= 0.0
+				|| !ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), Bonus))
+			{
+				return 0;
+			}
+
+			return FMath::TruncToInt(Bonus / Step);
+		}
+		case 9:
+		{
+			double Step = 0.0;
+			double Bonus = 0.0;
+			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeRadiusAdd"), Step) || Step <= 0.0
+				|| !ReadDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), Bonus))
+			{
+				return 0;
+			}
+
+			return FMath::TruncToInt(Bonus / Step);
+		}
+		default:
+			return 0;
+		}
+	}
+
+	double ReadCardWeight(const UObject* ConfigCDO, int32 CardId)
+	{
+		static const TCHAR* Fields[] = {
+			TEXT("UpgradeWeightDamage"),
+			TEXT("UpgradeWeightHealth"),
+			TEXT("UpgradeWeightSpeed"),
+			TEXT("UpgradeWeightMultiShot"),
+			TEXT("UpgradeWeightBlade"),
+			TEXT("UpgradeWeightSpread"),
+			TEXT("UpgradeWeightShockwave"),
+			TEXT("UpgradeWeightSplit"),
+			TEXT("UpgradeWeightBladeSpeed"),
+			TEXT("UpgradeWeightBladeRadius")
+		};
+
+		if (CardId < 0 || CardId >= UE_ARRAY_COUNT(Fields))
+		{
+			return 0.0;
+		}
+
+		double Weight = 0.0;
+		ReadDoubleField(ConfigCDO, Fields[CardId], Weight);
+		return FMath::Max(0.0, Weight);
+	}
+
+	bool IsCardAvailable(int32 Choice, int32 CardId)
+	{
+		if (CardId < 0 || CardId > 9)
+		{
+			return false;
+		}
+
+		if (CardId == 3 || CardId == 5 || CardId == 6 || CardId == 7)
+		{
+			return Choice == 0;
+		}
+
+		if (CardId == 4 || CardId == 8 || CardId == 9)
+		{
+			return Choice == 1;
+		}
+
+		return true;
+	}
+
+	FText CardTitle(int32 CardId)
+	{
+		switch (CardId)
+		{
+		case 0:
+			return FText::FromString(TEXT("伤害强化"));
+		case 1:
+			return FText::FromString(TEXT("生命强化"));
+		case 2:
+			return FText::FromString(TEXT("移速强化"));
+		case 3:
+			return FText::FromString(TEXT("多重射击"));
+		case 4:
+			return FText::FromString(TEXT("环绕刃 +1"));
+		case 5:
+			return FText::FromString(TEXT("扩散"));
+		case 6:
+			return FText::FromString(TEXT("冲击波"));
+		case 7:
+			return FText::FromString(TEXT("裂变飞弹"));
+		case 8:
+			return FText::FromString(TEXT("刃转速"));
+		case 9:
+			return FText::FromString(TEXT("刃范围"));
+		default:
+			return FText::FromString(TEXT("未知强化"));
+		}
+	}
+
+	FString FormatStep(double Value)
+	{
+		return FString::Printf(TEXT("%g"), Value);
+	}
+
+	FText CardDescription(int32 CardId, const UObject* ConfigCDO, double DamageStep)
+	{
+		double Value = 0.0;
+		int32 Count = 0;
+		switch (CardId)
+		{
+		case 0:
+			return FText::FromString(FString::Printf(TEXT("武器伤害 +%s／级"), *FormatStep(DamageStep)));
+		case 1:
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeMaxHealthAdd"), Value);
+			return FText::FromString(FString::Printf(TEXT("生命上限 +%s／级"), *FormatStep(Value)));
+		case 2:
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeMoveSpeedAdd"), Value);
+			return FText::FromString(FString::Printf(TEXT("移动速度 +%s／级"), *FormatStep(Value)));
+		case 3:
+			ReadIntField(ConfigCDO, TEXT("UpgradeMultiShotAdd"), Count);
+			return FText::FromString(FString::Printf(TEXT("每次射击多发 %d 颗"), Count));
+		case 4:
+			ReadIntField(ConfigCDO, TEXT("UpgradeBladeAdd"), Count);
+			return FText::FromString(FString::Printf(TEXT("环绕刃 +%d 把"), Count));
+		case 5:
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeSpreadAdd"), Value);
+			return FText::FromString(FString::Printf(TEXT("弹道扩散 +%s 度／级"), *FormatStep(Value)));
+		case 6:
+		{
+			double Cooldown = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveDamage"), Value);
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveCooldown"), Cooldown);
+			return FText::FromString(FString::Printf(TEXT("每 %s 秒释放冲击波，伤害 %s×等级"), *FormatStep(Cooldown), *FormatStep(Value)));
+		}
+		case 7:
+			ReadIntField(ConfigCDO, TEXT("UpgradeSplitCount"), Count);
+			return FText::FromString(FString::Printf(TEXT("命中后分裂 %d 颗小弹／级"), Count));
+		case 8:
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeSpeedAdd"), Value);
+			return FText::FromString(FString::Printf(TEXT("环绕刃转速 +%s／级"), *FormatStep(Value)));
+		case 9:
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeRadiusAdd"), Value);
+			return FText::FromString(FString::Printf(TEXT("环绕刃范围 +%s／级"), *FormatStep(Value)));
+		default:
+			return FText::FromString(TEXT("未知强化"));
+		}
+	}
+
+	bool WriteOptionStruct(UObject* GameMode, const TCHAR* Field, int32 CardId, const FText& Title, const FText& Description, int32 CurrentLevel, int32 MaxLevel)
+	{
+		FStructProperty* StructProperty = FindFProperty<FStructProperty>(GameMode->GetClass(), Field);
+		if (!StructProperty)
+		{
+			UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: %s has no field %s"), *GameMode->GetClass()->GetName(), Field);
+			return false;
+		}
+
+		uint8* Base = StructProperty->ContainerPtrToValuePtr<uint8>(GameMode);
+		WriteStructInt(StructProperty->Struct, Base, TEXT("OptionId"), CardId);
+		WriteStructInt(StructProperty->Struct, Base, TEXT("CurrentLv"), CurrentLevel);
+		WriteStructInt(StructProperty->Struct, Base, TEXT("MaxLv"), MaxLevel);
+
+		FTextProperty* TitleProperty = FindFProperty<FTextProperty>(StructProperty->Struct, TEXT("Title"));
+		FTextProperty* DescriptionProperty = FindFProperty<FTextProperty>(StructProperty->Struct, TEXT("Description"));
+		if (!TitleProperty || !DescriptionProperty)
+		{
+			UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: %s is not S_UpgradeOption"), Field);
+			return false;
+		}
+
+		TitleProperty->SetPropertyValue_InContainer(Base, Title);
+		DescriptionProperty->SetPropertyValue_InContainer(Base, Description);
+		return true;
+	}
+
+	bool AddOrbitBlades(UWorld* World, APawn* Owner, const UObject* ConfigCDO)
+	{
+		int32 AddCount = 0;
+		ReadIntField(ConfigCDO, TEXT("UpgradeBladeAdd"), AddCount);
+		if (AddCount <= 0)
+		{
+			return true;
+		}
+
+		TArray<AWeaponBase*> Blades;
+		CollectOwnedBlades(World, Owner, Blades);
+		if (Blades.Num() == 0)
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: no orbit blade to extend"));
+			return false;
+		}
+
+		AWeaponBase* Template = Blades[0];
+		const int32 Total = Blades.Num() + AddCount;
+		for (int32 Index = 0; Index < Blades.Num(); ++Index)
+		{
+			Blades[Index]->SlotAngle = 360.0f / static_cast<float>(Total) * Index;
+		}
+
+		for (int32 Index = Blades.Num(); Index < Total; ++Index)
+		{
+			const float SlotAngle = 360.0f / static_cast<float>(Total) * Index;
+			const float Radians = FMath::DegreesToRadians(SlotAngle);
+			const FVector Offset(FMath::Cos(Radians) * Template->OrbitRadius, FMath::Sin(Radians) * Template->OrbitRadius, 0.0f);
+
+			FActorSpawnParameters SpawnParameters;
+			SpawnParameters.Owner = Owner;
+			SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+			AWeaponBase* Blade = World->SpawnActor<AWeaponBase>(Template->GetClass(), Owner->GetActorLocation() + Offset, FRotator::ZeroRotator, SpawnParameters);
+			if (!Blade)
+			{
+				UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: spawn blade %d failed"), Index);
+				return false;
+			}
+
+			Blade->WeaponDamage = Template->WeaponDamage;
+			Blade->HitInterval = Template->HitInterval;
+			Blade->OrbitRadius = Template->OrbitRadius;
+			Blade->OrbitAngularSpeed = Template->OrbitAngularSpeed;
+			Blade->ContactRadius = Template->ContactRadius;
+			Blade->SlotAngle = SlotAngle;
+			Blade->bOrbit = true;
+		}
+
+		return true;
 	}
 }
 
@@ -250,12 +677,21 @@ bool UBigFishWeaponLibrary::ApplyRunLoadout(UObject* WorldContextObject, APawn* 
 
 	const float TotalDamage = BladeDamage + static_cast<float>(ReadBladeDamageBonus(GameMode));
 
+	double SpeedBonus = 0.0;
+	double RadiusBonus = 0.0;
+	ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus);
+	ReadDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), RadiusBonus);
+	const float TotalAngularSpeed = BladeAngularSpeed + static_cast<float>(SpeedBonus);
+	const float TotalRadius = BladeRadius + static_cast<float>(RadiusBonus);
+
 	bool bHasBlade = false;
 	for (TActorIterator<AWeaponBase> It(World); It; ++It)
 	{
 		if (It->GetOwner() == Owner)
 		{
 			It->WeaponDamage = TotalDamage;
+			It->OrbitAngularSpeed = TotalAngularSpeed;
+			It->OrbitRadius = TotalRadius;
 			bHasBlade = true;
 		}
 	}
@@ -284,8 +720,8 @@ bool UBigFishWeaponLibrary::ApplyRunLoadout(UObject* WorldContextObject, APawn* 
 
 		Blade->WeaponDamage = TotalDamage;
 		Blade->HitInterval = BladeHitInterval;
-		Blade->OrbitRadius = BladeRadius;
-		Blade->OrbitAngularSpeed = BladeAngularSpeed;
+		Blade->OrbitRadius = TotalRadius;
+		Blade->OrbitAngularSpeed = TotalAngularSpeed;
 		Blade->ContactRadius = BladeContactRadius;
 		Blade->SlotAngle = SlotAngle;
 		Blade->bOrbit = true;
@@ -302,6 +738,25 @@ int32 UBigFishWeaponLibrary::GetWeaponChoice(UObject* WorldContextObject)
 bool UBigFishWeaponLibrary::UsesOpeningProjectile(UObject* WorldContextObject)
 {
 	return ReadWeaponChoice(WorldOf(WorldContextObject)) == 0;
+}
+
+float UBigFishWeaponLibrary::GetOrbitBladeCurrentDamage(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	if (!World || !GameMode || !ConfigCDO || ReadWeaponChoice(World) != 1)
+	{
+		return 0.0f;
+	}
+
+	double BladeDamage = 0.0;
+	if (!ReadDoubleField(ConfigCDO, TEXT("OrbitBladeDamage"), BladeDamage))
+	{
+		return 0.0f;
+	}
+
+	return static_cast<float>(BladeDamage + ReadBladeDamageBonus(GameMode));
 }
 
 double UBigFishWeaponLibrary::GetWeaponDamageUpgradeStep(UObject* WorldContextObject)
@@ -358,4 +813,507 @@ bool UBigFishWeaponLibrary::AddWeaponDamageUpgrade(UObject* WorldContextObject)
 	}
 
 	return true;
+}
+
+bool UBigFishWeaponLibrary::CanStartLevelUp(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode)
+	{
+		UE_LOG(LogTemp, Error, TEXT("CanStartLevelUp: no game mode"));
+		return false;
+	}
+
+	const int32 MaxLevel = ReadUpgradeMaxLevel(ReadConfigCDO(GameMode));
+	if (MaxLevel <= 0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("CanStartLevelUp: MaxUpgradeLevel is %d"), MaxLevel);
+		return false;
+	}
+
+	int32 Level = 0;
+	ReadIntField(GameMode, TEXT("Level"), Level);
+	return Level < MaxLevel;
+}
+
+bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, double DamageStep, int32 DamageLevel)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode)
+	{
+		UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: no game mode"));
+		return false;
+	}
+
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	if (!ConfigCDO)
+	{
+		UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: GameConfigClass is empty"));
+		return false;
+	}
+
+	const int32 MaxLevel = ReadUpgradeMaxLevel(ConfigCDO);
+	const int32 Choice = ReadWeaponChoice(World);
+	TArray<int32> Pool;
+	for (int32 CardId = 0; CardId <= 9; ++CardId)
+	{
+		if (!IsCardAvailable(Choice, CardId))
+		{
+			continue;
+		}
+
+		if (ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
+		{
+			continue;
+		}
+
+		if (ReadCardWeight(ConfigCDO, CardId) <= 0.0)
+		{
+			continue;
+		}
+
+		Pool.Add(CardId);
+	}
+
+	if (Pool.Num() == 0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: no upgrade card available"));
+		return false;
+	}
+
+	TArray<int32> Remaining = Pool;
+	TArray<int32> Picks;
+	while (Picks.Num() < 3)
+	{
+		if (Remaining.Num() == 0)
+		{
+			Remaining = Pool;
+		}
+
+		double TotalWeight = 0.0;
+		for (const int32 CardId : Remaining)
+		{
+			TotalWeight += ReadCardWeight(ConfigCDO, CardId);
+		}
+
+		const double Roll = FMath::FRandRange(0.0, TotalWeight);
+		double Accumulated = 0.0;
+		int32 Picked = Remaining.Num() - 1;
+		for (int32 Index = 0; Index < Remaining.Num(); ++Index)
+		{
+			Accumulated += ReadCardWeight(ConfigCDO, Remaining[Index]);
+			if (Roll <= Accumulated)
+			{
+				Picked = Index;
+				break;
+			}
+		}
+
+		Picks.Add(Remaining[Picked]);
+		Remaining.RemoveAt(Picked);
+	}
+
+	const TCHAR* OptionFields[3] = { TEXT("OptionId0"), TEXT("OptionId1"), TEXT("OptionId2") };
+	const TCHAR* StructFields[3] = { TEXT("UpgradeOptionA"), TEXT("UpgradeOptionB"), TEXT("UpgradeOptionC") };
+	for (int32 Slot = 0; Slot < 3; ++Slot)
+	{
+		const int32 CardId = Picks[Slot];
+		if (!WriteIntField(GameMode, OptionFields[Slot], CardId))
+		{
+			UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: game mode has no field %s"), OptionFields[Slot]);
+			return false;
+		}
+
+		const int32 CurrentLevel = CardId == 0 ? DamageLevel : ReadCardLevel(World, GameMode, CardId);
+		const FText Title = CardTitle(CardId);
+		const FText Description = CardDescription(CardId, ConfigCDO, CardId == 0 ? DamageStep : 0.0);
+		if (!WriteOptionStruct(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, MaxLevel))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int32 OptionId)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode)
+	{
+		UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: no game mode"));
+		return false;
+	}
+
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	if (!ConfigCDO)
+	{
+		UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: GameConfigClass is empty"));
+		return false;
+	}
+
+	switch (OptionId)
+	{
+	case 0:
+		return AddWeaponDamageUpgrade(WorldContextObject);
+	case 1:
+	{
+		double HealthAdd = 0.0;
+		double MaxHealth = 0.0;
+		double Health = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeMaxHealthAdd"), HealthAdd)
+			|| !ReadDoubleField(GameMode, TEXT("MaxHealth"), MaxHealth)
+			|| !ReadDoubleField(GameMode, TEXT("Health"), Health))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: health fields missing"));
+			return false;
+		}
+
+		if (!WriteDoubleField(GameMode, TEXT("MaxHealth"), MaxHealth + HealthAdd))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field MaxHealth"));
+			return false;
+		}
+
+		WriteDoubleField(GameMode, TEXT("Health"), Health + HealthAdd);
+		return true;
+	}
+	case 2:
+	{
+		APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+		double SpeedAdd = 0.0;
+		double Speed = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeMoveSpeedAdd"), SpeedAdd)
+			|| !ReadDoubleField(Pawn, TEXT("MoveSpeedRef"), Speed))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: move speed fields missing"));
+			return false;
+		}
+
+		const double NewSpeed = Speed + SpeedAdd;
+		if (!WriteDoubleField(Pawn, TEXT("MoveSpeedRef"), NewSpeed))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: pawn has no field MoveSpeedRef"));
+			return false;
+		}
+
+		if (UCharacterMovementComponent* Movement = Pawn->FindComponentByClass<UCharacterMovementComponent>())
+		{
+			Movement->MaxWalkSpeed = static_cast<float>(NewSpeed);
+		}
+
+		return true;
+	}
+	case 3:
+	{
+		int32 MultiShotAdd = 0;
+		int32 MultiShot = 0;
+		if (!ReadIntField(ConfigCDO, TEXT("UpgradeMultiShotAdd"), MultiShotAdd)
+			|| !ReadIntField(GameMode, TEXT("RunMultiShotCount"), MultiShot))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: multi shot fields missing"));
+			return false;
+		}
+
+		return WriteIntField(GameMode, TEXT("RunMultiShotCount"), MultiShot + MultiShotAdd);
+	}
+	case 4:
+		return AddOrbitBlades(World, UGameplayStatics::GetPlayerPawn(World, 0), ConfigCDO);
+	case 5:
+	{
+		int32 SpreadLevel = 0;
+		if (!ReadIntField(GameMode, TEXT("RunSpreadLevel"), SpreadLevel))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunSpreadLevel"));
+			return false;
+		}
+
+		return WriteIntField(GameMode, TEXT("RunSpreadLevel"), SpreadLevel + 1);
+	}
+	case 6:
+	{
+		int32 Level = 0;
+		if (!ReadIntField(GameMode, TEXT("RunShockwaveLevel"), Level))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunShockwaveLevel"));
+			return false;
+		}
+
+		return WriteIntField(GameMode, TEXT("RunShockwaveLevel"), Level + 1);
+	}
+	case 7:
+	{
+		int32 Level = 0;
+		if (!ReadIntField(GameMode, TEXT("RunSplitLevel"), Level))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunSplitLevel"));
+			return false;
+		}
+
+		return WriteIntField(GameMode, TEXT("RunSplitLevel"), Level + 1);
+	}
+	case 8:
+	{
+		double Add = 0.0;
+		double SpeedBonus = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeSpeedAdd"), Add)
+			|| !ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: blade speed fields missing"));
+			return false;
+		}
+
+		if (!WriteDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus + Add))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunBladeSpeedBonus"));
+			return false;
+		}
+
+		double RadiusBonus = 0.0;
+		ReadDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), RadiusBonus);
+		ApplyBladeOrbit(World, UGameplayStatics::GetPlayerPawn(World, 0), SpeedBonus + Add, RadiusBonus);
+		return true;
+	}
+	case 9:
+	{
+		double Add = 0.0;
+		double RadiusBonus = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeRadiusAdd"), Add)
+			|| !ReadDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), RadiusBonus))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: blade radius fields missing"));
+			return false;
+		}
+
+		if (!WriteDoubleField(GameMode, TEXT("RunBladeRadiusBonus"), RadiusBonus + Add))
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: game mode has no field RunBladeRadiusBonus"));
+			return false;
+		}
+
+		double SpeedBonus = 0.0;
+		ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus);
+		ApplyBladeOrbit(World, UGameplayStatics::GetPlayerPawn(World, 0), SpeedBonus, RadiusBonus + Add);
+		return true;
+	}
+	default:
+		UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: unknown option %d"), OptionId);
+		return false;
+	}
+}
+
+TArray<float> UBigFishWeaponLibrary::GetOpeningShotOffsets(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode)
+	{
+		return { 0.0f };
+	}
+
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	int32 MultiShot = 0;
+	int32 SpreadLevel = 0;
+	ReadIntField(GameMode, TEXT("RunMultiShotCount"), MultiShot);
+	ReadIntField(GameMode, TEXT("RunSpreadLevel"), SpreadLevel);
+	MultiShot = FMath::Max(0, MultiShot);
+	SpreadLevel = FMath::Max(0, SpreadLevel);
+
+	double SpreadAdd = 0.0;
+	double MultiShotFan = 0.0;
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeSpreadAdd"), SpreadAdd);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeMultiShotFanStep"), MultiShotFan);
+
+	const int32 Count = 1 + MultiShot;
+	TArray<float> Offsets;
+	if (Count <= 1)
+	{
+		Offsets.Add(0.0f);
+		return Offsets;
+	}
+
+	const double FanAngle = MultiShot * MultiShotFan + SpreadLevel * SpreadAdd;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const double Ratio = static_cast<double>(Index) / static_cast<double>(Count - 1) - 0.5;
+		Offsets.Add(static_cast<float>(FanAngle * Ratio));
+	}
+
+	return Offsets;
+}
+
+FVector UBigFishWeaponLibrary::GetOpeningShotDirection(FVector BaseDirection, float YawDegrees)
+{
+	const FVector Direction = BaseDirection.GetSafeNormal();
+	if (Direction.IsNearlyZero() || FMath::IsNearlyZero(YawDegrees))
+	{
+		return Direction;
+	}
+
+	return Direction.RotateAngleAxis(YawDegrees, FVector::UpVector);
+}
+
+bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!World || !GameMode)
+	{
+		return false;
+	}
+
+	int32 Level = 0;
+	if (!ReadIntField(GameMode, TEXT("RunShockwaveLevel"), Level) || Level <= 0)
+	{
+		return false;
+	}
+
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!Pawn)
+	{
+		return false;
+	}
+
+	double ReadyTime = 0.0;
+	ReadDoubleField(GameMode, TEXT("RunShockwaveReadyTime"), ReadyTime);
+	const double Now = World->GetTimeSeconds();
+	if (Now < ReadyTime)
+	{
+		return false;
+	}
+
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	double Damage = 0.0;
+	double Radius = 0.0;
+	double Cooldown = 0.0;
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveDamage"), Damage);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveRadius"), Radius);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveCooldown"), Cooldown);
+	if (Damage <= 0.0 || Radius <= 0.0 || Cooldown <= 0.0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("TryFireShockwave: shockwave config is %f/%f/%f"), Damage, Radius, Cooldown);
+		return false;
+	}
+
+	if (!WriteDoubleField(GameMode, TEXT("RunShockwaveReadyTime"), Now + Cooldown))
+	{
+		UE_LOG(LogTemp, Error, TEXT("TryFireShockwave: game mode has no field RunShockwaveReadyTime"));
+		return false;
+	}
+
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+
+	FCollisionQueryParams QueryParams(TEXT("Shockwave"), false, Pawn);
+	QueryParams.AddIgnoredActor(Pawn);
+
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByObjectType(Overlaps, Pawn->GetActorLocation(), FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(static_cast<float>(Radius)), QueryParams);
+
+	struct FTakeHitParams
+	{
+		double Damage;
+	};
+
+	const double FinalDamage = Damage * Level;
+	int32 Hits = 0;
+	TSet<AActor*> Seen;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Target = Overlap.GetActor();
+		if (!Target || Target == Pawn || Seen.Contains(Target))
+		{
+			continue;
+		}
+
+		UFunction* TakeHit = Target->FindFunction(TEXT("TakeHit"));
+		if (!TakeHit)
+		{
+			continue;
+		}
+
+		Seen.Add(Target);
+		FTakeHitParams Params;
+		Params.Damage = FinalDamage;
+		Target->ProcessEvent(TakeHit, &Params);
+		++Hits;
+	}
+
+	return Hits > 0;
+}
+
+int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AActor* Source, TSubclassOf<AActor> MissileClass)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	if (!World || !Source)
+	{
+		return 0;
+	}
+
+	bool bCanSplit = false;
+	if (!ReadBoolField(Source, TEXT("bCanSplit"), bCanSplit) || !bCanSplit)
+	{
+		return 0;
+	}
+
+	AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
+	int32 Level = 0;
+	if (!GameMode || !ReadIntField(GameMode, TEXT("RunSplitLevel"), Level) || Level <= 0)
+	{
+		return 0;
+	}
+
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	int32 PerLevel = 0;
+	double AngleStep = 0.0;
+	double DamageScale = 0.0;
+	ReadIntField(ConfigCDO, TEXT("UpgradeSplitCount"), PerLevel);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeSplitAngle"), AngleStep);
+	ReadDoubleField(ConfigCDO, TEXT("UpgradeSplitDamageScale"), DamageScale);
+	const int32 Count = PerLevel * Level;
+	if (Count <= 0 || DamageScale <= 0.0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SpawnSplitMissiles: split config is %d/%f"), PerLevel, DamageScale);
+		return 0;
+	}
+
+	if (!MissileClass)
+	{
+		MissileClass = Source->GetClass();
+	}
+
+	double ParentDamage = 0.0;
+	double ParentSpeed = 0.0;
+	ReadDoubleField(Source, TEXT("Damage"), ParentDamage);
+	ReadDoubleField(Source, TEXT("LaunchSpeed"), ParentSpeed);
+
+	const FRotator BaseRotation = Source->GetActorRotation();
+	int32 Spawned = 0;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const double Ratio = Count > 1 ? static_cast<double>(Index) / static_cast<double>(Count - 1) - 0.5 : 0.0;
+		const FRotator Rotation = BaseRotation + FRotator(0.0, AngleStep * Ratio, 0.0);
+		const FTransform Transform(Rotation, Source->GetActorLocation());
+
+		AActor* Missile = World->SpawnActorDeferred<AActor>(MissileClass, Transform, Source->GetOwner(), Cast<APawn>(Source->GetOwner()), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Missile)
+		{
+			UE_LOG(LogTemp, Error, TEXT("SpawnSplitMissiles: spawn %d failed"), Index);
+			continue;
+		}
+
+		WriteDoubleField(Missile, TEXT("Damage"), ParentDamage * DamageScale);
+		WriteDoubleField(Missile, TEXT("LaunchSpeed"), ParentSpeed);
+		WriteBoolField(Missile, TEXT("bCanSplit"), false);
+		UGameplayStatics::FinishSpawningActor(Missile, Transform);
+		++Spawned;
+	}
+
+	return Spawned;
 }
