@@ -224,8 +224,16 @@ def phase_hpbar_anchor(run, m):
                 head = {"x": el["x"], "y": el["y"], "z": el["z"] + 200.0}
                 world = max(abs(bl["x"] - head["x"]), abs(bl["y"] - head["y"]), abs(bl["z"] - head["z"]))
                 worst_world = max(worst_world, world)
-                s1 = unwrap(m.call(TS_APP, "WorldPosToScreenCoords", {"position": head}, 60))
-                s2 = unwrap(m.call(TS_APP, "WorldPosToScreenCoords", {"position": bl}, 60))
+                s1 = s2 = None
+                for _try in range(6):
+                    try:
+                        s1 = unwrap(m.call(TS_APP, "WorldPosToScreenCoords", {"position": head}, 60))
+                        s2 = unwrap(m.call(TS_APP, "WorldPosToScreenCoords", {"position": bl}, 60))
+                        break
+                    except Exception:
+                        time.sleep(0.4)
+                if not (isinstance(s1, dict) and isinstance(s2, dict)):
+                    continue
                 dx = (float(s2["x"]) - float(s1["x"])) * 1279.0
                 dy = (float(s2["y"]) - float(s1["y"])) * 751.0
                 px = (dx * dx + dy * dy) ** 0.5

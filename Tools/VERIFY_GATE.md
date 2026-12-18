@@ -302,6 +302,13 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py` 结束时按 `session_log` 规则选本次运行真正增长的强制会话日志（读不到/不增长即 FAIL），统计蓝图运行时错误 / Accessed None / PIE Error，三者任一非 0 判 FAIL；总 Error 行数一并写入报告（测试夹具 set_actor_transform 产生的编辑器 LogUtils 行不计入蓝图错误）。输出 `PASS PIE 零蓝图运行时错误…`。
 - 造红记录（2026-12-18）：临时在 BP_GameMode EventTick 插入对 HUDViewRef.GetHealth 的空对象访问（不保存）后跑 `round2_check --tag red75 --phases hud` → `FAIL PIE 零蓝图运行时错误（AccessedNone=4、BPRuntimeError=2、PIEError=2）`；删掉注入节点、去掉 RedProbe 变量、重编译保存后 `round2_check --tag ticket75` 44 项全 PASS（BPRuntimeError=0、AccessedNone=0、PIEError=0）。
 
+### #76 EventGraph GameMode Cast 空值判据
+
+- 修复：BP_EnemyBase.EventGraph 的 3 个 CastToBP_GameMode（Tick 遗留链、BeginPlay、ActorBeginOverlap）的 then 输出都先接 IsValid 宏（InputObject=Cast 结果），Is Valid 才继续执行；读 GM 属性不再发生在 Cast 失败时。
+- 静态：`round2_gate.enemy_cast_check()` 对每个 CastToBP_GameMode 节点断言 then 第一跳是 IsValid 且 InputObject 来自同一 Cast；输出 `ENEMY_CAST casts=3 guarded=3 问题=0`。
+- 运行期：沿用 #75 的会话日志门禁，`round2_check` 结束时蓝图运行时错误 / Accessed None / PIE Error 必须为 0（report 写入读数）。
+- 造红记录（2026-12-18）：断开 DynamicCast_1.then → IsValid.exec（不保存）→ `ENEMY_CAST casts=3 guarded=2 问题=1` / `FAIL [GameMode Cast 空值守卫] K2Node_DynamicCast_1 的 then 输出没有先接 IsValid(Cast 结果)…`；接回后 问题=0。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

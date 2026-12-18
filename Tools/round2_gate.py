@@ -441,9 +441,36 @@ def updateanim_body_check(mcp):
     return problems
 
 
+def enemy_cast_check(mcp):
+    problems = []
+    by = _by(_infos(mcp, ENEMY_BP, "EventGraph"))
+    casts = [(r, i) for r, i in by.items() if str(i.get("type_id") or "").endswith("CastToBP_GameMode")]
+    guarded = 0
+    for ref, info in casts:
+        then_tgts = []
+        for p in info.get("output_pins") or []:
+            if p.get("name") == "then":
+                then_tgts = [str((c.get("node") or {}).get("refPath", "")) for c in p.get("connected_pins") or []]
+        guard = ""
+        for t in then_tgts:
+            ginfo = by.get(t) or {}
+            if _tail(ginfo.get("type_id")) == "IsValid":
+                src, _ = _pin_src(by, t, "InputObject")
+                if src == ref:
+                    guard = t
+        if not guard:
+            problems.append("%s 的 then 输出没有先接 IsValid(Cast 结果)（Cast 失败仍会读属性）" % str(ref).rsplit(".", 1)[-1])
+        else:
+            guarded += 1
+    if not casts:
+        problems.append("BP_EnemyBase:EventGraph 找不到 CastToBP_GameMode 节点")
+    print("ENEMY_CAST casts=%d guarded=%d 问题=%d" % (len(casts), guarded, len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
