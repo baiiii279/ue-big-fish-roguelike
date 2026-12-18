@@ -1,10 +1,10 @@
-# 80: R2-G1 删自动锁敌，只留玩家方向弹道 + 门禁
+﻿# 80: R2-G1 删自动锁敌，只留玩家方向弹道 + 门禁
 
 **What to build:** 删掉历史遗留的自动锁敌弹道，只保留玩家操控方向：导弹沿 WASD 设定的 AimDirection 飞，无输入时沿最后朝向；ADR-0018 朝向规则保持。
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] FireOpeningShot 删除自动锁敌分支与 OpeningAim 相关变量
 - [ ] 导弹沿 AimDirection 飞，无输入沿最后朝向，不自动拐弯
