@@ -486,6 +486,53 @@ def phase_perf(run, m):
         run.record(lease.restored and lease.restore_ok and not lease.problems, "性能[%s] 配置已还原读回一致：%s" % (label, json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnBatch1", "SpawnCap1", "EnemyNormalHealth"]), ensure_ascii=False)))
 
 
+def phase_pool_empty(run, m):
+    ov = {
+        "BaseXPToLevel": 1, "MaxUpgradeLevel": 1, "EnemyMaxHealth": 1, "EnemyNormalHealth": 1, "EnemyFastHealth": 1, "EnemyHeavyHealth": 1,
+        "EnemyMoveSpeed": 0, "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        picks = 0
+        exhausted = False
+        no_panel = 0
+        t0 = time.time()
+        while time.time() - t0 < 150:
+            p = get_props(m, gm, GM_SAMPLE)
+            if p.get("bLevelUpOpen"):
+                no_panel = 0
+                opts = options_of(m, gm)
+                run.record(len(opts) == 3, "池满前选卡面板 lv=%s 选项数=%d" % (p.get("Level"), len(opts)))
+                _win, nodes = pie_nodes(slate(m))
+                btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择"), None)
+                if not btn or not btn["ref"]:
+                    run.record(False, "池满前找不到「按 1 选择」按钮")
+                    break
+                unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60))
+                time.sleep(1.0)
+                picks += 1
+            else:
+                if picks >= 1 and (p.get("XP") or 0) >= (p.get("XPToNext") or 1) and (p.get("Level") or 0) >= 1:
+                    no_panel += 1
+                    if no_panel >= 4:
+                        exhausted = True
+                        break
+                feed(m)
+        run.record(picks >= 1, "池满前完成升级选卡次数=%d" % picks)
+        run.record(exhausted, "卡池抽空后不再弹窗：连续 4 次 XP>=XPToNext 且 bLevelUpOpen=False")
+        q = get_props(m, gm, GM_SAMPLE)
+        run.record(exhausted and not q.get("bLevelUpOpen") and q.get("GateMode") == 0,
+                   "卡池抽空后无残留状态：bLevelUpOpen=%s GateMode=%s Level=%s XP=%s XPToNext=%s" % (q.get("bLevelUpOpen"), q.get("GateMode"), q.get("Level"), q.get("XP"), q.get("XPToNext")))
+        run.notes.append("卡池抽空：picks=%d Level=%s XP=%s XPToNext=%s" % (picks, q.get("Level"), q.get("XP"), q.get("XPToNext")))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "卡池抽空阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["MaxUpgradeLevel", "BaseXPToLevel"]), ensure_ascii=False))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -502,7 +549,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
     ok_mcp, text = probe_mcp()
@@ -535,6 +582,9 @@ def main():
         if "perf" in phases:
             phase = "perf"
             phase_perf(run, m)
+        if "pool" in phases:
+            phase = "pool"
+            phase_pool_empty(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

@@ -532,9 +532,45 @@ def xp_curve_check(mcp):
     return problems
 
 
+def pool_empty_check(mcp):
+    problems = []
+    GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
+    i = cpp.find("if (Pool.Num() == 0)")
+    block = cpp[i:i + 160] if i >= 0 else ""
+    if i < 0 or "return false" not in block[:120] or "UE_LOG" in block[:120]:
+        problems.append("FillUpgradeOptions 卡池抽空不是静默 return false（或仍写 Error 日志）")
+    by = _by(_infos(mcp, GM_BP, "BeginLevelUp"))
+    fills = [r for r, i in by.items() if _tail(i.get("type_id")) == "FillUpgradeOptions"]
+    if not fills:
+        return problems + ["BeginLevelUp 没调 FillUpgradeOptions"]
+    fill = by[fills[0]]
+    ret_tgts = []
+    for p in fill.get("output_pins") or []:
+        if p.get("name") == "ReturnValue":
+            ret_tgts = [str((c.get("node") or {}).get("refPath", "")) for c in p.get("connected_pins") or []]
+    branch = next((t for t in ret_tgts if _tail((by.get(t) or {}).get("type_id")) == "Branch"), "")
+    if not branch:
+        problems.append("BeginLevelUp 没按 FillUpgradeOptions 返回值分支（卡池空仍弹窗）")
+    else:
+        then_tgts = [str((c.get("node") or {}).get("refPath", "")) for p in (by.get(branch) or {}).get("output_pins") or [] if p.get("name") == "then" for c in p.get("connected_pins") or []]
+        if not any("ShowLevelUp" in _tail((by.get(r) or {}).get("type_id")) for r in _exec_downstream(by, branch, "then")):
+            problems.append("Branch.then 走不到 ShowLevelUp")
+        for state_tail in ("SetbLevelUpOpen", "SetGateMode", "SetbManualPaused"):
+            nodes = [r for r, i in by.items() if _tail(i.get("type_id")) == state_tail]
+            if not nodes:
+                problems.append("BeginLevelUp 缺 %s" % state_tail)
+                continue
+            up = _exec_upstream(by, nodes[0])
+            if branch not in up:
+                problems.append("%s 不在 FillUpgradeOptions 成功分支之后（卡池空仍残留状态）" % state_tail)
+    print("POOL_EMPTY quiet=%s branch=%s 问题=%d" % (i >= 0 and "UE_LOG" not in block[:120], bool(branch), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

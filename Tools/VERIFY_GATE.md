@@ -323,6 +323,13 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --phases levelup`（BaseXPToLevel=1 注入）读到序列 `[1,2,3,4,5,6]`，断言前五项等于 `1→2→3→4→5`；经验条百分比每级 1→0 交替。report `Tools/out/round2_check_ticket78_20261218-183453_report.txt`。
 - 造红记录（2026-12-18）：断开 PickOption 的 SetLevel.then → RefreshXPToNext.execute（不保存）→ `XP_CURVE … 问题=1` / `FAIL [经验曲线 XPToNext] RefreshXPToNext 没接在 SetLevel 之后`；接回后 问题=0。
 
+### #79 卡池抽空不弹窗不报错判据
+
+- 修复：C++ FillUpgradeOptions 卡池为空时直接静默 `return false`（删掉 UE_LOG Error）；BP_GameMode:BeginLevelUp 重排为 SetMaxLv → CastGameConfig → SetLevelUpViewRef → SetbFromChest → FillUpgradeOptions → Branch(ReturnValue)：成功才进入 SetbLevelUpOpen → SetGateMode → SetbManualPaused → PC 校验 → SetOptions → ShowLevelUp；失败不设 bLevelUpOpen/GateMode/bManualPaused，不留状态。
+- 静态：`round2_gate.pool_empty_check()` 核 C++ 空池静默 return false 不写 Error 日志；BeginLevelUp 的 FillUpgradeOptions.ReturnValue 接 Branch，Branch.then 能到 ShowLevelUp，且 SetbLevelUpOpen/SetGateMode/SetbManualPaused 都在该 Branch 之后。输出 `POOL_EMPTY quiet=True branch=True 问题=0`。
+- 运行期：`round2_check.py --phases pool`（BaseXPToLevel=1、MaxUpgradeLevel=1 注入）：池满前 4 次选卡正常弹 3 张；池满后连续 4 次采样 XP>=XPToNext 且 bLevelUpOpen=False、GateMode=0、Level=4、XP=8、XPToNext=5，日志蓝途错误=0，report `Tools/out/round2_check_ticket79_20261218-184437_report.txt`。
+- 造红记录（2026-12-18）：断开 FillUpgradeOptions.ReturnValue → Branch.Condition（不保存）→ `POOL_EMPTY quiet=True branch=False 问题=1` / `FAIL [卡池抽空不弹窗不报错] BeginLevelUp 没按 FillUpgradeOptions 返回值分支…`；接回后 问题=0。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

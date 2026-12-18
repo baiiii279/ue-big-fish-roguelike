@@ -891,7 +891,6 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 
 	if (Pool.Num() == 0)
 	{
-		UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: no upgrade card available"));
 		return false;
 	}
 
