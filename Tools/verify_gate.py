@@ -69,7 +69,10 @@ from formal_defaults import (  # noqa: E402
 from mcp_ue import (  # noqa: E402
     GateLock,
     MCP_URL,
+    TS_ACTOR,
+    TS_ASSET,
     TS_BP,
+    TS_STATICMESH,
     TS_UMG,
     Mcp,
     McpError,
@@ -77,6 +80,7 @@ from mcp_ue import (  # noqa: E402
     is_dirty,
     mcp_endpoint,
     probe_mcp,
+    ref_path,
     resolve_enemy_classes,
     unwrap,
 )
@@ -1771,6 +1775,657 @@ def hud_stats_check(mcp) -> list[str]:
     return problems
 
 
+HITFX_ENEMY_BP = ENEMY_BASE_ASSET + "." + ENEMY_BASE_ASSET.rsplit("/", 1)[-1]
+HITFX_BAR_BP = "/Game/Game/UI/BP_EnemyHPBar.BP_EnemyHPBar"
+HITFX_TEXT_BP = "/Game/Game/UI/BP_DamageText.BP_DamageText"
+HITFX_BAR_WIDGET = "/Game/Game/UI/WBP_EnemyHPBar.WBP_EnemyHPBar"
+HITFX_TEXT_WIDGET = "/Game/Game/UI/WBP_DamageText.WBP_DamageText"
+HITFX_FLASH_MATERIAL = "/Game/Game/Art/M_HitFlash.M_HitFlash"
+
+
+def enemy_hitfx_check(mcp) -> list[str]:
+    problems: list[str] = []
+
+    def table(bp, graph):
+        try:
+            infos = _graph_infos(mcp, bp, graph)
+        except McpError as exc:
+            problems.append("%s:%s 节点读不到，受击反馈无法核对：%s" % (bp.rsplit("/", 1)[-1], graph, str(exc)[:120]))
+            return {}
+        out = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
+        if not out:
+            problems.append("%s:%s 读不到节点，受击反馈无法核对" % (bp.rsplit("/", 1)[-1], graph))
+        return out
+
+    def tail(by, ref):
+        return _tail((by.get(ref) or {}).get("type_id"))
+
+    def src(by, ref, pin):
+        s, idx = _pin_ref_index(by, ref, pin)
+        return s, tail(by, s), _member_of(by, s, idx)
+
+    def with_tail(by, name):
+        return [r for r in by if tail(by, r) == name]
+
+    def facts(by, ref, pin):
+        s, idx = _pin_ref_index(by, ref, pin)
+        return _upstream_facts(by, s, idx)
+
+    def not_guard(by, ref):
+        for r in _exec_upstream_refs(by, ref):
+            if tail(by, r) != "Branch":
+                continue
+            cond, ct, _ = src(by, r, "Condition")
+            if ct != "NOTBoolean":
+                return "Branch 条件不是 NOTBoolean（%s）" % (ct or "空")
+            if src(by, cond, "A")[1] not in ("GetbAlways", "Setup"):
+                return "NOTBoolean 取反的不是常显标记（%s）" % (src(by, cond, "A")[1] or "空")
+            return ""
+        return "外面没有 Branch 门控"
+
+    hit_by = table(HITFX_ENEMY_BP, "TakeHit")
+    hit_calls = with_tail(hit_by, "ShowEnemyHPBar")
+    if hit_by and not hit_calls:
+        problems.append("BP_EnemyBase:TakeHit 没调 ShowEnemyHPBar（受击不出血条/飘字/闪白）")
+    for ref in hit_calls:
+        ups = [tail(hit_by, r) for r in _exec_upstream_refs(hit_by, ref)]
+        if "SetHealth" not in ups:
+            problems.append("TakeHit 的 ShowEnemyHPBar 不在 SetHealth 之后（血条拿到旧血量）")
+        _, st, sp = src(hit_by, ref, "Damage")
+        if st != "TakeHit" or sp != "Damage":
+            problems.append("TakeHit 的 ShowEnemyHPBar 伤害来源不是入口 Damage（飘字数值不对）")
+
+    flash_by = table(HITFX_ENEMY_BP, "FlashBody")
+    hit_sets = [r for r in with_tail(flash_by, "SetMaterial") if HITFX_FLASH_MATERIAL in _pin_value(flash_by, r, "Material")]
+    if flash_by and not hit_sets:
+        problems.append("FlashBody 没把材质换成 M_HitFlash（受击不闪白）")
+    for ref in hit_sets:
+        if _pin_value(flash_by, ref, "ElementIndex") != "0":
+            problems.append("FlashBody 的 SetMaterial 不是 0 号材质槽（换错槽位不闪）")
+        ups = [tail(flash_by, r) for r in _exec_upstream_refs(flash_by, ref)]
+        if "SetBodyMaterial0" not in ups:
+            problems.append("FlashBody 换材质前没存原材质（还原不回去）")
+    flash_sets = with_tail(flash_by, "SetHitFlashTime")
+    if flash_by and not flash_sets:
+        problems.append("FlashBody 没读 HitFlashTime（闪白时长写死在蓝图）")
+    for ref in flash_sets:
+        _, _, member = src(flash_by, ref, "HitFlashTime")
+        if member != "HitFlashTime":
+            problems.append("FlashBody 的 HitFlashTime 不是 BP_GameConfig 的 HitFlashTime（%s）" % (member or "空"))
+    timers = [r for r in with_tail(flash_by, "SetTimerbyFunctionName") if _pin_value(flash_by, r, "FunctionName") == "FlashBodyEnd"]
+    if flash_by and not timers:
+        problems.append("FlashBody 没起 FlashBodyEnd 计时器（白闪不会收）")
+    for ref in timers:
+        _, st, _ = src(flash_by, ref, "Time")
+        if st != "GetHitFlashTime":
+            problems.append("FlashBody 的计时器时长不是 HitFlashTime 变量（%s）" % (st or "空"))
+
+    end_by = table(HITFX_ENEMY_BP, "FlashBodyEnd")
+    restored = [r for r in with_tail(end_by, "SetMaterial") if src(end_by, r, "Material")[1] == "GetBodyMaterial0"]
+    if end_by and not restored:
+        problems.append("FlashBodyEnd 没把原材质还原回去（敌人一直白）")
+
+    init_by = table(HITFX_ENEMY_BP, "InitEnemyData")
+    if init_by and not with_tail(init_by, "SpawnActorBPEnemyHPBar"):
+        problems.append("InitEnemyData 没 spawn BP_EnemyHPBar（敌人头上没有血条）")
+    attach = with_tail(init_by, "AttachActorToActor")
+    if init_by and not attach:
+        problems.append("InitEnemyData 没把血条挂到敌人身上（血条不跟随）")
+    for ref in attach:
+        if src(init_by, ref, "ParentActor")[1] != "Self-Reference":
+            problems.append("InitEnemyData 的挂接父对象不是敌人自己（血条不跟随）")
+    setups = with_tail(init_by, "Setup")
+    if init_by and not setups:
+        problems.append("InitEnemyData 没调血条 Setup（精英/头目常显没传进去）")
+    for ref in setups:
+        _, st, _ = src(init_by, ref, "Always")
+        if st != "integer>=integer":
+            problems.append("血条 Setup 的 Always 不是 EnemyKind 阈值比较（%s）" % (st or "空"))
+            continue
+        if src(init_by, src(init_by, ref, "Always")[0], "A")[1] != "GetEnemyKind":
+            problems.append("血条 Setup 的 Always 比较项不是 EnemyKind（精英/头目判错）")
+    if init_by and not with_tail(init_by, "SetbBarReady"):
+        problems.append("InitEnemyData 没置 bBarReady（血条就绪标记丢了）")
+    if init_by and not with_tail(init_by, "InitEnemyChargeData"):
+        problems.append("InitEnemyData 没调 InitEnemyChargeData（子类玩法初始化没有入口）")
+
+    for asset in ENEMY_ALL_ASSETS:
+        if asset == ENEMY_BASE_ASSET:
+            continue
+        name = asset.rsplit("/", 1)[-1]
+        sub_bp = asset + "." + name
+        try:
+            funcs = unwrap(mcp.call(TS_BP, "list_functions", {"blueprint": {"refPath": sub_bp}}, 300)) or []
+        except McpError as exc:
+            problems.append("%s 函数列表读不到：%s" % (name, str(exc)[:100]))
+            funcs = []
+        if any(str(f.get("name")) == "InitEnemyData" for f in funcs if isinstance(f, dict)):
+            problems.append("%s 覆盖了基类 InitEnemyData（血条段被顶掉，HPBarActor 不会建）" % name)
+        try:
+            events = _graph_infos(mcp, sub_bp, "EventGraph")
+        except McpError as exc:
+            problems.append("%s:EventGraph 读不到：%s" % (name, str(exc)[:100]))
+            events = []
+        for info in events:
+            if _tail(info.get("type_id")) == "EventInitEnemyData":
+                problems.append("%s 用 EventInitEnemyData 顶掉了基类 InitEnemyData（血条段不执行）" % name)
+
+    charge_asset = CHARGE_OWNER_ASSET
+    charge_name = charge_asset.rsplit("/", 1)[-1]
+    try:
+        charge_events = _graph_infos(mcp, charge_asset + "." + charge_name, "EventGraph")
+    except McpError as exc:
+        problems.append("%s:EventGraph 读不到：%s" % (charge_name, str(exc)[:100]))
+        charge_events = []
+    if not any(_tail(i.get("type_id")) == "EventInitEnemyChargeData" for i in charge_events):
+        problems.append("%s 没实现 InitEnemyChargeData（冲锋参数读不到配置）" % charge_name)
+
+    show_by = table(HITFX_ENEMY_BP, "ShowEnemyHPBar")
+    spawns = [r for r in with_tail(show_by, "Show")]
+    if show_by and not spawns:
+        problems.append("ShowEnemyHPBar 没调 BP_DamageText:Show（不出伤害飘字）")
+    for ref in spawns:
+        if "SpawnActorBPDamageText" not in [tail(show_by, r) for r in _exec_upstream_refs(show_by, ref)]:
+            problems.append("ShowEnemyHPBar 的 Show 不在飘字 spawn 之后（飘字没有对象）")
+        _, st, sp = src(show_by, ref, "Amount")
+        if st != "ShowEnemyHPBar" or sp != "Damage":
+            problems.append("飘字数值不是入口 Damage（显示的不是这一下伤害）")
+    bar_calls = with_tail(show_by, "ShowHPBar")
+    if show_by and not bar_calls:
+        problems.append("ShowEnemyHPBar 没调血条 ShowHPBar（血条不刷新）")
+    for ref in bar_calls:
+        ratio_ref, st, _ = src(show_by, ref, "Ratio")
+        if st != "float/float":
+            problems.append("ShowHPBar 的 Ratio 不是 Health/MaxHealth（血条比例不对）")
+            continue
+        if src(show_by, ratio_ref, "A")[1] != "GetHealth" or src(show_by, ratio_ref, "B")[1] != "GetMaxHealth":
+            problems.append("ShowHPBar 的 Ratio 分子分母不是 Health/MaxHealth（血条比例不对）")
+    if show_by and not with_tail(show_by, "FlashBody"):
+        problems.append("ShowEnemyHPBar 没调 FlashBody（受击不闪白）")
+
+    bar_by = table(HITFX_BAR_BP, "ShowHPBar")
+    unhide = with_tail(bar_by, "SetActorHiddenInGame")
+    if bar_by and not unhide:
+        problems.append("BP_EnemyHPBar:ShowHPBar 没取消隐藏（打过的敌人血条不再出现）")
+    for ref in unhide:
+        if _pin_value(bar_by, ref, "bNewHidden") not in ("false", "False", ""):
+            problems.append("BP_EnemyHPBar:ShowHPBar 的 SetActorHiddenInGame 传的是 true（越打越隐藏）")
+    applies = with_tail(bar_by, "ApplyEnemyHPBarView")
+    if bar_by and not applies:
+        problems.append("BP_EnemyHPBar:ShowHPBar 没调 ApplyEnemyHPBarView（控件不更新）")
+    for ref in applies:
+        _, st, sp = src(bar_by, ref, "Ratio")
+        if st != "ShowHPBar" or sp != "Ratio":
+            problems.append("ApplyEnemyHPBarView 的 Ratio 不是函数入口参数（控件自己算派生值）")
+    hide_timers = [r for r in with_tail(bar_by, "SetTimerbyFunctionName") if _pin_value(bar_by, r, "FunctionName") == "HideHPBar"]
+    if bar_by and not hide_timers:
+        problems.append("BP_EnemyHPBar:ShowHPBar 没起 HideHPBar 计时器（血条不会消失）")
+    for ref in hide_timers:
+        _, st, _ = src(bar_by, ref, "Time")
+        if st != "GetEnemyHPBarShowTime":
+            problems.append("血条消失计时不是 EnemyHPBarShowTime（%s）" % (st or "空"))
+        bad = not_guard(bar_by, ref)
+        if bad:
+            problems.append("血条消失计时没按常显门控：%s（精英/头目的血条也会消失）" % bad)
+    for ref in with_tail(bar_by, "SetbAlways"):
+        _, st, sp = src(bar_by, ref, "bAlways")
+        if st != "Setup" or sp != "Always":
+            problems.append("BP_EnemyHPBar:Setup 没把 Always 写进 bAlways（常显判据丢了）")
+
+    setup_by = table(HITFX_BAR_BP, "Setup")
+    if setup_by and not with_tail(setup_by, "HideHPBar"):
+        problems.append("BP_EnemyHPBar:Setup 没在非常显时先隐藏（一次血条会挂到打完）")
+    hide_refs = with_tail(setup_by, "HideHPBar")
+    for ref in hide_refs:
+        bad = not_guard(setup_by, ref)
+        if bad:
+            problems.append("BP_EnemyHPBar:Setup 隐藏血条门控不对：%s" % bad)
+
+    bar_ev_by = table(HITFX_BAR_BP, "EventGraph")
+    ready_sets = with_tail(bar_ev_by, "SetEnemyHPBarShowTime")
+    if bar_ev_by and not ready_sets:
+        problems.append("BP_EnemyHPBar 没从配置读 EnemyHPBarShowTime（血条时长写死）")
+    for ref in ready_sets:
+        _, _, member = src(bar_ev_by, ref, "EnemyHPBarShowTime")
+        if member != "EnemyHPBarShowTime":
+            problems.append("BP_EnemyHPBar 的 EnemyHPBarShowTime 来源不是 BP_GameConfig（%s）" % (member or "空"))
+
+    text_by = table(HITFX_TEXT_BP, "Show")
+    text_applies = with_tail(text_by, "ApplyDamageTextView")
+    if text_by and not text_applies:
+        problems.append("BP_DamageText:Show 没调 ApplyDamageTextView（飘字不上屏）")
+    for ref in text_applies:
+        _, st, _ = src(text_by, ref, "Text")
+        if st != "ToString(Text)":
+            problems.append("飘字文本不是 Amount 转出来的（%s）" % (st or "空"))
+    lives = with_tail(text_by, "SetLifeSpan")
+    if text_by and not lives:
+        problems.append("BP_DamageText:Show 没设寿命（飘字不散）")
+    for ref in lives:
+        _, st, _ = src(text_by, ref, "InLifespan")
+        if st != "GetDamageTextLife":
+            problems.append("飘字寿命不是 DamageTextLife 变量（%s）" % (st or "空"))
+    text_ev_by = table(HITFX_TEXT_BP, "EventGraph")
+    life_sets = with_tail(text_ev_by, "SetDamageTextLife")
+    if text_ev_by and not life_sets:
+        problems.append("BP_DamageText 没从配置读 DamageTextLife（飘字时长写死）")
+    for ref in life_sets:
+        _, _, member = src(text_ev_by, ref, "DamageTextLife")
+        if member != "DamageTextLife":
+            problems.append("BP_DamageText 的 DamageTextLife 来源不是 BP_GameConfig（%s）" % (member or "空"))
+
+    bar_w_by = table(HITFX_BAR_WIDGET, "ApplyEnemyHPBarView")
+    percents = with_tail(bar_w_by, "SetPercent")
+    if bar_w_by and not percents:
+        problems.append("WBP_EnemyHPBar:ApplyEnemyHPBarView 没设 BarHP 百分比（血条不变化）")
+    for ref in percents:
+        _, st, sp = src(bar_w_by, ref, "InPercent")
+        if st != "ApplyEnemyHPBarView" or sp != "Ratio":
+            problems.append("BarHP 百分比不是视图入参 Ratio（控件自己算派生值）")
+    text_w_by = table(HITFX_TEXT_WIDGET, "ApplyDamageTextView")
+    if text_w_by and not with_tail(text_w_by, "SetText(Text)"):
+        problems.append("WBP_DamageText:ApplyDamageTextView 没设 TxtDamage 文本")
+    for ref in with_tail(text_w_by, "SetText(Text)"):
+        _, st, _ = src(text_w_by, ref, "InText")
+        if st != "ToText(String)":
+            problems.append("TxtDamage 文本不是入参 Text 转出来的（%s）" % (st or "空"))
+
+    print(
+        "HITFX TakeHit=%d 闪白=%d 血条=%d 飘字=%d 问题=%d"
+        % (len(hit_calls), len(hit_sets), len(with_tail(bar_by, "ApplyEnemyHPBarView")), len(text_applies), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
+HUNYUAN_PLACEHOLDER_MESH = (
+    "/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/StaticMeshes/SM_GPT_Q_Bailong_V7"
+)
+HUNYUAN_TARGETS = (
+    ("/Game/Game/Enemies/BP_Enemy_Grok", "/Game/Game/Characters/Grok_Q"),
+    ("/Game/Game/Enemies/BP_Enemy_GLM", "/Game/Game/Characters/GLM_Q"),
+)
+HUNYUAN_TEMPLATE_SUFFIX = ":Body_0_GEN_VARIABLE"
+HUNYUAN_WORLD_HEIGHT = 180.0
+HUNYUAN_HEIGHT_TOLERANCE = 2.0
+HUNYUAN_MAX_LOD0_TRIS = 200000
+HUNYUAN_MIN_LODS = 3
+HUNYUAN_SOURCE_DIR = ROOT / "设计" / "美术" / "Q版AI娘" / "3D"
+
+
+def hunyuan_model_check(mcp) -> list[str]:
+    problems: list[str] = []
+    pairs = 0
+
+    def referencers(asset: str) -> list:
+        try:
+            got = mcp.call(TS_ASSET, "get_referencers", {"asset_path": asset}, 120)
+        except McpError as exc:
+            problems.append("%s 引用者读不到：%s" % (asset.rsplit("/", 1)[-1], str(exc)[:120]))
+            return []
+        return [ref_path(item) for item in got] if isinstance(got, list) else []
+
+    def mesh_ref(mesh: str) -> dict:
+        return {"refPath": mesh + "." + mesh.rsplit("/", 1)[-1]}
+
+    blocked = referencers(HUNYUAN_PLACEHOLDER_MESH)
+    for bp_asset, folder in HUNYUAN_TARGETS:
+        short = bp_asset.rsplit("/", 1)[-1]
+        folder_name = folder.rsplit("/", 1)[-1]
+        mesh = folder + "/SM_" + folder_name
+        mesh_name = mesh.rsplit("/", 1)[-1]
+
+        if bp_asset in blocked:
+            problems.append("%s 还引用占位模型 SM_GPT_Q_Bailong_V7（外观没换）" % short)
+        if not (CONTENT / "Game" / "Characters" / folder_name / "README.md").is_file():
+            problems.append("%s 目录缺 README.md" % folder_name)
+        source = HUNYUAN_SOURCE_DIR / ("hunyuan_" + folder_name.lower() + "_web.glb")
+        if not source.is_file() or source.stat().st_size <= 0:
+            problems.append("%s 缺模型源文件 %s" % (folder_name, source.name))
+
+        try:
+            kept = bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": mesh}, 120)))
+        except McpError as exc:
+            kept = False
+            problems.append("%s 存在性读不到：%s" % (mesh_name, str(exc)[:120]))
+        if not kept:
+            problems.append("%s 不存在（模型没导入或没保存）" % mesh_name)
+            continue
+
+        try:
+            slots = mcp.call(TS_STATICMESH, "get_material_slots", {"mesh": mesh_ref(mesh)}, 120)
+        except McpError as exc:
+            slots = []
+            problems.append("%s 材质槽读不到：%s" % (mesh_name, str(exc)[:120]))
+        slots = [str(item) for item in slots] if isinstance(slots, list) else []
+        if not slots:
+            problems.append("%s 没有材质槽（白模上阵）" % mesh_name)
+        for slot in slots:
+            try:
+                has_mat = bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": folder + "/" + slot}, 120)))
+            except McpError:
+                has_mat = False
+            if not has_mat:
+                problems.append("%s 的材质 %s 不在 %s" % (mesh_name, slot, folder_name))
+
+        try:
+            tris = int(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": mesh_ref(mesh)}, 120))
+        except (McpError, TypeError, ValueError) as exc:
+            tris = 0
+            problems.append("%s 三角面数读不到：%s" % (mesh_name, str(exc)[:120]))
+        if tris <= 0:
+            problems.append("%s 没有三角面（空网格）" % mesh_name)
+        if tris > HUNYUAN_MAX_LOD0_TRIS:
+            problems.append("%s LOD0 面数 %d，超过 %d（没降面）" % (mesh_name, tris, HUNYUAN_MAX_LOD0_TRIS))
+
+        try:
+            lod_count = int(mcp.call(TS_STATICMESH, "get_lod_count", {"mesh": mesh_ref(mesh)}, 120))
+        except (McpError, TypeError, ValueError) as exc:
+            lod_count = 0
+            problems.append("%s LOD 数读不到：%s" % (mesh_name, str(exc)[:120]))
+        if lod_count < HUNYUAN_MIN_LODS:
+            problems.append("%s LOD 只有 %d 级，应至少 %d 级" % (mesh_name, lod_count, HUNYUAN_MIN_LODS))
+
+        try:
+            bounds = mcp.call(TS_STATICMESH, "get_bounds", {"mesh": mesh_ref(mesh)}, 120)
+        except McpError as exc:
+            bounds = {}
+            problems.append("%s 包围盒读不到：%s" % (mesh_name, str(exc)[:120]))
+        bounds = bounds if isinstance(bounds, dict) else {}
+        try:
+            z_lo = float((bounds.get("min") or {}).get("z"))
+            z_hi = float((bounds.get("max") or {}).get("z"))
+        except (TypeError, ValueError):
+            z_lo = z_hi = 0.0
+            problems.append("%s 包围盒 Z 轴缺数据" % mesh_name)
+        if abs(z_lo) > 0.5:
+            problems.append("%s 脚底不在 Z=0（min.z=%.3f）" % (mesh_name, z_lo))
+
+        try:
+            comps = mcp.call(
+                TS_ACTOR, "get_components", {"actor": {"refPath": bp_asset + ".Default__" + short + "_C"}}, 120
+            )
+        except McpError as exc:
+            problems.append("%s 组件读不到：%s" % (short, str(exc)[:120]))
+            continue
+        templates = [ref_path(item) for item in comps if isinstance(item, dict)] if isinstance(comps, list) else []
+        own = [item for item in templates if item.startswith(bp_asset) and item.endswith(HUNYUAN_TEMPLATE_SUFFIX)]
+        if not own:
+            problems.append("%s 没有 %s 组件模板" % (short, HUNYUAN_TEMPLATE_SUFFIX.lstrip(":")))
+            continue
+        props = get_props(mcp, own[0], ["StaticMesh", "RelativeScale3D"])
+        if not props:
+            problems.append("%s 的 Body 模板属性读不到" % short)
+            continue
+        got_mesh = ref_path(props.get("StaticMesh"))
+        if got_mesh.split(".")[0] != mesh:
+            problems.append(
+                "%s 外观模型是 %s，应为 %s" % (short, got_mesh.rsplit("/", 1)[-1] or "空", mesh_name)
+            )
+        scale = props.get("RelativeScale3D") or {}
+        try:
+            sx = float(scale.get("x"))
+            sy = float(scale.get("y"))
+            sz = float(scale.get("z"))
+        except (TypeError, ValueError):
+            sx = sy = sz = 0.0
+            problems.append("%s 缩放读不到" % short)
+        if max(abs(sx - sy), abs(sy - sz), abs(sx - sz)) > 1e-3:
+            problems.append("%s 三轴缩放不等（%.4f/%.4f/%.4f）" % (short, sx, sy, sz))
+        if sx <= 0.0:
+            problems.append("%s 缩放非正（模型看不到）" % short)
+        height = (z_hi - z_lo) * sx
+        if abs(height - HUNYUAN_WORLD_HEIGHT) > HUNYUAN_HEIGHT_TOLERANCE:
+            problems.append("%s 世界高度 %.2f，应约 %.0f" % (short, height, HUNYUAN_WORLD_HEIGHT))
+
+        if bp_asset not in referencers(mesh):
+            problems.append("%s 没引用 %s（敌人没用上新模型）" % (short, mesh_name))
+        pairs += 1
+
+    print("HUNYUAN 外观 %d/%d 对，问题=%d" % (pairs, len(HUNYUAN_TARGETS), len(problems)), flush=True)
+    return problems
+
+
+ANIM_CFG_KEYS = (
+    "AnimIdleBobAmp",
+    "AnimIdleBobFreq",
+    "AnimWalkBobAmp",
+    "AnimWalkBobFreq",
+    "AnimSwayAngle",
+    "AnimNodAngle",
+    "AnimTailAngle",
+    "AnimSquash",
+    "AnimBlendSpeed",
+    "AnimWalkSpeedRef",
+)
+ANIM_PLAYER_GRAPHS = ("UpdateRunAnim", "UpdateIdleAnim")
+ANIM_ENEMY_GRAPH = "UpdateAnim"
+ANIM_COMPONENT_CLASS = "/Script/Engine.ActorComponent"
+_PLAYER_ASSET = PAWN_CLASS.rsplit(".", 1)[0]
+ANIM_PLAYER_BP = _PLAYER_ASSET + "." + _PLAYER_ASSET.rsplit("/", 1)[-1]
+ANIM_ENEMY_BP = ENEMY_BASE_ASSET + "." + ENEMY_BASE_ASSET.rsplit("/", 1)[-1]
+
+
+def _exec_source(by_ref, ref):
+    for pin in (by_ref.get(ref) or {}).get("input_pins") or []:
+        if str(pin.get("type_id") or "") not in EXEC_PIN_TYPES:
+            continue
+        for conn in pin.get("connected_pins") or []:
+            src = str((conn.get("node") or {}).get("refPath", ""))
+            if src:
+                return src
+    return ""
+
+
+def _pin_value_of(by_ref, ref, pin_name):
+    for pin in (by_ref.get(ref) or {}).get("input_pins") or []:
+        if pin.get("name") == pin_name:
+            return str(pin.get("value") or "")
+    return ""
+
+
+def _reaches_tick(by_ref, start, limit=60) -> bool:
+    seen: set[str] = set()
+    queue = [start]
+    while queue:
+        cur = queue.pop()
+        if not cur or cur in seen:
+            continue
+        seen.add(cur)
+        tid = str((by_ref.get(cur) or {}).get("type_id") or "")
+        if tid.startswith("AddEvent|") and "EventTick" in tid:
+            return True
+        if len(seen) > limit:
+            continue
+        for pin in (by_ref.get(cur) or {}).get("input_pins") or []:
+            if str(pin.get("type_id") or "") not in EXEC_PIN_TYPES:
+                continue
+            for conn in pin.get("connected_pins") or []:
+                queue.append(str((conn.get("node") or {}).get("refPath", "")))
+    return False
+
+
+def anim_check(mcp) -> list[str]:
+    problems: list[str] = []
+    cfg = get_props(mcp, {"refPath": CFG_CDO}, list(ANIM_CFG_KEYS))
+    vals: dict[str, float] = {}
+    for key in ANIM_CFG_KEYS:
+        if key not in cfg:
+            problems.append("GameConfig 字段读不到：%s，判 FAIL（不回退默认）" % key)
+            continue
+        try:
+            vals[key] = float(cfg[key])
+        except (TypeError, ValueError):
+            problems.append("GameConfig 的 %s 不是数值：%r" % (key, cfg[key]))
+    if len(vals) == len(ANIM_CFG_KEYS):
+        for key in ("AnimIdleBobAmp", "AnimWalkBobAmp"):
+            if vals[key] <= 0.0:
+                problems.append("%s=%g 非正，模型不会上下弹" % (key, vals[key]))
+        if vals["AnimWalkBobAmp"] <= vals["AnimIdleBobAmp"]:
+            problems.append(
+                "AnimWalkBobAmp=%g 不大于 AnimIdleBobAmp=%g，走路弹不出比待机更大的幅度"
+                % (vals["AnimWalkBobAmp"], vals["AnimIdleBobAmp"])
+            )
+        for key in ("AnimIdleBobFreq", "AnimWalkBobFreq", "AnimBlendSpeed"):
+            if vals[key] <= 0.0:
+                problems.append("%s=%g 非正，相位或混合不会推进" % (key, vals[key]))
+        for key in ("AnimSwayAngle", "AnimNodAngle", "AnimTailAngle"):
+            if vals[key] <= 0.0:
+                problems.append("%s=%g 非正，手脚尾巴头不摆" % (key, vals[key]))
+        if vals["AnimSquash"] < 0.0:
+            problems.append("AnimSquash=%g 为负" % vals["AnimSquash"])
+        speeds = [
+            float(FORMAL_CFG[key])
+            for key in ("EnemyNormalMoveSpeed", "EnemyFastMoveSpeed", "EnemyHeavyMoveSpeed")
+            if key in FORMAL_CFG
+        ]
+        slowest = min(speeds) if speeds else 0.0
+        ref = vals["AnimWalkSpeedRef"]
+        if not (0.0 < ref < slowest):
+            problems.append(
+                "AnimWalkSpeedRef=%g 不在 (0, 最慢敌速 %g) 内，走路混合会卡 0 或恒 1" % (ref, slowest)
+            )
+
+    player_graphs = 0
+    for graph in ANIM_PLAYER_GRAPHS:
+        try:
+            infos = _graph_infos(mcp, ANIM_PLAYER_BP, graph)
+        except McpError as exc:
+            problems.append("玩家 %s 节点读不到（%s）" % (graph, str(exc)[:120]))
+            continue
+        by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
+        if not by_ref:
+            problems.append("玩家 %s 读不到节点，判 FAIL（读不到不兜底）" % graph)
+            continue
+        player_graphs += 1
+        for call_tail in ("SetRelativeLocation", "SetWorldRotation"):
+            hits = [
+                ref
+                for ref, info in by_ref.items()
+                if _tail(info.get("type_id")) == call_tail and _tail(_pin_type(by_ref, ref, "self")) == "GetBodyMesh"
+            ]
+            if not hits:
+                problems.append("玩家 %s 缺 %s 且 Target 接 GetBodyMesh（摆动落点不在模型上）" % (graph, call_tail))
+        if not any("VectorLengthXY" in str(i.get("type_id") or "") for i in infos):
+            problems.append("玩家 %s 没有 VectorLengthXY，待机与走路分不开" % graph)
+
+    enemy_by_ref: dict[str, dict] = {}
+    try:
+        enemy_infos = _graph_infos(mcp, ANIM_ENEMY_BP, ANIM_ENEMY_GRAPH)
+        enemy_by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in enemy_infos}
+    except McpError as exc:
+        problems.append("BP_EnemyBase:%s 节点读不到（%s）" % (ANIM_ENEMY_GRAPH, str(exc)[:120]))
+    if not enemy_by_ref:
+        problems.append("BP_EnemyBase:%s 读不到节点，判 FAIL（读不到不兜底）" % ANIM_ENEMY_GRAPH)
+    else:
+        comps = [ref for ref, info in enemy_by_ref.items() if "GetComponentsByClass" in str(info.get("type_id") or "")]
+        if not comps:
+            problems.append("BP_EnemyBase:%s 没有 GetComponentsByClass，按组件摆动的通道断了" % ANIM_ENEMY_GRAPH)
+        elif not any(
+            _pin_value_of(enemy_by_ref, ref, "ComponentClass") == ANIM_COMPONENT_CLASS for ref in comps
+        ):
+            problems.append(
+                "BP_EnemyBase:%s 的 GetComponentsByClass 组件类不是 %s" % (ANIM_ENEMY_GRAPH, ANIM_COMPONENT_CLASS)
+            )
+        if not any(_tail(i.get("type_id")) == "CastToStaticMeshComponent" for i in enemy_infos):
+            problems.append("BP_EnemyBase:%s 没有 CastToStaticMeshComponent，拿不到模型组件" % ANIM_ENEMY_GRAPH)
+        for call_tail, need in (("SetRelativeLocation", "上下弹跳"), ("SetRelativeRotation", "摆动")):
+            hits = [
+                ref
+                for ref, info in enemy_by_ref.items()
+                if _tail(info.get("type_id")) == call_tail
+                and _tail(_pin_type(enemy_by_ref, ref, "self")) == "CastToStaticMeshComponent"
+            ]
+            if not hits:
+                problems.append(
+                    "BP_EnemyBase:%s 缺 %s 且 Target 来自 CastToStaticMeshComponent（%s没落点）"
+                    % (ANIM_ENEMY_GRAPH, call_tail, need)
+                )
+        for ref in [
+            r
+            for r, info in enemy_by_ref.items()
+            if _tail(info.get("type_id")) == "SetRelativeLocation"
+            and _tail(_pin_type(enemy_by_ref, r, "self")) == "CastToStaticMeshComponent"
+        ]:
+            guard = _exec_source(enemy_by_ref, ref)
+            guard_tail = _tail((enemy_by_ref.get(guard) or {}).get("type_id"))
+            if guard_tail != "IsValid":
+                problems.append(
+                    "BP_EnemyBase:%s 的 SetRelativeLocation exec 上游是 %s，应是 IsValid 守卫"
+                    "（组件可能已 pending kill，直写会刷蓝图运行时错误）" % (ANIM_ENEMY_GRAPH, guard_tail or "空")
+                )
+                continue
+            guard_src = _pin_source(enemy_by_ref, guard, "InputObject")
+            guard_src_tail = _tail((enemy_by_ref.get(guard_src) or {}).get("type_id"))
+            if guard_src_tail != "CastToStaticMeshComponent":
+                problems.append(
+                    "BP_EnemyBase:%s 的 IsValid 守卫 InputObject 来自 %s，应来自 CastToStaticMeshComponent"
+                    % (ANIM_ENEMY_GRAPH, guard_src_tail or "空")
+                )
+        prev_sets = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "SetAnimPrevLoc"]
+        if not prev_sets:
+            problems.append("BP_EnemyBase:%s 没有 SetAnimPrevLoc，下帧位移差算不出来" % ANIM_ENEMY_GRAPH)
+        for ref in prev_sets:
+            src = _exec_source(enemy_by_ref, ref)
+            src_tail = _tail((enemy_by_ref.get(src) or {}).get("type_id"))
+            if src_tail != "ForEachLoop":
+                problems.append(
+                    "BP_EnemyBase:%s 的 SetAnimPrevLoc exec 上一步是 %s，应是 ForEachLoop（先算本帧位移再覆盖 prev，"
+                    "挪到入口前会让速度恒 0）" % (ANIM_ENEMY_GRAPH, src_tail or "空")
+                )
+        blend_sets = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "SetAnimBlend"]
+        if not blend_sets:
+            problems.append("BP_EnemyBase:%s 没有 SetAnimBlend，待机与走路不会混合" % ANIM_ENEMY_GRAPH)
+        else:
+            facts, _members = _upstream_facts(enemy_by_ref, blend_sets[0])
+            for need in ("GetAnimWalkSpeedRef", "FInterpTo"):
+                if need not in facts:
+                    problems.append("BP_EnemyBase:%s 的 AnimBlend 上游缺 %s" % (ANIM_ENEMY_GRAPH, need))
+        speeds_src = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "GetActorLocation"]
+        if not speeds_src:
+            problems.append("BP_EnemyBase:%s 没有 GetActorLocation，速度源断了" % ANIM_ENEMY_GRAPH)
+        if not any(_tail(i.get("type_id")) == "VectorLength" for i in enemy_infos):
+            problems.append("BP_EnemyBase:%s 没有 VectorLength，位移差不转成速度" % ANIM_ENEMY_GRAPH)
+        rot = [
+            ref
+            for ref, info in enemy_by_ref.items()
+            if _tail(info.get("type_id")) == "SetRelativeRotation"
+        ]
+        if rot:
+            rot_facts, _rot_members = _upstream_facts(enemy_by_ref, rot[0], depth=6)
+            for need in ("GetAnimSwayAngle", "GetAnimNodAngle", "GetAnimTailAngle"):
+                if need not in rot_facts:
+                    problems.append("BP_EnemyBase:%s 的旋转上游缺 %s" % (ANIM_ENEMY_GRAPH, need))
+
+    tick_sites = 0
+    for bp, label, funcs in (
+        (ANIM_PLAYER_BP, "玩家", ANIM_PLAYER_GRAPHS),
+        (ANIM_ENEMY_BP, "敌人", (ANIM_ENEMY_GRAPH,)),
+    ):
+        try:
+            event_infos = _graph_infos(mcp, bp, "EventGraph")
+        except McpError as exc:
+            problems.append("%s EventGraph 读不到（%s）" % (label, str(exc)[:120]))
+            continue
+        event_ref = {str(i.get("node", {}).get("refPath", "")): i for i in event_infos}
+        for func in funcs:
+            sites = [ref for ref, info in event_ref.items() if _tail(info.get("type_id")) == func]
+            if not sites:
+                problems.append("%s EventGraph 里没有调用 %s，每帧不跑动画" % (label, func))
+                continue
+            if not any(_reaches_tick(event_ref, ref) for ref in sites):
+                problems.append("%s EventGraph 的 %s 调用不在 EventTick 链上，每帧不跑动画" % (label, func))
+                continue
+            tick_sites += 1
+
+    print(
+        "ANIM 玩家图=%d 敌人图=%d tick挂点=%d 字段=%d 问题=%d"
+        % (player_graphs, 1 if enemy_by_ref else 0, tick_sites, len(vals), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 PROGRESS_SAV = ROOT / "Saved" / "SaveGames" / "Progress.sav"
 
 
@@ -1952,6 +2607,30 @@ def main() -> int:
     except McpError as exc:
         hud_problems = ["HUD 数值核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
+    hitfx_problems: list[str] = []
+    try:
+        mcp_hitfx = Mcp(client_name="verify-gate-hitfx")
+        mcp_hitfx.initialize()
+        hitfx_problems = enemy_hitfx_check(mcp_hitfx)
+    except McpError as exc:
+        hitfx_problems = ["受击反馈核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
+    hunyuan_problems: list[str] = []
+    try:
+        mcp_hunyuan = Mcp(client_name="verify-gate-hunyuan")
+        mcp_hunyuan.initialize()
+        hunyuan_problems = hunyuan_model_check(mcp_hunyuan)
+    except McpError as exc:
+        hunyuan_problems = ["混元外观核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
+    anim_problems: list[str] = []
+    try:
+        mcp_anim = Mcp(client_name="verify-gate-anim")
+        mcp_anim.initialize()
+        anim_problems = anim_check(mcp_anim)
+    except McpError as exc:
+        anim_problems = ["骨骼动画核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
     try:
@@ -2098,6 +2777,28 @@ def main() -> int:
         worst = 1
     else:
         print("PASS HUD 数值：BuildHUDView 两条分支各写 AttackPower=SelectFloat(配置基础值+本局加成, bPickA=UsesOpeningProjectile) 与 MoveSpeed=PlayerCharacterRef.MoveSpeedRef，ApplyHUDView 用 FormatText 出 当前/上限、ToText 出攻击力与移速，原有五项仍在链上")
+    if hitfx_problems:
+        for text in hitfx_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，精英头目按 EnemyKind>=4 常显，M_HitFlash 闪白按 HitFlashTime 还原，控件只吃 Apply*View 的派生值")
+    if hunyuan_problems:
+        for text in hunyuan_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS T11 混元外观：Grok/GLM 的 Body_0 模板改用各自 SM_*_Q，占位 SM_GPT_Q_Bailong_V7 不再被两只引用，材质槽接得上、缩放三轴相等、世界高约 180、脚底 Z=0"
+        )
+    if anim_problems:
+        for text in anim_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print(
+            "PASS T12 骨骼动画：待机/走路共十项调到 BP_GameConfig，玩家两段程序化动画每帧写 BodyMesh(位置+旋转)，敌人 UpdateAnim 在 tick 上按 GetComponentsByClass 逐组件弹跳与摆动，SetAnimPrevLoc 在 ForEachLoop 之后（惰性求值不再把速度打成 0）"
+        )
     if save_problems:
         for text in save_problems:
             print("FAIL " + text)
@@ -2132,6 +2833,15 @@ def main() -> int:
     lines.append("hud_problems=%d" % len(hud_problems))
     for text in hud_problems:
         lines.append("hud " + text)
+    lines.append("hitfx_problems=%d" % len(hitfx_problems))
+    for text in hitfx_problems:
+        lines.append("hitfx " + text)
+    lines.append("hunyuan_problems=%d" % len(hunyuan_problems))
+    for text in hunyuan_problems:
+        lines.append("hunyuan " + text)
+    lines.append("anim_problems=%d" % len(anim_problems))
+    for text in anim_problems:
+        lines.append("anim " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:

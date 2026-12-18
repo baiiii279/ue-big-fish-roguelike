@@ -115,6 +115,45 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 运行期口径在 `sim_full_run.py` 的采样循环：从 `GameMode.HUDViewRef` 读 `Health/MaxHealth/AttackPower/MoveSpeed`，与 GameMode 的生命、角色 `MoveSpeedRef`、配置基础加加成三方对齐，再读 Slate 活文本，要求出现「当前/上限」、「攻击」、「移速」三处数值。短局实测一行：`HUD：活文本 60/60 / 攻击 20 / 移速 640；视图与 GameMode 一致，伤害加成 20、移速加成 40`。加成为 0 直接 FAIL，免得「显示的就是基础值」被当成含加成。
 
+## 受击反馈判据（T5 #43 加）
+
+`enemy_hitfx_check(mcp)`：静态核「受伤出血条、两秒消失、精英头目常显、闪白、飘字，派生值仍在调用方」。
+
+- `BP_EnemyBase:TakeHit`：`ShowEnemyHPBar` 的 exec 上游含 `SetHealth`，`Damage` 来自入口
+- `FlashBody`：`SetHitFlashTime <- GetClassDefaults.HitFlashTime`，`SetMaterial` 的 0 号槽写 `M_HitFlash` 且先经 `SetBodyMaterial0` 存原材质，计时器 `FunctionName=FlashBodyEnd`、时长取 `GetHitFlashTime`
+- `FlashBodyEnd`：`SetMaterial` 的 0 号槽回填 `GetBodyMaterial0`
+- `InitEnemyData`：spawn `BP_EnemyHPBar` 后 `AttachActorToActor(ParentActor=Self)`，`Setup(Always)` 的入参来自 `EnemyKind >= 4`，之后置 `bBarReady`
+- `InitEnemyData` 末步调 `InitEnemyChargeData`（子类玩法初始化的唯一入口）
+- 除基类外的敌人资产不得有 `InitEnemyData` 函数图或 `EventInitEnemyData` 事件节点（否则顶掉基类血条段）
+- `BP_Enemy_Grok` 的 `EventGraph` 必须有 `EventInitEnemyChargeData`
+- `ShowEnemyHPBar`：spawn 飘字并 `Show(Amount=Damage)`，再 `ShowHPBar(Health/MaxHealth)`，再 `FlashBody`
+- `BP_EnemyHPBar:ShowHPBar`：取消隐藏，`ApplyEnemyHPBarView(Ratio=入口)`，隐藏计时读 `EnemyHPBarShowTime` 且外面 Branch 条件为 `NOTBoolean(GetbAlways)`
+- `BP_EnemyHPBar:Setup`：写 `bAlways`，非常显时 `HideHPBar`，门控同为 `NOTBoolean`
+- `BP_EnemyHPBar` 与 `BP_DamageText` 的 `EventGraph` 分别从配置读 `EnemyHPBarShowTime`、`DamageTextLife`
+- 两个控件只吃入参：`SetPercent(InPercent=Ratio)`、`SetText(InText=ToText(String))`
+
+打印口径固定一行 `HITFX TakeHit=1 闪白=1 血条=1 飘字=1 问题=0`。
+
+判据非空转的验法：把 `HITFX_BAR_BP` 指向 `WBP_EnemyHPBar` 重跑，图读不到即报三条 FAIL；门控改动会让 `not_guard` 报「血条消失计时没按常显门控」或「Setup 隐藏血条门控不对」。
+
+## 混元外观判据（T11 #49 加）
+
+`hunyuan_model_check(mcp)`：核「Grok、GLM 换上各自 Q 版模型，占位模型松开，材质与尺寸接得上」。
+
+- `BP_Enemy_Grok`、`BP_Enemy_GLM` 的引用者列表里不得再出现占位模型 `SM_GPT_Q_Bailong_V7`
+- 新网格 `SM_Grok_Q`、`SM_GLM_Q` 存在，且把对应 BP 列为引用者
+- 网格：材质槽非空且槽名对应资产在同目录、三角面数大于 0、包围盒 `min.z` 在 0 附近
+- LOD0 三角面数不超过 `HUNYUAN_MAX_LOD0_TRIS=200000`，LOD 级数不少于 `HUNYUAN_MIN_LODS=3`（防高模直连）
+- SCS 组件模板 `Body_0_GEN_VARIABLE` 的 `StaticMesh` 指到新网格，`RelativeScale3D` 三轴相等且为正
+- 世界高 = 包围盒 Z 跨度 × 缩放，要求 180±2，与 GPT 模型同高
+- 两个角色目录各有 README.md，源模型 `设计/美术/Q版AI娘/3D/hunyuan_<名>_web.glb` 在位
+
+打印口径固定一行 `HUNYUAN 外观 2/2 对，问题=0`。
+
+判据非空转的验法：把 `BP_Enemy_GLM` 的 Body 模板 `StaticMesh` 临时改回占位模型，重跑报「BP_Enemy_GLM 外观模型是 SM_GPT_Q_Bailong_V7.SM_GPT_Q_Bailong_V7，应为 SM_GLM_Q」；改回保存后回到 0 条。
+
+面数与 LOD 两条的验法：临时删掉 `SM_GLM_Q` 的 LOD1/LOD2 重跑，报「SM_GLM_Q LOD 只有 1 级，应至少 3 级」。高模直连时 LOD0 面数约 198 万，报「SM_GLM_Q LOD0 面数 1981870，超过 200000（没降面）」。
+
 ## 头目时间轴判据（T2 #40 加）
 
 `boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，15:00 后停刷，结束条件不落在刷怪器」。
@@ -134,6 +173,29 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 判据非空转的验法：只动内存里的图数据，重跑 `boss_timeline_check`，四例都要报错。清空 GLM 生成节点的 `Class` 报「刷怪器没有中途头目生成节点」；断开 `K2Node_IfThenElse_1` 的 `Condition` 报「精英出场条件没读」五条；断开 `SetEliteNextTime` 的 `EliteNextTime` 源报「没有按 EliteSpawnStartTime 播种」；删掉 `K2Node_CallFunction_4` 后停刷闸门变 False。资产不动。
 
 运行期口径在 `verify_pie.py` 的 `boss_timeline_segment`：把五个时间字段临时改成 2/2/3/9/26 秒、第一档场上上限改到 4 后重开 PIE（中途与最终之间留够 17 秒，普通刷怪的增长窗口才够采样），核 `EliteSpawned` 峰值等于 `EliteSpawnTotal`、首只精英落在起始秒、`EliteNextTime` 按间隔递增、GLM 与 GPT 在各自秒数出现且血量等于配置、最终头目出场后刷怪计数不再涨、击杀 GPT 置 `bWon` 并进结算、生命归零走失败、时间到点本身不结束对局，测完还原 CDO。
+
+## 骨骼动画判据（T12 #50 加）
+
+`anim_check(mcp)`：静态核「待机与走路两段程序化动画，落在模型组件上，每帧跑，混合不被速度算成 0」。打印固定一行 `ANIM 玩家图=2 敌人图=1 tick挂点=3 字段=10 问题=0`。
+
+- `BP_GameConfig` CDO 有十项 `Anim*` 字段且为数值：`AnimIdleBobAmp`、`AnimIdleBobFreq`、`AnimWalkBobAmp`、`AnimWalkBobFreq`、`AnimSwayAngle`、`AnimNodAngle`、`AnimTailAngle`、`AnimSquash`、`AnimBlendSpeed`、`AnimWalkSpeedRef`
+- 弹跳幅度与步频为正，且 `AnimWalkBobAmp > AnimIdleBobAmp`（走路的弹跳要比待机大）；三项摆角为正；`AnimSquash` 不为负
+- `0 < AnimWalkSpeedRef < 最慢敌速 130`：低于 0 会让混合恒 1，高过慢速敌人会让走路混合卡 0
+- 玩家 `UpdateRunAnim`、`UpdateIdleAnim` 各有 `SetRelativeLocation` 与 `SetWorldRotation` 且 Target 接 `GetBodyMesh`，图里有 `VectorLengthXY`
+- 敌人 `UpdateAnim` 有 `GetComponentsByClass`（组件类 `/Script/Engine.ActorComponent`）与 `CastToStaticMeshComponent`，`SetRelativeLocation`／`SetRelativeRotation` 的 Target 来自该 cast，旋转上游含三项摆角变量
+- 敌人 `SetAnimPrevLoc` 的 exec 上一步必须是 `ForEachLoop`：挪到函数入口会让「本帧位置减 prev」恒为 0，速度恒 0、混合卡 0，这是本轮真根因，单列回归判据
+- `AnimBlend` 上游要有 `GetAnimWalkSpeedRef` 与 `FInterpTo`，图里有 `GetActorLocation` 与 `VectorLength`
+- 两个 `EventGraph` 里对三个函数（玩家两个、敌人一个）的调用点，沿 exec 反向深搜（上限 60 个节点）要摸到 `EventTick`；`_exec_upstream_events` 深度只有 8，敌人那条链从 tick 到 `UpdateAnim` 中间隔了四个分支，用它必假阴性
+
+判据非空转的验法（都不改正式资产，只在内存或临时资产上做）：
+
+- 负例图不留在仓库里。复现法：临时把 `BP_EnemyBase` 复制成 `/Game/Tests/tmp_AnimNeg`，在副本的 `UpdateAnim` 里把 `SetAnimPrevLoc` 的 exec 入口接回函数入口，把 `ANIM_ENEMY_BP`／`ANIM_ENEMY_GRAPH` 指过去重跑，必报「SetAnimPrevLoc exec 上一步是 …, 应是 ForEachLoop」；该副本没有 EventGraph 调用时还要报「EventGraph 里没有调用」。跑完删副本。
+- `AnimWalkSpeedRef` 设 0 必报「不在 (0, 最慢敌速 130) 内」，设 500 同样报，设回 40 归零；设 5 不报（5 在区间内，旧 bug 里 blend 卡 0 的成因是 prev-loc 惰性求值，不是这个区间）
+- 删掉某个 `SetRelativeLocation` 的 Target 连线（改成接别的组件），必报「Target 接 GetBodyMesh」或「Target 来自 CastToStaticMeshComponent」
+
+运行期口径在 `Tools/probe_anim.py`：把玩家挪到远处后按秒采样模型组件的世界位置与旋转，写 `Tools/out/anim_*.json`。20261217 那次：玩家待机 `z_span=12.00cm amp=6.00 period=1.253s`（配置 `AnimIdleBobAmp=6`，`AnimIdleBobFreq=0.8`），pitch 3.18、roll 9.09（配置摆角 5 与 6 的一半幅度的合成）；敌人走路 `z_span=13.95cm amp=6.98 freq=5.05Hz`（`AnimWalkBobAmp=14` 的一半、`AnimWalkBobFreq=2.6` 取绝对值后倍频），pitch 10.00、yaw 15.99、roll 11.99；同批采样 62 个 `AnimBlend` 从 0.987 收敛到 1。这些数字是判断「弹跳真的发生了」的证据，眼睛验收归用户。
+
+采样对象必须是活着的敌人。被击杀的敌人在销毁前 tick 就停了，`AnimPhase`／`AnimBlend` 会冻在残值上，看起来像「站定不跑动画」，其实是 pending kill。核站定要先把玩家挪到 `(20000, 20000, 300)` 让敌人打不到，再给敌人设 `MoveSpeed=0`：20261217 那次 `AnimBlend` 0.0661→0.0047→0.0003→0、`AnimPhase` 8.53→23.29 持续增长，站定后正常收敛到待机。
 
 ## 短整局要覆盖什么
 

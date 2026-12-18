@@ -149,4 +149,12 @@ python Tools/probe_levelup_cap.py 3 capformal
 
 `check_upgrade_wiring.py` 只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 的接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。`probe_levelup_cap.py CAP TAG` 要 MCP 在线，借 `MaxUpgradeLevel=CAP`（CAP 给 0 用正式值）跑一局 PIE，逐级点升级、记 `OPT`/`ALL` 组件数、封顶后 post-cap 8 秒，快照写 `Tools/out/_tmp_probe_cap_%s_*.txt`（临时件，已 ignore）。
 
+`glb_to_obj.py` 把外部 GLB 转成 UE 能导的 OBJ：
+
+```
+python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DIR
+```
+
+一个 GLB 配一个输出目录，可给多组。顶点按 `x*100 / -z*100 / y*100` 换成 UE 坐标系（GLB 是 Y 朝上、UE 是 Z 朝上），材质名取文件名加 `_mat`，贴图另存 `<名>_basecolor.jpg`，同时写 `.mtl`。末尾打印 `模型高` 与 `缩放 = 180/模型高`，这个缩放就是换外观时 `RelativeScale3D` 要填的值。实测与手写转换结果字节一致（`grok_q` 58416D49…、`glm_q` 162DA262…）。
+
 旧工程的 `verify_pie.py` / `sim_full_run.py` / `sim_probe.py` 只作模式参考；本工程已按新资产路径自备对应脚本，不改旧工程文件。

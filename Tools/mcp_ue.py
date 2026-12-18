@@ -174,6 +174,7 @@ TS_ASSET = "editor_toolset.toolsets.asset.AssetTools"
 TS_PROG = "editor_toolset.toolsets.programmatic.ProgrammaticToolset"
 TS_BP = "editor_toolset.toolsets.blueprint.BlueprintTools"
 TS_UMG = "UMGToolSet.UMGToolSet"
+TS_STATICMESH = "editor_toolset.toolsets.static_mesh.StaticMeshTools"
 
 
 class McpError(RuntimeError):
@@ -567,4 +568,3 @@ def capture_viewport_to_file(mcp: Mcp, out_path: str) -> str:
         except Exception:
             return ""
     return ""
-

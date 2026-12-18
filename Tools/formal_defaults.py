@@ -290,6 +290,21 @@ FORMAL_CFG: dict[str, Any] = {
     "UpgradeBladeRadiusAdd": 40.0,
     "UpgradeWeightBladeSpeed": 2.0,
     "UpgradeWeightBladeRadius": 2.0,
+    # 受击表现（#43）：血条停留、飘字寿命、闪白时长
+    "EnemyHPBarShowTime": 2.0,
+    "DamageTextLife": 0.9,
+    "HitFlashTime": 0.12,
+    # 程序化动画（#50）：待机呼吸、走路弹跳、摆动幅度、混合速度
+    "AnimIdleBobAmp": 6.0,
+    "AnimIdleBobFreq": 0.8,
+    "AnimWalkBobAmp": 14.0,
+    "AnimWalkBobFreq": 2.6,
+    "AnimSwayAngle": 6.0,
+    "AnimNodAngle": 5.0,
+    "AnimTailAngle": 8.0,
+    "AnimSquash": 0.06,
+    "AnimBlendSpeed": 6.0,
+    "AnimWalkSpeedRef": 40.0,
 }
 
 FORMAL_WAVE: dict[str, Any] = {
