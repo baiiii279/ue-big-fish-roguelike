@@ -396,6 +396,73 @@ def phase_levelup(run, m, levels=3):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["BaseXPToLevel", "PlayerMaxHealth"]), ensure_ascii=False))
 
 
+def phase_perf(run, m):
+    classes = resolve_enemy_classes(m, WAVE_CDO)
+    common = {
+        "EnemyMaxHealth": 999999.0, "EnemyNormalHealth": 999999.0, "EnemyFastHealth": 999999.0, "EnemyHeavyHealth": 999999.0,
+        "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "EnemyXP": 0, "BaseXPToLevel": 999999,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    density = dict(common)
+    for i in range(1, 6):
+        density["SpawnInterval%d" % i] = 0.2
+        density["SpawnBatch%d" % i] = 200
+        density["SpawnCap%d" % i] = 201
+    normal = dict(common)
+    for i in range(1, 6):
+        normal["SpawnInterval%d" % i] = 0.2
+        normal["SpawnBatch%d" % i] = 3
+        normal["SpawnCap%d" % i] = 30
+    disperse = dict(density)
+    disperse["PlayerStopDistance"] = 3000.0
+    for label, ov, target, min_avg, min_low, check in (
+        ("同屏200", density, 195, 30.0, 20.0, True),
+        ("常规密度", normal, 25, 60.0, 0.0, True),
+        ("同屏200(分散对照)", disperse, 195, 0.0, 0.0, False),
+    ):
+        lease = PropsLease(m, {CFG_CDO: ov})
+        lease.enter()
+        try:
+            gm = start_and_wait(m)
+            t0 = time.time()
+            count = 0
+            while time.time() - t0 < 25:
+                count = sum(len(find_actors(m, actor_type=c)) for c in classes)
+                if count >= target:
+                    break
+                time.sleep(0.5)
+            time.sleep(13.0)
+            p = get_props(m, gm, ["PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks"])
+            avg = float(p.get("PerfAvgFPS") or 0.0)
+            low = float(p.get("PerfLowFPS") or 0.0)
+            frames = float(p.get("PerfFrames") or 0.0)
+            seq = []
+            last_ticks = p.get("PerfTicks")
+            last_t = time.time()
+            for _ in range(10):
+                time.sleep(0.5)
+                q = get_props(m, gm, ["PerfTicks"])
+                now_t = time.time()
+                ticks = q.get("PerfTicks")
+                if last_ticks is not None and ticks is not None and now_t > last_t:
+                    seq.append(round((float(ticks) - float(last_ticks)) / (now_t - last_t), 1))
+                last_ticks = ticks
+                last_t = now_t
+            count2 = sum(len(find_actors(m, actor_type=c)) for c in classes)
+            if check:
+                run.record(count2 >= target, "性能[%s] 同屏敌人数=%d（目标≥%d）" % (label, count2, target))
+                avg_ok = avg >= min_avg or (min_avg >= 60.0 and avg >= 59.5)
+                run.record(frames >= 60 and avg_ok, "性能[%s] 平均 FPS=%.1f（目标≥%.0f%s）窗口帧数=%d" % (label, avg, min_avg, "，60 上限下 59.5+ 视为到线" if min_avg >= 60.0 else "", frames))
+                if min_low > 0:
+                    run.record(low >= min_low, "性能[%s] 1%% low FPS=%.1f（目标≥%.0f）" % (label, low, min_low))
+            run.notes.append("性能[%s]：敌人=%d 平均=%.1f 1%%low=%.1f 窗口帧数=%d 序列(0.5s，采样本身有开销)=%s" % (label, count2, avg, low, frames, seq))
+        finally:
+            stop_and_settle(m)
+            lease.exit()
+        run.record(lease.restored and lease.restore_ok and not lease.problems, "性能[%s] 配置已还原读回一致：%s" % (label, json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnBatch1", "SpawnCap1", "EnemyNormalHealth"]), ensure_ascii=False)))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -412,7 +479,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=3)
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf")
     args = ap.parse_args()
+    phases = [x.strip() for x in args.phases.split(",") if x.strip()]
     ok_mcp, text = probe_mcp()
     print("PROBE", text, flush=True)
     if not ok_mcp:
@@ -424,15 +493,23 @@ def main():
         return 3
     run = Run(args.tag)
     extra = []
-    phase = "hud"
+    phase = "init"
     try:
-        phase_hud(run, m)
-        phase = "levelup"
-        phase_levelup(run, m, args.levels)
-        phase = "hpbar"
-        phase_hpbar(run, m)
-        phase = "hpbar_anchor"
-        phase_hpbar_anchor(run, m)
+        if "hud" in phases:
+            phase = "hud"
+            phase_hud(run, m)
+        if "levelup" in phases:
+            phase = "levelup"
+            phase_levelup(run, m, args.levels)
+        if "hpbar" in phases:
+            phase = "hpbar"
+            phase_hpbar(run, m)
+        if "anchor" in phases:
+            phase = "hpbar_anchor"
+            phase_hpbar_anchor(run, m)
+        if "perf" in phases:
+            phase = "perf"
+            phase_perf(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

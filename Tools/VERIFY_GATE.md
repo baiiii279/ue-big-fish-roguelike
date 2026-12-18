@@ -287,6 +287,14 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --tag ticket73` 的 hpbar_anchor 阶段（精英/头目早出、血量拉大）取 4 只带血条精英/头目、8 个样本：血条世界坐标 = 敌人位置+(0,0,200)，最大世界偏差 0.31；`WorldPosToScreenCoords` 投影后血条与头顶最大屏幕偏移 0.15px（容差 5px）。报告 `Tools/out/round2_check_ticket73_<时间戳>_report.txt`。
 - 造红记录（2026-12-18）：断开 EventTick→SetActorLocation（不保存），`round2_gate` 报 `FAIL [血条吸顶跟随] SetActorLocation 不在 EventTick 链上（每帧不吸顶）`；接回后 问题=0。
 
+### #74 性能采样判据（未全绿，票 #74 未关）
+
+- 采样：C++ `UBigFishRunLibrary::RecordPerfFrame` 在 BP_GameMode EventTick 上维护最近 10 秒帧时间窗口，写回 GameMode 的 PerfAvgFPS / PerfLowFPS / PerfFrames / PerfTicks；`round2_check --phases perf` 每场景静默测 13 秒后读均值、1% low，再以 0.5 秒间隔采样 PerfTicks 得到序列写进报告。
+- 场景：同屏200（SpawnBatch=200/Cap=201，敌人正常逼近玩家）、常规密度（Cap=30 实际 27 只）、同屏200(分散对照，PlayerStopDistance=3000 让敌人停在出生环)。
+- 实测（2026-12-18，report `Tools/out/round2_check_ticket74_20261218-165930_report.txt`）：同屏200 聚怪 **平均 4.3 FPS / 1% low 3.1**（目标 ≥30 / ≥20，未达标）；常规密度 27 只 **59.9 FPS / 1% low 52.4**（60 上限下视为到线）；分散对照 200 只 **40.5 FPS / 1% low 31.9**。
+- 已做优化：敌人 EventTick 整套移动/停步/朝向/分离/接触/程序化动画搬进 C++ `TickEnemy`（分离每帧缓存一次带 Enemy 标签的敌人列表，不再每只每帧带标签找敌；分离与位移合并成一次 AddActorWorldOffset；朝向只在实际变化>0.5°时才 SetActorRotation；动画隔帧更新；弹跳与摆动经 C++ ApplyEnemyBodyAnim 且先 IsValid）；小怪血条在 #72 已移除；InitAnimParams 缓存 BodyMesh 组件（#69 提前做）。
+- 未解决：200 只全部挤到玩家 136 距离内时 FPS 掉到个位数（静止对照 SEP0 21 FPS、分散 40 FPS、聚怪+分离 4.3 FPS），初步定位为 200 个带碰撞体的敌人密集重叠时的引擎 overlap/物理与移动开销，不在本票已列热点清单内；需要进一步决定是否改敌人碰撞形状/分层碰撞/限流分离，本票保持 open。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

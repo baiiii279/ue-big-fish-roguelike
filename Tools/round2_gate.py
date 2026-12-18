@@ -383,9 +383,32 @@ def hpbar_anchor_check(mcp):
     return problems
 
 
+def perf_wiring_check(mcp):
+    problems = []
+    GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    vars_ = [str(v) for v in (unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": GM_BP}}, 120)) or [])]
+    for need in ("PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks"):
+        if need not in vars_:
+            problems.append("BP_GameMode 缺性能字段 " + need)
+    by = _by(_infos(mcp, GM_BP, "EventGraph"))
+    perf = [r for r, i in by.items() if _tail(i.get("type_id")) == "RecordPerfFrame"]
+    if not perf:
+        problems.append("BP_GameMode:EventGraph 没调 RecordPerfFrame")
+    else:
+        up = _exec_upstream(by, perf[0])
+        if not any("EventTick" in str((by.get(r) or {}).get("type_id") or "") for r in up):
+            problems.append("RecordPerfFrame 不在 EventTick 链上（不采样 FPS）")
+    run_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+    for tok in ("RecordPerfFrame", "PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks", "TickEnemy", "ApplyEnemyBodyAnim"):
+        if tok not in run_cpp:
+            problems.append("BigFishRunLibrary.cpp 缺 " + tok)
+    print("PERF_WIRING 变量=%s 节点=%d 问题=%d" % (all(n in vars_ for n in ("PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks")), len(perf), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

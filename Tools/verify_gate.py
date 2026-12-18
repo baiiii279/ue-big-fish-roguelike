@@ -2369,13 +2369,13 @@ def anim_check(mcp) -> list[str]:
         if not any(_tail(i.get("type_id")) == "VectorLength" for i in enemy_infos):
             problems.append("BP_EnemyBase:%s 没有 VectorLength，位移差不转成速度" % ANIM_ENEMY_GRAPH)
         run_cpp_text = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
-        if "ApplyEnemyBodyAnim" not in run_cpp_text or "BodyMesh" not in run_cpp_text:
-            problems.append("BigFishRunLibrary.cpp 缺 ApplyEnemyBodyAnim/BodyMesh 守卫（Body 失效仍会刷错误）")
+        if not all(t in run_cpp_text for t in ("TickEnemy", "TickEnemyAnim", "ApplyEnemyBodyAnim", "BodyMesh")):
+            problems.append("BigFishRunLibrary.cpp 缺 TickEnemy/TickEnemyAnim/ApplyEnemyBodyAnim/BodyMesh（敌人逐帧逻辑或动画没搬完）")
 
     tick_sites = 0
     for bp, label, funcs in (
         (ANIM_PLAYER_BP, "玩家", ANIM_PLAYER_GRAPHS),
-        (ANIM_ENEMY_BP, "敌人", (ANIM_ENEMY_GRAPH,)),
+        (ANIM_ENEMY_BP, "敌人", ("TickEnemy",)),
     ):
         try:
             event_infos = _graph_infos(mcp, bp, "EventGraph")
@@ -3090,7 +3090,7 @@ def main() -> int:
         worst = 1
     else:
         print(
-            "PASS T12 骨骼动画：待机/走路共十项调到 BP_GameConfig，玩家两段程序化动画每帧写 BodyMesh(位置+旋转)，敌人 InitAnimParams 缓存 BodyMesh 组件，UpdateAnim 先 IsValid 守卫再调 C++ ApplyEnemyBodyAnim 写弹跳与摆动（不再每帧找组件，Body 失效不刷运行时错误）"
+            "PASS T12 骨骼动画：待机/走路共十项调到 BP_GameConfig，玩家两段程序化动画每帧写 BodyMesh(位置+旋转)，敌人 EventTick 调 C++ TickEnemy（移动/停步/朝向/分离/接触/程序化动画），InitAnimParams 缓存 BodyMesh，UpdateAnim 仍保留 IsValid 守卫 + C++ ApplyEnemyBodyAnim"
         )
     if audio_problems:
         for text in audio_problems:
