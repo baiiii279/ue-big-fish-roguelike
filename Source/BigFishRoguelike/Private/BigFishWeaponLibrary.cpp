@@ -817,16 +817,14 @@ bool UBigFishWeaponLibrary::CanStartLevelUp(UObject* WorldContextObject)
 		return false;
 	}
 
-	const int32 MaxLevel = ReadUpgradeMaxLevel(ReadConfigCDO(GameMode));
-	if (MaxLevel <= 0)
+	int32 XP = 0;
+	int32 XPToNext = 0;
+	if (!ReadIntField(GameMode, TEXT("XP"), XP) || !ReadIntField(GameMode, TEXT("XPToNext"), XPToNext) || XPToNext <= 0)
 	{
-		UE_LOG(LogTemp, Error, TEXT("CanStartLevelUp: MaxUpgradeLevel is %d"), MaxLevel);
 		return false;
 	}
 
-	int32 Level = 0;
-	ReadIntField(GameMode, TEXT("Level"), Level);
-	return Level < MaxLevel;
+	return XP >= XPToNext;
 }
 
 bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, double DamageStep, int32 DamageLevel)

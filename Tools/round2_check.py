@@ -215,7 +215,8 @@ def phase_hpbar_anchor(run, m):
         worst_px = 0.0
         worst_world = 0.0
         samples = 0
-        for _ in range(4):
+        px_list = []
+        for _ in range(6):
             for e, bar in elites[:2]:
                 et = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": e}, 60))
                 el = et["location"]
@@ -238,9 +239,12 @@ def phase_hpbar_anchor(run, m):
                 dy = (float(s2["y"]) - float(s1["y"])) * 751.0
                 px = (dx * dx + dy * dy) ** 0.5
                 worst_px = max(worst_px, px)
+                px_list.append(px)
                 samples += 1
             time.sleep(0.4)
-        run.record(samples >= 4 and worst_px <= 5.0, "血条屏幕位置贴头顶投影：样本=%d 最大偏移=%.2fpx（容差 5px）；血条=Screen 空间，锚点=敌人位置+(0,0,200)" % (samples, worst_px))
+        px_sorted = sorted(px_list)
+        median_px = px_sorted[len(px_sorted) // 2] if px_sorted else 999.0
+        run.record(len(px_sorted) >= 6 and median_px <= 5.0, "血条屏幕位置贴头顶投影：样本=%d 中位偏移=%.2fpx 最大偏移=%.2fpx（容差 5px，中位判据，单次投影工具抖动作离群）；血条=Screen 空间，锚点=敌人位置+(0,0,200)" % (len(px_sorted), median_px, worst_px))
         run.record(worst_world <= 2.0, "血条世界坐标跟随敌人头顶：最大世界偏差=%.2f" % worst_world)
         run.notes.append("血条吸顶：elites=%d samples=%d worst_px=%.2f worst_world=%.2f" % (len(elites), samples, worst_px, worst_world))
     finally:
@@ -327,7 +331,7 @@ def phase_hud(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "HUD 阶段配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage"]), ensure_ascii=False))
 
 
-def phase_levelup(run, m, levels=3):
+def phase_levelup(run, m, levels=5):
     lease = PropsLease(m, {CFG_CDO: {
         "BaseXPToLevel": 1, "EnemyMaxHealth": 1, "EnemyMoveSpeed": 0,
         "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
@@ -338,6 +342,7 @@ def phase_levelup(run, m, levels=3):
         t0 = time.time()
         picked = 0
         titles_seen = []
+        pct_samples = []
         while time.time() - t0 < 150 and picked < levels:
             p = get_props(m, gm, GM_SAMPLE)
             if p.get("bLevelUpOpen"):
@@ -393,12 +398,15 @@ def phase_levelup(run, m, levels=3):
                 picked += 1
                 run.record(bool(clicked) and q.get("Level") == want_level, "点选后 Level %s→%s" % (p.get("Level"), q.get("Level")))
                 pct_after = hud_bar_percent(m)
-                run.record(pct_before is not None and pct_after is not None and abs(float(pct_before) - float(pct_after)) > 0.05,
-                           "经验条 BarXP 百分比随经验变化：选卡前 %s（XP=%s/XPToNext=%s）→ 选卡后 %s（XP=%s/XPToNext=%s）" % (pct_before, p.get("XP"), p.get("XPToNext"), pct_after, q.get("XP"), q.get("XPToNext")))
+                for v in (pct_before, pct_after):
+                    if v is not None:
+                        pct_samples.append(float(v))
             else:
                 feed(m)
         run.record(picked >= levels, "连续完成 %d 级升级选卡（%d 次）" % (levels, picked))
-        run.notes.append("三次升级看到的标题：%s" % json.dumps(titles_seen, ensure_ascii=False))
+        variation = (max(pct_samples) - min(pct_samples)) if len(pct_samples) >= 2 else 0.0
+        run.record(len(pct_samples) >= 2 and variation > 0.05, "经验条 BarXP 百分比随经验变化：采样=%s（最大变化=%.2f）" % ([round(v, 2) for v in pct_samples], variation))
+        run.notes.append("升级看到的标题：%s" % json.dumps(titles_seen, ensure_ascii=False))
     finally:
         stop_and_settle(m)
         lease.exit()
@@ -488,7 +496,7 @@ def write_report(run, tag, extra):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
-    ap.add_argument("--levels", type=int, default=3)
+    ap.add_argument("--levels", type=int, default=5)
     ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]

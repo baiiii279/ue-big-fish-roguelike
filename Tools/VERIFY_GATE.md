@@ -309,6 +309,13 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：沿用 #75 的会话日志门禁，`round2_check` 结束时蓝图运行时错误 / Accessed None / PIE Error 必须为 0（report 写入读数）。
 - 造红记录（2026-12-18）：断开 DynamicCast_1.then → IsValid.exec（不保存）→ `ENEMY_CAST casts=3 guarded=2 问题=1` / `FAIL [GameMode Cast 空值守卫] K2Node_DynamicCast_1 的 then 输出没有先接 IsValid(Cast 结果)…`；接回后 问题=0。
 
+### #77 对局等级不封顶判据
+
+- 修复：BP_GameMode:BeginLevelUp 删掉 `Level >= MaxLv(MaxUpgradeLevel)` 的截断分支（SetMaxLv 直接接 SetbLevelUpOpen，继续 FillUpgradeOptions/ShowLevelUp），单卡等级上限仍由 FillUpgradeOptions 里的 ReadCardLevel >= MaxUpgradeLevel 控制；C++ `CanStartLevelUp` 不再读 MaxUpgradeLevel，改成 `XPToNext > 0 && XP >= XPToNext`。
+- 静态：`round2_gate.level_uncap_check()` 核 BeginLevelUp 无 Level 与上限的 >= 比较、仍调 FillUpgradeOptions；C++ CanStartLevelUp 无 MaxUpgradeLevel 且有 XP >= XPToNext。输出 `LEVEL_UNCAPPED BranchCap=0 CanStart=XP 问题=0`。
+- 运行期：`round2_check.py --phases levelup`（默认 5 级）同一局连续选卡 Level 0→1→2→3→4→5，每次点选后面板继续弹出；report `Tools/out/round2_check_ticket77_20261218-180815_report.txt`。
+- 造红记录（2026-12-18）：临时把 C++ CanStartLevelUp 改回读 MaxUpgradeLevel+MaxLevel → `LEVEL_UNCAPPED … 问题=1` / `FAIL [对局等级不封顶] CanStartLevelUp 仍读 MaxUpgradeLevel 限制对局等级`；还原源码后 问题=0。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

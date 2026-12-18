@@ -468,9 +468,38 @@ def enemy_cast_check(mcp):
     return problems
 
 
+def level_uncap_check(mcp):
+    problems = []
+    GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    by = _by(_infos(mcp, GM_BP, "BeginLevelUp"))
+    if not by:
+        return ["BP_GameMode:BeginLevelUp 读不到节点"]
+    for ref, info in by.items():
+        tid = str(info.get("type_id") or "")
+        if ">=" in _tail(tid):
+            a, _ = _pin_src(by, ref, "A")
+            if "Level" in _vname((by.get(a) or {}).get("type_id")):
+                problems.append("BeginLevelUp 仍用 Level 与上限比较（对局等级被截断）")
+    if not any(_tail(i.get("type_id")) == "FillUpgradeOptions" for i in by.values()):
+        problems.append("BeginLevelUp 没调 FillUpgradeOptions")
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
+    a = cpp.find("bool UBigFishWeaponLibrary::CanStartLevelUp")
+    b = cpp.find("bool UBigFishWeaponLibrary::FillUpgradeOptions", a)
+    body = cpp[a:b] if a >= 0 and b > a else ""
+    if not body:
+        problems.append("BigFishWeaponLibrary.cpp 找不到 CanStartLevelUp")
+    else:
+        if "MaxUpgradeLevel" in body or "ReadUpgradeMaxLevel" in body:
+            problems.append("CanStartLevelUp 仍读 MaxUpgradeLevel 限制对局等级")
+        if "XPToNext" not in body or "XP >=" not in body:
+            problems.append("CanStartLevelUp 没按 XP >= XPToNext 判断可升级")
+    print("LEVEL_UNCAPPED BranchCap=%d CanStart=XP 问题=%d" % (0, len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
