@@ -98,6 +98,43 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 运行期口径：冲击波与分裂都是「配置读得到、调用不报错」级别的 PIE 覆盖，范围扣血与分裂小弹的实际命中数要人工试玩确认。
 
+## HUD 数值判据（T4 #42 加）
+
+`hud_stats_check()`：静态核「生命显示当前/上限，攻击与移速含加成，原有五项不动」。
+
+- `S_HUDView` 变量含 `AttackPower`、`MoveSpeed`
+- `BP_GameMode:BuildHUDView` 里那条 `SelectFloat`：A 支 `RunDamageBonus + OpeningProjectileDamage`，B 支 `BladeDamageBonus + OrbitBladeDamage`，基础值取自配置 CDO，`bPickA` 直连 `UsesOpeningProjectile` 的返回值
+- `SetAttackPower` 的值直连这条 `SelectFloat`；`SetMoveSpeed` 的值取 `MoveSpeedRef`、self 取 `PlayerCharacterRef`；两条 self 各有两处，复用走 `GetHUDViewRef`、新建走 `AddS_HUDView` 返回值
+- 这两条 set 的 exec 上游是 `SetRunGold`，串在原有五项之后
+- `ApplyHUDView` 的 `TxtAttack`、`TxtSpeed` 走 `SetText(Text) <- ToText(Float) <- 从 View 取字段`；`TxtHealth` 走 `FormatText`，参数 0 是 `Health`、参数 1 是 `MaxHealth`
+- 原有 `TxtTime`、`TxtLevel`、`TxtXP`、`TxtKills`、`TxtRunGold` 的 SetText 都在，exec 上游含 `Is Valid`
+
+打印口径固定一行 `HUD_STATS view_vars=11 Select=1 Set=2/2 Apply=8 问题=0`。
+
+判据非空转的验法：把 self 判据的期望缩成单一分支时，本轮实测会报「SetAttackPower 的 self 只覆盖 K2Node_AddComponent_0/K2Node_VariableGet_0，复用(HUDViewRef)与新建(AddSHUDView 返回值)两条分支缺一条」；把 `SetAttackPower` 的值改接别处时，报「AttackPower 不是 SelectFloat 的直接输出（攻击力没算加成）」。
+
+运行期口径在 `sim_full_run.py` 的采样循环：从 `GameMode.HUDViewRef` 读 `Health/MaxHealth/AttackPower/MoveSpeed`，与 GameMode 的生命、角色 `MoveSpeedRef`、配置基础加加成三方对齐，再读 Slate 活文本，要求出现「当前/上限」、「攻击」、「移速」三处数值。短局实测一行：`HUD：活文本 60/60 / 攻击 20 / 移速 640；视图与 GameMode 一致，伤害加成 20、移速加成 40`。加成为 0 直接 FAIL，免得「显示的就是基础值」被当成含加成。
+
+## 头目时间轴判据（T2 #40 加）
+
+`boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，15:00 后停刷，结束条件不落在刷怪器」。
+
+- `BP_WaveSpawner:EventGraph` 有三个生成节点，`Class` 分别是 `BP_Enemy_Grok`、`BP_Enemy_GLM`、`BP_Enemy_GPT`；三者 `SpawnTransform` 都有来源，exec 前置都是分支
+- 三条分支的条件上游追得到 `GetElapsed` 与比较运算符；中途门读 `BP_GameConfig.MidBossSpawnTime` 和 `NOT GetbMidBossSpawned`，最终门读 `FinalBossSpawnTime` 和 `NOT GetbGptSpawned`
+- 精英门读 `GetEliteSpawned`、`GetEliteNextTime`、`BP_GameConfig.EliteSpawnTotal`
+- `SetEliteNextTime` 播种读 `EliteSpawnStartTime`，递增是 `GetEliteNextTime + EliteSpawnIntervalTime`
+- `SetEliteSpawned` 的值是 `GetEliteSpawned + 1`，exec 接在精英生成之后
+- 图里有分支条件同时含 `GetbGptSpawned` 与 `NOTBoolean`，且这一条不是三个头目门，即普通刷怪的停刷闸门
+- 图里没有 `EndRun`、`GetRunDuration`：结束条件只归 `BP_GameMode`
+- CDO 五个时间字段齐全，起始与间隔大于 0，`EliteSpawnTotal` 至少 1，且 精英 < 中途 < 最终
+- 血条与分种类通知：`BP_EnemyBase` 的 `EventGraph` 调 `NotifyGLMSpawned`/`NotifyGPTSpawned`，`TakeHit` 调 `NotifyGLMHealth`/`NotifyGLMDefeated`/`NotifyGPTHealth`/`NotifyGPTDefeated`；`BP_GameMode` 侧四个回调分别接 `ShowBossHP`/`UpdateBossHP`/`HideBossHP`。GPT 支路自己 cast 到 `BP_GameMode`，不借 GLM 支路的 cast
+
+打印口径固定一行 `BOSS_TIMELINE 生成节点=4 停刷闸门=True 问题=0`。
+
+判据非空转的验法：只动内存里的图数据，重跑 `boss_timeline_check`，四例都要报错。清空 GLM 生成节点的 `Class` 报「刷怪器没有中途头目生成节点」；断开 `K2Node_IfThenElse_1` 的 `Condition` 报「精英出场条件没读」五条；断开 `SetEliteNextTime` 的 `EliteNextTime` 源报「没有按 EliteSpawnStartTime 播种」；删掉 `K2Node_CallFunction_4` 后停刷闸门变 False。资产不动。
+
+运行期口径在 `verify_pie.py` 的 `boss_timeline_segment`：把五个时间字段临时改成 2/2/3/9/26 秒、第一档场上上限改到 4 后重开 PIE（中途与最终之间留够 17 秒，普通刷怪的增长窗口才够采样），核 `EliteSpawned` 峰值等于 `EliteSpawnTotal`、首只精英落在起始秒、`EliteNextTime` 按间隔递增、GLM 与 GPT 在各自秒数出现且血量等于配置、最终头目出场后刷怪计数不再涨、击杀 GPT 置 `bWon` 并进结算、生命归零走失败、时间到点本身不结束对局，测完还原 CDO。
+
 ## 短整局要覆盖什么
 
 `sim_full_run.py` 应能跑到 win / death / timeout，并检查：
