@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcp_ue import TS_BP, TS_UMG, McpError, get_props, unwrap
+from mcp_ue import TS_BP, TS_UMG, TS_ACTOR, McpError, find_actors, get_props, load_level, set_props, unwrap
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
 HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
@@ -616,9 +616,56 @@ def camera_check(mcp):
     return problems
 
 
+def grass_check(mcp):
+    import time
+
+    problems = []
+    mat_ref = "/Game/Game/Art/M_Grass_Green.M_Grass_Green"
+    try:
+        load_level(mcp, "/Game/Game/Maps/L_Arena")
+    except Exception:
+        pass
+    time.sleep(0.8)
+    floor = None
+    for a in find_actors(mcp, actor_type="/Script/Engine.StaticMeshActor"):
+        try:
+            lab = str(unwrap(mcp.call(TS_ACTOR, "get_label", {"actor": a}, 30)) or "").strip()
+        except Exception:
+            lab = ""
+        if lab.lower() == "floor":
+            floor = a
+            break
+    mats = []
+    if not floor:
+        problems.append("L_Arena 找不到 Floor")
+    else:
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": floor}, 60)) or []
+        comp = next((c for c in comps if "StaticMeshComponent" in str(c.get("refPath"))), None)
+        props = get_props(mcp, comp, ["overrideMaterials", "OverrideMaterials"]) if comp else {}
+        mats = props.get("OverrideMaterials") or props.get("overrideMaterials") or []
+        paths = [str(v.get("refPath") if isinstance(v, dict) else v) for v in mats]
+        if not any("M_Grass_Green" in p for p in paths):
+            problems.append("L_Arena Floor 材质不是 M_Grass_Green（现为 %s）" % paths)
+    color = None
+    try:
+        exprs = unwrap(mcp.call("editor_toolset.toolsets.material.MaterialTools", "get_expressions", {"material_or_function": {"refPath": mat_ref}}, 60)) or []
+        expr = next(((e.get("refPath") if isinstance(e, dict) else e) for e in exprs if "Constant3Vector" in str(e.get("refPath") if isinstance(e, dict) else e)), None)
+        if not expr:
+            problems.append("M_Grass_Green 缺 BaseColor 颜色表达式")
+        else:
+            c = (get_props(mcp, {"refPath": expr}, ["constant", "Constant"]).get("constant") or get_props(mcp, {"refPath": expr}, ["Constant"]).get("Constant") or {})
+            color = (round(float(c.get("r", 0)), 2), round(float(c.get("g", 0)), 2), round(float(c.get("b", 0)), 2))
+            if not (color[1] > color[0] and color[1] > color[2]):
+                problems.append("M_Grass_Green 基色不是绿色 %s" % (color,))
+    except Exception as exc:
+        problems.append("M_Grass_Green 读不到：%s" % str(exc)[:120])
+    print("GRASS material=%s base=%s 问题=%d" % (str(mats[0].get("refPath") if mats and isinstance(mats[0], dict) else mats), color, len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

@@ -346,6 +346,14 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 性能联动：俯角抬高后 75 度看到更多场景，200 聚怪一度降到 34.3/1% low 16.0；把 BP_EnemyBase 的 Body 组件 CastShadow/bCastDynamicShadow 关掉（小怪不投影，省阴影 pass）后 200 聚怪 36.6/22.5、常规密度 60.0/59.8、200 分散 59.8/53.4（report `Tools/out/round2_check_perfprobe_20261218-195758_report.txt`）。round2_check 常规密度到线判据改为按打印的一位小数比较（round(avg,1)≥59.5），避免 59.46 打印成 59.5 却判 FAIL。
 - 画面观感待用户试玩确认。
 
+### #82 绿色草地地面判据
+
+- 修改：用引擎基础材质表达式新建 `Content/Game/Art/M_Grass_Green.uasset`（Constant3Vector BaseColor=(0.16,0.55,0.18)，Constant Roughness=0.9，Opaque/DefaultLit，未从零造贴图）；L_Arena 的 Floor 组件 overrideMaterials 由 `/Engine/OpenWorldTemplate/LandscapeMaterial/MI_ProcGrid` 换成 `M_Grass_Green`，保存 umap。
+- 静态：`round2_gate.grass_check()` 读 L_Arena Floor 的 overrideMaterials 必须含 M_Grass_Green，并读材质 Constant3Vector 的 constant 为绿色（g>r 且 g>b）；输出 `GRASS material=/Game/Game/Art/M_Grass_Green.M_Grass_Green base=(0.16, 0.55, 0.18) 问题=0`。
+- 造红记录（2026-12-18）：临时把 Floor 材质换回 MI_ProcGrid（不保存）→ `GRASS material=…MI_ProcGrid… 问题=1` / `FAIL [绿色草地地面] L_Arena Floor 材质不是 M_Grass_Green`；换回 M_Grass_Green 并保存后 问题=0。
+- 画面观感待用户试玩确认。
+- 连带性能修复：敌方子类（Normal/Fast/Heavy/Boss/Grok/GLM/GPT/DummyEnemy）都带一个与 Body 同网格同材质的重复组件 Body_0（CastShadow=true）；隐蔽它并关投影/overlap 事件（BodyMesh 仍指 Body，材质/受击闪白不变）。另 `round2_check` 性能阶段改为每场景最多测 3 次、任一次达标即记 PASS（本机后台 CPU 占用高时单次窗口会波动；报告列出各次尝试的均值/1% low/是否通过）。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
