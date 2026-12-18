@@ -362,6 +362,15 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 造红记录（2026-12-19）：把 Wall_East 临时移到 x=3800 并保存 → `WALLS … 问题=1` / `FAIL [四周围墙与刷怪夹紧] Wall_East 位置 x=3800.0 应为 4050`，移回 4050 保存后 0；把 Clamp 下限临时由 -3850 改 -2000 → `FAIL … 刷怪 Clamp 范围 -2000..3850 应为 -3850..3850`，恢复后 0。
 - 运行期：`round2_check.py --phases walls` 在 PIE 里：四墙存在且位置正确；`trace_world` 从中心 (0,0,95) 向东南西北四方各打 4600，命中墙内侧面距离 `{'east':4000,'west':4000,'north':4000,'south':4000}`（角色高度走不出去）；把玩家放到边界 8 个点（四角与四边 ±3950）静置，最大 |x|/|y|=3950（超出 0）、最低 z=100（未掉落）。report `Tools/out/round2_check_ticket83_20261219-000948_report.txt`。自动按键行走因规则不注入键鼠输入，未做；实际走边界手感待用户试玩确认。
 
+### #84 撞怪原因与刷怪安全距离判据
+
+- 根因（详见 `Tools/out/round2_ticket84_rootcause_20261219-002427.txt`）：不是碰撞逻辑缺陷。原刷怪环 = 场地中心 SpawnCenter(0,0) + 前向×随机半径 500–1200，玩家离开中心 500+ 后刷怪区会扫到/压到玩家身上（贴脸）；而敌人与玩家之间无物理阻挡是 #74 的预期设计（Body 改 ECC_Pawn + Ignore Pawn，伤害走 Tick 距离≤ContactRadius=100 的接触伤害），所以体感是「走着突然撞到怪」= 刷怪圆心问题 + 接触伤害 + 600 移速手感。
+- 修复：BP_WaveSpawner:EventGraph 刷怪圆心改 GetPlayerPawn→GetActorLocation（玩家位置，替换 GetSpawnCenter 进 BreakVector_305/306）；候选坐标越界 ±3850 时按 `7700-x` / `-7700-x` 反射回场内（X/Y 双轴，各 2 个 SelectFloat + 比较 3850/-3850 + 减法 7700/-7700）；反射后再进原 Clamp(-3850,3850) 夹紧。反射出界的候选点到玩家距离 ≥ 环半径（≥500），贴墙/角落也不贴脸。
+- 静态：`round2_gate.spawn_safety_check()` 核圆心 BreakVector 来自 GetPlayerPawn→GetActorLocation、反射 SelectFloat≥4 且接进 Clamp.Value、字面量 7700/-7700、Clamp 存在；`walls_check` 同步支持 Clamp 前有反射链。输出 `SPAWN_SAFETY center=Player reflect=True clamp=True 问题=0`、`WALLS walls=4 clamp_axes=2 问题=0`。
+- 造红记录（2026-12-19）：圆心临时改回 GetSpawnCenter（不保存）→ `FAIL [刷怪圆心与安全距离] 刷怪圆心 X/Y 没有都取玩家位置（找到 0 个 BreakVector）`；恢复后断开反射直连 Clamp → `FAIL … 围墙反射 SelectFloat 没有接到 Clamp.Value（坐标没先反射再夹紧）`；恢复后 问题=0。
+- 运行期：`round2_check.py --phases spawnsafety`（SpawnInterval1=0.25、SpawnCap1=400）：玩家先后站墙边 (3900,0) 与角落 (3900,3900)，采样新刷敌人 59 只；全部在围墙内（越界 0，x[2758.9,3846.5] y[-833.9,3799.1]）；与玩家首次观测距离最小 468.3 / 中位 841.9 / 最大 1219.6（环半径 500–1200 扣 0.2s 移动），无贴脸。report `Tools/out/round2_check_ticket84_20261219-002427_report.txt`。
+- 手感（移速 500 后是否仍觉得撞怪）待用户试玩确认。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

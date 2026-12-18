@@ -699,16 +699,30 @@ def walls_check(mcp):
     clamps = [r for r, i in by.items() if _tail(i.get("type_id")) == "Clamp(Float)"]
     wired = set()
     for c in clamps:
-        vsrc, vid = _pin_src(by, c, "Value")
-        vinfo = by.get(vsrc) or {}
+        chain_nodes = set(_source_chain(by, c, 0))
+        chain_nodes.discard(c)
         vout = ""
-        for p in vinfo.get("output_pins") or []:
-            if str((p.get("pin_id") or {}).get("index_id")) == str(vid):
-                vout = str(p.get("name") or "")
-        if _tail(vinfo.get("type_id")) != "BreakVector" or vout not in ("X", "Y"):
-            continue
-        invec, _ = _pin_src(by, vsrc, "InVec")
-        if "vector+vector" not in _tail((by.get(invec) or {}).get("type_id")):
+        vsrc = ""
+        for r in sorted(chain_nodes):
+            info = by.get(r) or {}
+            if _tail(info.get("type_id")) != "BreakVector":
+                continue
+            invec, _ = _pin_src(by, r, "InVec")
+            if "vector+vector" not in _tail((by.get(invec) or {}).get("type_id")):
+                continue
+            axis = ""
+            for p in info.get("output_pins") or []:
+                for x in p.get("connected_pins") or []:
+                    if str((x.get("node") or {}).get("refPath", "")) in (chain_nodes | {c}):
+                        axis = str(p.get("name") or "")
+                        break
+                if axis:
+                    break
+            if axis in ("X", "Y"):
+                vout = axis
+                vsrc = r
+                break
+        if not vout:
             continue
         mn_src, _ = _pin_src(by, c, "Min")
         mx_src, _ = _pin_src(by, c, "Max")
@@ -746,9 +760,60 @@ def walls_check(mcp):
     return problems
 
 
+def spawn_safety_check(mcp):
+    problems = []
+    WS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner"
+    by = _by(_infos(mcp, WS, "EventGraph"))
+    player_gl = set()
+    for r, i in by.items():
+        if _tail(i.get("type_id")) != "GetActorLocation":
+            continue
+        src, _ = _pin_src(by, r, "self")
+        if _tail((by.get(src) or {}).get("type_id")) == "GetPlayerPawn":
+            player_gl.add(r)
+    if not player_gl:
+        problems.append("刷怪圆心没有用 GetPlayerPawn→GetActorLocation")
+    center = set()
+    for r, i in by.items():
+        if _tail(i.get("type_id")) != "BreakVector":
+            continue
+        src, _ = _pin_src(by, r, "InVec")
+        if src in player_gl:
+            center.add(r)
+    if len(center) < 2:
+        problems.append("刷怪圆心 X/Y 没有都取玩家位置（找到 %d 个 BreakVector）" % len(center))
+    else:
+        for r in center:
+            fed_mv = False
+            for p in (by.get(r) or {}).get("output_pins") or []:
+                for x in p.get("connected_pins") or []:
+                    tgt = by.get(str((x.get("node") or {}).get("refPath", ""))) or {}
+                    if _tail(tgt.get("type_id")) == "MakeVector":
+                        fed_mv = True
+            if not fed_mv:
+                problems.append("%s 没有接到圆心 MakeVector" % r.rsplit(".", 1)[-1])
+    sels = [r for r, i in by.items() if _tail(i.get("type_id")) == "SelectFloat"]
+    lits = set()
+    for r, i in by.items():
+        if _tail(i.get("type_id")) == "MakeLiteralFloat":
+            try:
+                lits.add(round(float(_input_value(i, "Value")), 1))
+            except Exception:
+                pass
+    if len(sels) < 4 or 7700.0 not in lits or -7700.0 not in lits:
+        problems.append("围墙内反射逻辑不全（SelectFloat=%d，字面量含 7700/-7700=%s/%s）" % (len(sels), 7700.0 in lits, -7700.0 in lits))
+    clamps = [r for r, i in by.items() if _tail(i.get("type_id")) == "Clamp(Float)"]
+    if len(clamps) < 2:
+        problems.append("围墙夹紧 Clamp 缺失")
+    elif sum(1 for c in clamps if _tail((by.get(_pin_src(by, c, "Value")[0]) or {}).get("type_id")) == "SelectFloat") < 2:
+        problems.append("围墙反射 SelectFloat 没有接到 Clamp.Value（坐标没先反射再夹紧）")
+    print("SPAWN_SAFETY center=Player reflect=%s clamp=%s 问题=%d" % (len(sels) >= 4, len(clamps) >= 2, len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check), ("四周围墙与刷怪夹紧", walls_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

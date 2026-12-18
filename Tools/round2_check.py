@@ -704,6 +704,64 @@ def phase_walls(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "围墙阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnCap1", "EnemyContactDamage"]), ensure_ascii=False))
 
 
+def phase_spawn_safety(run, m):
+    ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.25, "SpawnBatch1": 1, "SpawnCap1": 400,
+    }
+    for i in range(2, 6):
+        ov["SpawnInterval%d" % i] = 9999.0
+        ov["SpawnBatch%d" % i] = 0
+        ov["SpawnCap%d" % i] = 0
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        classes = resolve_enemy_classes(m, WAVE_CDO)
+        pawn = find_pawn(m)
+        samples = []
+        seen = set()
+        for cls in classes:
+            for e in find_actors(m, actor_type=cls):
+                seen.add(ref_path(e))
+        for spot in ((3900.0, 0.0), (3900.0, 3900.0)):
+            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": pawn, "xform": {"location": {"x": spot[0], "y": spot[1], "z": 100.0}}}, 60))
+            time.sleep(0.5)
+            for cls in classes:
+                for e in find_actors(m, actor_type=cls):
+                    seen.add(ref_path(e))
+            t0 = time.time()
+            while time.time() - t0 < 7.0:
+                pl = (unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60)) or {}).get("location") or {}
+                for cls in classes:
+                    for e in find_actors(m, actor_type=cls):
+                        rp = ref_path(e)
+                        if rp in seen:
+                            continue
+                        seen.add(rp)
+                        t = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": e}, 60)) or {}
+                        loc = t.get("location") or {}
+                        dx = float(loc.get("x", 0.0)) - float(pl.get("x", 0.0))
+                        dy = float(loc.get("y", 0.0)) - float(pl.get("y", 0.0))
+                        samples.append({"spot": spot, "x": round(float(loc.get("x", 0.0)), 1), "y": round(float(loc.get("y", 0.0)), 1), "dist": round((dx * dx + dy * dy) ** 0.5, 1)})
+                time.sleep(0.2)
+        out_of = [s for s in samples if abs(s["x"]) > 4000.0 or abs(s["y"]) > 4000.0]
+        ds = sorted(s["dist"] for s in samples)
+        mind = ds[0] if ds else 0.0
+        med = ds[len(ds) // 2] if ds else 0.0
+        xs = [s["x"] for s in samples] or [0.0]
+        ys = [s["y"] for s in samples] or [0.0]
+        run.record(len(samples) >= 8, "PIE 采样新刷敌人=%d 只（玩家在墙边 (3900,0) 与角落 (3900,3900)）" % len(samples))
+        run.record(len(samples) >= 8 and not out_of, "刷怪（首次观测含 ≤0.2s 移动）全部仍在围墙内 ±4000：越界=%d，范围 x[%.1f,%.1f] y[%.1f,%.1f]" % (len(out_of), min(xs), max(xs), min(ys), max(ys)))
+        run.record(len(samples) >= 8 and mind >= 380.0, "刷怪与玩家保持安全距离（圆心=玩家+越界反射，首次观测）：最小=%.1f 中位=%.1f 最大=%.1f（要求≥380；环半径 500-1200 扣 0.2s 移动）" % (mind, med, max(ds) if ds else 0.0))
+        run.notes.append("刷怪安全距离样本：" + json.dumps(samples[:24], ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "刷怪安全阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnInterval1", "SpawnBatch1", "SpawnCap1"]), ensure_ascii=False))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -720,7 +778,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
     ok_mcp, text = probe_mcp()
@@ -762,6 +820,9 @@ def main():
         if "walls" in phases:
             phase = "walls"
             phase_walls(run, m)
+        if "spawnsafety" in phases:
+            phase = "spawnsafety"
+            phase_spawn_safety(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:
