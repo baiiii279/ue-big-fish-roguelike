@@ -1,10 +1,10 @@
-# 78: R2-F2 经验曲线 XPToNext = BaseXPToLevel×(Level+1) + 门禁
+﻿# 78: R2-F2 经验曲线 XPToNext = BaseXPToLevel×(Level+1) + 门禁
 
 **What to build:** 经验需求随等级递增：初始 XPToNext = BaseXPToLevel，每次升级后 XPToNext = BaseXPToLevel ×（Level + 1）。
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 初始 XPToNext = BaseXPToLevel
 - [ ] 升级后 XPToNext 按 BaseXPToLevel ×（Level + 1）刷新
