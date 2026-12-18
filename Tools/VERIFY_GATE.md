@@ -275,6 +275,12 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --tag ticket71` 的 HUD 阶段在 Slate 快照里核 HUD 进度条数量=2（血条+经验条）；选卡阶段读运行期 BarXP.percent：选卡前 XP=1/1→1.0，选卡后 XP=0/1→0.0，断言百分比随经验变化。报告 `Tools/out/round2_check_ticket71_<时间戳>_report.txt`。
 - 造红记录（2026-12-18）：把 PercentOf.ReturnValue → SetPercent.InPercent 断开（不保存），`round2_gate` 报 `BarXP 的 InPercent 不是 PercentOf…` 与 `ApplyHUDView 没给 BarXP 写 Percent`；接回后 `XP_BAR … 问题=0` 通过。
 
+### #72 小怪不生成血条判据
+
+- 静态：`round2_gate.enemy_hpbar_check()` 核 BP_EnemyBase.InitEnemyData 的 SpawnActorBPEnemyHPBar exec 上游是 Branch，条件是 EnemyKind >= 4；ShowEnemyHPBar 可达的 ShowHPBar 调用前有 IsValid(HPBarActor) 守卫（小怪无血条时不刷空引用）。输出 `ENEMY_HPBAR spawn=1 问题=0`。
+- 运行期：`round2_check.py --tag ticket72` 的 hpbar 阶段把敌人血量调大、关掉精英/头目，跑 8 秒后读每只小怪的 HPBarActor：结果小怪=7、受伤=4、带血条=0、场上 BP_EnemyHPBar=0。报告 `Tools/out/round2_check_ticket72_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：断开 InitEnemyData 里 Branch.Condition（不保存），`round2_gate` 报 `FAIL [敌人血条门控] InitEnemyData 血条生成没被 EnemyKind>=4 门控（spawn上游=Branch cond= A= B=）`；接回后 `ENEMY_HPBAR spawn=1 问题=0`。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

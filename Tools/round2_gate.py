@@ -10,6 +10,7 @@ from mcp_ue import TS_BP, TS_UMG, McpError, get_props, unwrap
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
 HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
+ENEMY_BP = "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase"
 
 
 def _infos(mcp, bp, graph):
@@ -261,9 +262,93 @@ def xpbar_check(mcp):
     return problems
 
 
+def _exec_upstream(by, ref, limit=12):
+    out = []
+    cur = ref
+    for _ in range(limit):
+        info = by.get(cur) or {}
+        nxt = ""
+        for p in info.get("input_pins") or []:
+            if str(p.get("type_id") or "") not in ("执行", "Exec"):
+                continue
+            for c in p.get("connected_pins") or []:
+                src = str((c.get("node") or {}).get("refPath", ""))
+                if src:
+                    nxt = src
+                    break
+            if nxt:
+                break
+        if not nxt or nxt in out:
+            break
+        out.append(nxt)
+        cur = nxt
+    return out
+
+
+def _exec_downstream(by, ref, pin_name, limit=30):
+    out = []
+    queue = []
+    for p in (by.get(ref) or {}).get("output_pins") or []:
+        if p.get("name") == pin_name:
+            for c in p.get("connected_pins") or []:
+                tgt = str((c.get("node") or {}).get("refPath", ""))
+                if tgt:
+                    queue.append(tgt)
+    while queue and len(out) < limit:
+        cur = queue.pop(0)
+        if cur in out:
+            continue
+        out.append(cur)
+        for p in (by.get(cur) or {}).get("output_pins") or []:
+            if str(p.get("type_id") or "") in ("执行", "Exec"):
+                for c in p.get("connected_pins") or []:
+                    tgt = str((c.get("node") or {}).get("refPath", ""))
+                    if tgt and tgt not in out:
+                        queue.append(tgt)
+    return out
+
+
+def enemy_hpbar_check(mcp):
+    problems = []
+    by = _by(_infos(mcp, ENEMY_BP, "InitEnemyData"))
+    if not by:
+        return ["BP_EnemyBase:InitEnemyData 读不到节点"]
+    spawns = [r for r, i in by.items() if "SpawnActorBPEnemyHPBar" in str(i.get("type_id") or "")]
+    if not spawns:
+        problems.append("InitEnemyData 找不到血条生成节点")
+    else:
+        src, _ = _pin_src(by, spawns[0], "execute")
+        branch = by.get(src) or {}
+        cond_src, _ = _pin_src(by, src, "Condition") if _tail(branch.get("type_id")) == "Branch" else ("", "")
+        cinfo = by.get(cond_src) or {}
+        a_src, _ = _pin_src(by, cond_src, "A") if ">=" in str(cinfo.get("type_id") or "") else ("", "")
+        b_src, _ = _pin_src(by, cond_src, "B") if ">=" in str(cinfo.get("type_id") or "") else ("", "")
+        a_name = _vname((by.get(a_src) or {}).get("type_id"))
+        b_val = _input_value(by.get(b_src) or {}, "Value").strip().strip("'")
+        if _tail(branch.get("type_id")) != "Branch" or ">=" not in str(cinfo.get("type_id") or "") or a_name != "EnemyKind" or b_val != "4":
+            problems.append("InitEnemyData 血条生成没被 EnemyKind>=4 门控（spawn上游=%s cond=%s A=%s B=%s）" % (_tail(branch.get("type_id")), _tail(cinfo.get("type_id")), a_name, b_val))
+    show = _by(_infos(mcp, ENEMY_BP, "ShowEnemyHPBar"))
+    if not show:
+        problems.append("BP_EnemyBase:ShowEnemyHPBar 读不到节点")
+    else:
+        entry = next((r for r in show if _tail((show.get(r) or {}).get("type_id")) == "ShowEnemyHPBar"), "")
+        reachable = _exec_downstream(show, entry, "then") if entry else []
+        calls = [r for r in reachable if _tail((show.get(r) or {}).get("type_id")) == "ShowHPBar"]
+        if not calls:
+            problems.append("ShowEnemyHPBar 找不到可达的 ShowHPBar 调用")
+        for ref in calls:
+            up = _exec_upstream(show, ref)
+            pre = next((r for r in up if _tail((show.get(r) or {}).get("type_id")) == "IsValid"), "")
+            src, _ = _pin_src(show, pre, "InputObject") if pre else ("", "")
+            if not pre or _vname((show.get(src) or {}).get("type_id")) != "HPBarActor":
+                problems.append("ShowHPBar 前没有 IsValid(HPBarActor) 守卫（小怪无血条时会刷空引用）")
+    print("ENEMY_HPBAR spawn=%d 问题=%d" % (len(spawns), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

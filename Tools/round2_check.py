@@ -190,6 +190,42 @@ class Run:
         print("[%s] %s" % ("PASS" if ok else "FAIL", msg), flush=True)
 
 
+def phase_hpbar(run, m):
+    ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "EnemyMaxHealth": 999999.0, "EnemyNormalHealth": 999999.0, "EnemyFastHealth": 999999.0, "EnemyHeavyHealth": 999999.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        time.sleep(8.0)
+        classes = resolve_enemy_classes(m, WAVE_CDO)
+        total = with_bar = hit = 0
+        for cls in classes:
+            for e in find_actors(m, actor_type=cls):
+                total += 1
+                props = get_props(m, e, ["HPBarActor", "Health", "MaxHealth"])
+                bar = props.get("HPBarActor")
+                if isinstance(bar, dict) and bar.get("refPath"):
+                    with_bar += 1
+                try:
+                    if float(props.get("Health") or 0) < float(props.get("MaxHealth") or 0):
+                        hit += 1
+                except Exception:
+                    pass
+        bars = len(find_actors(m, actor_type="/Game/Game/UI/BP_EnemyHPBar.BP_EnemyHPBar_C"))
+        run.record(total > 0, "血条阶段小怪数=%d" % total)
+        run.record(hit > 0, "小怪被打过（Health<MaxHealth 的只数=%d）" % hit)
+        run.record(total > 0 and with_bar == 0 and bars == 0, "小怪不生成血条：小怪=%d，小怪带血条=%d，场上 BP_EnemyHPBar=%d" % (total, with_bar, bars))
+        run.notes.append("血条门控：小怪=%d 受伤=%d 带血条=%d BP_EnemyHPBar=%d" % (total, hit, with_bar, bars))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "血条阶段配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["EnemyNormalHealth", "EliteSpawnStartTime"]), ensure_ascii=False))
+
+
 def phase_hud(run, m):
     lease = PropsLease(m, {CFG_CDO: {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0}})
     lease.enter()
@@ -343,6 +379,8 @@ def main():
         phase_hud(run, m)
         phase = "levelup"
         phase_levelup(run, m, args.levels)
+        phase = "hpbar"
+        phase_hpbar(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:
