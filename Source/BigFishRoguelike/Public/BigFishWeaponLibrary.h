@@ -16,4 +16,19 @@ class BIGFISHROGUELIKE_API UBigFishWeaponLibrary : public UBlueprintFunctionLibr
 public:
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static bool ApplyRunLoadout(UObject* WorldContextObject, APawn* Owner, TSubclassOf<AWeaponBase> OrbitBladeClass);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetWeaponChoice(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool UsesOpeningProjectile(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double GetWeaponDamageUpgradeStep(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetWeaponDamageUpgradeLevel(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool AddWeaponDamageUpgrade(UObject* WorldContextObject);
 };

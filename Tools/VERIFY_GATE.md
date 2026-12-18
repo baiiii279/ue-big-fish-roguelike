@@ -37,7 +37,8 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 - 导弹伤害/速度：20 / 1800
 - 敌人 Health / MoveSpeed：100 / 200
-- 波次：WaveInterval=60，WaveCount=8，InitialEnemyCount=10，EnemyCountPerWave=5（数量 10,15,…,45）
+- 刷怪五档（间隔秒/每批/上限）：1.5/1/30、1.0/2/80、0.8/3/150、0.6/4/150、0.5/4/200；档位边界 60/180/300/480 秒
+- 权重 Normal:Fast:Heavy = 6:3:1，480 秒起 4:3:3；清场后继续刷，不等下一波；上限判据 `alive + batch < cap`
 - Contact：5 / 0.5 / 160
 - PlayerMaxHealth=100，BaseXPToLevel=5，EnemyXP=1
 - **不要**加 EnemyCap；**不要**用 RunDuration 当结局
@@ -50,6 +51,22 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - `changed_blueprint_check()`：`git status` 里改动的蓝图逐个跑 `compile_blueprint`，任一不过 exit 1。输出 `CHANGED uasset N 个：…`。理由：资产字节漂移为 0 不代表能编译，悬空引脚只在编译时报。
 
 两条都要能造红：插一个多余成员或让改动画布编译失败，门禁必须 exit 1，改回去再跑必须绿。
+
+## 开局武器判据（T3 #41 加）
+
+`weapon_choice_check()`：静态核「主菜单自选武器 + 两把武器分离」。
+
+- 主菜单控件树有 `BtnWeaponMissile`、`BtnWeaponBlade`、`TxtWeapon`
+- `RequestChooseWeapon` 恰好 2 个，`WeaponId` 分别 0/1，各由对应按钮的 `OnClicked` 直连，后面接 `RequestRefreshMenu`
+- `RequestStartRun` 恰好 1 个，exec 上游只有 `AddEvent|OnClicked(BtnStart)`（点别处不进局）
+- `AC_UIFlow:RequestChooseWeapon` 含 `SetStartWeaponId`
+- `FireOpeningShot` 的 spawn 上游有 Condition 取自 `UsesOpeningProjectile` 的 Branch（镰刀局不发导弹）
+- `BP_GameMode:BeginLevelUp` 含 `GetWeaponDamageUpgradeStep`/`GetWeaponDamageUpgradeLevel`，且不直读 `UpgradeRunDamageBonus`
+- `ApplyMenuView` 用 `GetWeaponChoice` 回显 `TxtWeapon`
+
+运行期在 `verify_pie.py` 里按 `StartWeaponId` 分叉：镰刀局核刃数量/参数/转速/8 点掉血，导弹局只核刃数量为 0，不回退去测不存在的刃。
+
+判据非空转的验法：把 `WEAPON_MENU_CHOICES` 里两按钮的期望值对调，`weapon_choice_check` 必须报两条 `WeaponId` 不符。
 
 ## 短整局要覆盖什么
 

@@ -11,6 +11,10 @@ WAVE_ASSET = "/Game/Game/Waves/BP_WaveSpawner"
 WAVE_CDO = "/Game/Game/Waves/BP_WaveSpawner.Default__BP_WaveSpawner_C"
 PAWN_CLASS = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C"
 GM_CLASS = "/Game/Game/Core/BP_GameMode.BP_GameMode_C"
+GI_ASSET = "/Game/Game/Core/GI_GameInstance"
+GI_CDO = GI_ASSET + ".Default__GI_GameInstance_C"
+START_WEAPON_MISSILE = 0
+START_WEAPON_BLADE = 1
 ENEMY_KINDS = ("Normal", "Fast", "Heavy")
 ENEMY_CLASSES = [
     "/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C",
@@ -63,10 +67,13 @@ CHARGE_OWNER_ASSET = ELITE_ASSET
 # 只有持有 Charge* 的资产才核对这三项 CDO 零值，其余资产核对会报缺字段。
 ENEMY_CDO_ZERO_PROPS_BY_ASSET = {CHARGE_OWNER_ASSET: CHARGE_VARS}
 # 基类里出现这些就等于冲锋又回到基类。
-CHARGE_NODE_MARKERS = ("|GetChargeSpeed", "|GetChargeCooldown", "|GetChargeDuration", "数学|浮点数|%(Float)")
+CHARGE_NODE_MARKERS = ("|GetChargeSpeed", "|GetChargeCooldown", "|GetChargeDuration", "%(Float)")
 # 基类可覆盖的「本帧有效移动速度」，Tick 位移只认它。
 MOVE_SPEED_FUNC = "GetCurrentMoveSpeed"
 SPECIAL_SPAWN_FIELDS = ("EliteSpawnWave", "EliteSpawnInterval", "MidBossSpawnWave", "GptSpawnWave")
+
+# T2（票 #40）落地前，刷怪器里还没有精英/头目出场节点
+BOSS_TIMELINE_IMPLEMENTED = False
 # 头目血条四处接线：GM 变量/函数、UIFlow 变量/函数、敌人三处 Notify、控件资产。
 BOSS_HP_WIRING = {
     "gm_var": "BossHPViewRef",
@@ -161,10 +168,6 @@ FORMAL_CFG: dict[str, Any] = {
     "OpeningProjectileSpeed": 1800.0,
     "EnemyMaxHealth": 100.0,
     "EnemyMoveSpeed": 200.0,
-    "WaveInterval": 60.0,
-    "WaveCount": 8,
-    "InitialEnemyCount": 10,
-    "EnemyCountPerWave": 5,
     "EnemyContactDamage": 5.0,
     "EnemyContactInterval": 0.5,
     "EnemyContactRadius": 100.0,
@@ -180,6 +183,7 @@ FORMAL_CFG: dict[str, Any] = {
     # 每级加成与金价：迁自 设计/GameConfig数值.json 与配置现值（金价待用户点头）
     "UpgradeMaxHealthAdd": 20.0,
     "UpgradeRunDamageBonus": 5.0,
+    "UpgradeBladeDamageBonus": 5.0,
     "UpgradeMoveSpeedAdd": 40.0,
     "EnemyGold": 1,
     "MidBossGold": 20,
@@ -201,6 +205,30 @@ FORMAL_CFG: dict[str, Any] = {
     "EnemyWeightNormal": 6.0,
     "EnemyWeightFast": 3.0,
     "EnemyWeightHeavy": 1.0,
+    # 连续刷怪五档（#39）：档位边界秒数、间隔秒、每批只数、场上上限
+    "SpawnTierEnd1": 60.0,
+    "SpawnTierEnd2": 180.0,
+    "SpawnTierEnd3": 300.0,
+    "SpawnTierEnd4": 480.0,
+    "SpawnInterval1": 1.5,
+    "SpawnInterval2": 1.0,
+    "SpawnInterval3": 0.8,
+    "SpawnInterval4": 0.6,
+    "SpawnInterval5": 0.5,
+    "SpawnBatch1": 1,
+    "SpawnBatch2": 2,
+    "SpawnBatch3": 3,
+    "SpawnBatch4": 4,
+    "SpawnBatch5": 4,
+    "SpawnCap1": 30,
+    "SpawnCap2": 80,
+    "SpawnCap3": 150,
+    "SpawnCap4": 150,
+    "SpawnCap5": 200,
+    # 8:00 起的权重（4:3:3）
+    "SpawnWeightNormalLate": 4.0,
+    "SpawnWeightFastLate": 3.0,
+    "SpawnWeightHeavyLate": 3.0,
     # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），含波次出场号
     "GrokMaxHealth": 240.0,
     "GrokMoveSpeed": 220.0,
@@ -232,22 +260,36 @@ FORMAL_CFG: dict[str, Any] = {
 }
 
 FORMAL_WAVE: dict[str, Any] = {
-    "WaveInterval": 60.0,
-    "WaveCount": 8,
-    "InitialEnemyCount": 10,
-    "EnemyCountPerWave": 5,
+    "SpawnTierEnd1": 60.0,
+    "SpawnTierEnd2": 180.0,
+    "SpawnTierEnd3": 300.0,
+    "SpawnTierEnd4": 480.0,
+    "SpawnInterval1": 1.5,
+    "SpawnInterval2": 1.0,
+    "SpawnInterval3": 0.8,
+    "SpawnInterval4": 0.6,
+    "SpawnInterval5": 0.5,
+    "SpawnBatch1": 1,
+    "SpawnBatch2": 2,
+    "SpawnBatch3": 3,
+    "SpawnBatch4": 4,
+    "SpawnBatch5": 4,
+    "SpawnCap1": 30,
+    "SpawnCap2": 80,
+    "SpawnCap3": 150,
+    "SpawnCap4": 150,
+    "SpawnCap5": 200,
+    "SpawnWeightNormalLate": 4.0,
+    "SpawnWeightFastLate": 3.0,
+    "SpawnWeightHeavyLate": 3.0,
 }
 
 # Short-run overrides: force a quick death path (contact). No EnemyCap. No RunDuration end.
 SHORT_CFG: dict[str, Any] = {
-    "OpeningProjectileDamage": 999.0,
+    "OpeningProjectileDamage": 0.0,
     "OpeningProjectileSpeed": 2500.0,
     "EnemyMaxHealth": 1.0,
     "EnemyMoveSpeed": 1200.0,
-    "WaveInterval": 60.0,
-    "WaveCount": 8,
-    "InitialEnemyCount": 10,
-    "EnemyCountPerWave": 5,
     "EnemyContactDamage": 100.0,
     "EnemyContactInterval": 0.05,
     "EnemyContactRadius": 160.0,

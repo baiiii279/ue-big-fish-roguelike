@@ -38,7 +38,7 @@ python Tools/verify_gate.py
 - 探针不许往 `Content/` 里丢：非 UE 包会被资产注册表判 unloadable，日志刷 Error，把日志判据弄红。要造漂移用 `Content/` 外的文件
 - 强制读会话日志：`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/BigFishRoguelike.log`
 - 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取，候选全不存在就判 FAIL——那一条红是日志缺失，不是资产问题
-- 测完恢复正式默认（导弹 20/1800，敌人 100/200，波次 60/8/10/5，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
+- 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 1.5/1/30…0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
 
 **脚本通过 ≠ 用户验收通过。** 手感 / 镜头 / 美术仍归用户看。
@@ -72,6 +72,8 @@ python Tools/test_gate_guard.py
 `verify_gate` 的资产零漂移检查只比 sha256 与字节数，它抓得到「字节变了」，抓不到「变了什么」。17:59 那次 `GI_GameInstance.uasset` 从 534212 掉到 527135，漂移检查只能报「变了」；节点层到底动了哪几个、连线有没有接错，只能靠读图工具，而读图工具（`read_graph_dsl`、`find_nodes`）在这台机器上对多个图返回空。读图不修好之前，漂移检查只能证明「没被偷偷改尺寸」，证明不了「改动是对的」。
 
 2026-12-13 补了两条硬检查：`GameConfig` 成员集合必须恰好等于 `FORMAL_CFG`（多一少一都 FAIL），改动蓝图逐个 `compile_blueprint`。前者堵「多出来的成员被还原抹掉、连线还指着它」，后者堵「字节为 0 漂移但编译不过」。详见 `Tools/VERIFY_GATE.md`。
+
+2026-12-17 补 `weapon_choice_check`：静态核开局自选武器（主菜单二选一接线、只有开始按钮进局、`FireOpeningShot` 由 `UsesOpeningProjectile` 门控、伤害升级按武器分叉、菜单回显）。`verify_pie.py` 的环绕刃段按 `StartWeaponId` 分叉，导弹局只核刃数量为 0。
 
 ## 静态总入口（不自动开停 PIE）
 
@@ -109,7 +111,7 @@ python Tools/check_asset_hash.py verify           # 只读比对
 
 还原判据分两段，各自在能生效的时候生效。
 
-**第一段，实验期间（编辑器开着，每轮都验）**：`get_properties` 读回 `OpeningProjectileDamage=20`、`WaveInterval=60`，与 `formal_defaults.py` 一致；资产在编辑器里不 dirty。
+**第一段，实验期间（编辑器开着，每轮都验）**：`get_properties` 读回 `OpeningProjectileDamage=20`、`SpawnInterval1=1.5`，与 `formal_defaults.py` 一致；资产在编辑器里不 dirty。
 
 **第二段，收工后（关掉编辑器，整轮做一次）**：`restore` 或 `git checkout --` 把字节弄回去，`verify` exit 0、磁盘回到 `0D85EEAF…`、`git status` 干净。
 
@@ -128,7 +130,7 @@ python Tools/check_asset_hash.py verify           # 只读比对
 
 默认只查 `Content/Game/Data/BP_GameConfig.uasset`，用 `--asset 相对路径` 可追加。
 
-`check_cleanup.py` 的 KEY_CHECKS 读的是 `设计/GameConfig数值.json`，只证明旧 json 没被动，证明不了蓝图 CDO 已恢复；`OpeningProjectileDamage` 和 `WaveInterval` 不在它的检查范围。还原证据看这套基线，不看 playcheck 全绿。
+`check_cleanup.py` 的 KEY_CHECKS 读的是 `设计/GameConfig数值.json`，只证明旧 json 没被动，证明不了蓝图 CDO 已恢复；`OpeningProjectileDamage` 和 `SpawnInterval1` 不在它的检查范围。还原证据看这套基线，不看 playcheck 全绿。
 
 ## 单独可跑
 
