@@ -172,6 +172,47 @@ class Run:
         print("[%s] %s" % ("PASS" if ok else "FAIL", msg), flush=True)
 
 
+def phase_hud(run, m):
+    lease = PropsLease(m, {CFG_CDO: {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0}})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        time.sleep(2.5)
+        win, nodes = pie_nodes(slate(m))
+        texts = [n for n in nodes if n["kind"] in ("text", "button") and n["text"] and n["y"] > 50]
+        bars = [n for n in nodes if n["kind"] == "progressbar" and n["w"] > 0 and n["x"] < 600]
+        present = {n["text"] for n in texts}
+        labels = {"生命", "攻击", "移速", "时间", "等级", "击杀", "金币", "经验"}
+        missing = sorted(labels - present)
+        run.record(not missing, "HUD 标签齐全（8 项）：%s" % ("、".join(sorted(labels)) if not missing else "缺 " + "、".join(missing)))
+        rect_nodes = texts + bars
+        overlaps = []
+        for i in range(len(rect_nodes)):
+            for j in range(i + 1, len(rect_nodes)):
+                a, b = rect_nodes[i], rect_nodes[j]
+                if a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]:
+                    overlaps.append("%s/%s" % (a["text"] or "bar", b["text"] or "bar"))
+        run.record(not overlaps, "HUD 所有控件矩形两两不重叠（%d 个）：重叠=%s" % (len(rect_nodes), overlaps[:4]))
+        inside = win is not None and all(n["x"] >= 0 and n["y"] >= 0 and n["x"] + n["w"] <= win[2] and n["y"] + n["h"] <= win[3] for n in rect_nodes)
+        run.record(inside, "HUD 全部在视口内：window=%s，rects=%s" % (win, json.dumps([[n["text"], n["x"], n["y"], n["w"], n["h"]] for n in rect_nodes], ensure_ascii=False)))
+        g2_labels = {"时间", "等级", "击杀", "金币", "经验"}
+        g1_labels = {"生命", "攻击", "移速"}
+        g2_top = min((n["y"] for n in texts if n["text"] in g2_labels), default=-1)
+        g1_bottom = max((n["y"] + n["h"] for n in texts if n["text"] in g1_labels), default=-1)
+        g1_nodes = [n for n in rect_nodes if n["y"] < g2_top]
+        g2_nodes = [n for n in rect_nodes if n["y"] >= g2_top]
+        gap = min((n["y"] for n in g2_nodes), default=-1) - max((n["y"] + n["h"] for n in g1_nodes), default=-1)
+        run.record(gap >= 16, "HUD 两组间距=%.0fpx（要求≥16；组1标签底=%s，组2标签顶=%s）" % (gap, g1_bottom, g2_top))
+        min_x = min((n["x"] for n in rect_nodes), default=9999)
+        min_y = min((n["y"] for n in rect_nodes), default=9999)
+        run.record(min_x <= 100 and min_y <= 250, "HUD 两组都在左上角：最左 x=%s，最上 y=%s" % (min_x, min_y))
+        run.notes.append("HUD 活文本与矩形：" + " | ".join("%s@%d,%d %dx%d" % (n["text"] or "bar", n["x"], n["y"], n["w"], n["h"]) for n in rect_nodes))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "HUD 阶段配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage"]), ensure_ascii=False))
+
+
 def phase_levelup(run, m, levels=3):
     lease = PropsLease(m, {CFG_CDO: {
         "BaseXPToLevel": 1, "EnemyMaxHealth": 1, "EnemyMoveSpeed": 0,
@@ -274,8 +315,10 @@ def main():
         return 3
     run = Run(args.tag)
     extra = []
-    phase = "levelup"
+    phase = "hud"
     try:
+        phase_hud(run, m)
+        phase = "levelup"
         phase_levelup(run, m, args.levels)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))

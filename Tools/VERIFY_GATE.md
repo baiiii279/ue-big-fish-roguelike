@@ -263,6 +263,12 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 造红记录（2026-12-18）：把 `WBP_LevelUp:WidgetTree.TxtPick0` 文本临时改为「文本块」（不保存），`round2_gate` 输出 `LEVELUP_TEXT title=3 desc=3 lv=3 btn=3 问题=1` / `FAIL [三选一卡面文本] WBP_LevelUp 按钮 TxtPick0 文本='文本块'，应为「按 1 选择」`，改回「按 1 选择」后 `问题=0` 通过。
 - 备注：verify_pie/sim_full_run 日志扫描抓到基线未修的 `BP_EnemyBase.UpdateAnim` 访问已失效 Body（票 #75）。为让 #69 门禁真绿，本票提前加了最小守卫：`InitAnimParams` 缓存 `BodyMesh`，`UpdateAnim` 先 IsValid 再调 C++ `UBigFishRunLibrary::ApplyEnemyBodyAnim`（C++ 内再 IsValid 后写相对变换，不再通过蓝图对象属性访问）；anim_check 同步改判缓存、守卫与 C++ 调用（#75 仍需补完造红与收口）。
 
+### #70 HUD 重排判据
+
+- 静态：`round2_gate.hud_layout_check()` 核 WBP_HUD 两组锚点都在 (0,0)、距左≤64、组1距顶≤64；BorderHealth 高≥120、BorderInfo 高≥200、两组间距≥16px。输出 `HUD_LAYOUT h1=144 h2=220 gap=16 anchors={'x': 0, 'y': 0} 问题=0`。
+- 运行期：`round2_check.py --tag ticket70` 的 HUD 阶段读 Slate 活文本与矩形：8 个标签齐全、所有控件两两不重叠、都在视口内、两组间距=58px（≥16）、最左 x=41 最上 y=100（左上角）。报告 `Tools/out/round2_check_ticket70_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：把 CanvasPanelSlot_2 顶部从 176 临时改到 150，静态 `round2_gate` 报 `HUD 两组间距 -10 < 16px`（FAIL）；保存后 `round2_check` 运行期报 `FAIL HUD 全部在视口内…`；改回 176 保存后两门禁恢复 PASS。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

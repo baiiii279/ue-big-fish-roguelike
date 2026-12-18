@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp_ue import TS_BP, TS_UMG, McpError, get_props, unwrap
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
+HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
 
 
 def _infos(mcp, bp, graph):
@@ -160,9 +161,45 @@ def levelup_text_check(mcp):
     return problems
 
 
+def hud_layout_check(mcp):
+    problems = []
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD_WIDGET}}, 120)) or {}
+    names = {str(w.get("widgetName") or "") for w in widgets.get("widgets") or []}
+    for need in ("BorderHealth", "BorderInfo", "VBoxHealth", "VBoxInfo"):
+        if need not in names:
+            problems.append("WBP_HUD 缺控件 " + need)
+    base = HUD_WIDGET + ":WidgetTree.RootCanvas."
+    slots = []
+    for slot in ("CanvasPanelSlot_1", "CanvasPanelSlot_2"):
+        got = get_props(mcp, {"refPath": base + slot}, ["layoutData"])
+        ld = got.get("layoutData") or {}
+        slots.append((ld.get("offsets") or {}, ld.get("anchors") or {}))
+    (o1, a1), (o2, a2) = slots
+    for idx, (o, a) in enumerate(slots, 1):
+        mn = a.get("minimum") or {}
+        mx = a.get("maximum") or {}
+        if mn.get("x") != 0 or mn.get("y") != 0 or mx.get("x") != 0 or mx.get("y") != 0:
+            problems.append("HUD 组%d 锚点不在左上角(0,0)：anchors=%s" % (idx, a))
+        if o.get("left", 999) > 64:
+            problems.append("HUD 组%d 距左边 %s 超过 64（没放在左上）" % (idx, o.get("left")))
+    h1 = o1.get("bottom", 0) - o1.get("top", 0)
+    h2 = o2.get("bottom", 0) - o2.get("top", 0)
+    gap = o2.get("top", 0) - o1.get("bottom", 0)
+    if h1 < 120:
+        problems.append("BorderHealth 高 %s < 120（生命/血条/攻击/移速四项会溢出压到下一组）" % h1)
+    if gap < 16:
+        problems.append("HUD 两组间距 %s < 16px" % gap)
+    if h2 < 200:
+        problems.append("BorderInfo 高 %s < 200（时间/等级/击杀/金币/经验 装不下）" % h2)
+    if o1.get("top", 999) > 64:
+        problems.append("HUD 组1 距顶部 %s 超过 64（没放在左上）" % o1.get("top"))
+    print("HUD_LAYOUT h1=%s h2=%s gap=%s anchors=%s 问题=%d" % (h1, h2, gap, a1.get("minimum"), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check),):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
