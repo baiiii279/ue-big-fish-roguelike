@@ -27,6 +27,16 @@ double UBigFishRunLibrary::FoldHeadStartBonus(double Value, double AddPerLevel, 
 	return Value + AddPerLevel * static_cast<double>(Level);
 }
 
+double UBigFishRunLibrary::PercentOf(double Value, double Max)
+{
+	if (Max <= 0.0)
+	{
+		return 0.0;
+	}
+
+	return FMath::Clamp(Value / Max, 0.0, 1.0);
+}
+
 double UBigFishRunLibrary::GetEnemyMoveSpeed(UObject* Enemy)
 {
 	if (!IsValid(Enemy))

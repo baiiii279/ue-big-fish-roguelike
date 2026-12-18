@@ -269,6 +269,12 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --tag ticket70` 的 HUD 阶段读 Slate 活文本与矩形：8 个标签齐全、所有控件两两不重叠、都在视口内、两组间距=58px（≥16）、最左 x=41 最上 y=100（左上角）。报告 `Tools/out/round2_check_ticket70_<时间戳>_report.txt`。
 - 造红记录（2026-12-18）：把 CanvasPanelSlot_2 顶部从 176 临时改到 150，静态 `round2_gate` 报 `HUD 两组间距 -10 < 16px`（FAIL）；保存后 `round2_check` 运行期报 `FAIL HUD 全部在视口内…`；改回 176 保存后两门禁恢复 PASS。
 
+### #71 HUD 经验条判据
+
+- 静态：`round2_gate.xpbar_check()` 核 WBP_HUD 有 ProgressBar 变量 `BarXP`；ApplyHUDView 给 BarXP 写 Percent，InPercent 来自 C++ `UBigFishRunLibrary::PercentOf`，Value/Max 分别来自 View.XP / View.XPToNext；C++ 有 PercentOf 的 Value/Max 钳位计算（控件不写公式）。输出 `XP_BAR BarXP=True SetPercent=True 问题=0`。
+- 运行期：`round2_check.py --tag ticket71` 的 HUD 阶段在 Slate 快照里核 HUD 进度条数量=2（血条+经验条）；选卡阶段读运行期 BarXP.percent：选卡前 XP=1/1→1.0，选卡后 XP=0/1→0.0，断言百分比随经验变化。报告 `Tools/out/round2_check_ticket71_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：把 PercentOf.ReturnValue → SetPercent.InPercent 断开（不保存），`round2_gate` 报 `BarXP 的 InPercent 不是 PercentOf…` 与 `ApplyHUDView 没给 BarXP 写 Percent`；接回后 `XP_BAR … 问题=0` 通过。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

@@ -18,4 +18,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
 	static void ApplyEnemyBodyAnim(AActor* Enemy, FVector RelativeLocation, FRotator RelativeRotation);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static double PercentOf(double Value, double Max);
 };

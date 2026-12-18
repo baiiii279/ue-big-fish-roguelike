@@ -197,9 +197,73 @@ def hud_layout_check(mcp):
     return problems
 
 
+def xpbar_check(mcp):
+    problems = []
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD_WIDGET}}, 120)) or {}
+    bar = next((w for w in widgets.get("widgets") or [] if w.get("widgetName") == "BarXP"), None)
+    if not bar:
+        problems.append("WBP_HUD 缺经验条控件 BarXP")
+    else:
+        cls = str((bar.get("widgetClassPath") or {}).get("refPath", ""))
+        if "ProgressBar" not in cls:
+            problems.append("BarXP 不是 ProgressBar（实际 %s）" % cls)
+        if not bar.get("bIsVariable"):
+            problems.append("BarXP 没暴露为变量，ApplyHUDView 读不到")
+    by = _by(_infos(mcp, HUD_WIDGET, "ApplyHUDView"))
+    if not by:
+        return problems + ["WBP_HUD:ApplyHUDView 读不到节点"]
+    ok = False
+    for ref, info in by.items():
+        if _tail(info.get("type_id")) != "SetPercent":
+            continue
+        self_src, _ = _pin_src(by, ref, "self")
+        if _vname((by.get(self_src) or {}).get("type_id")) != "BarXP":
+            continue
+        pct_src, _ = _pin_src(by, ref, "InPercent")
+        if _tail((by.get(pct_src) or {}).get("type_id")) != "PercentOf":
+            problems.append("BarXP 的 InPercent 不是 PercentOf（公式没放在 C++ 帮助函数，可能进控件了）")
+            continue
+
+        def view_name(start):
+            cur = start
+            for _ in range(5):
+                info = by.get(cur) or {}
+                tid = str(info.get("type_id") or "")
+                tail = _tail(tid)
+                if tail.startswith("Get") and tail not in ("Get",):
+                    vn = _vname(tid)
+                    self_pin, _ = _pin_src(by, cur, "self")
+                    if vn in ("XP", "XPToNext"):
+                        return vn
+                nxt = ""
+                for p in info.get("input_pins") or []:
+                    if p.get("connected_pins"):
+                        nxt = str((p["connected_pins"][0].get("node") or {}).get("refPath", ""))
+                        break
+                if not nxt:
+                    break
+                cur = nxt
+            return ""
+
+        val_n = view_name(_pin_src(by, pct_src, "Value")[0])
+        max_n = view_name(_pin_src(by, pct_src, "Max")[0])
+        if val_n != "XP":
+            problems.append("BarXP 的 PercentOf.Value 不是 View.XP（读到 %s）" % (val_n or "空"))
+        if max_n != "XPToNext":
+            problems.append("BarXP 的 PercentOf.Max 不是 View.XPToNext（读到 %s）" % (max_n or "空"))
+        ok = True
+    if not ok:
+        problems.append("ApplyHUDView 没给 BarXP 写 Percent（经验条不随经验变化）")
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+    if "PercentOf" not in cpp or "Value / Max" not in cpp:
+        problems.append("BigFishRunLibrary.cpp 缺 PercentOf 的 Value/Max 钳位计算")
+    print("XP_BAR BarXP=%s SetPercent=%s 问题=%d" % (bool(bar), ok, len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

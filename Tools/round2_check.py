@@ -104,6 +104,24 @@ def options_of(m, gm):
     return [get_props(m, c, ["Title", "Description", "CurrentLv", "MaxLv", "OptionId"]) for c in comps]
 
 
+def hud_bar_percent(m):
+    for pc in find_actors(m, actor_type="/Script/Engine.PlayerController"):
+        comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": {"refPath": ref_path(pc)}}, 120)) or []
+        for c in comps:
+            rp = c.get("refPath") if isinstance(c, dict) else c
+            if not rp or "UIFlow" not in rp:
+                continue
+            uf = get_props(m, {"refPath": rp}, ["HUDWidget"])
+            w = (uf.get("HUDWidget") or {}).get("refPath") if isinstance(uf.get("HUDWidget"), dict) else None
+            if not w:
+                continue
+            bar = get_props(m, {"refPath": w}, ["BarXP"])
+            bref = (bar.get("BarXP") or {}).get("refPath") if isinstance(bar.get("BarXP"), dict) else None
+            if bref:
+                return get_props(m, {"refPath": bref}, ["percent"]).get("percent")
+    return None
+
+
 def feed(m):
     pawn = find_pawn(m)
     if not pawn:
@@ -185,6 +203,7 @@ def phase_hud(run, m):
         labels = {"生命", "攻击", "移速", "时间", "等级", "击杀", "金币", "经验"}
         missing = sorted(labels - present)
         run.record(not missing, "HUD 标签齐全（8 项）：%s" % ("、".join(sorted(labels)) if not missing else "缺 " + "、".join(missing)))
+        run.record(len(bars) >= 2, "HUD 进度条数量=%d（血条+经验条，Slate 快照）" % len(bars))
         rect_nodes = texts + bars
         overlaps = []
         for i in range(len(rect_nodes)):
@@ -256,6 +275,7 @@ def phase_levelup(run, m, levels=3):
                 run.record(live_ok, "Slate 活文本含三卡标题/描述/已强化次数：%s" % " | ".join("%s / %s / 已强化 %s 次" % (o.get("Title"), o.get("Description"), o.get("CurrentLv")) for o in opts))
                 run.record(btn_ok, "Slate 活文本含「按 1/2/3 选择」按钮文本")
                 want_level = (p.get("Level") or 0) + 1
+                pct_before = hud_bar_percent(m)
                 q = p
                 clicked = False
                 for attempt in range(3):
@@ -277,6 +297,9 @@ def phase_levelup(run, m, levels=3):
                     _win2, nodes = pie_nodes(slate(m))
                 picked += 1
                 run.record(bool(clicked) and q.get("Level") == want_level, "点选后 Level %s→%s" % (p.get("Level"), q.get("Level")))
+                pct_after = hud_bar_percent(m)
+                run.record(pct_before is not None and pct_after is not None and abs(float(pct_before) - float(pct_after)) > 0.05,
+                           "经验条 BarXP 百分比随经验变化：选卡前 %s（XP=%s/XPToNext=%s）→ 选卡后 %s（XP=%s/XPToNext=%s）" % (pct_before, p.get("XP"), p.get("XPToNext"), pct_after, q.get("XP"), q.get("XPToNext")))
             else:
                 feed(m)
         run.record(picked >= levels, "连续完成 %d 级升级选卡（%d 次）" % (levels, picked))
