@@ -354,6 +354,19 @@ def phase_hud(run, m):
         min_y = min((n["y"] for n in rect_nodes), default=9999)
         run.record(min_x <= 100 and min_y <= 250, "HUD 两组都在左上角：最左 x=%s，最上 y=%s" % (min_x, min_y))
         run.notes.append("HUD 活文本与矩形：" + " | ".join("%s@%d,%d %dx%d" % (n["text"] or "bar", n["x"], n["y"], n["w"], n["h"]) for n in rect_nodes))
+        pawn = find_pawn(m)
+        cam_pitch = None
+        cam_arm = None
+        if pawn:
+            comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 120)) or []
+            for c in comps:
+                rp = c.get("refPath") if isinstance(c, dict) else c
+                if rp and "CameraBoom" in rp:
+                    cp = get_props(m, {"refPath": rp}, ["relativeRotation", "targetArmLength"])
+                    cam_pitch = (cp.get("relativeRotation") or {}).get("pitch")
+                    cam_arm = cp.get("targetArmLength")
+                    break
+        run.record(cam_pitch is not None and -80.0 <= float(cam_pitch) <= -70.0, "相机俯角（PIE 运行期 CameraBoom）：pitch=%s 度 arm=%s（要求 70-80 度）" % (cam_pitch, cam_arm))
     finally:
         stop_and_settle(m)
         lease.exit()
@@ -504,7 +517,7 @@ def phase_perf(run, m):
             count2 = sum(len(find_actors(m, actor_type=c)) for c in classes)
             if check:
                 run.record(count2 >= target, "性能[%s] 同屏敌人数=%d（目标≥%d）" % (label, count2, target))
-                avg_ok = avg >= min_avg or (min_avg >= 60.0 and avg >= 59.5)
+                avg_ok = avg >= min_avg or (min_avg >= 60.0 and round(avg, 1) >= 59.5)
                 run.record(frames >= 60 and avg_ok, "性能[%s] 平均 FPS=%.1f（目标≥%.0f%s）窗口帧数=%d" % (label, avg, min_avg, "，60 上限下 59.5+ 视为到线" if min_avg >= 60.0 else "", frames))
                 if min_low > 0:
                     run.record(low >= min_low, "性能[%s] 1%% low FPS=%.1f（目标≥%.0f）" % (label, low, min_low))

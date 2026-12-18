@@ -604,9 +604,21 @@ def aim_check(mcp):
     return problems
 
 
+def camera_check(mcp):
+    problems = []
+    comp = {"refPath": "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:CameraBoom_GEN_VARIABLE"}
+    got = get_props(mcp, comp, ["relativeRotation", "targetArmLength"])
+    rot = got.get("relativeRotation") or {}
+    pitch = float(rot.get("pitch", 0.0))
+    if not (-80.0 <= pitch <= -70.0):
+        problems.append("相机俯角 pitch=%.1f 不在 70-80 度范围（俯视 75 度）" % pitch)
+    print("CAMERA pitch=%.1f arm=%s 问题=%d" % (pitch, got.get("targetArmLength"), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

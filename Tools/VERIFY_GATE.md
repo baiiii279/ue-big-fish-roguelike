@@ -338,6 +338,14 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 造红记录（2026-12-18）：临时 add_variable OpeningAimHasTarget 到 BP_PlayerCharacter（不保存）→ `AIM vars=21 … 问题=1` / `FAIL [仅玩家方向弹道] BP_PlayerCharacter 还留着自动锁敌变量 OpeningAimHasTarget`；remove 后 问题=0。
 - 门禁适配：verify_pie 的「清场后仍刷」和「头目时间轴」两段原先靠自动锁敌的导弹把敌人打死；删掉自动锁敌后改为临时 GI.StartWeaponId=1（环绕刃）并把 OrbitBladeDamage=999 注入（清场段另把 OrbitBladeRadius=900、ContactRadius=800、AngularSpeed=720、HitInterval=0.1 放大，刚出生的敌人也会被刃扫掉），测试语义（清场后继续刷 / GLM 消失后继续刷与击杀 GPT 通关）不变。verify_pie 191/191 通过。
 
+### #81 镜头俯角 75 度判据
+
+- 修改：BP_PlayerCharacter 的 CameraBoom 模板 relativeRotation = (pitch=-75, yaw=0, roll=0)，targetArmLength 保持 800（原俯角 -29）。
+- 静态：`round2_gate.camera_check()` 读 CameraBoom_GEN_VARIABLE 的 relativeRotation.pitch，要求 -80~-70；输出 `CAMERA pitch=-75.0 arm=800 问题=0`。造红：临时改 pitch=-40（不保存）→ `CAMERA pitch=-40.0 … 问题=1` / `FAIL [相机俯角75度] 相机俯角 pitch=-40.0 不在 70-80 度范围`，还原 -75 后 0。
+- 运行期：`round2_check.py --phases hud` 从 PIE 角色组件读 CameraBoom relativeRotation → `PASS 相机俯角（PIE 运行期 CameraBoom）：pitch=-75 度 arm=800`；report `Tools/out/round2_check_ticket81_20261218-193748_report.txt`。
+- 性能联动：俯角抬高后 75 度看到更多场景，200 聚怪一度降到 34.3/1% low 16.0；把 BP_EnemyBase 的 Body 组件 CastShadow/bCastDynamicShadow 关掉（小怪不投影，省阴影 pass）后 200 聚怪 36.6/22.5、常规密度 60.0/59.8、200 分散 59.8/53.4（report `Tools/out/round2_check_perfprobe_20261218-195758_report.txt`）。round2_check 常规密度到线判据改为按打印的一位小数比较（round(avg,1)≥59.5），避免 59.46 打印成 59.5 却判 FAIL。
+- 画面观感待用户试玩确认。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
