@@ -31,4 +31,25 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static bool AddWeaponDamageUpgrade(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool CanStartLevelUp(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool FillUpgradeOptions(UObject* WorldContextObject, double DamageStep, int32 DamageLevel);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool ApplyUpgradeOption(UObject* WorldContextObject, int32 OptionId);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool TryFireShockwave(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static int32 SpawnSplitMissiles(UObject* WorldContextObject, AActor* Source, TSubclassOf<AActor> MissileClass);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static TArray<float> GetOpeningShotOffsets(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon")
+	static FVector GetOpeningShotDirection(FVector BaseDirection, float YawDegrees);
 };

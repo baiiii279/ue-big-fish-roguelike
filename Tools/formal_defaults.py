@@ -257,6 +257,30 @@ FORMAL_CFG: dict[str, Any] = {
     "OrbitBladeDamage": 8.0,
     "OrbitBladeHitInterval": 0.4,
     "OrbitBladeContactRadius": 40.0,
+    # 三选一质变卡（#45）：卡池权重与每级效果
+    "UpgradeWeightDamage": 3.0,
+    "UpgradeWeightHealth": 3.0,
+    "UpgradeWeightSpeed": 3.0,
+    "UpgradeWeightMultiShot": 2.0,
+    "UpgradeWeightBlade": 2.0,
+    "UpgradeWeightSpread": 2.0,
+    "UpgradeMultiShotAdd": 1,
+    "UpgradeSpreadAdd": 15.0,
+    "UpgradeMultiShotFanStep": 12.0,
+    "UpgradeBladeAdd": 1,
+    # 升级技能（#46）：冲击波、裂变飞弹、镰刀专属
+    "UpgradeShockwaveDamage": 25.0,
+    "UpgradeShockwaveRadius": 350.0,
+    "UpgradeShockwaveCooldown": 4.0,
+    "UpgradeWeightShockwave": 2.0,
+    "UpgradeSplitAngle": 25.0,
+    "UpgradeSplitDamageScale": 0.6,
+    "UpgradeWeightSplit": 2.0,
+    "UpgradeSplitCount": 2,
+    "UpgradeBladeSpeedAdd": 60.0,
+    "UpgradeBladeRadiusAdd": 40.0,
+    "UpgradeWeightBladeSpeed": 2.0,
+    "UpgradeWeightBladeRadius": 2.0,
 }
 
 FORMAL_WAVE: dict[str, Any] = {

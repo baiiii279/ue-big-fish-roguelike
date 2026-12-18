@@ -26,6 +26,8 @@
 | [0016](0016-numeric-authority-contact-radius.md) | 数值决定权移交 Chief，接触半径 160→100 |
 | [0017](0017-time-driven-continuous-spawn.md) | 取消 8 波：15 分钟时间驱动连续刷怪（取代 0010） |
 | [0018](0018-start-weapon-choice-and-facing.md) | 开局自选初始武器与朝向规则 |
+| [0019](0019-quality-card-pool-in-weapon-library.md) | 三选一质变卡：卡池与效果统一放 C++ 函数库 |
+| [0020](0020-upgrade-skill-state-and-split-flow.md) | 升级技能：本局状态放 GameMode，效果在函数库，数值在配置 |
 
 ## 新增一条时
 
