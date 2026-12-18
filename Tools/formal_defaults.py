@@ -237,7 +237,7 @@ FORMAL_CFG: dict[str, Any] = {
     "SpawnWeightNormalLate": 4.0,
     "SpawnWeightFastLate": 3.0,
     "SpawnWeightHeavyLate": 3.0,
-    # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），含波次出场号
+    # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），按 ADR-0017 的 15 分钟时间线出场
     "GrokMaxHealth": 240.0,
     "GrokMoveSpeed": 220.0,
     "GrokChargeSpeed": 900.0,
@@ -250,7 +250,7 @@ FORMAL_CFG: dict[str, Any] = {
     "EliteSpawnIntervalTime": 120.0,
     "EliteSpawnTotal": 7,
     "MidBossSpawnTime": 480.0,
-    # 最终头目 GPT（EnemyKind=6），第 8 波出场并决定通关
+    # 最终头目 GPT（EnemyKind=6），15:00 时间线出场并决定通关
     "GptMaxHealth": 2400.0,
     "GptMoveSpeed": 130.0,
     "FinalBossSpawnTime": 900.0,
@@ -305,6 +305,8 @@ FORMAL_CFG: dict[str, Any] = {
     "AnimSquash": 0.06,
     "AnimBlendSpeed": 6.0,
     "AnimWalkSpeedRef": 40.0,
+    # 音频（#51）：BGM 音量
+    "BgmVolume": 0.65,
 }
 
 FORMAL_WAVE: dict[str, Any] = {

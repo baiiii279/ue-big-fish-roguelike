@@ -128,17 +128,28 @@ def orbit_blade_check(mcp, expect, enemy_classes, record, notes, choice) -> None
     radius = float(expect["OrbitBladeRadius"])
     speed = float(expect["OrbitBladeAngularSpeed"])
     contact = float(expect["OrbitBladeContactRadius"])
-    dmg = float(expect["OrbitBladeDamage"])
+    gms = find_actors(mcp, actor_type=GM_CLASS)
+    gm_props = get_props(mcp, gms[0], ["RunDamageBonus"]) if gms else {}
+    run_bonus = float(gm_props.get("RunDamageBonus") or 0.0)
+    blade_damage = float(expect["OrbitBladeDamage"]) + run_bonus
+    dmg = blade_damage
     angles = {}
     for blade in blades:
         blade_path = ref_path(blade)
         short = blade_path.rsplit(".", 1)[-1]
         props = get_props(mcp, blade, list(ORBIT_BLADE_PROPS) + ["bOrbit", "OrbitAngle"])
         for prop, key in ORBIT_BLADE_PROPS.items():
-            want = float(expect[key])
+            if prop == "WeaponDamage":
+                want = blade_damage
+            else:
+                want = float(expect[key])
             have = props.get(prop)
             ok = isinstance(have, (int, float)) and abs(float(have) - want) < 1e-3
-            record(ok, "环绕刃：%s %s=%s；配置 %s=%s" % (short, prop, have, key, want))
+            if prop == "WeaponDamage":
+                record(ok, "环绕刃：%s %s=%s；配置 %s=%s + RunDamageBonus=%s" % (
+                    short, prop, have, key, want - run_bonus, run_bonus))
+            else:
+                record(ok, "环绕刃：%s %s=%s；配置 %s=%s" % (short, prop, have, key, want))
         record(bool(props.get("bOrbit")), "环绕刃：%s bOrbit=%s（必须绕角色旋转）" % (short, props.get("bOrbit")))
         loc = _loc(mcp, blade_path + ".BladeMesh")
         if loc is None:
@@ -528,7 +539,7 @@ BOSS_OVERRIDE = {
     "BaseXPToLevel": 100000,
     "EnemyMaxHealth": 1.0,
     "SpawnTierEnd1": 9999.0,
-    "SpawnInterval1": 0.5,
+    "SpawnInterval1": 0.2,
     "SpawnBatch1": 1,
     "SpawnCap1": 4,
     "EliteSpawnStartTime": 2.0,

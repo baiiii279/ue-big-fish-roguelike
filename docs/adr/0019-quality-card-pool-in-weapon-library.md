@@ -28,4 +28,6 @@
 
 ## 张力
 
-商店「锋利」升级仍只累加 `RunDamageBonus`，镰刀局吃不到；与本次卡池无关，留作后续票。
+商店「锋利」升级累加 `RunDamageBonus`。原实现只有远程吃得到；code review 修复后 `ReadBladeDamageBonus` 并入 `RunDamageBonus`，镰刀每帧把当前伤害写回 `WeaponDamage`，近战同样吃锋利。
+
+扩散只扩扇形角：`GetOpeningShotOffsets` 的弹数是 `1 + MultiShot`，`RunSpreadLevel` 只进 `FanAngle`（`SpreadLevel * UpgradeSpreadAdd`），不额外加弹。
