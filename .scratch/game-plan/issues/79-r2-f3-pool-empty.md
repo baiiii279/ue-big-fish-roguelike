@@ -1,10 +1,10 @@
-# 79: R2-F3 卡池抽空不弹窗不报错
+﻿# 79: R2-F3 卡池抽空不弹窗不报错
 
 **What to build:** 卡池全部满级后不弹升级面板、不报错：FillUpgradeOptions 抽空时静默返回 false，BeginLevelUp 按结果分支且不残留状态。
 
 **Blocked by:** 77
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] FillUpgradeOptions 卡池为空时静默返回 false，不写 Error 日志
 - [ ] BeginLevelUp 按返回结果分支，不打开面板、不残留状态
