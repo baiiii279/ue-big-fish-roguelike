@@ -216,31 +216,6 @@ namespace
 		return false;
 	}
 
-	void WriteStructInt(UStruct* Struct, uint8* Base, const TCHAR* Field, int32 Value)
-	{
-		if (!Struct || !Base)
-		{
-			return;
-		}
-
-		if (FIntProperty* IntProperty = FindFProperty<FIntProperty>(Struct, Field))
-		{
-			IntProperty->SetPropertyValue_InContainer(Base, Value);
-			return;
-		}
-
-		if (FDoubleProperty* DoubleProperty = FindFProperty<FDoubleProperty>(Struct, Field))
-		{
-			DoubleProperty->SetPropertyValue_InContainer(Base, static_cast<double>(Value));
-			return;
-		}
-
-		if (FFloatProperty* FloatProperty = FindFProperty<FFloatProperty>(Struct, Field))
-		{
-			FloatProperty->SetPropertyValue_InContainer(Base, static_cast<float>(Value));
-		}
-	}
-
 	void CollectOwnedBlades(UWorld* World, const APawn* Owner, TArray<AWeaponBase*>& OutBlades)
 	{
 		if (!World || !Owner)
@@ -512,31 +487,48 @@ namespace
 		}
 	}
 
-	bool WriteOptionStruct(UObject* GameMode, const TCHAR* Field, int32 CardId, const FText& Title, const FText& Description, int32 CurrentLevel, int32 MaxLevel)
+	bool WriteStringField(UObject* Object, const TCHAR* Field, const FString& Value)
 	{
-		FStructProperty* StructProperty = FindFProperty<FStructProperty>(GameMode->GetClass(), Field);
-		if (!StructProperty)
+		if (!Object)
 		{
-			UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: %s has no field %s"), *GameMode->GetClass()->GetName(), Field);
 			return false;
 		}
 
-		uint8* Base = StructProperty->ContainerPtrToValuePtr<uint8>(GameMode);
-		WriteStructInt(StructProperty->Struct, Base, TEXT("OptionId"), CardId);
-		WriteStructInt(StructProperty->Struct, Base, TEXT("CurrentLv"), CurrentLevel);
-		WriteStructInt(StructProperty->Struct, Base, TEXT("MaxLv"), MaxLevel);
-
-		FTextProperty* TitleProperty = FindFProperty<FTextProperty>(StructProperty->Struct, TEXT("Title"));
-		FTextProperty* DescriptionProperty = FindFProperty<FTextProperty>(StructProperty->Struct, TEXT("Description"));
-		if (!TitleProperty || !DescriptionProperty)
+		FStrProperty* StrProperty = FindFProperty<FStrProperty>(Object->GetClass(), Field);
+		if (!StrProperty)
 		{
-			UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: %s is not S_UpgradeOption"), Field);
 			return false;
 		}
 
-		TitleProperty->SetPropertyValue_InContainer(Base, Title);
-		DescriptionProperty->SetPropertyValue_InContainer(Base, Description);
+		StrProperty->SetPropertyValue_InContainer(Object, Value);
 		return true;
+	}
+
+	bool WriteOptionComponent(UObject* GameMode, const TCHAR* Field, int32 CardId, const FText& Title, const FText& Description, int32 CurrentLevel, int32 MaxLevel)
+	{
+		if (!GameMode)
+		{
+			return false;
+		}
+
+		FObjectProperty* OptionProperty = FindFProperty<FObjectProperty>(GameMode->GetClass(), Field);
+		UObject* Option = OptionProperty ? OptionProperty->GetObjectPropertyValue_InContainer(GameMode) : nullptr;
+		if (!Option)
+		{
+			UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: %s has no option component %s"), *GameMode->GetClass()->GetName(), Field);
+			return false;
+		}
+
+		const bool bOk = WriteIntField(Option, TEXT("optionId"), CardId)
+			&& WriteIntField(Option, TEXT("currentLv"), CurrentLevel)
+			&& WriteIntField(Option, TEXT("maxLv"), MaxLevel)
+			&& WriteStringField(Option, TEXT("title"), Title.ToString())
+			&& WriteStringField(Option, TEXT("description"), Description.ToString());
+		if (!bOk)
+		{
+			UE_LOG(LogTemp, Error, TEXT("FillUpgradeOptions: %s is missing option fields"), *GetNameSafe(Option));
+		}
+		return bOk;
 	}
 
 	bool AddOrbitBlades(UWorld* World, APawn* Owner, const UObject* ConfigCDO)
@@ -929,7 +921,7 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 		const int32 CurrentLevel = CardId == 0 ? DamageLevel : ReadCardLevel(World, GameMode, CardId);
 		const FText Title = CardTitle(CardId);
 		const FText Description = CardDescription(CardId, ConfigCDO, CardId == 0 ? DamageStep : 0.0);
-		if (!WriteOptionStruct(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, MaxLevel))
+		if (!WriteOptionComponent(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, MaxLevel))
 		{
 			return false;
 		}

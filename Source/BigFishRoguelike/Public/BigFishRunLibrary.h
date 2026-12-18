@@ -15,4 +15,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
 	static double GetEnemyMoveSpeed(UObject* Enemy);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
+	static void ApplyEnemyBodyAnim(AActor* Enemy, FVector RelativeLocation, FRotator RelativeRotation);
 };

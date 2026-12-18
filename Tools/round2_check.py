@@ -1,0 +1,301 @@
+# -*- coding: utf-8 -*-
+import argparse
+import json
+import re
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import mcp_ue
+from mcp_ue import (
+    Mcp,
+    PropsLease,
+    TS_ACTOR,
+    find_actors,
+    get_props,
+    is_pie_running,
+    load_level,
+    probe_mcp,
+    ref_path,
+    resolve_enemy_classes,
+    start_pie,
+    stop_pie,
+    unwrap,
+)
+from formal_defaults import ARENA_LEVEL, CFG_CDO, MENU_LEVEL, WAVE_CDO
+
+SLATE = "SlateInspectorToolset.SlateInspectorToolset"
+GM_SAMPLE = ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "RunDamageBonus"]
+OPTION_CLASS = {"refPath": "/Game/Game/Data/S_UpgradeOption.S_UpgradeOption_C"}
+RE_LINE = re.compile(r'^(\s*)(text|button|progressbar|window|image|generic)\b(?: "([^"]*)")?.*?\[pos=(-?\d+),(-?\d+) size=(-?\d+),(-?\d+)\](?:.*?\[ref=(\w+)\])?')
+
+
+def now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " Asia/Shanghai"
+
+
+def slate(m):
+    val = unwrap(m.call(SLATE, "Snapshot", {"ref": "", "maxDepth": 30}, 180))
+    return val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+
+
+def pie_nodes(snap):
+    lines = snap.splitlines()
+    start = None
+    win = None
+    for i, line in enumerate(lines):
+        if line.startswith("window ") and ("预览" in line or "Preview" in line):
+            start = i
+            mm = RE_LINE.match(line)
+            if mm:
+                win = (int(mm.group(4)), int(mm.group(5)), int(mm.group(6)), int(mm.group(7)))
+            break
+    if start is None:
+        return None, []
+    out = []
+    for line in lines[start + 1:]:
+        if line.startswith("window "):
+            break
+        mm = RE_LINE.match(line)
+        if not mm:
+            continue
+        out.append({
+            "kind": mm.group(2),
+            "text": mm.group(3) or "",
+            "x": int(mm.group(4)),
+            "y": int(mm.group(5)),
+            "w": int(mm.group(6)),
+            "h": int(mm.group(7)),
+            "ref": mm.group(8) or "",
+        })
+    return win, out
+
+
+def find_gm(m):
+    for a in find_actors(m, actor_type="/Script/Engine.GameModeBase"):
+        rp = ref_path(a)
+        if "BP_GameMode_C" in rp and "Menu" not in rp:
+            return a
+    return None
+
+
+def find_pawn(m):
+    for a in find_actors(m, actor_type="/Script/Engine.Pawn"):
+        if "BP_PlayerCharacter" in ref_path(a):
+            return a
+    return None
+
+
+def actor_loc(m, ref):
+    got = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": ref_path(ref)}}, 60))
+    return got.get("location") if isinstance(got, dict) else None
+
+
+def set_actor_loc(m, ref, loc):
+    unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": {"refPath": ref_path(ref)}, "xform": {"location": loc}}, 60))
+
+
+def options_of(m, gm):
+    comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": {"refPath": ref_path(gm)}, "component_type": OPTION_CLASS}, 120)) or []
+    return [get_props(m, c, ["Title", "Description", "CurrentLv", "MaxLv", "OptionId"]) for c in comps]
+
+
+def feed(m):
+    pawn = find_pawn(m)
+    if not pawn:
+        return False
+    ecls = resolve_enemy_classes(m, WAVE_CDO)
+    ploc = actor_loc(m, pawn)
+    moved = 0
+    for cls in ecls:
+        for e in find_actors(m, actor_type=cls):
+            set_actor_loc(m, e, {"x": ploc["x"] + 250.0, "y": ploc["y"], "z": ploc["z"]})
+            moved += 1
+            if moved >= 2:
+                break
+        if moved >= 2:
+            break
+    for _ in range(8):
+        time.sleep(0.5)
+        gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
+        if gems:
+            pawn = find_pawn(m)
+            if not pawn:
+                return False
+            ploc = actor_loc(m, pawn)
+            for g in gems:
+                set_actor_loc(m, g, {"x": ploc["x"], "y": ploc["y"], "z": ploc["z"]})
+            return True
+    return False
+
+
+def wait_stopped(m, attempts=40):
+    for _ in range(attempts):
+        if not is_pie_running(m):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def start_and_wait(m):
+    wait_stopped(m)
+    time.sleep(2.5)
+    load_level(m, ARENA_LEVEL)
+    time.sleep(0.5)
+    start_pie(m)
+    for _ in range(40):
+        time.sleep(1.0)
+        gm = find_gm(m)
+        if gm:
+            return gm
+    raise RuntimeError("PIE 启动后找不到 BP_GameMode")
+
+
+def stop_and_settle(m):
+    stop_pie(m)
+    wait_stopped(m)
+    time.sleep(2.5)
+
+
+class Run:
+    def __init__(self, tag):
+        self.tag = tag
+        self.results = []
+        self.notes = []
+
+    def record(self, ok, msg):
+        self.results.append((bool(ok), msg))
+        print("[%s] %s" % ("PASS" if ok else "FAIL", msg), flush=True)
+
+
+def phase_levelup(run, m, levels=3):
+    lease = PropsLease(m, {CFG_CDO: {
+        "BaseXPToLevel": 1, "EnemyMaxHealth": 1, "EnemyMoveSpeed": 0,
+        "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
+    }})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        t0 = time.time()
+        picked = 0
+        titles_seen = []
+        while time.time() - t0 < 150 and picked < levels:
+            p = get_props(m, gm, GM_SAMPLE)
+            if p.get("bLevelUpOpen"):
+                opts = options_of(m, gm)
+                expected = set()
+                for o in opts:
+                    expected.add(str(o.get("Title") or ""))
+                    expected.add(str(o.get("Description") or ""))
+                    expected.add("已强化 %s 次" % o.get("CurrentLv"))
+                expected.update(("按 1 选择", "按 2 选择", "按 3 选择"))
+                nodes = []
+                live = set()
+                for _ in range(12):
+                    _win, nodes = pie_nodes(slate(m))
+                    live = {n["text"] for n in nodes if n["kind"] in ("text", "button")}
+                    if len(opts) == 3 and expected.issubset(live):
+                        break
+                    time.sleep(0.4)
+                run.record(len(opts) == 3, "选卡面板 lv=%s 选项数=%d：%s" % (p.get("Level"), len(opts), json.dumps(opts, ensure_ascii=False)))
+                bad = [o.get("Title") for o in opts if not str(o.get("Title") or "").strip() or str(o.get("Title") or "") in ("文本块", "Text Block") or str(o.get("Title") or "").strip().isdigit()]
+                run.record(len(opts) == 3 and not bad, "三张标题非空、非「文本块」、非纯数字：%s" % [o.get("Title") for o in opts])
+                for o in opts:
+                    if str(o.get("Title") or "").strip():
+                        titles_seen.append(str(o.get("Title")))
+                live_ok = len(opts) == 3 and all(
+                    o.get("Title") in live and o.get("Description") in live and ("已强化 %s 次" % o.get("CurrentLv")) in live
+                    for o in opts
+                )
+                btn_ok = all(("按 %d 选择" % i) in live for i in (1, 2, 3))
+                run.record(live_ok, "Slate 活文本含三卡标题/描述/已强化次数：%s" % " | ".join("%s / %s / 已强化 %s 次" % (o.get("Title"), o.get("Description"), o.get("CurrentLv")) for o in opts))
+                run.record(btn_ok, "Slate 活文本含「按 1/2/3 选择」按钮文本")
+                want_level = (p.get("Level") or 0) + 1
+                q = p
+                clicked = False
+                for attempt in range(3):
+                    btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择"), None)
+                    if not btn or not btn["ref"]:
+                        _win2, nodes = pie_nodes(slate(m))
+                        btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择"), None)
+                    if not btn or not btn["ref"]:
+                        continue
+                    unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60))
+                    clicked = True
+                    for _ in range(12):
+                        time.sleep(0.25)
+                        q = get_props(m, gm, GM_SAMPLE)
+                        if q.get("Level") == want_level:
+                            break
+                    if q.get("Level") == want_level:
+                        break
+                    _win2, nodes = pie_nodes(slate(m))
+                picked += 1
+                run.record(bool(clicked) and q.get("Level") == want_level, "点选后 Level %s→%s" % (p.get("Level"), q.get("Level")))
+            else:
+                feed(m)
+        run.record(picked >= levels, "连续完成 %d 级升级选卡（%d 次）" % (levels, picked))
+        run.notes.append("三次升级看到的标题：%s" % json.dumps(titles_seen, ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["BaseXPToLevel", "PlayerMaxHealth"]), ensure_ascii=False))
+
+
+def write_report(run, tag, extra):
+    out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
+    ok = sum(1 for good, _ in run.results if good)
+    lines = ["round2_check 报告  %s" % now(), "tag=%s 通过=%d 失败=%d 共=%d" % (tag, ok, len(run.results) - ok, len(run.results))]
+    for good, msg in run.results:
+        lines.append("[%s] %s" % ("PASS" if good else "FAIL", msg))
+    lines += ["", "摘记："] + ["  " + n for n in run.notes] + ["  " + e for e in extra]
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("报告：", out, flush=True)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tag", default="gate")
+    ap.add_argument("--levels", type=int, default=3)
+    args = ap.parse_args()
+    ok_mcp, text = probe_mcp()
+    print("PROBE", text, flush=True)
+    if not ok_mcp:
+        return 2
+    m = Mcp(client_name="round2-check")
+    m.initialize()
+    if is_pie_running(m):
+        print("BUSY IsPIERunning=True，不抢局", flush=True)
+        return 3
+    run = Run(args.tag)
+    extra = []
+    phase = "levelup"
+    try:
+        phase_levelup(run, m, args.levels)
+    except Exception as exc:
+        run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
+        try:
+            if is_pie_running(m):
+                stop_pie(m)
+        except Exception:
+            pass
+    finally:
+        try:
+            wait_stopped(m)
+            time.sleep(2.5)
+            load_level(m, MENU_LEVEL)
+        except Exception as exc:
+            extra.append("收尾回主菜单失败：%s" % str(exc)[:160])
+    all_ok = all(good for good, _ in run.results)
+    write_report(run, args.tag, extra)
+    print("round2_check", "PASS" if all_ok else "FAIL", "results=%d" % len(run.results), flush=True)
+    return 0 if all_ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

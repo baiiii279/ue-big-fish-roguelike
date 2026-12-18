@@ -1,5 +1,25 @@
 #include "BigFishRunLibrary.h"
+#include "Components/SceneComponent.h"
+#include "GameFramework/Actor.h"
 #include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
+
+void UBigFishRunLibrary::ApplyEnemyBodyAnim(AActor* Enemy, FVector RelativeLocation, FRotator RelativeRotation)
+{
+	if (!IsValid(Enemy))
+	{
+		return;
+	}
+
+	FObjectProperty* BodyProperty = FindFProperty<FObjectProperty>(Enemy->GetClass(), TEXT("BodyMesh"));
+	USceneComponent* Body = BodyProperty ? Cast<USceneComponent>(BodyProperty->GetObjectPropertyValue_InContainer(Enemy)) : nullptr;
+	if (!IsValid(Body))
+	{
+		return;
+	}
+
+	Body->SetRelativeLocationAndRotation(RelativeLocation, RelativeRotation);
+}
 
 double UBigFishRunLibrary::FoldHeadStartBonus(double Value, double AddPerLevel, int32 HeadStartLevel)
 {

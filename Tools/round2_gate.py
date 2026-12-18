@@ -1,0 +1,186 @@
+# -*- coding: utf-8 -*-
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from mcp_ue import TS_BP, TS_UMG, McpError, get_props, unwrap
+
+LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
+
+
+def _infos(mcp, bp, graph):
+    nodes = unwrap(mcp.call(TS_BP, "find_nodes", {"graph": {"refPath": bp + ":" + graph}, "title": "", "entry_points_only": False}, 300)) or []
+    refs = [n.get("refPath") for n in nodes if isinstance(n, dict)]
+    if not refs:
+        return []
+    infos = unwrap(mcp.call(TS_BP, "get_node_infos", {"nodes": [{"refPath": r} for r in refs]}, 900)) or []
+    return [i for i in infos if isinstance(i, dict)]
+
+
+def _by(infos):
+    return {str(i.get("node", {}).get("refPath", "")): i for i in infos}
+
+
+def _tail(tid):
+    return str(tid or "").split("|")[-1]
+
+
+def _vname(tid):
+    tail = _tail(tid)
+    for prefix in ("Get", "获取", "Set", "设置"):
+        if tail.startswith(prefix):
+            return tail[len(prefix):]
+    return tail
+
+
+def _pin_src(by, ref, pin_name):
+    for p in (by.get(ref) or {}).get("input_pins") or []:
+        if p.get("name") != pin_name:
+            continue
+        for c in p.get("connected_pins") or []:
+            src = str((c.get("node") or {}).get("refPath", ""))
+            if src:
+                return src, str(c.get("index_id"))
+    return "", ""
+
+
+def _source_chain(by, ref, depth=0, seen=None):
+    seen = seen if seen is not None else set()
+    out = []
+    if not ref or ref in seen or depth > 5:
+        return out
+    seen.add(ref)
+    out.append(ref)
+    for p in (by.get(ref) or {}).get("input_pins") or []:
+        for c in p.get("connected_pins") or []:
+            src = str((c.get("node") or {}).get("refPath", ""))
+            if src:
+                out.extend(_source_chain(by, src, depth + 1, seen))
+    return out
+
+
+def _input_value(info, pin_name):
+    for p in (info or {}).get("input_pins") or []:
+        if p.get("name") == pin_name:
+            return str(p.get("value") or "")
+    return ""
+
+
+def levelup_text_check(mcp):
+    problems = []
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": LEVELUP_WIDGET}}, 120)) or {}
+    names = {str(w.get("widgetName") or "") for w in widgets.get("widgets") or []}
+    for i in range(3):
+        for need in ("TxtOpt%dTitle" % i, "TxtOpt%dDesc" % i, "TxtOpt%dLv" % i, "TxtPick%d" % i):
+            if need not in names:
+                problems.append("WBP_LevelUp 缺控件 " + need)
+        got = get_props(mcp, {"refPath": LEVELUP_WIDGET + ":WidgetTree.TxtPick%d" % i}, ["text"])
+        if str(got.get("text") or "") != "按 %d 选择" % (i + 1):
+            problems.append("WBP_LevelUp 按钮 TxtPick%d 文本=%r，应为「按 %d 选择」" % (i, got.get("text"), i + 1))
+
+    by = _by(_infos(mcp, LEVELUP_WIDGET, "ApplyLevelUpView"))
+    if not by:
+        return problems + ["WBP_LevelUp:ApplyLevelUpView 读不到节点"]
+    settext = {}
+    for ref, info in by.items():
+        if _tail(info.get("type_id")) != "SetText(Text)":
+            continue
+        self_src, _ = _pin_src(by, ref, "self")
+        settext.setdefault(_vname((by.get(self_src) or {}).get("type_id")), []).append(ref)
+
+    def option_chain_ok(getter_ref):
+        chain = _source_chain(by, getter_ref)
+        options_get = any(_vname((by.get(r) or {}).get("type_id")) == "Options" for r in chain)
+        array_item = any(("复制" in _tail((by.get(r) or {}).get("type_id")) or "copy" in _tail((by.get(r) or {}).get("type_id")).lower()) for r in chain)
+        return options_get and array_item
+
+    counts = {"title": 0, "desc": 0, "lv": 0, "btn": 0}
+    for i in range(3):
+        for kind, widget, want_src in (("title", "TxtOpt%dTitle" % i, "GetTitle"), ("desc", "TxtOpt%dDesc" % i, "GetDescription")):
+            refs = settext.get(widget) or []
+            if not refs:
+                problems.append("ApplyLevelUpView 第 %d 张卡 %s 没有 SetText" % (i + 1, widget))
+                continue
+            text_src, _ = _pin_src(by, refs[0], "InText")
+            chain = _source_chain(by, text_src)
+            tails = [_tail((by.get(r) or {}).get("type_id")) for r in chain]
+            getter = next((r for r in chain if _tail((by.get(r) or {}).get("type_id")) in (want_src, "获取" + want_src[3:])), "")
+            if not getter:
+                problems.append("ApplyLevelUpView 第 %d 张卡 %s 不是从选项 %s 取值（链=%s）" % (i + 1, widget, want_src, ",".join(tails[:7])))
+            elif not option_chain_ok(getter):
+                problems.append("ApplyLevelUpView 第 %d 张卡 %s 的 %s 不是从 View.Options 数组项读的" % (i + 1, widget, want_src))
+            else:
+                counts[kind] += 1
+        refs = settext.get("TxtOpt%dLv" % i) or []
+        if not refs:
+            problems.append("ApplyLevelUpView 第 %d 张卡等级没有 SetText" % (i + 1))
+            continue
+        fmt_src, _ = _pin_src(by, refs[0], "InText")
+        fmt = by.get(fmt_src) or {}
+        fmt_chain = _source_chain(by, fmt_src)
+        fmt_tails = [_tail((by.get(r) or {}).get("type_id")) for r in fmt_chain]
+        lv_param_ok = False
+        for p in fmt.get("input_pins") or []:
+            if p.get("name") == "Lv":
+                src = ""
+                for c in p.get("connected_pins") or []:
+                    src = str((c.get("node") or {}).get("refPath", ""))
+                if src and any(_tail((by.get(r) or {}).get("type_id")) in ("GetCurrentLv", "获取CurrentLv") for r in _source_chain(by, src)):
+                    lv_param_ok = True
+        if "已强化" not in _input_value(fmt, "Format") or not lv_param_ok:
+            problems.append("ApplyLevelUpView 第 %d 张卡等级不是「已强化 {Lv} 次」或 Lv 未取 CurrentLv（链=%s）" % (i + 1, ",".join(fmt_tails[:5])))
+        else:
+            counts["lv"] += 1
+        btn_refs = settext.get("TxtPick%d" % i) or []
+        if not btn_refs:
+            problems.append("ApplyLevelUpView 第 %d 张卡按钮 TxtPick%d 没有文本写入" % (i + 1, i))
+            continue
+        b_src, _ = _pin_src(by, btn_refs[0], "InText")
+        b_chain = _source_chain(by, b_src)
+        literal = ""
+        for r in b_chain:
+            info = by.get(r) or {}
+            if _tail(info.get("type_id")) == "ToText(String)":
+                literal = _input_value(info, "InString")
+        if literal != "按 %d 选择" % (i + 1):
+            problems.append("ApplyLevelUpView 第 %d 张卡按钮文本不是「按 %d 选择」（读到 %r）" % (i + 1, i + 1, literal))
+        else:
+            counts["btn"] += 1
+
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
+    for tok in ("WriteOptionComponent", 'TEXT("optionId")', 'TEXT("currentLv")', 'TEXT("maxLv")', 'TEXT("title")', 'TEXT("description")', "WriteStringField"):
+        if tok not in cpp:
+            problems.append("BigFishWeaponLibrary.cpp 缺 %s（FillUpgradeOptions 没把卡面写入选项组件）" % tok)
+    if "WriteOptionStruct" in cpp or 'FindFProperty<FStructProperty>(GameMode->GetClass(), Field)' in cpp:
+        problems.append("FillUpgradeOptions 仍按结构体属性写卡面（选项是组件对象，写不进去）")
+    print("LEVELUP_TEXT title=%d desc=%d lv=%d btn=%d 问题=%d" % (counts["title"], counts["desc"], counts["lv"], counts["btn"], len(problems)), flush=True)
+    return problems
+
+
+def round2_static_check(mcp):
+    problems = []
+    for name, fn in (("三选一卡面文本", levelup_text_check),):
+        try:
+            got = fn(mcp)
+        except McpError as exc:
+            got = ["%s 核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % (name, str(exc)[:160])]
+        except Exception as exc:
+            got = ["%s 核对异常：%s" % (name, str(exc)[:160])]
+        for text in got:
+            problems.append("[%s] %s" % (name, text))
+    return problems
+
+
+if __name__ == "__main__":
+    from mcp_ue import Mcp
+
+    m = Mcp(client_name="round2-static")
+    m.initialize()
+    probs = round2_static_check(m)
+    for p in probs:
+        print("FAIL", p)
+    print("ROUND2_STATIC", "PASS" if not probs else "FAIL", "problems=%d" % len(probs))
+    raise SystemExit(0 if not probs else 1)

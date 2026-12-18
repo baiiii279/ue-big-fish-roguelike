@@ -254,6 +254,15 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 `Tools/out/sim_full_run_gate_report.txt` 是 2026-12-12 之前的入库证据，
 已冻结：门禁只核对它们的哈希，不改写。
 
+## 改版2 · 门禁（#69 起，按票追加）
+
+### #69 三选一卡面文本判据
+
+- 静态：`round2_gate.levelup_text_check()` 核 `WBP_LevelUp.ApplyLevelUpView` 三张卡标题/描述/等级/按钮四类文本都有写入；标题/描述走 View.Options 数组项的 GetTitle/GetDescription，等级是「已强化 {Lv} 次」且取 CurrentLv，按钮写「按 1/2/3 选择」；`WBP_LevelUp` 三按钮默认文本也是「按 N 选择」；C++ `FillUpgradeOptions` 走 `WriteOptionComponent` 把 optionId/currentLv/maxLv/title/description 写进选项组件对象。输出一行 `LEVELUP_TEXT title=N desc=N lv=N btn=N 问题=N`。
+- 运行期：`python Tools/round2_check.py --tag ticket69` 用 PropsLease 短局覆盖（BaseXPToLevel=1、敌人 1 血等），连续 3 级选卡读 Slate 活文本，断言三张标题非空、非「文本块」、非纯数字，描述/已强化次数/按钮文本都在，且点选后 Level 递增；结束还原并读回一致。报告 `Tools/out/round2_check_ticket69_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：把 `WBP_LevelUp:WidgetTree.TxtPick0` 文本临时改为「文本块」（不保存），`round2_gate` 输出 `LEVELUP_TEXT title=3 desc=3 lv=3 btn=3 问题=1` / `FAIL [三选一卡面文本] WBP_LevelUp 按钮 TxtPick0 文本='文本块'，应为「按 1 选择」`，改回「按 1 选择」后 `问题=0` 通过。
+- 备注：verify_pie/sim_full_run 日志扫描抓到基线未修的 `BP_EnemyBase.UpdateAnim` 访问已失效 Body（票 #75）。为让 #69 门禁真绿，本票提前加了最小守卫：`InitAnimParams` 缓存 `BodyMesh`，`UpdateAnim` 先 IsValid 再调 C++ `UBigFishRunLibrary::ApplyEnemyBodyAnim`（C++ 内再 IsValid 后写相对变换，不再通过蓝图对象属性访问）；anim_check 同步改判缓存、守卫与 C++ 调用（#75 仍需补完造红与收口）。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
