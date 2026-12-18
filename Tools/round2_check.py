@@ -28,6 +28,7 @@ from mcp_ue import (
     unwrap,
 )
 from formal_defaults import ARENA_LEVEL, CFG_CDO, MENU_LEVEL, WAVE_CDO
+from session_log import choose_session, mark_session, scan_since
 
 SLATE = "SlateInspectorToolset.SlateInspectorToolset"
 GM_SAMPLE = ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "RunDamageBonus"]
@@ -494,6 +495,8 @@ def main():
         return 3
     run = Run(args.tag)
     extra = []
+    baselines = mark_session()
+    window_start = time.time()
     phase = "init"
     try:
         if "hud" in phases:
@@ -525,6 +528,18 @@ def main():
             load_level(m, MENU_LEVEL)
         except Exception as exc:
             extra.append("收尾回主菜单失败：%s" % str(exc)[:160])
+    choice = choose_session(baselines, window_start, time.time())
+    extra.append(choice.line())
+    if not choice.grew:
+        run.record(False, "PIE 会话日志未增长（只认强制会话日志路径，读不到就 FAIL）：" + choice.line())
+    else:
+        scan = scan_since(choice.path, choice.baseline_size)
+        extra.append(scan.summary())
+        for label, lines in (("蓝图运行时错误", scan.bp_error_lines), ("AccessedNone", scan.accessed_lines), ("PIE错误", scan.pie_error_lines)):
+            if lines:
+                extra.append(label + " 首行：" + lines[0][:240])
+        ok_log = not (scan.bp_error_lines or scan.accessed_lines or scan.pie_error_lines)
+        run.record(ok_log, "PIE 零蓝图运行时错误（蓝图运行时错误=0、Accessed None=0、PIE Error=0；总 Error 行=%d）%s" % (len(scan.error_lines), scan.summary()))
     all_ok = all(good for good, _ in run.results)
     write_report(run, args.tag, extra)
     print("round2_check", "PASS" if all_ok else "FAIL", "results=%d" % len(run.results), flush=True)

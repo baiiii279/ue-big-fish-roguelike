@@ -406,9 +406,44 @@ def perf_wiring_check(mcp):
     return problems
 
 
+def updateanim_body_check(mcp):
+    problems = []
+    init_by = _by(_infos(mcp, ENEMY_BP, "InitAnimParams"))
+    comps = [r for r, i in init_by.items() if "GetComponentsByClass" in str(i.get("type_id") or "")]
+    if not comps:
+        problems.append("InitAnimParams 没有 GetComponentsByClass（BodyMesh 缓存没建）")
+    if not any(_tail(i.get("type_id")) == "SetBodyMesh" for i in init_by.values()):
+        problems.append("InitAnimParams 没有 SetBodyMesh")
+    by = _by(_infos(mcp, ENEMY_BP, "UpdateAnim"))
+    if not by:
+        return problems + ["BP_EnemyBase:UpdateAnim 读不到节点"]
+    if any("GetComponentsByClass" in str(i.get("type_id") or "") for i in by.values()):
+        problems.append("UpdateAnim 仍每帧 GetComponentsByClass（应读缓存 BodyMesh）")
+    calls = [r for r, i in by.items() if _tail(i.get("type_id")) == "ApplyEnemyBodyAnim"]
+    if not calls:
+        problems.append("UpdateAnim 没调 C++ ApplyEnemyBodyAnim")
+    else:
+        ups = _exec_upstream(by, calls[0])
+        guard = next((r for r in ups if _tail((by.get(r) or {}).get("type_id")) == "IsValid"), "")
+        if not guard:
+            problems.append("ApplyEnemyBodyAnim 前没有 IsValid 守卫")
+        else:
+            src, _ = _pin_src(by, guard, "InputObject")
+            if _vname((by.get(src) or {}).get("type_id")) != "BodyMesh":
+                problems.append("IsValid 守卫的不是 BodyMesh")
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+    a = cpp.find("void UBigFishRunLibrary::ApplyEnemyBodyAnim")
+    body = cpp[a:a + 900] if a >= 0 else ""
+    for needle in ("IsValid(Enemy)", "IsValid(Body)", "SetRelativeLocationAndRotation"):
+        if needle not in body:
+            problems.append("ApplyEnemyBodyAnim 缺 %s（失效 Body 仍会被访问）" % needle)
+    print("UPDATEANIM_BODY cache=%d call=%d 问题=%d" % (len(comps), len(calls), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

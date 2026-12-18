@@ -295,6 +295,13 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 优化内容：#1 敌人 EventTick 整套移动/停步/朝向/分离/接触/程序化动画搬进 C++ `TickEnemy`（分离敌人列表每帧缓存一次、位移+分离合并为一次 AddActorWorldOffset、朝向变化>0.5°才改、先 IsValid 再 C++ ApplyEnemyBodyAnim、InitAnimParams 缓存 BodyMesh）；#2 运行时把敌人 Body 碰撞对象类型改 ECC_Pawn 且对 Pawn 通道 Ignore（敌人间不再产生碰撞/overlap，间距交给分离；仍对 WorldDynamic 的子弹 overlap，玩家伤害继续走 Tick 距离检测）；#3 分离按 `hash(actor)+frame % 32` 错帧、动画按同 hash `% 8` 错帧、接触伤害为 0 时不调 ApplyPlayerDamage（避免同一帧全体敌人一起动造成的周期性 0.19s 卡顿）；#4 小怪受击只闪白，不再生成血条与伤害飘字（ShowEnemyHPBar 先 FlashBody，再 IsValid(HPBarActor) 分支：有效才生成飘字并 ShowHPBar）。
 - 造红记录（2026-12-18，优化前实跑）：修 C++ 逐帧逻辑前后，200 聚怪 4.3 FPS / 1% low 3.1（`round2_check_ticket74_20261218-165930_report.txt`，门禁 FAIL）；中间态 26.6/5.8、37.4/8.1（错帧按指针低位取模导致全体同帧动，周期性 0.19s hitch）门禁同样 FAIL；改为哈希错帧后 43.6/30.0 PASS，常规密度保持 60.0、分散对照 60.0。
 
+### #75 UpdateAnim 失效 Body + PIE 零蓝图报错判据
+
+- 修复：#69 扫尾时已提前做——InitAnimParams 用 GetComponentsByClass(StaticMeshComponent) 缓存 BodyMesh；UpdateAnim 先 IsValid(BodyMesh) 再调 C++ `UBigFishRunLibrary::ApplyEnemyBodyAnim`（C++ 内再 IsValid(Enemy) 与 IsValid(Body) 后才 SetRelativeLocationAndRotation）；EventTick 整套敌人逻辑走 C++ TickEnemy，销毁后不再在蓝图里按对象属性访问失效 Body。
+- 静态：`round2_gate.updateanim_body_check()` 核 InitAnimParams 缓存/SetBodyMesh、UpdateAnim 不再每帧 GetComponentsByClass、ApplyEnemyBodyAnim 前有 IsValid(BodyMesh)、C++ 内有 IsValid(Enemy)/IsValid(Body)/SetRelativeLocationAndRotation。输出 `UPDATEANIM_BODY cache=1 call=1 问题=0`。
+- 运行期：`round2_check.py` 结束时按 `session_log` 规则选本次运行真正增长的强制会话日志（读不到/不增长即 FAIL），统计蓝图运行时错误 / Accessed None / PIE Error，三者任一非 0 判 FAIL；总 Error 行数一并写入报告（测试夹具 set_actor_transform 产生的编辑器 LogUtils 行不计入蓝图错误）。输出 `PASS PIE 零蓝图运行时错误…`。
+- 造红记录（2026-12-18）：临时在 BP_GameMode EventTick 插入对 HUDViewRef.GetHealth 的空对象访问（不保存）后跑 `round2_check --tag red75 --phases hud` → `FAIL PIE 零蓝图运行时错误（AccessedNone=4、BPRuntimeError=2、PIEError=2）`；删掉注入节点、去掉 RedProbe 变量、重编译保存后 `round2_check --tag ticket75` 44 项全 PASS（BPRuntimeError=0、AccessedNone=0、PIEError=0）。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
