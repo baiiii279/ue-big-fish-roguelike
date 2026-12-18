@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import argparse
 import json
+import math
 import re
 import sys
 import time
@@ -263,8 +264,36 @@ def phase_hpbar(run, m):
     lease.enter()
     try:
         start_and_wait(m)
-        time.sleep(8.0)
         classes = resolve_enemy_classes(m, WAVE_CDO)
+        hit = 0
+        for _try in range(10):
+            time.sleep(1.0)
+            pawn = find_pawn(m)
+            if pawn:
+                pt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60))
+                loc = pt["location"]
+                yaw = math.radians(float((pt.get("rotation") or {}).get("yaw") or 0.0))
+                fx, fy = math.cos(yaw), math.sin(yaw)
+                moved = 0
+                for cls in classes:
+                    for e in find_actors(m, actor_type=cls):
+                        set_actor_loc(m, e, {"x": loc["x"] + fx * 260.0, "y": loc["y"] + fy * 260.0, "z": loc["z"]})
+                        moved += 1
+                        if moved >= 2:
+                            break
+                    if moved >= 2:
+                        break
+            hit = 0
+            for cls in classes:
+                for e in find_actors(m, actor_type=cls):
+                    props = get_props(m, e, ["Health", "MaxHealth"])
+                    try:
+                        if float(props.get("Health") or 0) < float(props.get("MaxHealth") or 0):
+                            hit += 1
+                    except Exception:
+                        pass
+            if hit > 0:
+                break
         total = with_bar = hit = 0
         for cls in classes:
             for e in find_actors(m, actor_type=cls):
@@ -533,6 +562,69 @@ def phase_pool_empty(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "卡池抽空阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["MaxUpgradeLevel", "BaseXPToLevel"]), ensure_ascii=False))
 
 
+def phase_aim(run, m):
+    import math
+
+    def sample_dirs(tag):
+        samples = []
+        t0 = time.time()
+        while time.time() - t0 < 3.0:
+            pawn = find_pawn(m)
+            projs = find_actors(m, actor_type="/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C")
+            if pawn and projs:
+                pstate = get_props(m, pawn, ["AimDirection", "bAimHasBeenSet"])
+                pt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60))
+                yaw = math.radians(float((pt.get("rotation") or {}).get("yaw") or 0.0))
+                facing = (math.cos(yaw), math.sin(yaw))
+                aim = pstate.get("AimDirection") or {}
+                ax, ay = float(aim.get("x") or 0.0), float(aim.get("y") or 0.0)
+                alen = (ax * ax + ay * ay) ** 0.5
+                has_aim = bool(pstate.get("bAimHasBeenSet"))
+                expected = (ax / alen, ay / alen) if (has_aim and alen > 1e-4) else facing
+                for pr in projs:
+                    tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pr}, 60))
+                    pyaw = math.radians(float((tx.get("rotation") or {}).get("yaw") or 0.0))
+                    dx, dy = math.cos(pyaw), math.sin(pyaw)
+                    dot = max(-1.0, min(1.0, dx * expected[0] + dy * expected[1]))
+                    err = math.degrees(math.acos(dot))
+                    samples.append((err, has_aim, expected, (dx, dy), round(math.degrees(pyaw) % 360.0, 2)))
+            if len(samples) >= 6:
+                break
+            time.sleep(0.15)
+        return samples
+
+    lease0 = PropsLease(m, {CFG_CDO: {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0}})
+    lease0.enter()
+    try:
+        start_and_wait(m)
+        time.sleep(1.0)
+        samp = sample_dirs("default")
+        run.record(len(samp) >= 1, "[%s] 采样到导弹方向样本=%d（无输入时基准=最后朝向）" % ("默认", len(samp)))
+        if samp:
+            worst = max(s[0] for s in samp)
+            run.record(worst <= 3.0, "[默认] 导弹方向与基准方向一致（无输入沿最后朝向/速度）：样本=%d 最大角度误差=%.2f° 样例=%s" % (len(samp), worst, [s[4] for s in samp[:4]]))
+    finally:
+        stop_and_settle(m)
+        lease0.exit()
+    run.record(lease0.restored and lease0.restore_ok and not lease0.problems, "瞄准阶段默认配置已还原：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage"]), ensure_ascii=False))
+
+    pcd = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
+    lease = PropsLease(m, {pcd: {"bAimHasBeenSet": True, "AimDirection": {"x": 0.0, "y": 1.0, "z": 0.0}}})
+    try:
+        lease.enter()
+        start_and_wait(m)
+        time.sleep(1.0)
+        samp2 = sample_dirs("aim")
+        run.record(len(samp2) >= 1, "[%s] 采样到导弹方向样本=%d" % ("AimDirection注入", len(samp2)))
+        if samp2:
+            worst2 = max(s[0] for s in samp2)
+            run.record(worst2 <= 3.0 and all(s[1] for s in samp2), "[AimDirection] 导弹沿 AimDirection 飞（CDO 注入 AimDirection=(0,1,0)）：样本=%d 最大角度误差=%.2f° 样例=%s" % (len(samp2), worst2, [s[4] for s in samp2[:4]]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "瞄准阶段角色 CDO 已还原：%s" % json.dumps(get_props(m, {"refPath": pcd}, ["bAimHasBeenSet", "AimDirection"]), ensure_ascii=False))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -549,7 +641,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
     ok_mcp, text = probe_mcp()
@@ -585,6 +677,9 @@ def main():
         if "pool" in phases:
             phase = "pool"
             phase_pool_empty(run, m)
+        if "aim" in phases:
+            phase = "aim"
+            phase_aim(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

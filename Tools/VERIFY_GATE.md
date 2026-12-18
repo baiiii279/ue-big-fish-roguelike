@@ -330,6 +330,14 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --phases pool`（BaseXPToLevel=1、MaxUpgradeLevel=1 注入）：池满前 4 次选卡正常弹 3 张；池满后连续 4 次采样 XP>=XPToNext 且 bLevelUpOpen=False、GateMode=0、Level=4、XP=8、XPToNext=5，日志蓝途错误=0，report `Tools/out/round2_check_ticket79_20261218-184437_report.txt`。
 - 造红记录（2026-12-18）：断开 FillUpgradeOptions.ReturnValue → Branch.Condition（不保存）→ `POOL_EMPTY quiet=True branch=False 问题=1` / `FAIL [卡池抽空不弹窗不报错] BeginLevelUp 没按 FillUpgradeOptions 返回值分支…`；接回后 问题=0。
 
+### #80 仅玩家方向弹道判据
+
+- 修复：BP_PlayerCharacter:FireOpeningShot 删掉自动锁敌链（GetAllActorsWithTag/ForEachLoop/GetHorizontalDistanceTo 与 OpeningAimBestDist/OpeningAimHasTarget/OpeningAimLocation 变量），状态门控（bRunEnded 等）之后直接进入发射；基准方向 = SelectVector(A=GetAimDirection, B=SelectVector(GetActorForwardVector, Normalize(velocityXY), IsNearlyZero(velocity)), bAimHasBeenSet)。无输入时沿最后朝向/速度，不自动拐弯（ADR-0018 朝向规则未动）。
+- 静态：`round2_gate.aim_check()` 核三个 OpeningAim 变量不存在、FireOpeningShot 无 GetAllActorsWithTag/OpeningAim 引用、有 SelectVector(AimDirection, 后备 SelectVector, bAimHasBeenSet)。输出 `AIM vars=20 锁敌=0 基准方向=True 问题=0`。
+- 运行期：`round2_check.py --phases aim`：默认无输入时导弹方向与玩家朝向最大误差 0.00°（7 样本）；把 BP_PlayerCharacter CDO 的 bAimHasBeenSet=True、AimDirection=(0,1,0) 后开 PIE，导弹方向 yaw 90.0°、与 AimDirection 最大误差 0.00°（9 样本），结束还原 CDO 读回一致。report `Tools/out/round2_check_ticket80_20261218-185527_report.txt`。
+- 造红记录（2026-12-18）：临时 add_variable OpeningAimHasTarget 到 BP_PlayerCharacter（不保存）→ `AIM vars=21 … 问题=1` / `FAIL [仅玩家方向弹道] BP_PlayerCharacter 还留着自动锁敌变量 OpeningAimHasTarget`；remove 后 问题=0。
+- 门禁适配：verify_pie 的「清场后仍刷」和「头目时间轴」两段原先靠自动锁敌的导弹把敌人打死；删掉自动锁敌后改为临时 GI.StartWeaponId=1（环绕刃）并把 OrbitBladeDamage=999 注入（清场段另把 OrbitBladeRadius=900、ContactRadius=800、AngularSpeed=720、HitInterval=0.1 放大，刚出生的敌人也会被刃扫掉），测试语义（清场后继续刷 / GLM 消失后继续刷与击杀 GPT 通关）不变。verify_pie 191/191 通过。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
