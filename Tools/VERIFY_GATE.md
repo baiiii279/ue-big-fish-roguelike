@@ -354,6 +354,14 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 画面观感待用户试玩确认。
 - 连带性能修复：敌方子类（Normal/Fast/Heavy/Boss/Grok/GLM/GPT/DummyEnemy）都带一个与 Body 同网格同材质的重复组件 Body_0（CastShadow=true）；隐蔽它并关投影/overlap 事件（BodyMesh 仍指 Body，材质/受击闪白不变）。另 `round2_check` 性能阶段改为每场景最多测 3 次、任一次达标即记 PASS（本机后台 CPU 占用高时单次窗口会波动；报告列出各次尝试的均值/1% low/是否通过）。
 
+### #83 四周围墙与刷怪夹紧判据
+
+- 场景：L_Arena 用引擎自带 `/Engine/BasicShapes/Cube` 加 4 面 StaticMeshActor：Wall_East(4050,0,200) / Wall_West(-4050,0,200) scale(1,82,4)，Wall_North(0,4050,200) / Wall_South(0,-4050,200) scale(82,1,4)；墙内侧面正好在 ±4000（与地面边界齐），高 400，覆盖角色高度；默认 BlockAll 碰撞。保存 umap。
+- 刷怪夹紧：BP_WaveSpawner:EventGraph 在最终刷怪坐标（PromotableOperator_78 = 圆心 + 前向×半径）后插 BreakVector → 两个 Clamp(Float)(Min=-3850, Max=3850) → MakeVector(Z 取原 Z) → 接回 MakeTransform.Location；X/Y 两轴都夹紧。
+- 静态：`round2_gate.walls_check()` 核四面墙标签/位置/尺寸与刷怪图 Clamp 的范围字面量、双轴接线（BreakVector→Clamp→MakeVector→MakeTransform）。输出 `WALLS walls=4 clamp_axes=2 问题=0`。
+- 造红记录（2026-12-19）：把 Wall_East 临时移到 x=3800 并保存 → `WALLS … 问题=1` / `FAIL [四周围墙与刷怪夹紧] Wall_East 位置 x=3800.0 应为 4050`，移回 4050 保存后 0；把 Clamp 下限临时由 -3850 改 -2000 → `FAIL … 刷怪 Clamp 范围 -2000..3850 应为 -3850..3850`，恢复后 0。
+- 运行期：`round2_check.py --phases walls` 在 PIE 里：四墙存在且位置正确；`trace_world` 从中心 (0,0,95) 向东南西北四方各打 4600，命中墙内侧面距离 `{'east':4000,'west':4000,'north':4000,'south':4000}`（角色高度走不出去）；把玩家放到边界 8 个点（四角与四边 ±3950）静置，最大 |x|/|y|=3950（超出 0）、最低 z=100（未掉落）。report `Tools/out/round2_check_ticket83_20261219-000948_report.txt`。自动按键行走因规则不注入键鼠输入，未做；实际走边界手感待用户试玩确认。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

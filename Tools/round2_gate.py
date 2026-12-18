@@ -663,9 +663,92 @@ def grass_check(mcp):
     return problems
 
 
+def walls_check(mcp):
+    import time
+
+    problems = []
+    try:
+        load_level(mcp, "/Game/Game/Maps/L_Arena")
+    except Exception:
+        pass
+    time.sleep(0.8)
+    walls = {}
+    for a in find_actors(mcp, actor_type="/Script/Engine.StaticMeshActor"):
+        try:
+            lab = str(unwrap(mcp.call(TS_ACTOR, "get_label", {"actor": a}, 30)) or "").strip()
+        except Exception:
+            lab = ""
+        if lab.startswith("Wall_"):
+            t = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": a}, 30)) or {}
+            walls[lab] = (t.get("location") or {}, t.get("scale") or {})
+    specs = {"Wall_East": ("x", 4050.0, "y"), "Wall_West": ("x", -4050.0, "y"), "Wall_North": ("y", 4050.0, "x"), "Wall_South": ("y", -4050.0, "x")}
+    for name, (axis, expect, other) in specs.items():
+        if name not in walls:
+            problems.append("L_Arena 缺墙 " + name)
+            continue
+        loc, sc = walls[name]
+        if abs(float(loc.get(axis, 0.0)) - expect) > 1.0:
+            problems.append("%s 位置 %s=%.1f 应为 %.0f" % (name, axis, float(loc.get(axis, 0.0)), expect))
+        if abs(float(loc.get(other, 0.0))) > 1.0:
+            problems.append("%s 偏离中线 %s=%.1f" % (name, other, float(loc.get(other, 0.0))))
+        long_axis = "y" if axis == "x" else "x"
+        if float(sc.get("z", 0.0)) < 2.0 or float(sc.get(long_axis, 0.0)) < 80.0:
+            problems.append("%s 尺寸不够（scale=%s）" % (name, sc))
+    WS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner"
+    by = _by(_infos(mcp, WS, "EventGraph"))
+    clamps = [r for r, i in by.items() if _tail(i.get("type_id")) == "Clamp(Float)"]
+    wired = set()
+    for c in clamps:
+        vsrc, vid = _pin_src(by, c, "Value")
+        vinfo = by.get(vsrc) or {}
+        vout = ""
+        for p in vinfo.get("output_pins") or []:
+            if str((p.get("pin_id") or {}).get("index_id")) == str(vid):
+                vout = str(p.get("name") or "")
+        if _tail(vinfo.get("type_id")) != "BreakVector" or vout not in ("X", "Y"):
+            continue
+        invec, _ = _pin_src(by, vsrc, "InVec")
+        if "vector+vector" not in _tail((by.get(invec) or {}).get("type_id")):
+            continue
+        mn_src, _ = _pin_src(by, c, "Min")
+        mx_src, _ = _pin_src(by, c, "Max")
+        try:
+            mn_v = float(_input_value(by.get(mn_src), "Value"))
+            mx_v = float(_input_value(by.get(mx_src), "Value"))
+        except Exception:
+            problems.append("刷怪 Clamp 的 Min/Max 不是字面量")
+            continue
+        if abs(mn_v + 3850.0) > 0.01 or abs(mx_v - 3850.0) > 0.01:
+            problems.append("刷怪 Clamp 范围 %.0f..%.0f 应为 -3850..3850" % (mn_v, mx_v))
+            continue
+        tgts = []
+        for p in by.get(c, {}).get("output_pins") or []:
+            if p.get("name") == "ReturnValue":
+                tgts = [str((x.get("node") or {}).get("refPath", "")) for x in p.get("connected_pins") or []]
+        mv = next((t for t in tgts if _tail((by.get(t) or {}).get("type_id")) == "MakeVector"), "")
+        if not mv:
+            problems.append("刷怪 Clamp 没接到 MakeVector")
+            continue
+        sx, _ = _pin_src(by, mv, "X")
+        sy, _ = _pin_src(by, mv, "Y")
+        sz, _ = _pin_src(by, mv, "Z")
+        if _tail((by.get(sx) or {}).get("type_id")) != "Clamp(Float)" or _tail((by.get(sy) or {}).get("type_id")) != "Clamp(Float)" or _tail((by.get(sz) or {}).get("type_id")) != "BreakVector":
+            problems.append("刷怪 MakeVector 的 X/Y 不是双轴 Clamp 或 Z 不是原向量")
+            continue
+        mt_tgts = [str((x.get("node") or {}).get("refPath", "")) for p in by.get(mv, {}).get("output_pins") or [] if p.get("name") == "ReturnValue" for x in p.get("connected_pins") or []]
+        if not any(_tail((by.get(t) or {}).get("type_id")) == "MakeTransform" for t in mt_tgts):
+            problems.append("钳制后的坐标没接回 MakeTransform")
+            continue
+        wired.add(vout)
+    if wired != {"X", "Y"}:
+        problems.append("刷怪位置夹紧未覆盖 X/Y 两轴（已接=%s）" % sorted(wired))
+    print("WALLS walls=%d clamp_axes=%d 问题=%d" % (len(walls), len(wired), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check), ("四周围墙与刷怪夹紧", walls_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

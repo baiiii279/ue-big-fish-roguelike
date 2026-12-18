@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import mcp_ue
 from mcp_ue import (
+    TS_SCENE,
     Mcp,
     PropsLease,
     TS_ACTOR,
@@ -651,6 +652,58 @@ def phase_aim(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "瞄准阶段角色 CDO 已还原：%s" % json.dumps(get_props(m, {"refPath": pcd}, ["bAimHasBeenSet", "AimDirection"]), ensure_ascii=False))
 
 
+def phase_walls(run, m):
+    ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    for i in range(1, 6):
+        ov["SpawnInterval%d" % i] = 9999.0
+        ov["SpawnBatch%d" % i] = 0
+        ov["SpawnCap%d" % i] = 0
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        walls = {}
+        for a in find_actors(m, actor_type="/Script/Engine.StaticMeshActor"):
+            try:
+                lab = str(unwrap(m.call(TS_ACTOR, "get_label", {"actor": a}, 30)) or "").strip()
+            except Exception:
+                lab = ""
+            if lab.startswith("Wall_"):
+                t = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": a}, 60)) or {}
+                walls[lab] = t.get("location") or {}
+        run.record(set(walls.keys()) >= {"Wall_East", "Wall_West", "Wall_North", "Wall_South"},
+                   "PIE 运行期四面围墙存在：%s" % {k: (v.get("x"), v.get("y"), v.get("z")) for k, v in walls.items()})
+        dists = {}
+        for name, end in (("east", {"x": 4600.0, "y": 0.0, "z": 95.0}), ("west", {"x": -4600.0, "y": 0.0, "z": 95.0}), ("north", {"x": 0.0, "y": 4600.0, "z": 95.0}), ("south", {"x": 0.0, "y": -4600.0, "z": 95.0})):
+            d = unwrap(m.call(TS_SCENE, "trace_world", {"start": {"x": 0.0, "y": 0.0, "z": 95.0}, "end": end}, 60))
+            dists[name] = round(float(d), 1) if isinstance(d, (int, float)) else None
+        run.record(all(v is not None and 3950.0 <= v <= 4010.0 for v in dists.values()),
+                   "PIE 墙体碰撞 trace（角色高度 z=95 从中心向外）：命中距离 %s（墙内侧面 4000）" % dists)
+        pawn = find_pawn(m)
+        pts = [(3950.0, 3950.0), (-3950.0, 3950.0), (3950.0, -3950.0), (-3950.0, -3950.0), (3950.0, 0.0), (-3950.0, 0.0), (0.0, 3950.0), (0.0, -3950.0)]
+        worst_out = 0.0
+        min_z = 9999.0
+        max_abs = 0.0
+        for x, y in pts:
+            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": pawn, "xform": {"location": {"x": x, "y": y, "z": 100.0}}}, 60))
+            time.sleep(0.5)
+            pl = (unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60)) or {}).get("location") or {}
+            lx, ly, lz = float(pl.get("x", 0.0)), float(pl.get("y", 0.0)), float(pl.get("z", 0.0))
+            max_abs = max(max_abs, abs(lx), abs(ly))
+            min_z = min(min_z, lz)
+            worst_out = max(worst_out, max(0.0, abs(lx) - 4000.0), max(0.0, abs(ly) - 4000.0))
+        run.record(worst_out <= 1.0 and min_z > -200.0,
+                   "PIE 边界 8 点站立：玩家最大 |x|/|y|=%.1f（场地半宽 4000，超出=%.1f），最低 z=%.1f（未掉出场地）" % (max_abs, worst_out, min_z))
+        run.notes.append("围墙：walls=%s trace=%s 边界8点 max_abs=%.1f min_z=%.1f" % (sorted(walls.keys()), dists, max_abs, min_z))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "围墙阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnCap1", "EnemyContactDamage"]), ensure_ascii=False))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -667,7 +720,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
     ok_mcp, text = probe_mcp()
@@ -706,6 +759,9 @@ def main():
         if "aim" in phases:
             phase = "aim"
             phase_aim(run, m)
+        if "walls" in phases:
+            phase = "walls"
+            phase_walls(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:
