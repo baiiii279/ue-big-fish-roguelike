@@ -281,6 +281,12 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --tag ticket72` 的 hpbar 阶段把敌人血量调大、关掉精英/头目，跑 8 秒后读每只小怪的 HPBarActor：结果小怪=7、受伤=4、带血条=0、场上 BP_EnemyHPBar=0。报告 `Tools/out/round2_check_ticket72_<时间戳>_report.txt`。
 - 造红记录（2026-12-18）：断开 InitEnemyData 里 Branch.Condition（不保存），`round2_gate` 报 `FAIL [敌人血条门控] InitEnemyData 血条生成没被 EnemyKind>=4 门控（spawn上游=Branch cond= A= B=）`；接回后 `ENEMY_HPBAR spawn=1 问题=0`。
 
+### #73 精英/头目血条吸顶跟随判据
+
+- 静态：`round2_gate.hpbar_anchor_check()` 核 BP_EnemyHPBar 的 BarWidget 是 Screen 空间 + WBP_EnemyHPBar；EventGraph 的 EventTick→SetActorLocation（每帧），NewLocation 链含 GetOwner→GetActorLocation，Z 偏移字面量 200（头顶高度）。输出 `HPBAR_ANCHOR space=Screen tick=1 setloc=1 问题=0`。
+- 运行期：`round2_check.py --tag ticket73` 的 hpbar_anchor 阶段（精英/头目早出、血量拉大）取 4 只带血条精英/头目、8 个样本：血条世界坐标 = 敌人位置+(0,0,200)，最大世界偏差 0.31；`WorldPosToScreenCoords` 投影后血条与头顶最大屏幕偏移 0.15px（容差 5px）。报告 `Tools/out/round2_check_ticket73_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：断开 EventTick→SetActorLocation（不保存），`round2_gate` 报 `FAIL [血条吸顶跟随] SetActorLocation 不在 EventTick 链上（每帧不吸顶）`；接回后 问题=0。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

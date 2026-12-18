@@ -346,9 +346,46 @@ def enemy_hpbar_check(mcp):
     return problems
 
 
+def hpbar_anchor_check(mcp):
+    problems = []
+    comp = {"refPath": "/Game/Game/UI/BP_EnemyHPBar.BP_EnemyHPBar_C:BarWidget_GEN_VARIABLE"}
+    got = get_props(mcp, comp, ["space", "widgetClass"])
+    if got.get("space") != "Screen":
+        problems.append("血条 WidgetComponent 不是 Screen 空间（实际 %s）" % got.get("space"))
+    if "WBP_EnemyHPBar" not in str((got.get("widgetClass") or {}).get("refPath", "")):
+        problems.append("血条 WidgetComponent 控件类不是 WBP_EnemyHPBar")
+    by = _by(_infos(mcp, "/Game/Game/UI/BP_EnemyHPBar.BP_EnemyHPBar", "EventGraph"))
+    if not by:
+        return problems + ["BP_EnemyHPBar:EventGraph 读不到节点"]
+    ticks = [r for r, i in by.items() if "EventTick" in str(i.get("type_id") or "")]
+    sets = [r for r, i in by.items() if _tail(i.get("type_id")) == "SetActorLocation"]
+    if not ticks:
+        problems.append("BP_EnemyHPBar:EventGraph 没有 EventTick")
+    if not sets:
+        problems.append("BP_EnemyHPBar:EventGraph 没有 SetActorLocation（血条不跟头顶）")
+    else:
+        up = _exec_upstream(by, sets[0])
+        if not any("EventTick" in str((by.get(r) or {}).get("type_id") or "") for r in up):
+            problems.append("SetActorLocation 不在 EventTick 链上（每帧不吸顶）")
+        loc_src, _ = _pin_src(by, sets[0], "NewLocation")
+        chain = _source_chain(by, loc_src)
+        tails = [_tail((by.get(r) or {}).get("type_id")) for r in chain]
+        if "GetOwner" not in tails or "GetActorLocation" not in tails:
+            problems.append("血条目标位置不是 GetOwner→GetActorLocation（不跟敌人）")
+        z_lit = ""
+        for r in chain:
+            info = by.get(r) or {}
+            if _tail(info.get("type_id")) == "MakeLiteralFloat":
+                z_lit = _input_value(info, "Value").strip().strip("'")
+        if not z_lit or float(z_lit) < 150.0:
+            problems.append("血条 Z 偏移不是头顶高度（读到 %r，应 200）" % z_lit)
+    print("HPBAR_ANCHOR space=%s tick=%d setloc=%d 问题=%d" % (got.get("space"), len(ticks), len(sets), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

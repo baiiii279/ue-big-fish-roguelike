@@ -15,6 +15,7 @@ from mcp_ue import (
     Mcp,
     PropsLease,
     TS_ACTOR,
+    TS_APP,
     find_actors,
     get_props,
     is_pie_running,
@@ -188,6 +189,55 @@ class Run:
     def record(self, ok, msg):
         self.results.append((bool(ok), msg))
         print("[%s] %s" % ("PASS" if ok else "FAIL", msg), flush=True)
+
+
+def phase_hpbar_anchor(run, m):
+    ov = {
+        "EliteSpawnStartTime": 1.0, "EliteSpawnIntervalTime": 1.0, "EliteSpawnTotal": 2,
+        "MidBossSpawnTime": 2.0, "FinalBossSpawnTime": 3.0,
+        "GrokMaxHealth": 999999.0, "MidBossMaxHealth": 999999.0, "GptMaxHealth": 999999.0,
+        "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "EnemyXP": 0, "BaseXPToLevel": 999999,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        time.sleep(8.0)
+        elites = []
+        for cls in ("/Game/Game/Enemies/BP_Enemy_Grok.BP_Enemy_Grok_C", "/Game/Game/Enemies/BP_Enemy_GLM.BP_Enemy_GLM_C", "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C"):
+            for a in find_actors(m, actor_type=cls):
+                props = get_props(m, a, ["HPBarActor"])
+                bar = (props.get("HPBarActor") or {}).get("refPath") if isinstance(props.get("HPBarActor"), dict) else None
+                if bar:
+                    elites.append((a, {"refPath": bar}))
+        run.record(len(elites) > 0, "精英/头目带血条数=%d" % len(elites))
+        worst_px = 0.0
+        worst_world = 0.0
+        samples = 0
+        for _ in range(4):
+            for e, bar in elites[:2]:
+                et = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": e}, 60))
+                el = et["location"]
+                bt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": bar}, 60))
+                bl = bt["location"]
+                head = {"x": el["x"], "y": el["y"], "z": el["z"] + 200.0}
+                world = max(abs(bl["x"] - head["x"]), abs(bl["y"] - head["y"]), abs(bl["z"] - head["z"]))
+                worst_world = max(worst_world, world)
+                s1 = unwrap(m.call(TS_APP, "WorldPosToScreenCoords", {"position": head}, 60))
+                s2 = unwrap(m.call(TS_APP, "WorldPosToScreenCoords", {"position": bl}, 60))
+                dx = (float(s2["x"]) - float(s1["x"])) * 1279.0
+                dy = (float(s2["y"]) - float(s1["y"])) * 751.0
+                px = (dx * dx + dy * dy) ** 0.5
+                worst_px = max(worst_px, px)
+                samples += 1
+            time.sleep(0.4)
+        run.record(samples >= 4 and worst_px <= 5.0, "血条屏幕位置贴头顶投影：样本=%d 最大偏移=%.2fpx（容差 5px）；血条=Screen 空间，锚点=敌人位置+(0,0,200)" % (samples, worst_px))
+        run.record(worst_world <= 2.0, "血条世界坐标跟随敌人头顶：最大世界偏差=%.2f" % worst_world)
+        run.notes.append("血条吸顶：elites=%d samples=%d worst_px=%.2f worst_world=%.2f" % (len(elites), samples, worst_px, worst_world))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "血条吸顶阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["GrokMaxHealth", "EliteSpawnStartTime"]), ensure_ascii=False))
 
 
 def phase_hpbar(run, m):
@@ -381,6 +431,8 @@ def main():
         phase_levelup(run, m, args.levels)
         phase = "hpbar"
         phase_hpbar(run, m)
+        phase = "hpbar_anchor"
+        phase_hpbar_anchor(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:
