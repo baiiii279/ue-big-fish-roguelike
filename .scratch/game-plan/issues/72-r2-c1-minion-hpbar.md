@@ -1,10 +1,10 @@
-# 72: R2-C1 小怪不生成血条 + 门禁
+﻿# 72: R2-C1 小怪不生成血条 + 门禁
 
 **What to build:** 小怪不再生成血条控件；只有精英和头目才生成血条。
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 小怪被打不生成血条控件
 - [ ] 静态门禁核血条生成被精英/头目档（EnemyKind ≥ 4）门控
