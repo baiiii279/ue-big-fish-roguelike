@@ -17,6 +17,8 @@
 - 刷怪入口是 `BP_WaveSpawner`。武器写成 `BP_WeaponBase` 的子类，投射物走统一的 `BP_Projectile`。敌人写成 `BP_EnemyBase` 的子类。角色差异只走数据，不复制整套角色蓝图。
 - 游戏实例是持久对象，不是一堆全局函数。不要做成上帝类。
 - 引擎内的资产路径和文件名只用英文、数字、下划线。
+- 先借现成再造，省 token：动手前先盘点能复用的东西——虚幻引擎自带的模板、Starter Content、基础几何体与材质、内置插件，仓库里已有的原型、资产、蓝图和 `Tools/` 常驻脚本；能改造或复用就不要从零做，确实没有才新做。外部素材只用许可证允许的来源。
+- 用最少动作做完：能脚本批量做的不手工重复点，已有常驻脚本能做的不要临时重写，只读需要的文件范围；同类流程沉淀进脚本或门禁，少让模型每轮现场编排。
 
 ## 五层保障
 
@@ -44,7 +46,7 @@
 
 ### Issue tracker
 
-无远端，议题以本地 markdown 存在 `.scratch/game-plan/`。见 `docs/agents/issue-tracker.md`。
+权威位置是 GitHub Issues（`baiiii279/ue-big-fish-roguelike`），`.scratch/game-plan/issues/` 保留本地副本。见 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 

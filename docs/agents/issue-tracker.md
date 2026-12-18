@@ -1,6 +1,6 @@
 # Issue tracker：GitHub Issues 为准，本地 Markdown 副本
 
-议题的权威位置是 GitHub Issues `baiiii279/ue-big-fish-roguelike` #1–#20，票号与本地 01–20 一一对应。`.scratch/game-plan/issues/` 保留离线副本，两边同步。
+议题的权威位置是 GitHub Issues `baiiii279/ue-big-fish-roguelike`，票号与 `.scratch/game-plan/issues/` 下的本地副本一一对应，两边同步。
 
 ## 约定
 
