@@ -316,6 +316,13 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --phases levelup`（默认 5 级）同一局连续选卡 Level 0→1→2→3→4→5，每次点选后面板继续弹出；report `Tools/out/round2_check_ticket77_20261218-180815_report.txt`。
 - 造红记录（2026-12-18）：临时把 C++ CanStartLevelUp 改回读 MaxUpgradeLevel+MaxLevel → `LEVEL_UNCAPPED … 问题=1` / `FAIL [对局等级不封顶] CanStartLevelUp 仍读 MaxUpgradeLevel 限制对局等级`；还原源码后 问题=0。
 
+### #78 经验曲线判据
+
+- 修复：C++ 新增 BlueprintCallable `UBigFishWeaponLibrary::RefreshXPToNext`：读配置 BaseXPToLevel 与 GameMode.Level，写回 `XPToNext = BaseXP * (Level + 1)`；BP_GameMode:PickOption 在 SetLevel 之后调用它（SetLevel → RefreshXPToNext → IfThenElse_1）；初始 XPToNext 仍由 TryStartRun 写配置 BaseXPToLevel。
+- 静态：`round2_gate.xp_curve_check()` 核 C++ 有 `BaseXP * (Level + 1)` 与写回 XPToNext、PickOption 的 RefreshXPToNext 在 SetLevel 之后、TryStartRun 初始 XPToNext 来自配置 BaseXPToLevel。输出 `XP_CURVE Refresh=1 SetLevel前置=True 初始=BaseXPToLevel 问题=0`。
+- 运行期：`round2_check.py --phases levelup`（BaseXPToLevel=1 注入）读到序列 `[1,2,3,4,5,6]`，断言前五项等于 `1→2→3→4→5`；经验条百分比每级 1→0 交替。report `Tools/out/round2_check_ticket78_20261218-183453_report.txt`。
+- 造红记录（2026-12-18）：断开 PickOption 的 SetLevel.then → RefreshXPToNext.execute（不保存）→ `XP_CURVE … 问题=1` / `FAIL [经验曲线 XPToNext] RefreshXPToNext 没接在 SetLevel 之后`；接回后 问题=0。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

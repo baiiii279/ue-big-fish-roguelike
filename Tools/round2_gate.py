@@ -497,9 +497,44 @@ def level_uncap_check(mcp):
     return problems
 
 
+def xp_curve_check(mcp):
+    problems = []
+    GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
+    if "RefreshXPToNext" not in cpp or "BaseXP * (Level + 1)" not in cpp or 'TEXT("XPToNext")' not in cpp:
+        problems.append("BigFishWeaponLibrary.cpp 缺 RefreshXPToNext 的 BaseXP*(Level+1) 计算或写回")
+    pk = _by(_infos(mcp, GM_BP, "PickOption"))
+    calls = [r for r, i in pk.items() if _tail(i.get("type_id")) == "RefreshXPToNext"]
+    if not calls:
+        problems.append("PickOption 没调 RefreshXPToNext（升级后 XPToNext 不刷新）")
+    else:
+        up = _exec_upstream(pk, calls[0])
+        if not any(_tail((pk.get(r) or {}).get("type_id")) == "SetLevel" for r in up):
+            problems.append("RefreshXPToNext 没接在 SetLevel 之后")
+    start = _by(_infos(mcp, GM_BP, "TryStartRun"))
+    sets = [r for r, i in start.items() if _tail(i.get("type_id")) == "SetXPToNext"]
+    if not sets:
+        problems.append("TryStartRun 没初始化 XPToNext")
+    else:
+        src, _ = _pin_src(start, sets[0], "XPToNext")
+        info = start.get(src) or {}
+        ok_default = "GetClassDefaults" in str(info.get("type_id") or "")
+        out_name = ""
+        for p in (start.get(sets[0]) or {}).get("input_pins") or []:
+            if p.get("name") == "XPToNext":
+                for c in p.get("connected_pins") or []:
+                    for op in info.get("output_pins") or []:
+                        if (op.get("pin_id") or {}).get("index_id") == c.get("index_id"):
+                            out_name = str(op.get("name") or "")
+        if not ok_default or out_name != "BaseXPToLevel":
+            problems.append("TryStartRun 的初始 XPToNext 不是配置 BaseXPToLevel（读到 %s.%s）" % (_tail(info.get("type_id")), out_name))
+    print("XP_CURVE Refresh=%d SetLevel前置=%s 初始=BaseXPToLevel 问题=%d" % (len(calls), bool(calls), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

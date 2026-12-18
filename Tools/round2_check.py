@@ -343,6 +343,7 @@ def phase_levelup(run, m, levels=5):
         picked = 0
         titles_seen = []
         pct_samples = []
+        next_seq = []
         while time.time() - t0 < 150 and picked < levels:
             p = get_props(m, gm, GM_SAMPLE)
             if p.get("bLevelUpOpen"):
@@ -375,6 +376,8 @@ def phase_levelup(run, m, levels=5):
                 run.record(live_ok, "Slate 活文本含三卡标题/描述/已强化次数：%s" % " | ".join("%s / %s / 已强化 %s 次" % (o.get("Title"), o.get("Description"), o.get("CurrentLv")) for o in opts))
                 run.record(btn_ok, "Slate 活文本含「按 1/2/3 选择」按钮文本")
                 want_level = (p.get("Level") or 0) + 1
+                if not next_seq:
+                    next_seq.append(p.get("XPToNext"))
                 pct_before = hud_bar_percent(m)
                 q = p
                 clicked = False
@@ -397,6 +400,7 @@ def phase_levelup(run, m, levels=5):
                     _win2, nodes = pie_nodes(slate(m))
                 picked += 1
                 run.record(bool(clicked) and q.get("Level") == want_level, "点选后 Level %s→%s" % (p.get("Level"), q.get("Level")))
+                next_seq.append(q.get("XPToNext"))
                 pct_after = hud_bar_percent(m)
                 for v in (pct_before, pct_after):
                     if v is not None:
@@ -406,6 +410,7 @@ def phase_levelup(run, m, levels=5):
         run.record(picked >= levels, "连续完成 %d 级升级选卡（%d 次）" % (levels, picked))
         variation = (max(pct_samples) - min(pct_samples)) if len(pct_samples) >= 2 else 0.0
         run.record(len(pct_samples) >= 2 and variation > 0.05, "经验条 BarXP 百分比随经验变化：采样=%s（最大变化=%.2f）" % ([round(v, 2) for v in pct_samples], variation))
+        run.record(next_seq[:5] == [1, 2, 3, 4, 5], "XPToNext 序列（BaseXPToLevel=1，选卡前/每级选卡后）：%s" % next_seq)
         run.notes.append("升级看到的标题：%s" % json.dumps(titles_seen, ensure_ascii=False))
     finally:
         stop_and_settle(m)

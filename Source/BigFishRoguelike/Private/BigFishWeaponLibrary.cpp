@@ -827,6 +827,28 @@ bool UBigFishWeaponLibrary::CanStartLevelUp(UObject* WorldContextObject)
 	return XP >= XPToNext;
 }
 
+int32 UBigFishWeaponLibrary::RefreshXPToNext(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	if (!GameMode || !ConfigCDO)
+	{
+		return 0;
+	}
+
+	int32 BaseXP = 0;
+	int32 Level = 0;
+	if (!ReadIntField(ConfigCDO, TEXT("BaseXPToLevel"), BaseXP) || BaseXP <= 0 || !ReadIntField(GameMode, TEXT("Level"), Level))
+	{
+		return 0;
+	}
+
+	const int32 XPToNext = BaseXP * (Level + 1);
+	WriteIntField(GameMode, TEXT("XPToNext"), XPToNext);
+	return XPToNext;
+}
+
 bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, double DamageStep, int32 DamageLevel)
 {
 	UWorld* World = WorldOf(WorldContextObject);
