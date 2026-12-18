@@ -432,7 +432,8 @@ def phase_perf(run, m):
                 if count >= target:
                     break
                 time.sleep(0.5)
-            time.sleep(13.0)
+            time.sleep(10.0)
+            time.sleep(36.0)
             p = get_props(m, gm, ["PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks"])
             avg = float(p.get("PerfAvgFPS") or 0.0)
             low = float(p.get("PerfLowFPS") or 0.0)

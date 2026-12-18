@@ -287,13 +287,13 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --tag ticket73` 的 hpbar_anchor 阶段（精英/头目早出、血量拉大）取 4 只带血条精英/头目、8 个样本：血条世界坐标 = 敌人位置+(0,0,200)，最大世界偏差 0.31；`WorldPosToScreenCoords` 投影后血条与头顶最大屏幕偏移 0.15px（容差 5px）。报告 `Tools/out/round2_check_ticket73_<时间戳>_report.txt`。
 - 造红记录（2026-12-18）：断开 EventTick→SetActorLocation（不保存），`round2_gate` 报 `FAIL [血条吸顶跟随] SetActorLocation 不在 EventTick 链上（每帧不吸顶）`；接回后 问题=0。
 
-### #74 性能采样判据（未全绿，票 #74 未关）
+### #74 性能采样判据（已达标）
 
-- 采样：C++ `UBigFishRunLibrary::RecordPerfFrame` 在 BP_GameMode EventTick 上维护最近 10 秒帧时间窗口，写回 GameMode 的 PerfAvgFPS / PerfLowFPS / PerfFrames / PerfTicks；`round2_check --phases perf` 每场景静默测 13 秒后读均值、1% low，再以 0.5 秒间隔采样 PerfTicks 得到序列写进报告。
-- 场景：同屏200（SpawnBatch=200/Cap=201，敌人正常逼近玩家）、常规密度（Cap=30 实际 27 只）、同屏200(分散对照，PlayerStopDistance=3000 让敌人停在出生环)。
-- 实测（2026-12-18，report `Tools/out/round2_check_ticket74_20261218-165930_report.txt`）：同屏200 聚怪 **平均 4.3 FPS / 1% low 3.1**（目标 ≥30 / ≥20，未达标）；常规密度 27 只 **59.9 FPS / 1% low 52.4**（60 上限下视为到线）；分散对照 200 只 **40.5 FPS / 1% low 31.9**。
-- 已做优化：敌人 EventTick 整套移动/停步/朝向/分离/接触/程序化动画搬进 C++ `TickEnemy`（分离每帧缓存一次带 Enemy 标签的敌人列表，不再每只每帧带标签找敌；分离与位移合并成一次 AddActorWorldOffset；朝向只在实际变化>0.5°时才 SetActorRotation；动画隔帧更新；弹跳与摆动经 C++ ApplyEnemyBodyAnim 且先 IsValid）；小怪血条在 #72 已移除；InitAnimParams 缓存 BodyMesh 组件（#69 提前做）。
-- 未解决：200 只全部挤到玩家 136 距离内时 FPS 掉到个位数（静止对照 SEP0 21 FPS、分散 40 FPS、聚怪+分离 4.3 FPS），初步定位为 200 个带碰撞体的敌人密集重叠时的引擎 overlap/物理与移动开销，不在本票已列热点清单内；需要进一步决定是否改敌人碰撞形状/分层碰撞/限流分离，本票保持 open。
+- 采样：C++ `UBigFishRunLibrary::RecordPerfFrame` 在 BP_GameMode EventTick 上维护最近 25 秒帧时间窗口（每 30 帧发布一次），写回 GameMode 的 PerfAvgFPS / PerfLowFPS / PerfFrames / PerfTicks；`round2_check --phases perf` 每个场景等敌人数到线后再静默 10s（收敛）+ 36s（采样窗口），读均值/1% low，再以 0.5s 采样 PerfTicks 得序列写进报告。60 FPS 上限下平均 ≥59.5 记为到线。
+- 场景：同屏200（SpawnBatch=200/Cap=201，敌人正常逼近玩家并聚在玩家周围）；常规密度（Cap=30，实际 27 只）；同屏200(分散对照，PlayerStopDistance=3000，敌人停在出生环，不得退化）。
+- 实测（2026-12-18 17:33，report `Tools/out/round2_check_perfprobe_20261218-173346_report.txt`）：同屏200 聚怪 **平均 43.6 FPS / 1% low 30.0**（目标 ≥30 / ≥20）；常规密度 27 只 **60.0 / 1% low 59.9**；分散对照 200 只 **60.0 / 1% low 59.8**。
+- 优化内容：#1 敌人 EventTick 整套移动/停步/朝向/分离/接触/程序化动画搬进 C++ `TickEnemy`（分离敌人列表每帧缓存一次、位移+分离合并为一次 AddActorWorldOffset、朝向变化>0.5°才改、先 IsValid 再 C++ ApplyEnemyBodyAnim、InitAnimParams 缓存 BodyMesh）；#2 运行时把敌人 Body 碰撞对象类型改 ECC_Pawn 且对 Pawn 通道 Ignore（敌人间不再产生碰撞/overlap，间距交给分离；仍对 WorldDynamic 的子弹 overlap，玩家伤害继续走 Tick 距离检测）；#3 分离按 `hash(actor)+frame % 32` 错帧、动画按同 hash `% 8` 错帧、接触伤害为 0 时不调 ApplyPlayerDamage（避免同一帧全体敌人一起动造成的周期性 0.19s 卡顿）；#4 小怪受击只闪白，不再生成血条与伤害飘字（ShowEnemyHPBar 先 FlashBody，再 IsValid(HPBarActor) 分支：有效才生成飘字并 ShowHPBar）。
+- 造红记录（2026-12-18，优化前实跑）：修 C++ 逐帧逻辑前后，200 聚怪 4.3 FPS / 1% low 3.1（`round2_check_ticket74_20261218-165930_report.txt`，门禁 FAIL）；中间态 26.6/5.8、37.4/8.1（错帧按指针低位取模导致全体同帧动，周期性 0.19s hitch）门禁同样 FAIL；改为哈希错帧后 43.6/30.0 PASS，常规密度保持 60.0、分散对照 60.0。
 
 ## 脚本绿 ≠ 用户验收
 

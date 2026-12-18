@@ -63,6 +63,15 @@ namespace
 		return Cache;
 	}
 
+	uint64 EnemyStagger(AActor* Actor)
+	{
+		uint64 X = static_cast<uint64>(reinterpret_cast<UPTRINT>(Actor));
+		X ^= X >> 21;
+		X *= 0x9E3779B97F4A7C15ULL;
+		X ^= X >> 31;
+		return X;
+	}
+
 	bool ReadActorDouble(const UObject* Object, const TCHAR* Field, double& OutValue)
 	{
 		if (!Object)
@@ -186,12 +195,12 @@ namespace
 			return;
 		}
 
-		const uint64 AnimPhase = (static_cast<uint64>(reinterpret_cast<UPTRINT>(Enemy)) >> 4) ^ GFrameCounter;
-		if ((AnimPhase & 1ULL) != 0ULL)
+		const uint64 AnimPhase = EnemyStagger(Enemy) + GFrameCounter;
+		if ((AnimPhase % 8ULL) != 0ULL)
 		{
 			return;
 		}
-		DeltaSeconds *= 2.0;
+		DeltaSeconds *= 8.0;
 
 		FObjectProperty* BodyProperty = FindFProperty<FObjectProperty>(Enemy->GetClass(), TEXT("BodyMesh"));
 		USceneComponent* Body = BodyProperty ? Cast<USceneComponent>(BodyProperty->GetObjectPropertyValue_InContainer(Enemy)) : nullptr;
@@ -257,6 +266,16 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		return;
 	}
 
+	{
+		FObjectProperty* BodyProperty = FindFProperty<FObjectProperty>(Enemy->GetClass(), TEXT("BodyMesh"));
+		UPrimitiveComponent* Body = BodyProperty ? Cast<UPrimitiveComponent>(BodyProperty->GetObjectPropertyValue_InContainer(Enemy)) : nullptr;
+		if (IsValid(Body) && Body->GetCollisionObjectType() != ECC_Pawn)
+		{
+			Body->SetCollisionObjectType(ECC_Pawn);
+			Body->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		}
+	}
+
 	UWorld* World = Enemy->GetWorld();
 	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
 	if (!GameMode)
@@ -313,8 +332,11 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	ReadActorDouble(Enemy, TEXT("SeparationRadius"), SeparationRadius);
 	ReadActorDouble(Enemy, TEXT("SeparationSpeed"), SeparationSpeed);
 	ReadActorDouble(Enemy, TEXT("SeparationDamping"), SeparationDamping);
-	if (SeparationRadius > 0.0 && SeparationSpeed > 0.0)
+	const uint64 SepTick = EnemyStagger(Enemy) + GFrameCounter;
+	const bool bSeparationFrame = (SepTick % 32ULL) == 0ULL;
+	if (SeparationRadius > 0.0 && SeparationSpeed > 0.0 && bSeparationFrame)
 	{
+		const double SeparationDelta = DeltaSeconds * 32.0;
 		FEnemySepCache& Cache = SepCache();
 		const uint64 Frame = GFrameCounter;
 		if (Cache.World.Get() != World || Cache.Frame != Frame)
@@ -353,7 +375,7 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 				}
 
 				const FVector PushDirection = Distance > KINDA_SMALL_NUMBER ? Delta / Distance : FVector::ZeroVector;
-				const double Factor = (1.0 - Distance / SeparationRadius) * SeparationSpeed * DeltaSeconds * SeparationDamping / static_cast<double>(Count);
+				const double Factor = (1.0 - Distance / SeparationRadius) * SeparationSpeed * SeparationDelta * SeparationDamping / static_cast<double>(Count);
 				Push += PushDirection * Factor;
 			}
 
@@ -401,7 +423,10 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		{
 			if (ContactCooldown <= 0.0)
 			{
-				CallApplyPlayerDamage(GameMode, ContactDamage);
+				if (ContactDamage > 0.0)
+				{
+					CallApplyPlayerDamage(GameMode, ContactDamage);
+				}
 				ContactCooldown = ContactInterval;
 			}
 			else
@@ -441,7 +466,7 @@ void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double Del
 	}
 
 	constexpr int32 Capacity = 4096;
-	constexpr double WindowSeconds = 10.0;
+	constexpr double WindowSeconds = 25.0;
 	const double Now = FPlatformTime::Seconds();
 	if (Window.Deltas.Num() < Capacity)
 	{
