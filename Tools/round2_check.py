@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import mcp_ue
+import art89_lighting
 from mcp_ue import (
     TS_SCENE,
     Mcp,
@@ -352,8 +353,18 @@ def phase_hud(run, m):
         start_and_wait(m)
         time.sleep(2.5)
         win, nodes = pie_nodes(slate(m))
-        texts = [n for n in nodes if n["kind"] in ("text", "button") and n["text"] and n["y"] > 50]
-        bars = [n for n in nodes if n["kind"] == "progressbar" and n["w"] > 0 and n["x"] < 600]
+        os_scale = display_scale()
+        umg_scale = umg_scale_for_window(win, os_scale)
+        title_px = art89_lighting.TITLE_BAR_LOGICAL * os_scale
+
+        def rx(n):
+            return n["x"] - win[0] if win else n["x"]
+
+        def ry(n):
+            return n["y"] - win[1] if win else n["y"]
+
+        texts = [n for n in nodes if n["kind"] in ("text", "button") and n["text"] and ry(n) > title_px]
+        bars = [n for n in nodes if n["kind"] == "progressbar" and n["w"] > 0 and rx(n) < 600 and ry(n) > title_px]
         present = {n["text"] for n in texts}
         labels = {"生命", "攻击", "移速", "时间", "等级", "击杀", "金币", "经验"}
         missing = sorted(labels - present)
@@ -364,21 +375,23 @@ def phase_hud(run, m):
         for i in range(len(rect_nodes)):
             for j in range(i + 1, len(rect_nodes)):
                 a, b = rect_nodes[i], rect_nodes[j]
-                if a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]:
+                ax, ay, aw, ah = rx(a), ry(a), a["w"] * umg_scale, a["h"] * umg_scale
+                bx, by, bw, bh = rx(b), ry(b), b["w"] * umg_scale, b["h"] * umg_scale
+                if ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah:
                     overlaps.append("%s/%s" % (a["text"] or "bar", b["text"] or "bar"))
         run.record(not overlaps, "HUD 所有控件矩形两两不重叠（%d 个）：重叠=%s" % (len(rect_nodes), overlaps[:4]))
-        inside = win is not None and all(n["x"] >= 0 and n["y"] >= 0 and n["x"] + n["w"] <= win[2] and n["y"] + n["h"] <= win[3] for n in rect_nodes)
-        run.record(inside, "HUD 全部在视口内：window=%s，rects=%s" % (win, json.dumps([[n["text"], n["x"], n["y"], n["w"], n["h"]] for n in rect_nodes], ensure_ascii=False)))
+        inside = win is not None and all(rx(n) >= 0 and ry(n) >= title_px and rx(n) + n["w"] * umg_scale <= win[2] * os_scale and ry(n) + n["h"] * umg_scale <= win[3] * os_scale for n in rect_nodes)
+        run.record(inside, "HUD 全部在视口内：window=%s os_scale=%.3f umg_scale=%.3f，rects=%s" % (win, os_scale, umg_scale, json.dumps([[n["text"], rx(n), ry(n), round(n["w"] * umg_scale, 1), round(n["h"] * umg_scale, 1)] for n in rect_nodes], ensure_ascii=False)))
         g2_labels = {"时间", "等级", "击杀", "金币", "经验"}
         g1_labels = {"生命", "攻击", "移速"}
-        g2_top = min((n["y"] for n in texts if n["text"] in g2_labels), default=-1)
-        g1_bottom = max((n["y"] + n["h"] for n in texts if n["text"] in g1_labels), default=-1)
-        g1_nodes = [n for n in rect_nodes if n["y"] < g2_top]
-        g2_nodes = [n for n in rect_nodes if n["y"] >= g2_top]
-        gap = min((n["y"] for n in g2_nodes), default=-1) - max((n["y"] + n["h"] for n in g1_nodes), default=-1)
+        g2_top = min((ry(n) for n in texts if n["text"] in g2_labels), default=-1)
+        g1_bottom = max((ry(n) + n["h"] * umg_scale for n in texts if n["text"] in g1_labels), default=-1)
+        g1_nodes = [n for n in rect_nodes if ry(n) < g2_top]
+        g2_nodes = [n for n in rect_nodes if ry(n) >= g2_top]
+        gap = min((ry(n) for n in g2_nodes), default=-1) - max((ry(n) + n["h"] * umg_scale for n in g1_nodes), default=-1)
         run.record(gap >= 16, "HUD 两组间距=%.0fpx（要求≥16；组1标签底=%s，组2标签顶=%s）" % (gap, g1_bottom, g2_top))
-        min_x = min((n["x"] for n in rect_nodes), default=9999)
-        min_y = min((n["y"] for n in rect_nodes), default=9999)
+        min_x = min((rx(n) for n in rect_nodes), default=9999)
+        min_y = min((ry(n) for n in rect_nodes), default=9999)
         run.record(min_x <= 100 and min_y <= 250, "HUD 两组都在左上角：最左 x=%s，最上 y=%s" % (min_x, min_y))
         run.notes.append("HUD 活文本与矩形：" + " | ".join("%s@%d,%d %dx%d" % (n["text"] or "bar", n["x"], n["y"], n["w"], n["h"]) for n in rect_nodes))
         pawn = find_pawn(m)
@@ -553,7 +566,7 @@ def phase_levelup(run, m, levels=5, evidence_dir=None):
                         run.record(equal_ok and space_ok and card_mid_ok, "三张卡等宽、间距一致且卡片组居中：按钮宽(设计)=%s 按钮中心间距=%s（404×DPI缩放%.3f=%.1f） 卡组中心=%.1f 视口中心=%.1f" % (widths, [round(g, 1) for g in gaps_c], umg_scale, 404.0 * umg_scale, group_mid, view_mid))
                         card_lefts = [origins[i] - 20.0 * umg_scale for i in range(3)]
                         card_rights = [card_lefts[i] + 380.0 * umg_scale for i in range(3)]
-                        inside = win is not None and all(l >= 0 for l in card_lefts) and all(r <= view_w for r in card_rights) and all(b["y"] >= 0 and b["y"] + b["h"] * umg_scale <= win[3] * os_scale for b in btns)
+                        inside = win is not None and all(l >= 0 for l in card_lefts) and all(r <= view_w for r in card_rights) and all((b["y"] - win[1]) >= art89_lighting.TITLE_BAR_LOGICAL * os_scale and (b["y"] - win[1]) + b["h"] * umg_scale <= win[3] * os_scale for b in btns)
                         run.record(inside, "三张卡片横向完整在视口内：window=%s 视口宽=%.0fpx DPI缩放=%.3f 卡左缘=%s 卡右缘=%s" % (win, view_w, umg_scale, [round(x, 1) for x in card_lefts], [round(x, 1) for x in card_rights]))
                         devs = []
                         line_bad = []
@@ -948,6 +961,79 @@ def phase_spawn_safety(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "刷怪安全阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnInterval1", "SpawnBatch1", "SpawnCap1"]), ensure_ascii=False))
 
 
+def phase_art89(run, m, evidence_dir=None):
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "art-20261219"
+    try:
+        data = art89_lighting.capture(m, "after", out_dir)
+    except Exception as exc:
+        run.record(False, "art89 光照阶段异常：%s" % str(exc)[:300])
+        return
+    img = data.get("image") or {}
+    rt = data.get("runtime") or {}
+    run.record(bool(data.get("lease_restored")), "art89 临时配置已还原（GPT 提前到 5s、玩家高血量、接触伤害 0、普通刷怪关闭）")
+    run.record(bool(data.get("gpt_hud") and "GPT" in (data.get("hud_texts") or [])), "Slate 快照含 PIE Preview 窗口与 GPT HUD；GPT actor=%s 位置=%s" % (data.get("gpt_actor"), data.get("gpt_location_at_capture")))
+    run.record(bool(img.get("mean_pass")), "PIE 窗口截图亮度均值=%.2f（裁标题栏后 %dx%d，目标 70–170）" % (float(img.get("mean_luminance", 0.0)), int(img.get("crop_size", [0, 0])[0]), int(img.get("crop_size", [0, 0])[1])))
+    run.record(bool(img.get("overexposed_pass")), "PIE 截图过曝像素（灰度≥250）=%.4f%%（%d/%d，目标 <2%%）" % (float(img.get("overexposed_fraction", 1.0)) * 100.0, int(img.get("overexposed_pixels", 0)), int(img.get("total_pixels", 0))))
+    run.record(bool(img.get("paths", {}).get("game_png")), "art89 截图与读数已落盘：%s" % img.get("paths", {}).get("game_png"))
+    run.notes.append("art89 截图路径=%s" % json.dumps(img.get("paths") or {}, ensure_ascii=False))
+
+    dl = rt.get("directional_light") or {}
+    try:
+        dl_ok = (dl.get("CastShadows") is False and abs(float(dl.get("DynamicShadowDistanceMovableLight", 1.0))) < 1e-6 and 3.0 <= float(dl.get("Intensity", 0.0)) <= 4.0)
+    except Exception:
+        dl_ok = False
+    run.record(dl_ok, "PIE 运行期 DirectionalLight：CastShadows=%s DynamicShadowDistanceMovableLight=%s Intensity=%s" % (dl.get("CastShadows"), dl.get("DynamicShadowDistanceMovableLight"), dl.get("Intensity")))
+    lc = dl.get("LightColor") or {}
+    try:
+        lc_ok = all(abs(float(lc.get(k, 0.0)) - v) <= 0.02 for k, v in (("r", 1.0), ("g", 0.96), ("b", 0.88))) and abs(float(dl.get("SpecularScale", -1.0)) - 0.3) <= 0.02
+    except Exception:
+        lc_ok = False
+    run.record(lc_ok, "PIE DirectionalLight LightColor=(%s,%s,%s) SpecularScale=%s" % (lc.get("r"), lc.get("g"), lc.get("b"), dl.get("SpecularScale")))
+    sky = rt.get("sky_light") or {}
+    run.record(abs(float(sky.get("Intensity", -1.0)) - 0.8) <= 0.02, "PIE SkyLight Intensity=%s（要求 0.8）" % sky.get("Intensity"))
+    fog = rt.get("fog") or {}
+    fc = fog.get("FogInscatteringLuminance") or {}
+    try:
+        fog_ok = (abs(float(fog.get("FogDensity", -1.0)) - 0.008) <= 0.0005 and abs(float(fog.get("FogMaxOpacity", -1.0)) - 0.4) <= 0.02 and abs(float(fog.get("StartDistance", -1.0)) - 2000.0) <= 1.0 and fog.get("bEnableVolumetricFog") is False)
+        fog_cyan = float(fc.get("g", 0.0)) > float(fc.get("r", 0.0)) + 0.05 and float(fc.get("b", 0.0)) > float(fc.get("r", 0.0)) + 0.05
+    except Exception:
+        fog_ok, fog_cyan = False, False
+    run.record(fog_ok and fog_cyan, "PIE Fog：density=%s maxOpacity=%s start=%s volumetric=%s inscattering=(%s,%s,%s)" % (fog.get("FogDensity"), fog.get("FogMaxOpacity"), fog.get("StartDistance"), fog.get("bEnableVolumetricFog"), fc.get("r"), fc.get("g"), fc.get("b")))
+    pp = (rt.get("post_process") or [])
+    ps = (pp[0].get("settings") if pp else {}) or {}
+    pp_ok = bool(pp) and pp[0].get("bUnbound") is True
+    for flag, field, want in (
+        ("bOverride_AutoExposureMinBrightness", "AutoExposureMinBrightness", 1.0),
+        ("bOverride_AutoExposureMaxBrightness", "AutoExposureMaxBrightness", 1.0),
+        ("bOverride_AutoExposureBias", "AutoExposureBias", -0.3),
+        ("bOverride_BloomIntensity", "BloomIntensity", 0.2),
+        ("bOverride_VignetteIntensity", "VignetteIntensity", 0.15),
+    ):
+        try:
+            pp_ok = pp_ok and ps.get(flag) is True and abs(float(ps.get(field, -999.0)) - want) <= 0.03
+        except Exception:
+            pp_ok = False
+    for flag, field in (("bOverride_ColorContrast", "ColorContrast"), ("bOverride_ColorSaturation", "ColorSaturation")):
+        vec = ps.get(field) or {}
+        try:
+            pp_ok = pp_ok and ps.get(flag) is True and all(abs(float(vec.get(k, 0.0)) - 1.05) <= 0.02 for k in ("x", "y", "z"))
+        except Exception:
+            pp_ok = False
+    run.record(pp_ok, "PIE PostProcessVolume：count=%d unbound=%s exposure=%s/%s bias=%s bloom=%s contrast=%s saturation=%s vignette=%s" % (len(pp), pp[0].get("bUnbound") if pp else None, ps.get("AutoExposureMinBrightness"), ps.get("AutoExposureMaxBrightness"), ps.get("AutoExposureBias"), ps.get("BloomIntensity"), ps.get("ColorContrast"), ps.get("ColorSaturation"), ps.get("VignetteIntensity")))
+    sh = rt.get("player_shadow") or {}
+    sc = sh.get("scale") or {}
+    try:
+        radius = 50.0 * max(float(sc.get("x", 0.0)), float(sc.get("y", 0.0)))
+        sh_ok = (sh.get("cast_shadow") is False and 56.0 <= radius <= 64.0 and 0.5 <= float(sh.get("world_z", -1.0)) <= 5.0 and any("M_PlayerShadow" in str((m or {}).get("refPath") if isinstance(m, dict) else m) for m in (sh.get("materials") or [])))
+    except Exception:
+        sh_ok = False
+    run.record(sh_ok, "PIE 玩家圆影：组件=%s CastShadow=%s 相对Z=%s 世界Z=%s 半径≈%.1fcm 材质=%s" % (sh.get("component"), sh.get("cast_shadow"), sh.get("relative_z"), sh.get("world_z"), 50.0 * max(float(sc.get("x", 0.0)), float(sc.get("y", 0.0))), sh.get("materials")))
+    walls = rt.get("walls") or []
+    run.record(len(walls) == 4 and all(w.get("cast_shadow") is False for w in walls), "PIE 四面墙 CastShadow：%s" % walls)
+    gcs = rt.get("gpt_components") or []
+    run.record(bool(gcs) and all(c.get("cast_shadow") is False for c in gcs), "PIE GPT 网格组件 CastShadow：%s" % [(c.get("component", "").rsplit(":", 1)[-1], c.get("cast_shadow")) for c in gcs])
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -964,7 +1050,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,art89")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -1010,6 +1096,9 @@ def main():
         if "spawnsafety" in phases:
             phase = "spawnsafety"
             phase_spawn_safety(run, m)
+        if "art89" in phases:
+            phase = "art89"
+            phase_art89(run, m, args.evidence_dir or None)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:
