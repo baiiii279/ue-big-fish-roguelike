@@ -916,6 +916,11 @@ bool UBigFishRunLibrary::IsCombatBlocked(UObject* WorldContextObject)
 	return !bRunActive || bManualPaused || bLevelUpOpen || bRunEnded || GateMode != 0;
 }
 
+bool UBigFishRunLibrary::IsPauseToggleKey(const FKey& Key)
+{
+	return Key == EKeys::Escape || Key == EKeys::P;
+}
+
 void UBigFishRunLibrary::ApplyEnemyBodyAnim(AActor* Enemy, FVector RelativeLocation, FRotator RelativeRotation)
 {
 	if (!IsValid(Enemy))
