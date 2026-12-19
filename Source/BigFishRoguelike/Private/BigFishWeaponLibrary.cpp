@@ -784,14 +784,6 @@ FVector UBigFishWeaponLibrary::GetWeaponFacingDirection(UObject* WorldContextObj
 		}
 	}
 
-	FVector Velocity = Owner->GetVelocity();
-	Velocity.Z = 0.0;
-	const double Speed = Velocity.Size();
-	if (Speed > KINDA_SMALL_NUMBER)
-	{
-		return Velocity / Speed;
-	}
-
 	return Forward;
 }
 
