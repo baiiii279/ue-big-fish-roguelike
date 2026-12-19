@@ -31,7 +31,7 @@ from mcp_ue import (
     stop_pie,
     unwrap,
 )
-from formal_defaults import ARENA_LEVEL, CFG_CDO, MENU_LEVEL, WAVE_CDO
+from formal_defaults import ARENA_LEVEL, CFG_CDO, GI_CDO, MENU_LEVEL, START_WEAPON_BLADE, WAVE_CDO
 from session_log import choose_session, forced_log_path, mark_session, scan_since
 
 SLATE = "SlateInspectorToolset.SlateInspectorToolset"
@@ -1258,6 +1258,284 @@ def phase_art91(run, m, evidence_dir=None):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "art91 临时配置已还原（玩家高血量、接触伤害 0、普通/精英/头目刷怪关闭），读数=%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMoveSpeed", "FinalBossSpawnTime", "SpawnCap1"]), ensure_ascii=False))
 
 
+def _log_since(offset):
+    p = Path(forced_log_path())
+    if not p.is_file():
+        return ""
+    data = p.read_bytes()
+    if len(data) < offset:
+        offset = 0
+    return data[offset:].decode("utf-8", "replace")
+
+
+RE_HITFX_FLASH = re.compile(r"\[(\d{4}\.\d{2}\.\d{2})-(\d{2})\.(\d{2})\.(\d{2}):(\d{3})\].*HITFX flash (begin|end) id=(\d+)")
+RE_HITFX_FLASH_DURATION = re.compile(r"HITFX flash begin id=(\d+) duration=([0-9.]+)")
+
+
+def _parse_flash_cycles(text):
+    events = []
+    for line in text.splitlines():
+        mm = RE_HITFX_FLASH.search(line)
+        if not mm:
+            continue
+        t = int(mm.group(2)) * 3600 + int(mm.group(3)) * 60 + int(mm.group(4)) + int(mm.group(5)) / 1000.0
+        events.append((t, mm.group(6), int(mm.group(7))))
+    begins = {}
+    ends = {}
+    for t, kind, fid in events:
+        (begins if kind == "begin" else ends).setdefault(fid, t)
+    cycles = []
+    for fid, start in sorted(begins.items()):
+        if fid in ends:
+            dur = ends[fid] - start
+            if dur < -43200:
+                dur += 86400
+            cycles.append((fid, start, ends[fid], dur))
+    gaps = []
+    ordered = sorted(cycles, key=lambda c: c[1])
+    for i in range(1, len(ordered)):
+        gap = ordered[i][1] - ordered[i - 1][2]
+        if gap < -43200:
+            gap += 86400
+        gaps.append(gap)
+    return cycles, gaps
+
+
+def _enemy_body_ref(m, enemy):
+    props = get_props(m, enemy, ["BodyMesh"])
+    body = props.get("BodyMesh")
+    return ref_path(body) if isinstance(body, dict) and body.get("refPath") else ""
+
+
+def _flash_material_names(m, body_ref):
+    props = get_props(m, {"refPath": body_ref}, ["OverrideMaterials"])
+    mats = props.get("OverrideMaterials") or []
+    return [str((x or {}).get("refPath", "") if isinstance(x, dict) else x) for x in mats]
+
+
+def _pin_enemies_ring(m, pawn, enemies, radius=140.0):
+    loc = actor_loc(m, pawn)
+    if not loc:
+        return
+    for i, e in enumerate(enemies):
+        ang = (i * 2.0 + 0.4) * math.pi / 3.0
+        set_actor_loc(m, e, {"x": loc["x"] + math.cos(ang) * radius, "y": loc["y"] + math.sin(ang) * radius, "z": loc["z"]})
+
+
+def _wait_run_active(m, gm):
+    for _ in range(80):
+        if get_props(m, gm, ["bRunActive"]).get("bRunActive"):
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def _hitfx_base_overrides():
+    return {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "BaseXPToLevel": 999999, "EnemyXP": 0,
+        "EnemyMaxHealth": 200000.0, "EnemyNormalHealth": 200000.0, "EnemyFastHealth": 200000.0, "EnemyHeavyHealth": 200000.0,
+        "EnemyNormalMoveSpeed": 0.0, "EnemyFastMoveSpeed": 0.0, "EnemyHeavyMoveSpeed": 0.0,
+        "EnemyWeightNormal": 1.0, "EnemyWeightFast": 0.0, "EnemyWeightHeavy": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.35, "SpawnBatch1": 1, "SpawnCap1": 2,
+        "SpawnWeightNormalLate": 0.0, "SpawnWeightFastLate": 0.0, "SpawnWeightHeavyLate": 0.0,
+        "OrbitBladeCount": 4, "OrbitBladeAngularSpeed": 720.0, "OrbitBladeHitInterval": 0.05,
+        "OrbitBladeDamage": 1.0, "OrbitBladeRadius": 140.0, "OrbitBladeContactRadius": 90.0,
+    }
+
+
+def _hitfx_gather_body_materials(m, enemies, limit=6):
+    rows = []
+    for e in enemies[:limit]:
+        body = _enemy_body_ref(m, e)
+        if not body:
+            continue
+        mats = _flash_material_names(m, body)
+        rows.append({"body": body, "materials": mats, "white": any("M_HitFlash" in x for x in mats)})
+    return rows
+
+
+def phase_hitfx(run, m):
+    classes = resolve_enemy_classes(m, WAVE_CDO)
+    log_path = Path(forced_log_path())
+    log0 = log_path.stat().st_size if log_path.is_file() else 0
+
+    def enemies_now():
+        out = []
+        for cls in classes:
+            out += find_actors(m, actor_type=cls)
+        return out
+
+    ov = _hitfx_base_overrides()
+    ov["HitFlashTime"] = 1.5
+    lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        if not _wait_run_active(m, gm):
+            raise RuntimeError("hitfx PIE 未进入对局")
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("hitfx PIE 找不到玩家")
+        target = None
+        target_body = ""
+        enemies = []
+        wait_until = time.time() + 20.0
+        while time.time() < wait_until:
+            enemies = enemies_now()
+            if enemies:
+                break
+            time.sleep(0.2)
+        if not enemies:
+            raise RuntimeError("hitfx PIE 等不到敌人")
+        target = enemies[0]
+        target_body = _enemy_body_ref(m, target)
+        baseline_mats = _flash_material_names(m, target_body) if target_body else []
+        hp_start = get_props(m, target, ["Health"]).get("Health")
+        _pin_enemies_ring(m, pawn, [target])
+        samples = []
+        t0 = time.time()
+        next_pin = t0 + 1.5
+        gap_total = 0.0
+        last_t = None
+        attempts = 0
+        body_missing = 0
+        while time.time() - t0 < 5.5:
+            attempts += 1
+            now = time.time()
+            if now >= next_pin:
+                _pin_enemies_ring(m, pawn, [target])
+                next_pin = time.time() + 1.5
+            if not target_body:
+                target_body = _enemy_body_ref(m, target)
+                if not target_body:
+                    body_missing += 1
+            if target_body:
+                mats = _flash_material_names(m, target_body)
+                hp = get_props(m, target, ["Health"]).get("Health")
+                got_t = time.time()
+                if last_t is not None:
+                    gap_total += got_t - last_t
+                last_t = got_t
+                samples.append({"t": got_t, "white": any("M_HitFlash" in x for x in mats), "hp": hp})
+            time.sleep(0.01)
+
+        n = len(samples)
+        duration = (samples[-1]["t"] - samples[0]["t"]) if n > 1 else 0.0
+        mean_gap = gap_total / (n - 1) if n > 1 else 0.0
+        hp_values = [float(s["hp"]) for s in samples if s["hp"] is not None]
+        hits = round(max(hp_values) - min(hp_values)) if hp_values else 0
+        transitions = 0
+        prev = False
+        white_runs = []
+        i = 0
+        while i < n:
+            white = samples[i]["white"]
+            if white and not prev:
+                transitions += 1
+            prev = white
+            if white:
+                j = i
+                while j + 1 < n and samples[j + 1]["white"]:
+                    j += 1
+                white_runs.append(samples[j]["t"] - samples[i]["t"] + mean_gap)
+                i = j + 1
+            else:
+                i += 1
+        white_ratio = sum(1 for s in samples if s["white"]) / n if n else 0.0
+        max_run = max(white_runs) if white_runs else 0.0
+        hp_end = get_props(m, target, ["Health"]).get("Health")
+        sampled_hits = round(float(hp_start) - float(hp_end)) if hp_start is not None and hp_end is not None else 0
+        text_a = _log_since(log0)
+        cycles, gaps = _parse_flash_cycles(text_a)
+        durations = [c[3] for c in cycles]
+        max_dur = max(durations) if durations else 0.0
+        min_dur = min(durations) if durations else 0.0
+        min_gap = min(gaps) if gaps else 0.0
+        requested = [float(x[1]) for x in RE_HITFX_FLASH_DURATION.findall(text_a)]
+        max_requested = max(requested) if requested else 0.0
+        min_requested = min(requested) if requested else 0.0
+        fps_value = get_props(m, gm, ["PerfAvgFPS"]).get("PerfAvgFPS")
+        fps_now = float(fps_value) if fps_value is not None else 0.0
+        duration_tolerance = 0.15 + max(0.15, 3.0 / max(fps_now, 1.0))
+        run.record(sampled_hits >= 3, "hitfx 连续命中确实发生：目标掉血 %d（约 %d 次命中）" % (sampled_hits, sampled_hits))
+        run.record(len(cycles) >= 2, "hitfx 连续命中期间闪白多次开关：日志完整循环 %d 次" % len(cycles))
+        run.record(max_requested <= 0.151 and min_requested >= 0.08, "hitfx 闪白硬上限：配置 HitFlashTime=1.5s，日志里计时器时长 %.3f–%.3fs，全部钳在 0.15s 内" % (min_requested, max_requested))
+        run.record(len(cycles) >= 2 and max_dur <= duration_tolerance, "hitfx 闪白实际回落：日志实测单次 %.3f–%.3fs ≤ 容差 %.3fs（0.15s + 调度余量，PerfAvgFPS=%.1f）" % (min_dur, max_dur, duration_tolerance, fps_now))
+        run.record(len(gaps) >= 1 and min_gap >= 0.09, "hitfx 连续命中不续期：结束到下次亮起最短间隔 %.3fs ≥ 0.09s（冷却 0.12s）" % min_gap)
+        if n >= 10:
+            run.record(transitions >= 2 and white_ratio <= 0.80, "hitfx 材质采样 %d 次：观察到亮起 %d 次、白帧占比 %.2f（暗窗 0.12s 会被采样混叠，时长以日志为准；采样最长连续白 %.3fs）" % (n, transitions, white_ratio, max_run))
+        else:
+            run.notes.append("hitfx 材质采样过稀（%d 次 / %.2fs，平均间隔 %.0fms），白时长以引擎日志时间戳判定" % (n, duration, mean_gap * 1000.0))
+        run.notes.append("hitfx 闪白日志环：%s gaps=%s" % ([round(c[3], 3) for c in cycles], [round(g, 3) for g in gaps]))
+        run.notes.append("hitfx 连续采样：samples=%d hits=%d sampled_white=%d transitions=%d max_white_run=%.3fs white_ratio=%.2f mean_gap=%.1fms" % (n, sampled_hits, sum(1 for s in samples if s["white"]), transitions, max_run, white_ratio, mean_gap * 1000.0))
+        run.notes.append("hitfx 循环：attempts=%d elapsed=%.2fs body_missing=%d" % (attempts, time.time() - t0, body_missing))
+
+        fb = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaFeedback" in ref_path(a)), None)
+        fb_props = get_props(m, fb, ["HitSparkCount", "ActiveHitSparkCount", "ShakeOffsetZ", "ShakeOffsetZ"]) if fb else {}
+        run.record(bool(fb) and int(fb_props.get("HitSparkCount") or 0) > 0, "hitfx 命中火星池被触达：HitSparkCount=%s Active=%s ShakeOffsetZ=%s" % (fb_props.get("HitSparkCount"), fb_props.get("ActiveHitSparkCount"), fb_props.get("ShakeOffsetZ")))
+
+        variants = sorted(set(re.findall(r"HITFX sound variant=(\d)", text_a)))
+        run.record(variants == ["0", "1", "2"], "hitfx 普通命中运行期轮换三个音色：日志 variant=%s" % variants)
+        run.record("HITFX sound kind=blade" in text_a, "hitfx 镰刀命中运行期播放专属音色：日志 kind=blade=%s" % ("HITFX sound kind=blade" in text_a))
+
+        loc = actor_loc(m, pawn)
+        set_actor_loc(m, pawn, {"x": loc["x"] + 2500.0, "y": loc["y"] + 2500.0, "z": loc["z"]})
+        time.sleep(1.0)
+        enemies = enemies_now()
+        rows = _hitfx_gather_body_materials(m, enemies)
+        white_after = sum(1 for r in rows if r["white"])
+        run.record(len(rows) > 0 and white_after == 0, "hitfx 停止命中后恢复原材质：采样 %d 只，仍白 %d 只" % (len(rows), white_after))
+        restored = _flash_material_names(m, target_body) if target_body else []
+        run.record(bool(baseline_mats) and restored == baseline_mats and not any("M_HitFlash" in x for x in restored), "hitfx 恢复后材质与受击前基线一致：%s" % (restored == baseline_mats))
+        run.notes.append("hitfx 恢复采样：" + json.dumps([{ "materials": r["materials"], "white": r["white"] } for r in rows[:3]], ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "hitfx 连续命中阶段临时配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["HitFlashTime", "OrbitBladeCount"]), ensure_ascii=False))
+
+    cleanup_before = _log_since(log0).count("HITFX death cleanup")
+    ov2 = _hitfx_base_overrides()
+    ov2.update({
+        "EnemyMaxHealth": 1.0, "EnemyNormalHealth": 1.0, "EnemyFastHealth": 1.0, "EnemyHeavyHealth": 1.0,
+        "OrbitBladeDamage": 500.0, "HitFlashTime": 0.6,
+    })
+    lease2 = PropsLease(m, {CFG_CDO: ov2, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease2.enter()
+    try:
+        gm = start_and_wait(m)
+        if not _wait_run_active(m, gm):
+            raise RuntimeError("hitfx 死亡阶段 PIE 未进入对局")
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("hitfx 死亡阶段 PIE 找不到玩家")
+        deadline = time.time() + 25.0
+        while time.time() < deadline:
+            enemies = enemies_now()
+            if enemies:
+                _pin_enemies_ring(m, pawn, enemies[:3])
+            time.sleep(0.25)
+            if _log_since(log0).count("HITFX death cleanup") > cleanup_before:
+                break
+        text_b = _log_since(log0)
+        clean = text_b.count("HITFX death cleanup")
+        run.record(clean > cleanup_before, "hitfx 闪白中被击杀触发死亡清理：日志 HITFX death cleanup=%d（阶段前 %d）" % (clean, cleanup_before))
+        loc = actor_loc(m, pawn)
+        set_actor_loc(m, pawn, {"x": loc["x"] + 2500.0, "y": loc["y"] + 2500.0, "z": loc["z"]})
+        time.sleep(1.0)
+        enemies = enemies_now()
+        rows = _hitfx_gather_body_materials(m, enemies)
+        white_after = sum(1 for r in rows if r["white"])
+        run.record(len(rows) > 0 and white_after == 0, "hitfx 死亡后无白模残留：存活敌人采样 %d 只，仍白 %d 只" % (len(rows), white_after))
+        run.notes.append("hitfx 死亡阶段：cleanup_logs=%d alive_samples=%d white=%d" % (clean, len(rows), white_after))
+    finally:
+        stop_and_settle(m)
+        lease2.exit()
+    run.record(lease2.restored and lease2.restore_ok and not lease2.problems, "hitfx 死亡阶段临时配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["EnemyNormalHealth", "OrbitBladeDamage"]), ensure_ascii=False))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -1274,7 +1552,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,art89,art91")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,art89,art91,hitfx")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -1329,6 +1607,9 @@ def main():
         if "art91" in phases:
             phase = "art91"
             phase_art91(run, m, args.evidence_dir or None)
+        if "hitfx" in phases:
+            phase = "hitfx"
+            phase_hitfx(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

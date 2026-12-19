@@ -1836,34 +1836,19 @@ def enemy_hitfx_check(mcp) -> list[str]:
             problems.append("TakeHit 的 ShowEnemyHPBar 伤害来源不是入口 Damage（飘字数值不对）")
 
     flash_by = table(HITFX_ENEMY_BP, "FlashBody")
-    hit_sets = [r for r in with_tail(flash_by, "SetMaterial") if HITFX_FLASH_MATERIAL in _pin_value(flash_by, r, "Material")]
-    if flash_by and not hit_sets:
-        problems.append("FlashBody 没把材质换成 M_HitFlash（受击不闪白）")
-    for ref in hit_sets:
-        if _pin_value(flash_by, ref, "ElementIndex") != "0":
-            problems.append("FlashBody 的 SetMaterial 不是 0 号材质槽（换错槽位不闪）")
-        ups = [tail(flash_by, r) for r in _exec_upstream_refs(flash_by, ref)]
-        if "SetBodyMaterial0" not in ups:
-            problems.append("FlashBody 换材质前没存原材质（还原不回去）")
-    flash_sets = with_tail(flash_by, "SetHitFlashTime")
-    if flash_by and not flash_sets:
-        problems.append("FlashBody 没读 HitFlashTime（闪白时长写死在蓝图）")
-    for ref in flash_sets:
-        _, _, member = src(flash_by, ref, "HitFlashTime")
-        if member != "HitFlashTime":
-            problems.append("FlashBody 的 HitFlashTime 不是 BP_GameConfig 的 HitFlashTime（%s）" % (member or "空"))
-    timers = [r for r in with_tail(flash_by, "SetTimerbyFunctionName") if _pin_value(flash_by, r, "FunctionName") == "FlashBodyEnd"]
-    if flash_by and not timers:
-        problems.append("FlashBody 没起 FlashBodyEnd 计时器（白闪不会收）")
-    for ref in timers:
-        _, st, _ = src(flash_by, ref, "Time")
-        if st != "GetHitFlashTime":
-            problems.append("FlashBody 的计时器时长不是 HitFlashTime 变量（%s）" % (st or "空"))
-
+    begin_calls = [r for r in flash_by if tail(flash_by, r) == "BeginEnemyHitFlash"]
+    if flash_by and not begin_calls:
+        problems.append("FlashBody 没调 BeginEnemyHitFlash（受击闪白不走硬上限状态机）")
+    for ref in begin_calls:
+        if not _exec_source(flash_by, ref):
+            problems.append("FlashBody 的 BeginEnemyHitFlash 没接 exec（受击不触发闪白）")
     end_by = table(HITFX_ENEMY_BP, "FlashBodyEnd")
-    restored = [r for r in with_tail(end_by, "SetMaterial") if src(end_by, r, "Material")[1] == "GetBodyMaterial0"]
-    if end_by and not restored:
-        problems.append("FlashBodyEnd 没把原材质还原回去（敌人一直白）")
+    end_calls = [r for r in end_by if tail(end_by, r) == "EndEnemyHitFlash"]
+    if end_by and not end_calls:
+        problems.append("FlashBodyEnd 没调 EndEnemyHitFlash（计时结束不恢复原材质）")
+    for ref in end_calls:
+        if not _exec_source(end_by, ref):
+            problems.append("FlashBodyEnd 的 EndEnemyHitFlash 没接 exec（白闪不会收）")
 
     init_by = table(HITFX_ENEMY_BP, "InitEnemyData")
     if init_by and not with_tail(init_by, "SpawnActorBPEnemyHPBar"):
@@ -2032,7 +2017,7 @@ def enemy_hitfx_check(mcp) -> list[str]:
 
     print(
         "HITFX TakeHit=%d 闪白=%d 血条=%d 飘字=%d 问题=%d"
-        % (len(hit_calls), len(hit_sets), len(with_tail(bar_by, "ApplyEnemyHPBarView")), len(text_applies), len(problems)),
+        % (len(hit_calls), len(begin_calls), len(with_tail(bar_by, "ApplyEnemyHPBarView")), len(text_applies), len(problems)),
         flush=True,
     )
     return problems
@@ -2454,11 +2439,16 @@ AUDIO_SFX = (
     "S_SFX_GptSpawn",
     "S_SFX_ResultWin",
     "S_SFX_ResultLose",
+    "S_SFX_HitB",
+    "S_SFX_HitC",
+    "S_SFX_BladeHit",
+    "S_SFX_BossHit",
+    "S_SFX_Shockwave",
 )
 AUDIO_BGM = "S_BGM_Loop"
 AUDIO_SITES = (
     ("导弹射出", "/Game/Game/Weapons/BP_Projectile.BP_Projectile", "EventGraph", ("S_SFX_Shot",)),
-    ("命中/击杀", "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", "TakeHit", ("S_SFX_Hit", "S_SFX_Kill")),
+    ("命中/击杀", "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", "TakeHit", ("S_SFX_Kill",)),
     ("受伤", "/Game/Game/Core/BP_GameMode.BP_GameMode", "ApplyPlayerDamage", ("S_SFX_Hurt",)),
     ("升级弹出", "/Game/Game/Core/BP_GameMode.BP_GameMode", "BeginLevelUp", ("S_SFX_LevelUp",)),
     ("选卡确认", "/Game/Game/Core/BP_GameMode.BP_GameMode", "PickOption", ("S_SFX_CardConfirm",)),
@@ -2582,6 +2572,15 @@ def audio_check(mcp) -> list[str]:
         spawn = [i["node"]["refPath"] for i in infos if "SpawnActorBPXPGem" in str(i.get("type_id") or "")]
         if not spawn or not _exec_reachable(edges, spawn[0], kill):
             problems.append("击杀音效不在死亡分支（应在生成经验球之后）")
+
+    hit_infos = infos_of(eb, "TakeHit")
+    hit_edges = _exec_edges(hit_infos)
+    hit_roots = _exec_roots(hit_infos)
+    hit_calls = [i["node"]["refPath"] for i in hit_infos if "PlayEnemyHitSound" in str(i.get("type_id") or "")]
+    if not hit_calls:
+        problems.append("命中/击杀：BP_EnemyBase:TakeHit 没有调 PlayEnemyHitSound（普通命中不出声）")
+    elif not any(_exec_reachable(hit_edges, r, h) for r in hit_roots for h in hit_calls):
+        problems.append("命中/击杀：BP_EnemyBase:TakeHit 的 PlayEnemyHitSound 没接在入口执行链上")
 
     hurt = found.get((gm, "ApplyPlayerDamage", "S_SFX_Hurt"))
     if hurt:
