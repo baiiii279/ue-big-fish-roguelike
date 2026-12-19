@@ -194,13 +194,6 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 |---|---|---|
 | BaseXPToLevel | 10 | 5 |
 | BossCountdownSeconds | 180 | — |
-| EnemyContactDamage | 1 | 5 |
-| EnemyFastHealth | 4 | 60 |
-| EnemyFastMoveSpeed | 300 | 320 |
-| EnemyHeavyHealth | 16 | 260 |
-| EnemyHeavyMoveSpeed | 125 | 130 |
-| EnemyNormalHealth | 6 | 100 |
-| EnemyNormalMoveSpeed | 190 | 200 |
 | FinalBossSpawnTime | 720 | 900 |
 | GptChargeCooldown | 9 | — |
 | GptChargeDamage | 3 | — |
@@ -223,13 +216,7 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | LifestealPerHitCap | 1 | — |
 | LifestealPerSecondCap | 1 | — |
 | MidBossMaxHealth | 140 | 1200 |
-| OpeningProjectileDamage | 2 | 20 |
-| OpeningProjectileRange | 1000 | — |
-| OpeningProjectileSpeed | 1100 | 1800 |
-| PlayerFireInterval | 0.5 | — |
 | PlayerFireIntervalMin | 0.2 | — |
-| PlayerHurtInvuln | 0.35 | 0.6 |
-| PlayerMaxHealth | 20 | 100 |
 | TowerBuffAttackSpeedPct | 0.4 | — |
 | TowerBuffDamagePct | 0.4 | — |
 | TowerBuffExtraProjectiles | 1 | — |

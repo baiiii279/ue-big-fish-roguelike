@@ -9,6 +9,23 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 import balance_model as B
+from formal_defaults import FORMAL_CFG
+
+BASE_COMBAT_FIELDS = (
+    "PlayerMaxHealth",
+    "EnemyContactDamage",
+    "PlayerHurtInvuln",
+    "PlayerFireInterval",
+    "OpeningProjectileDamage",
+    "OpeningProjectileSpeed",
+    "OpeningProjectileRange",
+    "EnemyNormalHealth",
+    "EnemyNormalMoveSpeed",
+    "EnemyFastHealth",
+    "EnemyFastMoveSpeed",
+    "EnemyHeavyHealth",
+    "EnemyHeavyMoveSpeed",
+)
 
 
 def main() -> int:
@@ -34,6 +51,14 @@ def main() -> int:
     check(config["OpeningProjectileDamage"] < 20.0, "基础子弹伤害低于旧值")
     check(config["OpeningProjectileSpeed"] < 1800.0, "基础弹速低于旧值")
     check(0 < config["OpeningProjectileRange"] < 100000, "基础射程有限")
+    check(config["OpeningProjectileRange"] == 1000.0, "基础射程基线 1000")
+    check(config["PlayerFireInterval"] == 0.5, "基础射击间隔基线 0.5")
+    check(config["EnemyNormalHealth"] == 6.0, "普通怪血量基线 6")
+    check(config["EnemyFastHealth"] == 4.0, "快速怪血量基线 4")
+    check(config["EnemyHeavyHealth"] == 16.0, "重型怪血量基线 16")
+    check(config["EnemyNormalMoveSpeed"] == 190.0, "普通怪移速基线 190")
+    check(config["EnemyFastMoveSpeed"] == 300.0, "快速怪移速基线 300")
+    check(config["EnemyHeavyMoveSpeed"] == 125.0, "重型怪移速基线 125")
     check(
         config["FinalBossSpawnTime"] + config["BossCountdownSeconds"] == 900.0,
         "12:00 出场加 180 秒倒计时等于 15 分钟",
@@ -107,6 +132,13 @@ def main() -> int:
 
     drift = B.formal_drift(baseline)
     check(isinstance(drift, list) and all({"field", "model", "formal"} <= set(row) for row in drift), "正式配置差异报告结构完整")
+    missing_formal = [field for field in BASE_COMBAT_FIELDS if field not in FORMAL_CFG]
+    check(not missing_formal, "基础战斗字段都在 FORMAL_CFG 中：缺 %s" % missing_formal)
+    base_drift = [row for row in drift if row["field"] in BASE_COMBAT_FIELDS]
+    check(
+        not base_drift,
+        "基础战斗字段读正式配置和默认表，模型不再用第二份覆盖：%s" % base_drift,
+    )
     check(
         Path(B.REPORT_PATH).read_text(encoding="utf-8") == B.render_report(baseline),
         "样例报告可由当前基线重算且逐字一致",
