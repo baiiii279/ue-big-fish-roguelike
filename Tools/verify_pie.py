@@ -3,7 +3,8 @@
 
 - Only auto start/stop PIE when editor is idle (IsPIERunning=False).
 - Never StopPIE a session this script did not start.
-- Scans forced AppData session log only.
+- Scans only the forced project session log (<ROOT>/Saved/Logs/<project>.log,
+  overridden by UE_VERIFY_SESSION_LOG).
 - Restores formal defaults after any temp overrides.
 """
 from __future__ import annotations
@@ -72,6 +73,7 @@ from session_log import (  # noqa: E402
     REASON_TEXT,
     candidates,
     choose_session,
+    forced_log_path,
     mark_session,
     scan_since,
 )
@@ -715,6 +717,7 @@ def main() -> int:
     print("verify_pie start", now())
     print("root", ROOT)
     print("session_log candidates", len(candidates()))
+    print("session_log forced_path", forced_log_path())
 
     ok_mcp, mcp_text = probe_mcp()
     print("PROBE", "OK" if ok_mcp else "CLOSED", flush=True)
@@ -748,15 +751,12 @@ def main() -> int:
     # Baseline every candidate log before we touch anything
     window_start = time.time()
     baselines = mark_session()
-    for cand in candidates():
-        print("session_log candidate", cand)
-    notes.append("开跑前候选日志：%d 份" % len(baselines))
+    print("session_log forced_path", forced_log_path())
+    notes.append("开跑前强制日志：%d 份" % len(baselines))
     for b in baselines:
         notes.append("  基线 " + b.line())
-    if not baselines:
-        record(False, "会话日志候选路径一个都不存在")
-    elif not any(b.existed for b in baselines):
-        record(False, "会话日志候选路径一个都不存在")
+    if not baselines or not any(b.existed for b in baselines):
+        record(False, "日志：强制会话日志开跑前不存在（%s）" % forced_log_path())
 
     restore_done = False
     restore_ok = True
@@ -973,9 +973,10 @@ def main() -> int:
     choice = choose_session(baselines, window_start, time.time())
     for line in choice.detail:
         print("session_log", line)
-        notes.append("  候选 " + line)
+        notes.append("  " + line)
     print(choice.line(), flush=True)
     notes.append("日志选择：" + choice.line())
+    log_infra = not choice.grew
     if not choice.grew:
         record(False, "日志：" + REASON_TEXT[choice.reason])
     else:
@@ -1000,7 +1001,12 @@ def main() -> int:
     print("报告：", report)
     if not restore_ok:
         _guard_error("还原守卫：未回到快照原值，本次判 FAIL")
-    return 0 if (all_ok and restore_ok) else 1
+    if all_ok and restore_ok:
+        return 0
+    other_ok = all(ok for ok, text in results if not text.startswith("日志："))
+    if log_infra and restore_ok and other_ok:
+        return 2
+    return 1
 
 
 def _write_report(results: list[tuple[bool, str]], notes: list[str], mirror: bool = True) -> Path:

@@ -32,7 +32,7 @@ from mcp_ue import (
     unwrap,
 )
 from formal_defaults import ARENA_LEVEL, CFG_CDO, MENU_LEVEL, WAVE_CDO
-from session_log import choose_session, mark_session, scan_since
+from session_log import choose_session, forced_log_path, mark_session, scan_since
 
 SLATE = "SlateInspectorToolset.SlateInspectorToolset"
 GM_SAMPLE = ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "RunDamageBonus"]
@@ -1289,9 +1289,12 @@ def main():
         return 3
     run = Run(args.tag)
     extra = []
+    print("session_log forced_path", forced_log_path(), flush=True)
     baselines = mark_session()
     window_start = time.time()
     phase = "init"
+    log_infra = False
+    log_index = -1
     try:
         if "hud" in phases:
             phase = "hud"
@@ -1343,6 +1346,8 @@ def main():
     choice = choose_session(baselines, window_start, time.time())
     extra.append(choice.line())
     if not choice.grew:
+        log_infra = True
+        log_index = len(run.results)
         run.record(False, "PIE 会话日志未增长（只认强制会话日志路径，读不到就 FAIL）：" + choice.line())
     else:
         scan = scan_since(choice.path, choice.baseline_size)
@@ -1355,7 +1360,12 @@ def main():
     all_ok = all(good for good, _ in run.results)
     write_report(run, args.tag, extra)
     print("round2_check", "PASS" if all_ok else "FAIL", "results=%d" % len(run.results), flush=True)
-    return 0 if all_ok else 1
+    if all_ok:
+        return 0
+    other_ok = all(good for i, (good, _) in enumerate(run.results) if i != log_index)
+    if log_infra and other_ok:
+        return 2
+    return 1
 
 
 if __name__ == "__main__":

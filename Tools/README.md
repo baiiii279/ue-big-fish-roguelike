@@ -36,8 +36,9 @@ python Tools/verify_gate.py
 - 用户没在试玩（`IsPIERunning=False`）；否则立即退出，不抢局
 - 同一时间只许一个人跑门禁：三个入口共用 `Tools/out/.gate.lock`，抢不到锁打印持有者并 exit 2，不跑子步骤也不写证据；持有者 pid 已消失时接管陈旧锁并写明
 - 探针不许往 `Content/` 里丢：非 UE 包会被资产注册表判 unloadable，日志刷 Error，把日志判据弄红。要造漂移用 `Content/` 外的文件
-- 强制读会话日志：`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/BigFishRoguelike.log`
-- 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取，候选全不存在就判 FAIL——那一条红是日志缺失，不是资产问题
+- 强制读会话日志：`<ROOT>/Saved/Logs/<project>.log`（本机当前 `D:/Projects/BigFishRoguelike-wt/86/Saved/Logs/BigFishRoguelike.log`），可用 `UE_VERIFY_SESSION_LOG` 覆盖整个路径；只认这一条，不扫 AppData，不做多候选挑选
+- 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取；缺失、不增长、路径不对、被轮转/截断都判 FAIL（INFRA，仅当日志是唯一失败项时子脚本 exit 2）——日志缺失的红不是资产问题
+- 日志规则自测：`python Tools/test_session_log.py`（`playcheck.py` 第 2 步自动跑），覆盖强制路径/覆盖/缺失/不增长/轮转/窗口外/多基线/错误计数
 - 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 1.5/1/30…0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
 
@@ -65,7 +66,7 @@ python Tools/test_gate_guard.py
 
 `check_asset_hash.py verify` 是**收工门禁**：编辑器关闭后验资产字节是否回到基线。它不在 `verify_gate` 里，所以 `verify_gate` 全绿不代表字节对，跑一次门禁也看不出字节偏没偏。
 
-当前状态（2026-12-11）：`check_asset_hash verify` 是红的，且**不重录**。基线记的还是 37757 字节那份（加 8 个升级变量之前），资产现在是 45126 字节；红的含义就是「当前字节不是 12-08 收工那次记录的字节」。`.uasset` 每存一次字节就变（45126 与 45162 之间来回跳），能随手重录的基线等于没有，所以重录只做一次：**编辑器关闭 + 资产处于正式默认 + 一轮门禁全绿之后**，等 07 收口时做，届时记下新基线对应的时间、字节数，并注明前一版 37757 字节是加 8 个变量之前的那份。
+当前状态（2026-12-19，#86）：`check_asset_hash verify` 在重录后 PASS。旧基线（2026-12-17 录制，`sha256=3920EDF6…F73A0A5F`，139399 字节）因 #85 把 `PlayerMoveSpeed` 正式改成 500 而字节不同，当前 `sha256=1C42CD0E01B6B473F824E3398311E102131759CF2AB12DB7D3591BB52E01E430`（同为 139399 字节）。在最终全量 `verify_gate` PASS 且编辑器关闭后，按「编辑器关闭 + 资产处于正式默认 + 一轮门禁全绿」规则执行 `record --force` → `backup` → `verify`，范围只保留默认的 `BP_GameConfig.uasset`，不纳入 #88–#91 新美术资产；新 manifest `7FB0B4657EB5D827F3E729806F38C17A3B3A37DDA18F316B84FD325D9DB755DF`，备份同步到新字节。过程见 `Tools/out/art-20261219/asset_baseline_rerecord_86_20261219-180259.log` 与 `Tools/VERIFY_GATE.md` 的 #86 节。旧基线和旧备份仍在 git 历史，不是静默忽略。
 
 ### 资产零漂移的盲区
 
