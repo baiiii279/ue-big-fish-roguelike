@@ -22,6 +22,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
 	static double PercentOf(double Value, double Max);
 
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static bool IsCombatBlocked(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static void RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds);
 

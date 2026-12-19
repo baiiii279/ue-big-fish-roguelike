@@ -39,7 +39,7 @@ python Tools/verify_gate.py
 - 强制读会话日志：`<ROOT>/Saved/Logs/<project>.log`（本机当前 `D:/Projects/BigFishRoguelike-wt/86/Saved/Logs/BigFishRoguelike.log`），可用 `UE_VERIFY_SESSION_LOG` 覆盖整个路径；只认这一条，不扫 AppData，不做多候选挑选
 - 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取；缺失、不增长、路径不对、被轮转/截断都判 FAIL（INFRA，仅当日志是唯一失败项时子脚本 exit 2）——日志缺失的红不是资产问题
 - 日志规则自测：`python Tools/test_session_log.py`（`playcheck.py` 第 2 步自动跑），覆盖强制路径/覆盖/缺失/不增长/轮转/窗口外/多基线/错误计数
-- 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 1.5/1/30…0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
+- 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 0.8/1/30、0.65/2/80、0.55/3/150、0.5/4/150、0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
 
 **脚本通过 ≠ 用户验收通过。** 手感 / 镜头 / 美术仍归用户看。

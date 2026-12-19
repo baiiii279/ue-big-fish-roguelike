@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -1674,9 +1675,158 @@ def decor_check(mcp):
     return problems
 
 
+def combat_gate_check(mcp):
+    problems = []
+    run_h = (ROOT / "Source" / "BigFishRoguelike" / "Public" / "BigFishRunLibrary.h").read_text(encoding="utf-8")
+    run_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+    weapon_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp").read_text(encoding="utf-8")
+    library_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
+    PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
+    ENEMY_BP = "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase"
+
+    def block(text, marker):
+        start = text.find(marker)
+        if start < 0:
+            return ""
+        brace = text.find("{", start)
+        if brace < 0:
+            return ""
+        depth = 0
+        for idx in range(brace, len(text)):
+            if text[idx] == "{":
+                depth += 1
+            elif text[idx] == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[brace:idx + 1]
+        return ""
+
+    def flat(text):
+        return re.sub(r"\s+", " ", text).strip()
+
+    header_flat = flat(run_h)
+    if "UFUNCTION(BlueprintPure" not in run_h or "static bool IsCombatBlocked(UObject* WorldContextObject)" not in header_flat:
+        problems.append("BigFishRunLibrary.h 缺 BlueprintPure 公共入口 IsCombatBlocked(WorldContextObject)")
+
+    gate_body = block(run_cpp, "bool UBigFishRunLibrary::IsCombatBlocked(")
+    gate_flat = flat(gate_body)
+    if not gate_body:
+        problems.append("BigFishRunLibrary.cpp 缺 IsCombatBlocked 实现")
+    else:
+        if "return !bRunActive || bManualPaused || bLevelUpOpen || bRunEnded || GateMode != 0;" not in gate_flat:
+            problems.append("IsCombatBlocked 未同时用 bRunActive/bManualPaused/bLevelUpOpen/bRunEnded/GateMode 判定（统一状态源不完整）")
+        for field in ("bRunActive", "bManualPaused", "bLevelUpOpen", "bRunEnded"):
+            if 'ReadActorBool(GameMode, TEXT("%s"), %s)' % (field, field) not in gate_flat:
+                problems.append("IsCombatBlocked 未从 GameMode 读取 %s" % field)
+        if 'ReadActorInt(GameMode, TEXT("GateMode"), GateMode)' not in gate_flat:
+            problems.append("IsCombatBlocked 未从 GameMode 读取 GateMode")
+        if "if (!GameMode) { return true; }" not in gate_flat:
+            problems.append("IsCombatBlocked 无 GameMode 时未返回 true")
+
+    enemy_tick = block(run_cpp, "void UBigFishRunLibrary::TickEnemy(")
+    if "if (IsCombatBlocked(Enemy)) { return; }" not in flat(enemy_tick):
+        problems.append("TickEnemy 开头缺 IsCombatBlocked(Enemy) 早退")
+
+    blade_tick = block(weapon_cpp, "void AWeaponBase::Tick(")
+    contact = block(weapon_cpp, "void AWeaponBase::ApplyContact(")
+    if "if (UBigFishRunLibrary::IsCombatBlocked(this)) { return; }" not in flat(blade_tick):
+        problems.append("AWeaponBase::Tick 缺 IsCombatBlocked 早退（环刃仍会转/接触）")
+    if "UBigFishRunLibrary::IsCombatBlocked(this)" not in contact or "return;" not in contact:
+        problems.append("AWeaponBase::ApplyContact 缺 IsCombatBlocked 守卫")
+
+    shockwave = block(library_cpp, "bool UBigFishWeaponLibrary::TryFireShockwave(")
+    split = block(library_cpp, "int32 UBigFishWeaponLibrary::SpawnSplitMissiles(")
+    if "IsCombatBlocked(Pawn)" not in shockwave or "return false;" not in shockwave:
+        problems.append("TryFireShockwave 缺 IsCombatBlocked 守卫")
+    if "IsCombatBlocked(Source)" not in split or "return 0;" not in split:
+        problems.append("SpawnSplitMissiles 缺 IsCombatBlocked 守卫")
+
+    def entry_guard(bp, graph):
+        by = _by(_infos(mcp, bp, graph))
+        if not by:
+            return ["%s:%s 读不到节点" % (bp.rsplit(".", 1)[-1], graph)]
+        entry = next((r for r, i in by.items() if _tail(i.get("type_id")) == graph), "")
+        if not entry:
+            return ["%s:%s 找不到函数入口" % (bp.rsplit(".", 1)[-1], graph)]
+        exec_outputs = []
+        for pin in (by.get(entry) or {}).get("output_pins") or []:
+            if str(pin.get("type_id") or "") in ("执行", "Exec") and (pin.get("connected_pins") or []):
+                exec_outputs.append(pin)
+        then_pins = [p for p in exec_outputs if p.get("name") == "then"]
+        then_refs = [str((c.get("node") or {}).get("refPath", "")) for p in then_pins for c in (p.get("connected_pins") or [])]
+        if len(then_refs) != 1:
+            return ["%s 入口没有唯一 then 后继（实际 %d 条）" % (graph, len(then_refs))]
+        branch_ref = then_refs[0]
+        branch = by.get(branch_ref) or {}
+        if _tail(branch.get("type_id")) != "Branch":
+            return ["%s 入口第一个执行节点不是 Branch（实际 %s）" % (graph, _tail(branch.get("type_id")))]
+        cond_ref, _ = _pin_src(by, branch_ref, "Condition")
+        cond_type = _tail((by.get(cond_ref) or {}).get("type_id"))
+        if cond_type != "IsCombatBlocked":
+            return ["%s 入口 Branch.Condition 不是 IsCombatBlocked（实际 %s）" % (graph, cond_type or "空")]
+        then_children = [str((c.get("node") or {}).get("refPath", "")) for p in branch.get("output_pins") or [] if p.get("name") == "then" for c in (p.get("connected_pins") or [])]
+        else_children = [str((c.get("node") or {}).get("refPath", "")) for p in branch.get("output_pins") or [] if p.get("name") == "else" for c in (p.get("connected_pins") or [])]
+        if then_children:
+            return ["%s 的 IsCombatBlocked 为真后仍有后继，未提前返回" % graph]
+        if not else_children:
+            return ["%s 的 IsCombatBlocked 为假后没有原执行链" % graph]
+        other_exec = [p.get("name") for p in exec_outputs if p.get("name") != "then"]
+        if other_exec:
+            return ["%s 入口除 then 外还有执行输出 %s，可绕过门控" % (graph, other_exec)]
+        return []
+
+    for bp, graph, title in (
+        (PLAYER_BP, "FireOpeningShot", "玩家开火"),
+        (ENEMY_BP, "TakeHit", "敌人受击"),
+    ):
+        for issue in entry_guard(bp, graph):
+            problems.append("%s 入口门控：%s" % (title, issue))
+
+    print("COMBAT_GATE pure=%s state=%s enemy=%s blade=%s contact=%s shock=%s split=%s Player=%s Enemy=%s 问题=%d" % (
+        "static bool IsCombatBlocked(UObject* WorldContextObject)" in header_flat,
+        gate_body and "return !bRunActive || bManualPaused || bLevelUpOpen || bRunEnded || GateMode != 0;" in gate_flat,
+        bool(enemy_tick) and "IsCombatBlocked(Enemy)" in enemy_tick,
+        bool(blade_tick) and "IsCombatBlocked(this)" in blade_tick,
+        bool(contact) and "IsCombatBlocked(this)" in contact,
+        bool(shockwave) and "IsCombatBlocked(Pawn)" in shockwave,
+        bool(split) and "IsCombatBlocked(Source)" in split,
+        not entry_guard(PLAYER_BP, "FireOpeningShot"),
+        not entry_guard(ENEMY_BP, "TakeHit"),
+        len(problems),
+    ), flush=True)
+    return problems
+
+
+def spawn_pacing_formal_check(_mcp):
+    import spawn_pacing_check
+
+    return list(spawn_pacing_check.check_formal().get("problems") or [])
+
+
+def minimap_wiring_check(mcp):
+    import minimap_check
+
+    root = ROOT
+    header_path = root / "Source" / "BigFishRoguelike" / "Public" / "BigFishMinimap.h"
+    cpp_path = root / "Source" / "BigFishRoguelike" / "Private" / "BigFishMinimap.cpp"
+    header = header_path.read_text(encoding="utf-8-sig") if header_path.exists() else ""
+    cpp = cpp_path.read_text(encoding="utf-8-sig") if cpp_path.exists() else ""
+    problems = minimap_check.source_problems(header, cpp, header_path.exists(), cpp_path.exists())
+    problems.extend(minimap_check.live_problems(mcp))
+    return problems
+
+
+def blade_formation_static_check(mcp):
+    import blade_formation_check
+
+    report = blade_formation_check.Report()
+    blade_formation_check.static_check(mcp, report)
+    return list(report.problems)
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

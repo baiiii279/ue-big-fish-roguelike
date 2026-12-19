@@ -21,6 +21,9 @@ public:
 	static int32 GetWeaponChoice(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static FVector GetWeaponFacingDirection(UObject* WorldContextObject, APawn* Owner, FVector AimDirection, bool bAimHasBeenSet);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static bool UsesOpeningProjectile(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))

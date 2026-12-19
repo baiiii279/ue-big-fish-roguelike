@@ -43,7 +43,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 - 导弹伤害/速度：20 / 1800
 - 敌人 Health / MoveSpeed：100 / 200
-- 刷怪五档（间隔秒/每批/上限）：1.5/1/30、1.0/2/80、0.8/3/150、0.6/4/150、0.5/4/200；档位边界 60/180/300/480 秒
+- 刷怪五档（间隔秒/每批/上限）：0.8/1/30、0.65/2/80、0.55/3/150、0.5/4/150、0.5/4/200；档位边界 60/180/300/480 秒
 - 权重 Normal:Fast:Heavy = 6:3:1，480 秒起 4:3:3；清场后继续刷，不等下一波；上限判据 `alive + batch < cap`
 - Contact：5 / 0.5 / 160
 - PlayerMaxHealth=100，BaseXPToLevel=5，EnemyXP=1
@@ -448,6 +448,52 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 资产字节基线：最终全量 PASS 且编辑器关闭（`IsPIERunning=False`）后，`check_asset_hash.py verify` 对旧基线报红：`BP_GameConfig.uasset` 旧 `sha256=3920EDF6…F73A0A5F`（2026-12-17 录制）→ 当前 `1C42CD0E01B6B473F824E3398311E102131759CF2AB12DB7D3591BB52E01E430`，同为 139399 字节，差异来自 #85 的 `PlayerMoveSpeed 600→500` 正式改动。判定应重录：范围只保留默认的 `Content/Game/Data/BP_GameConfig.uasset`（不把 #88–#91 新美术资产纳入还原基线），操作顺序 `record --force` → `backup` → `verify`，时间 2026-12-19T10:02:59Z（`generated_at`），manifest `7FB0B4657EB5D827F3E729806F38C17A3B3A37DDA18F316B84FD325D9DB755DF`，备份字节同步到新哈希，`verify` `RESULT PASS checked=1`；过程日志 `Tools/out/art-20261219/asset_baseline_rerecord_86_20261219-180259.log`。旧基线与旧备份仍在 git 历史，未静默绕过；`verify_gate` 本身不包含资产字节校验。
 - 文档一致性：#86 本地票 `Status: done`；spec 回写 #85/#88–#91/#74；新增 ADR-0022 记录改版 3 美术裁定并更新 ADR 索引；`模块记录.md` 修正 `BP_OpeningProjectile` 的「锁敌」旧表述并写明小怪只闪白、仅精英/头目血条与飘字；`设计/架构骨架.md` 回写当前刷怪/武器/美术现状；`设计/架构修订.md` 顶部标注 2026-12-01 历史快照；`设计/游戏计划.md` 改为当前状态入口。spec 与当前规则文档不再把「8 波 / 第 8 波 GPT / 开局只有导弹 / 自动锁敌」当现行规则（只在历史 ADR / 已撤销说明里出现）。
 - 脚本通过不等于用户验收：本轮只证明机器门禁、性能读数与证据链；#85 手感、#88–#91 画面/手感与 #92 方向仍待用户试玩确认。
+
+### 改版 4 · #101 战斗门控
+
+- 静态：`round2_gate.combat_gate_check()` 核 `BP_EnemyBase.TakeHit` 最早处、`BP_PlayerCharacter.FireOpeningShot` 入口的 Branch；C++ `UBigFishRunLibrary::IsCombatBlocked` 同读 GameMode 的 `bRunActive/bManualPaused/bLevelUpOpen/bRunEnded/GateMode`；`AWeaponBase::Tick`、`ApplyContact`、`TryFireShockwave`、`SpawnSplitMissiles`都有门控；升级应用不过门控。`ROUND2_STATIC PASS problems=0`。
+- PIE：`verify_101_pie.py --allow-8001` 23/0 PASS（2026-12-19 20:56，`101_pie_check_20261219-205604.txt`）。真实 XP 宝石打开三选一后，目标 Health 4750 在 8s 窗口恒定、10 个敌人最大下降 0、无新投射物、Kills/RunGold/XP 持平；选卡后 Level 0→1、GateMode=0、新投射物 12、目标 4750→4650。PIE 蓝图运行时错误/Accessed None/PIE 错误均 0；总 Error 10 条是测试夹具的 play-mode 命令。手动暂停/结算的真实输入未在 #101 单独触发，接线由静态门控覆盖，#104 的暂停/结算状态投影验证隐藏。
+
+### 改版 4 · #102/#109 敌人动画、分离与 200 怪性能
+
+- 实现：`BigFishRunLibrary.cpp` 每类缓存 FProperty/UFunction，每帧只建一次敌人表和空间网格（格宽=最大分离半径）；根组件/BodyMesh 直接写相对变换后 `UpdateComponentToWorld`，不再让每次移动触发敌人侧 `UpdateOverlaps`；子弹自身重叠仍命中。动画保持 2 帧错峰（约 30Hz）。分离保留每帧局部斥力与重合确定方向，再加 `SeparationRadius×0.95` 预修正和移动后一次逐对 Gauss-Seidel 推开；不动数值、减怪或恢复物理碰撞。
+- 造红：优化前 `r4perf` 200 聚怪 10.4 FPS / 1% low 6.8，2 项 FAIL（`109_perf_before_r4perf_report.txt`）；只做缓存+网格仍 10.9/6.8，定位到变换触发 `UpdateOverlaps` 后直接写变换。分离 0.95 预修正曾测 89.975（1 对 <90）未过；0.97 单独在 45/30fps 离线仿真越线（66.96/30.98），弃用，最终改用移动后 GS。
+- 最终全量 gate 内 `round2_check` 119/119（`round2_check_gate_20261220-013009_report.txt`）：同屏 200 平均 **53.7** FPS、1% low **33.0**（门槛 30/20），常规 27 只 **59.8** FPS（59.5+ 到线）；PIE 错误全 0。缓存重编修复后单独 perf 曾读 56.5/34.6、常规 59.9。
+- 分离三快照（`109_perf_separation_20261220-005803.json`，五遍 GS 最终版）：最小成对距离 **92.724 / 92.958 / 90.676**，门槛 90；低于 90 对数 0、零距离 0、坏读数 0；200 只均在场，坐标 |x/y|≤1033（墙 4000）。
+- 动画（`109_perf_anim_cadence_20261220-004821.json`）：180 个采样跨 390 帧，179/179 相位有变化，平均 2.179 帧/每次，最大不变跨度 0，采样器读得 27.53 次变化/秒（MCP 采样上限；代码仍为 2 帧错峰）。离线 60/52/45/30fps 四档最终 min 98.34/97.81/95.49/98.35，少于 90 的对数 0。证据与命令见 `109_perf_summary.md`。
+- 回归教训：`changed_blueprint_check` 在 verify_gate 中重编译蓝图会重建 FProperty/UFunction；第一版按 UClass 永久缓存导致悬空指针、`IsCombatBlocked` 误判、默认导弹不开火。已把门控读取恢复直接 `FindFProperty`，敌人每类属性每帧重解析一次；`verify_101_pie --allow-8001` 23/23 PASS（`101_pie_check_20261220-004354.txt`），最终 gate 的 round2_check 选卡/血条/性能均重新通过。
+
+### 改版 4 · #103 前期刷怪提速与中期平台
+
+- 配置只改 `BP_GameConfig` 与 `Tools/formal_defaults.py`：五档间隔 `0.8/0.65/0.55/0.5/0.5`；批次 1/2/3/4/4、上限 30/80/150/150/200、档界 60/180/300/480 秒、权重 6:3:1→4:3:3 未改。旧值造红 5 处不符（`103_red_cdo_before_apply.json`），保存后 CDO 读回/与 formal 一致，113 个非间隔字段指纹一致（`103_apply_cdo.json`、`103_green_readback.json`）。
+- 静态：`spawn_pacing_check.check_formal` 注册进 `round2_gate`，`round2_static_check` PASS；`spawn_pacing_check.py` 另可读 CDO。
+- PIE（23:29，8001）：临时把档界压缩为 5/15/25/40 秒（正式值 1/12），五档间隔/批次/上限/权重保持正式值并连续采样约 50s。档1-4 实测 1.42/3.11/5.48/7.92 只/s，较改版 3 的 0.67/2.00/3.75/6.67 提高；档4峰值149≤150；档5 总刷怪 +56、TotalSpawned 到 218 后平台、Alive 峰值 198、最终 195≤200（采样在批次间，非超上限）。清场阶段 TotalSpawned +16、Alive 峰值1，说明清场后继续刷；PIE Error 0，两阶段 lease 均还原。原始报告 `103_pie_probe_raw_run.json` 对「最终≥196」的一条自定判据曾红，后把判据改为票面要求「峰值 195..200、平台且不超200」，原始 195/198 读数保留（`103_pie_probe.json`、`103_summary.md`）。未等完整 5 分钟真实时间，结论限缩为压缩档界验证。
+
+### 改版 4 · #105 镰刀正多边形排布与 WASD-only 朝向
+
+- 实现：`ArrangeBladeOrbits` 统一 `SlotAngle=360/Total×Index`、清零并共享 `OrbitAngle`，接入创建/加刃/转速/范围升级；`GetWeaponFacingDirection` 镰刀取水平速度、停步回退 `CurrentYawRot`，导弹按 AimDirection→速度→CurrentYawRot；`UpdateRunAnim` 只接这一来源（旧 SelectRotator 已删）。
+- 静态：`blade_formation_static_check` 注册进 `round2_gate`，50 PASS；旧蓝图造红 3 FAIL（`105_static_red_before.txt`）。`anim_check`、`enemy_hitfx_check`、`config_member_check`、`aim_check` PASS。
+- PIE v4（`105_pie_report_v4.txt`，55/0 PASS）：2/3/4 刃冻结极角间隔 180.00/120.00/90.00，`OrbitAngle` 逐刃 spread 0.00，速度全 180；实测角速度 180.2/180.4/179.8°/s，转速升级后全 240、实测 240.3°/s；清场后 180°/s 每刃 1.00/1.00/0.99 hits/s（每转 2.00/1.99/1.99），240°/s 每刃 0.66 hits/s（每转1.00），伤害事件均 38、bad=0；导弹局 yaw 90、8 个弹道 yaw 全 90。注入 `CurrentYawRot=135` + Aim=+Y 静止后仍 135（忽略方向键、不回 actor forward）。
+- 人工未验：SlateInspector 进程内 Click+PressKey S 40 次未能产生水平速度，真实 WASD 移动/松键停步留用户试玩；未用 Win32 抢焦点或脚本键鼠。
+
+### 改版 4 · #104 右上角怪物小地图
+
+- 实现：新增 C++ `UMinimapWidget`（单个自绘控件，`NativePaint` 画 ±4000 北朝上的场地与四类标记）和 `UBigFishMinimapLibrary::BuildMinimapSnapshot`。`BP_GameMode.BuildMinimapView` 以 `not IsCombatBlocked(self)` 生成 `FMinimapView`；`AC_UIFlow.PullHUD` 只把该视图传给 `ApplyMinimapView`。`WBP_HUD` 的 `Minimap` 在右上锚点、偏移(-24,24,240,240)、HitTestInvisible。
+- 静态：`minimap_wiring_check` 注册进 `round2_gate`，核 C++ 契约、GameMode 的 IsCombatBlocked 门控、UIFlow 只 Apply、HUD 子控件/右上锚点/240×240/不拦截点击；`minimap_check.py --red-cases` 25 例造红/基线通过（缺实现、缺 Apply、Visible 命中、范围错、缺分类、越门控、左锚点、缺控件等）。`ROUND2_STATIC PASS problems=0`。
+- 运行期 live4（`104_pie_live4_20261220-002154.txt`）：正常 9 markers=Player1+Normal5+Elite1+Boss2 对应 8 敌人，坐标 8/8 最大误差 4.391、玩家 0.0，移动后新位置误差 0.0，Visibility=HitTestInvisible；出生 3→9 随敌数 2→8 同步。像素读数面板均值 75.4、白像素占比 0.0022（修面板白底前约 245）；200 怪 markers=201=200+1、坐标 200/200 最大误差 9.89、平均 51.2 FPS / 1% low 30.6；死亡峰值敌数 5→4 且 markers 5=4+1、类别 Normal4 同步；升级面板 4.6s 打开时 bVisible=False markers=0 Collapsed；结算 bRunEnded=True 时同隐藏；主菜单无 GameMode、右上亮度 154.0 且无深色板。
+- 缺陷记录：首轮 PIE 像素发现面板本体 84% 纯白（`InTint=White` 把圆角刷子画白），改 `MakeBox(..., PanelColor)` 后重编重跑，均值 75.4；首轮坐标/暂停/升级项的失败多为测试夹具并发改 CDO 的取数问题，重启 8001 后以 live4 为准。
+- 暂停：`MANUAL_NOT_VERIFIED`，未取得暂停时的隐藏读数。`ObjectTools.set_properties` 拒绝写 live `bManualPaused`；P 键未被输入路径消费、Escape 被编辑器当 Stop PIE。依据是同一公共 `IsCombatBlocked`（`combat_gate_check` 已核它含 `bManualPaused`）且升级/结算两个门控场景已实测隐藏。人工项：正常对局按 Esc 确认小地图消失，再关暂停确认恢复显示。证据与脚本在 `Tools/out/art-20261219/104_summary.md`、`104_*.png`、`Tools/minimap_pie_check.py`。
+
+### 改版 4 · #109 性能优化造红与证据
+
+- `round2_check --tag r4perf --phases perf` 在优化前 2 项 FAIL（10.4/6.8），中途复测 200 平均 47.5、1% low 34.4、常规 59.8，最终全量见上节。代码、PIE 命令、证据文件名见 `109_perf_summary.md`；分离/动画检查脚本 `check_109_separation.py`、`check_109_anim_cadence.py` 保留可重跑。
+
+### 改版 4 · #108 全量回归与收口
+
+- 最终全量 `python Tools/verify_gate.py --tag gate`（2026-12-20 01:02:40–01:30:42，8001 独占）PASS：playcheck exit 0、verify_pie `--short` 191/191 exit 0、round2_check 119/119 exit 0、sim_full_run exit 0（`end_reason=result reached_result=True`）；资产零漂移 114 个 uasset/umap、GameConfig 118 项与成员集合一致、6 个改动蓝图编译通过、存档守卫 PASS、零蓝图运行时错误。总日志 `Tools/out/art-20261219/108_verify_gate_final2.log`，round2 报告 `Tools/out/round2_check_gate_20261220-013009_report.txt`，summary `verify-gate-run-20261220-013042.txt`。先前 01:16 那轮仅 `audio_check` 遇到一次临时 MCP 502，重跑后全绿。
+- 回归修复记录：全量 gate 首次失败查出两个真实回归并已处理：#1 `changed_blueprint_check` 重编蓝图让永久 FProperty/UFunction 缓存悬空，`IsCombatBlocked` 误判使导弹与镰刀不开火；改为门控读取直接 `FindFProperty`、敌人每类属性每帧重解析一次；`verify_101_pie --allow-8001` 23/23 PASS、round2_check levelup/hpbar/perf 复测通过。#2 verify_pie 的 short 覆盖每级升级太早，选卡面板打开后正确门控停火导致后续阶段坏；`verify_pie` 的 `VERIFY_SHORT_CFG` 设 `BaseXPToLevel=100000/EnemyXP=0`，不改正式默认与生产逻辑。
+- 资产字节基线：正式改值后 `check_asset_hash.py record --force` → `backup` → `verify`，`BP_GameConfig` sha256 `6A2FF0B65AD89F92C33E2A678F1629D8373B7E24B9DAE5E4A3E4A2F625E409E7`、139435 字节，manifest `E8918487671DF0EE1BCB177ADE84758117A650F2E11A0A76A1AE009657622C62`，备份 manifest `48F4954F61E71BAE5C5A5EA959D286DC849FBD0EE89915D9C11F4EBE833F73AB`，verify PASS；旧 1C42… 基线来自 #85，本次因 #103 间隔改动重录。
+- 仍待用户：#106/#107 混元模型等用户提供贴图；#104 暂停隐藏、#105 真实 WASD 移动输入为人工试玩项。脚本通过不等于用户验收；#101–#105/#109 已实现验证，#108 保留外部依赖说明。
 
 ## 脚本绿 ≠ 用户验收
 

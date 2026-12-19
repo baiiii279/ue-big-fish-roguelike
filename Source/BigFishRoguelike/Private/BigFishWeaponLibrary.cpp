@@ -1,5 +1,6 @@
 #include "BigFishWeaponLibrary.h"
 
+#include "BigFishRunLibrary.h"
 #include "BigFishWeaponBase.h"
 #include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
@@ -232,6 +233,28 @@ namespace
 		}
 	}
 
+	FVector ReadCurrentFacing(const APawn* Owner)
+	{
+		if (const FStructProperty* Property = FindFProperty<FStructProperty>(Owner->GetClass(), TEXT("CurrentYawRot")))
+		{
+			if (Property->Struct && Property->Struct->GetFName() == FName(TEXT("Rotator")))
+			{
+				return Property->ContainerPtrToValuePtr<FRotator>(Owner)->Vector();
+			}
+		}
+		return Owner->GetActorForwardVector();
+	}
+
+	void ArrangeBladeOrbits(const TArray<AWeaponBase*>& Blades)
+	{
+		const int32 Total = Blades.Num();
+		for (int32 Index = 0; Index < Total; ++Index)
+		{
+			Blades[Index]->SlotAngle = 360.0f / static_cast<float>(Total) * Index;
+			Blades[Index]->OrbitAngle = 0.0f;
+		}
+	}
+
 	void ApplyBladeOrbit(UWorld* World, const APawn* Owner, double AngularBonus, double RadiusBonus)
 	{
 		const UObject* ConfigCDO = ReadConfigCDO(World ? UGameplayStatics::GetGameMode(World) : nullptr);
@@ -247,6 +270,7 @@ namespace
 			Blade->OrbitAngularSpeed = static_cast<float>(BaseAngular + AngularBonus);
 			Blade->OrbitRadius = static_cast<float>(BaseRadius + RadiusBonus);
 		}
+		ArrangeBladeOrbits(Blades);
 	}
 
 	int32 ReadUpgradeMaxLevel(const UObject* ConfigCDO)
@@ -550,12 +574,8 @@ namespace
 
 		AWeaponBase* Template = Blades[0];
 		const int32 Total = Blades.Num() + AddCount;
-		for (int32 Index = 0; Index < Blades.Num(); ++Index)
-		{
-			Blades[Index]->SlotAngle = 360.0f / static_cast<float>(Total) * Index;
-		}
-
-		for (int32 Index = Blades.Num(); Index < Total; ++Index)
+		const int32 ExistingCount = Blades.Num();
+		for (int32 Index = ExistingCount; Index < Total; ++Index)
 		{
 			const float SlotAngle = 360.0f / static_cast<float>(Total) * Index;
 			const float Radians = FMath::DegreesToRadians(SlotAngle);
@@ -569,6 +589,7 @@ namespace
 			if (!Blade)
 			{
 				UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: spawn blade %d failed"), Index);
+				ArrangeBladeOrbits(Blades);
 				return false;
 			}
 
@@ -578,9 +599,12 @@ namespace
 			Blade->OrbitAngularSpeed = Template->OrbitAngularSpeed;
 			Blade->ContactRadius = Template->ContactRadius;
 			Blade->SlotAngle = SlotAngle;
+			Blade->OrbitAngle = 0.0f;
 			Blade->bOrbit = true;
+			Blades.Add(Blade);
 		}
 
+		ArrangeBladeOrbits(Blades);
 		return true;
 	}
 }
@@ -676,7 +700,7 @@ bool UBigFishWeaponLibrary::ApplyRunLoadout(UObject* WorldContextObject, APawn* 
 	const float TotalAngularSpeed = BladeAngularSpeed + static_cast<float>(SpeedBonus);
 	const float TotalRadius = BladeRadius + static_cast<float>(RadiusBonus);
 
-	bool bHasBlade = false;
+	TArray<AWeaponBase*> OwnedBlades;
 	for (TActorIterator<AWeaponBase> It(World); It; ++It)
 	{
 		if (It->GetOwner() == Owner)
@@ -684,12 +708,13 @@ bool UBigFishWeaponLibrary::ApplyRunLoadout(UObject* WorldContextObject, APawn* 
 			It->WeaponDamage = TotalDamage;
 			It->OrbitAngularSpeed = TotalAngularSpeed;
 			It->OrbitRadius = TotalRadius;
-			bHasBlade = true;
+			OwnedBlades.Add(*It);
 		}
 	}
 
-	if (bHasBlade)
+	if (OwnedBlades.Num() > 0)
 	{
+		ArrangeBladeOrbits(OwnedBlades);
 		return true;
 	}
 
@@ -716,6 +741,7 @@ bool UBigFishWeaponLibrary::ApplyRunLoadout(UObject* WorldContextObject, APawn* 
 		Blade->OrbitAngularSpeed = TotalAngularSpeed;
 		Blade->ContactRadius = BladeContactRadius;
 		Blade->SlotAngle = SlotAngle;
+		Blade->OrbitAngle = 0.0f;
 		Blade->bOrbit = true;
 	}
 
@@ -725,6 +751,48 @@ bool UBigFishWeaponLibrary::ApplyRunLoadout(UObject* WorldContextObject, APawn* 
 int32 UBigFishWeaponLibrary::GetWeaponChoice(UObject* WorldContextObject)
 {
 	return ReadWeaponChoice(WorldOf(WorldContextObject));
+}
+
+FVector UBigFishWeaponLibrary::GetWeaponFacingDirection(UObject* WorldContextObject, APawn* Owner, FVector AimDirection, bool bAimHasBeenSet)
+{
+	if (!Owner)
+	{
+		return FVector::ForwardVector;
+	}
+
+	const FVector Forward = ReadCurrentFacing(Owner);
+	if (ReadWeaponChoice(WorldOf(WorldContextObject)) == 1)
+	{
+		FVector Velocity = Owner->GetVelocity();
+		Velocity.Z = 0.0;
+		const double Speed = Velocity.Size();
+		if (Speed > KINDA_SMALL_NUMBER)
+		{
+			return Velocity / Speed;
+		}
+		return Forward;
+	}
+
+	if (bAimHasBeenSet)
+	{
+		FVector Aim = AimDirection;
+		Aim.Z = 0.0;
+		const double AimLength = Aim.Size();
+		if (AimLength > KINDA_SMALL_NUMBER)
+		{
+			return Aim / AimLength;
+		}
+	}
+
+	FVector Velocity = Owner->GetVelocity();
+	Velocity.Z = 0.0;
+	const double Speed = Velocity.Size();
+	if (Speed > KINDA_SMALL_NUMBER)
+	{
+		return Velocity / Speed;
+	}
+
+	return Forward;
 }
 
 bool UBigFishWeaponLibrary::UsesOpeningProjectile(UObject* WorldContextObject)
@@ -1187,6 +1255,10 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 	{
 		return false;
 	}
+	if (UBigFishRunLibrary::IsCombatBlocked(Pawn))
+	{
+		return false;
+	}
 
 	double ReadyTime = 0.0;
 	ReadDoubleField(GameMode, TEXT("RunShockwaveReadyTime"), ReadyTime);
@@ -1263,6 +1335,10 @@ int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AAc
 {
 	UWorld* World = WorldOf(WorldContextObject);
 	if (!World || !Source)
+	{
+		return 0;
+	}
+	if (UBigFishRunLibrary::IsCombatBlocked(Source))
 	{
 		return 0;
 	}
