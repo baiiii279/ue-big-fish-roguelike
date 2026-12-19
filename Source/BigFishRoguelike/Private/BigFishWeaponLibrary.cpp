@@ -280,6 +280,11 @@ namespace
 		return MaxLevel;
 	}
 
+	bool IsBaseAttributeCard(int32 CardId)
+	{
+		return CardId >= 0 && CardId <= 2;
+	}
+
 	int32 ReadCardLevel(UWorld* World, AGameModeBase* GameMode, int32 CardId)
 	{
 		const UObject* ConfigCDO = ReadConfigCDO(GameMode);
@@ -944,7 +949,7 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 			continue;
 		}
 
-		if (ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
+		if (!IsBaseAttributeCard(CardId) && ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
 		{
 			continue;
 		}
@@ -957,7 +962,7 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 		Pool.Add(CardId);
 	}
 
-	if (Pool.Num() == 0)
+	if (Pool.Num() < 3)
 	{
 		return false;
 	}
@@ -968,7 +973,7 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 	{
 		if (Remaining.Num() == 0)
 		{
-			Remaining = Pool;
+			return false;
 		}
 
 		double TotalWeight = 0.0;
@@ -1008,7 +1013,8 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 		const int32 CurrentLevel = CardId == 0 ? DamageLevel : ReadCardLevel(World, GameMode, CardId);
 		const FText Title = CardTitle(CardId);
 		const FText Description = CardDescription(CardId, ConfigCDO, CardId == 0 ? DamageStep : 0.0);
-		if (!WriteOptionComponent(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, MaxLevel))
+		const int32 OptionMaxLevel = IsBaseAttributeCard(CardId) ? 0 : MaxLevel;
+		if (!WriteOptionComponent(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, OptionMaxLevel))
 		{
 			return false;
 		}

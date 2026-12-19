@@ -628,14 +628,68 @@ def xp_curve_check(mcp):
     return problems
 
 
+def unlimited_level_xp_check(mcp):
+    problems = []
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
+    a = cpp.find("bool UBigFishWeaponLibrary::FillUpgradeOptions")
+    b = cpp.find("bool UBigFishWeaponLibrary::ApplyUpgradeOption", a)
+    body = cpp[a:b] if a >= 0 and b > a else ""
+    if not body:
+        problems.append("BigFishWeaponLibrary.cpp 找不到 FillUpgradeOptions")
+    else:
+        if "bool IsBaseAttributeCard(int32 CardId)" not in cpp:
+            problems.append("BigFishWeaponLibrary.cpp 缺基础属性卡判定")
+        cap = re.search(r"if\s*\(!IsBaseAttributeCard\(CardId\)\s*&&\s*ReadCardLevel\(World,\s*GameMode,\s*CardId\)\s*>=\s*MaxLevel\)", body)
+        if not cap:
+            problems.append("FillUpgradeOptions 没让基础属性卡绕过 MaxUpgradeLevel 上限")
+        if "Pool.Num() < 3" not in body:
+            problems.append("FillUpgradeOptions 没有要求候选池至少三个不同选项")
+        if body.count("Remaining = Pool") != 1:
+            problems.append("FillUpgradeOptions 抽卡循环会重置 Remaining，三张选项可能重复")
+        if not re.search(r"if\s*\(Remaining\.Num\(\)\s*==\s*0\)\s*\{?\s*return false", body):
+            problems.append("FillUpgradeOptions 抽卡循环没在剩余选项不足时停止")
+
+    by = _by(_infos(mcp, HUD_WIDGET, "ApplyHUDView"))
+    found = False
+    for ref, info in by.items():
+        if _tail(info.get("type_id")) != "SetText(Text)":
+            continue
+        self_src, _ = _pin_src(by, ref, "self")
+        if _vname((by.get(self_src) or {}).get("type_id")) != "TxtXP":
+            continue
+        found = True
+        text_src, _ = _pin_src(by, ref, "InText")
+        text_info = by.get(text_src) or {}
+        if _tail(text_info.get("type_id")) != "FormatText":
+            problems.append("TxtXP 没按 FormatText 拼 当前/需求")
+            continue
+        if "{0}/{1}" not in _input_value(text_info, "Format"):
+            problems.append("TxtXP 的格式不是 {0}/{1}")
+        cur_src, _ = _pin_src(by, text_src, "0")
+        next_src, _ = _pin_src(by, text_src, "1")
+        if _tail((by.get(cur_src) or {}).get("type_id")) != "GetXP":
+            problems.append("TxtXP 的当前值不是 View.XP")
+        if _tail((by.get(next_src) or {}).get("type_id")) != "GetXPToNext":
+            problems.append("TxtXP 的需求值不是 View.XPToNext")
+    if not found:
+        problems.append("ApplyHUDView 没给 TxtXP 写文本")
+
+    print("UNLIMITED_XP base_uncapped=%s distinct3=%s hud_pair=%s 问题=%d" % (
+        bool(body and "IsBaseAttributeCard" in body),
+        bool(body and "Pool.Num() < 3" in body and body.count("Remaining = Pool") == 1),
+        found,
+        len(problems)), flush=True)
+    return problems
+
+
 def pool_empty_check(mcp):
     problems = []
     GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
     cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
-    i = cpp.find("if (Pool.Num() == 0)")
+    i = cpp.find("if (Pool.Num() < 3)")
     block = cpp[i:i + 160] if i >= 0 else ""
     if i < 0 or "return false" not in block[:120] or "UE_LOG" in block[:120]:
-        problems.append("FillUpgradeOptions 卡池抽空不是静默 return false（或仍写 Error 日志）")
+        problems.append("FillUpgradeOptions 候选不足三个不同选项时不是静默 return false（或仍写 Error 日志）")
     by = _by(_infos(mcp, GM_BP, "BeginLevelUp"))
     fills = [r for r, i in by.items() if _tail(i.get("type_id")) == "FillUpgradeOptions"]
     if not fills:
@@ -1826,7 +1880,7 @@ def blade_formation_static_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
