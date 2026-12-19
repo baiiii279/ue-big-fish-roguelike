@@ -505,6 +505,15 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 回归：`python Tools/playcheck.py` PASS（check_cleanup 23/0、test_session_log 14/14）；`python Tools/round2_gate.py` ROUND2_STATIC PASS problems=0；`python Tools/round2_check.py --phases aim --tag 113aim4` 7/7 PASS（默认 1 样本、注入 Aim +Y 7 样本最大误差 0.00°；为防慢机把已销毁弹体的零变换混入样本，sample_dirs 跳过零变换）。`blade_formation_check` 的旧 C++ 断言已同步到新规则。
 - 人工未验：PIE 注入覆盖了真实键码的按下/松开与全部八个方向键行为，但不是人手物理键盘；仍待用户试玩确认 WASD 与方向键同按、快速切换武器/暂停/升级面板时的手感和信息显示。脚本通过不等于用户验收。
 
+### 改版 5 · #118 无限等级、经验文本与卡池回退
+
+- 实现：`BigFishWeaponLibrary.cpp` 加 `IsBaseAttributeCard`；基础属性卡（当前为 OptionId 0/1/2：伤害、生命、移速）绕过 `MaxUpgradeLevel`，质变卡仍按单卡上限退出。按权重无放回抽卡，`Pool.Num()<3` 或 `Remaining` 用尽就静默返回 false，不再重置池制造重复三选一。写卡面时基础卡 `maxLv=0` 表示不封顶。正式 `BaseXPToLevel=10` 写入 `BP_GameConfig` 与 `Tools/formal_defaults.py`，模型报告重生；`spawn_pacing_check` 的无关字段指纹随正式值更新。
+- HUD：`WBP_HUD:ApplyHUDView` 的 `TxtXP` 改为 `FormatText("{0}/{1}", View.XP, View.XPToNext)`；`round2_check --phases hud` Slate 活文本读到 `经验 0/10`，18 个控件矩形无重叠、全在视口内。升级后 `PickOption` 维持 `SetLevel → RefreshXPToNext`，由 0.1s PullHUD 刷新到下一档。
+- 静态：`round2_gate.unlimited_level_xp_check()` 核基础卡不封顶、要求至少三个不同选项、不重置剩余池、`TxtXP` 的 FormatText 参数来自 `View.XP` 与 `View.XPToNext`。造红时旧实现报 6 个问题：缺基础卡判定、基础卡仍被 MaxUpgradeLevel 截断、没有三个不同选项门槛、会重置 Remaining、剩余不足不返回、`TxtXP` 没按 `当前/需求` 拼。改后 `UNLIMITED_XP base_uncapped=True distinct3=True hud_pair=True 问题=0`，合并 #113 后 `round2_static_check` 无问题；`python Tools/test_balance_model.py` 为 43 PASS / 0 FAIL；`python Tools/playcheck.py` 23 PASS / 0 FAIL，session_log 14/14。
+- 卡池行为造红：旧 C++ 在 `MaxUpgradeLevel=1` 的 PIE 首轮三选一即出现重复选项 `[7,1,1]`（`round2_check_red118pool_20261220-042217_report.txt`）；改后同一阶段先选满可用卡，再连续三次都只给三张不同基础卡 `{0,1,2}`，同一基础卡 `CurrentLv` 1→2→3 且继续被抽到，`round2_check_merge118hudpool_20261220-051736_report.txt` 18/18 PASS。
+- 自然升级行为：`round2_check --phases xpdefault` 已在默认阶段列表中；它不改配置、不喂 XP、不传送敌人/宝石，按角色实际移速驱动朝向/位移并读真实 HUD/Slate 与 GameMode。旧基线红记录：未加 `/需求` 时先报 `未读到 x/5`（`round2_check_red118xp_20261220-042148_report.txt`）；补 HUD 后旧数值基线只能自然到 Level 1（例如 `round2_check_green118xp7_20261220-045650_report.txt` 读到 `Kills=10` 后 `Lv0→1`、`XPToNext 10→20`、HUD `0/20`，但在 Level 2 前阵亡）。该失败保留，不记为通过；待 #114 合并新基线后重跑。
+- 手工输入未验：箭头/WASD 的真实键鼠持续按住无法由 SlateInspector 可靠注入；自然流程测试的朝向/走位是脚本按移速替代，玩家真实键鼠升级体验仍待用户试玩。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
