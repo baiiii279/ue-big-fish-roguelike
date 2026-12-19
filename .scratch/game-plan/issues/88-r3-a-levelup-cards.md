@@ -4,7 +4,7 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] 三张卡等宽、卡片组中心对齐视口中心
 - [ ] 标题/描述/等级/按钮水平居中、自动换行关闭；最长描述单行不截断

@@ -337,6 +337,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 运行期：`round2_check.py --phases aim`：默认无输入时导弹方向与玩家朝向最大误差 0.00°（7 样本）；把 BP_PlayerCharacter CDO 的 bAimHasBeenSet=True、AimDirection=(0,1,0) 后开 PIE，导弹方向 yaw 90.0°、与 AimDirection 最大误差 0.00°（9 样本），结束还原 CDO 读回一致。report `Tools/out/round2_check_ticket80_20261218-185527_report.txt`。
 - 造红记录（2026-12-18）：临时 add_variable OpeningAimHasTarget 到 BP_PlayerCharacter（不保存）→ `AIM vars=21 … 问题=1` / `FAIL [仅玩家方向弹道] BP_PlayerCharacter 还留着自动锁敌变量 OpeningAimHasTarget`；remove 后 问题=0。
 - 门禁适配：verify_pie 的「清场后仍刷」和「头目时间轴」两段原先靠自动锁敌的导弹把敌人打死；删掉自动锁敌后改为临时 GI.StartWeaponId=1（环绕刃）并把 OrbitBladeDamage=999 注入（清场段另把 OrbitBladeRadius=900、ContactRadius=800、AngularSpeed=720、HitInterval=0.1 放大，刚出生的敌人也会被刃扫掉），测试语义（清场后继续刷 / GLM 消失后继续刷与击杀 GPT 通关）不变。verify_pie 191/191 通过。
+- 稳定化（2026-12-19，#88 收尾复跑时抓到一次假红）：`round2_check.phase_aim.sample_dirs` 只收当前 PIE 世界（refPath 含 UEDPIE）的 pawn 与投射物；`get_properties` 缺字段时跳过该轮，不拿 facing 冒充注入值；AimDirection 注入轮须等到 pawn 的 `bAimHasBeenSet=True` 且 `AimDirection≈(0,1,0)` 才计样本（最多等 6s）。阈值不变（≤3° 且样本 has_aim 全 True）。复跑 `python Tools/round2_check.py --phases aim`：默认 9 样本 0.00°、注入 9 样本 0.00°。
 
 ### #81 镜头俯角 75 度判据
 
@@ -370,6 +371,15 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 造红记录（2026-12-19）：圆心临时改回 GetSpawnCenter（不保存）→ `FAIL [刷怪圆心与安全距离] 刷怪圆心 X/Y 没有都取玩家位置（找到 0 个 BreakVector）`；恢复后断开反射直连 Clamp → `FAIL … 围墙反射 SelectFloat 没有接到 Clamp.Value（坐标没先反射再夹紧）`；恢复后 问题=0。
 - 运行期：`round2_check.py --phases spawnsafety`（SpawnInterval1=0.25、SpawnCap1=400）：玩家先后站墙边 (3900,0) 与角落 (3900,3900)，采样新刷敌人 59 只；全部在围墙内（越界 0，x[2758.9,3846.5] y[-833.9,3799.1]）；与玩家首次观测距离最小 468.3 / 中位 841.9 / 最大 1219.6（环半径 500–1200 扣 0.2s 移动），无贴脸。report `Tools/out/round2_check_ticket84_20261219-002427_report.txt`。
 - 手感（移速 500 后是否仍觉得撞怪）待用户试玩确认。
+
+### #88 三选一卡面布局判据
+
+- 静态：`round2_gate.levelup_layout_check()` 核 WBP_LevelUp 三张卡：`CardNSize` 宽 380±2、高 280~320；`HBoxCards` 槽左右 padding 12（间距 24±1）；`CardNBox` 左右内边距≥18（20）、底色 #0A0F17 / alpha 0.85、`RoundedBox` 且描边≥1；`VBoxRoot.VerticalBoxSlot_1` 左右留白对称并 `HAlign_Center`；`RootCanvas` 锚点与对齐都在 (0.5,0.5)；标题/描述/等级/按钮四类共 12 个文本，字号 28/18/16/20、水平 `Center`、`autoWrapText=False`，槽位不是左/右对齐，按钮文本金色。输出 `LEVELUP_LAYOUT card=380.0x300.0 gap=24.0 content=340.0 items=12 问题=0`。
+- 静态造红（2026-12-19，均不保存，改完当场还原）：把 `Card1Size.widthOverride` 380 改回 236 → `问题=2`（第 2 张卡宽 236 应为 380；三张卡不等宽 `[380.0, 236.0, 380.0]`）；把 `TxtOpt0Desc.autoWrapText` 改为 True → `问题=1`（第 1 张卡 Desc 自动换行未关闭（True））；把 `VBoxRoot.VerticalBoxSlot_1.padding.left` 由 0 改 80（右移 40px）→ `问题=1`（卡片组两侧留白不对称 left=80 right=0，卡片组没居中）。还原后 `问题=0`，`ROUND2_STATIC PASS problems=0`。日志 `Tools/out/art-20261219/neg_88_static_<时间戳>.txt`。
+- 运行期：`round2_check.py --phases levelup --levels 5 --evidence-dir <目录>` 读 Slate 快照。Windows 显示缩放 200% 时快照位置是屏幕像素、宽高是 UMG 设计单位；按系统显示缩放与默认 UIScale 曲线换算（1279×751 窗口 → UMG 缩放 1.317、视口宽 2558px）。判据：三按钮设计宽相等且 ≥300；标题/描述/等级高度分别 ≤52/36/34（设计像素，挡住换行）；相邻按钮中心距 = 404×UMG 缩放 ±3px；卡组中心 = 视口中心 ±3px；卡片左右缘（按钮左侧 −20×缩放，宽 380×缩放）都在视口内；每卡标题/描述/等级矩形中心与所属按钮中心偏差 ≤3px。重复出现的「已强化 N 次」按所在卡片的按钮 x 列匹配，不按文本取首个。
+- 运行期实测（2026-12-19 14:19，`Tools/out/art-20261219/round2_check_ticket88_20261219-141946_report.txt`，46 项全 PASS）：按钮设计宽 `[340, 340, 340]`，中心距 `[534.0, 533.0]px`（期望 531.9），卡组中心 1278.3px、视口中心 1279.0px，标题/描述/等级中心偏差 0.0px，高度 `[44,44,44]/[30,30,30]/[26,26,26]`（设计像素），卡左右缘 `[494.7, 1028.7, 1561.7]/[995.0, 1529.0, 2062.0]px`。同次验证 5 级连续选卡、Slate 活文本与 PIE 日志零蓝图错误。证据：截图 `levelup_ticket88_20261219-141907.png`（Slate 层，2558×1502）、快照 `..._slate.txt`、矩形 `..._rects.json`、摘要 `..._summary.txt`，均在 `Tools/out/art-20261219/`；按像素测到三张卡描边 x=[495..995]/[1029..1528]/[1562..2062]，约 500px 等宽，与读数一致。
+- 备注：半成品判据直接拿设计宽和屏幕像素间距比较会在高 DPI 下假红；已加 `display_scale`/`umg_scale_for_window` 归一，并加 `--evidence-dir` 落盘截图和读数。选卡后 XPToNext 等 0.1s×20 轮询到同步值，消除一次读到旧值的抖动，仍断言序列 `[1,2,3,4,5,6]`。画面观感待用户试玩/目视确认。
+- 全量 `python Tools/verify_gate.py` 2026-12-19 15:24:33 PASS：playcheck、verify_pie、round2_check（91/91）、sim_full_run 全 exit 0，资产零漂移/GameConfig 118 项/存档守卫全 PASS。日志 `Tools/out/art-20261219/verify_gate_88_20261219-151242.log`，汇总 `verify-gate-run-20261219-152433.txt`。
 
 ## 脚本绿 ≠ 用户验收
 
