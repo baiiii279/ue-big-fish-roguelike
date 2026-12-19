@@ -1610,8 +1610,27 @@ def _r5_run_hurt_settle(run, m, baseline):
     run.record(first.get("Health") is not None and float(first.get("Health")) <= player_hp + 1e-3, "R5 受击：PIE 开局 Health=%s ≤ 模型 %s" % (first.get("Health"), player_hp))
     obs = []
     death = None
+    classes = resolve_enemy_classes(m, WAVE_CDO)
+    last_kick = 0.0
     t0 = time.time()
     while time.time() - t0 < 150.0:
+        now = time.time()
+        if now - last_kick > 0.5:
+            last_kick = now
+            k = 0
+            for cls in classes:
+                for e in find_actors(m, actor_type=cls):
+                    if k == 0:
+                        _r5_pose(m, e, 3950.0 - 85.0, 3950.0, 100.0)
+                    elif k == 1:
+                        _r5_pose(m, e, 3950.0 - 60.0, 3950.0 + 60.0, 100.0)
+                    elif k == 2:
+                        _r5_pose(m, e, 3950.0 - 60.0, 3950.0 - 60.0, 100.0)
+                    k += 1
+                    if k >= 3:
+                        break
+                if k >= 3:
+                    break
         p = get_props(m, gm, R5C_GM_PROPS)
         if p:
             h = round(float(p.get("Health") or 0.0), 3)
