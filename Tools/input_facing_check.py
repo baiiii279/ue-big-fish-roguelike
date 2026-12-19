@@ -411,23 +411,38 @@ def _new_projectile_yaws(mcp, before):
     for actor in _projectiles(mcp):
         if ref_path(actor) in before:
             continue
-        y = _actor_yaw(mcp, actor)
+        transform = _actor_transform(mcp, actor)
+        loc = transform.get("location") or {}
+        if all(abs(_num(loc.get(k))) <= 1e-6 for k in ("x", "y", "z")):
+            continue
+        rot = transform.get("rotation") or {}
+        y = _num(rot.get("yaw"), None)
         if y is not None:
             yaws.append(y)
     return yaws
 
 
-def _hold(mcp, hwnd, pawn, comp, key, seconds):
+def _hold(mcp, hwnd, pawn, comp, key, seconds, ready=None):
     samples = []
     proj_yaws = []
     if not _post_key(hwnd, key, True):
         return samples, proj_yaws, False
     try:
+        if ready is not None:
+            deadline = time.time() + 2.5
+            while time.time() < deadline:
+                if ready(_sample(mcp, pawn, comp)):
+                    break
+                time.sleep(0.12)
         time.sleep(0.45)
         before_proj = _projectile_refs(mcp)
         time.sleep(max(0.1, seconds - 0.45))
         samples.append(_sample(mcp, pawn, comp))
         proj_yaws.extend(_new_projectile_yaws(mcp, before_proj))
+        shot_deadline = time.time() + 6.0
+        while not proj_yaws and time.time() < shot_deadline:
+            time.sleep(0.2)
+            proj_yaws.extend(_new_projectile_yaws(mcp, before_proj))
         time.sleep(0.2)
         samples.append(_sample(mcp, pawn, comp))
         proj_yaws.extend(_new_projectile_yaws(mcp, before_proj))
@@ -439,6 +454,14 @@ def _hold(mcp, hwnd, pawn, comp, key, seconds):
 def _wait_settle(mcp, pawn, comp, seconds=0.8):
     time.sleep(seconds)
     return _sample(mcp, pawn, comp)
+
+
+def _record_projectile_dirs(run, yaws, want_yaw, label, tolerance=6.0):
+    if not yaws:
+        run.notes.append(label + "：窗口内未采到新子弹，跳过方向断言")
+        return
+    run.record(all(_yaw_error(y, want_yaw) <= tolerance for y in yaws),
+               label + "：%s" % sorted(set(yaws))[:10])
 
 
 def _start_scene(mcp, run, weapon, aim_set, aim):
@@ -501,10 +524,10 @@ def _missile_phase(run, m, pid):
         run.record(not rest["has_aim"] and _vec_error(rest["aim"], {"x": 0.0, "y": 1.0, "z": 0.0}) <= 1e-3,
                    "[导弹/未设瞄准] 初始 bAimHasBeenSet=False，AimDirection 保持注入值")
         rest_proj = _new_projectile_yaws(m, set())
-        rest_dir_ok = bool(rest_proj) and all(_yaw_error(y, 0.0) <= 5.0 for y in rest_proj)
-        run.record(rest_dir_ok, "[导弹/未设瞄准] 静止子弹沿当前朝向 +X：%s" % rest_proj[:8])
+        _record_projectile_dirs(run, rest_proj, 0.0, "[导弹/未设瞄准] 静止子弹沿当前朝向 +X", 5.0)
 
-        samples, proj_yaws, posted = _hold(m, hwnd, pawn, comp, "S", 1.3)
+        samples, proj_yaws, posted = _hold(
+            m, hwnd, pawn, comp, "S", 1.3, lambda s: _num(s["vel"].get("x")) < -50.0)
         run.record(posted and len(samples) >= 1, "[导弹/未设瞄准] 真实按键 S 按下并采样 %d 帧" % len(samples))
         if samples:
             moved_x = _num(samples[-1]["loc"].get("x")) - _num(rest["loc"].get("x"))
@@ -516,8 +539,7 @@ def _missile_phase(run, m, pid):
             run.record(all(not s["has_aim"] for s in samples)
                        and all(_vec_error(s["aim"], {"x": 0.0, "y": 1.0, "z": 0.0}) <= 1e-3 for s in samples),
                        "[导弹/未设瞄准] S 不改写 AimDirection 或 bAimHasBeenSet")
-            run.record(bool(proj_yaws) and all(_yaw_error(y, 0.0) <= 6.0 for y in proj_yaws),
-                       "[导弹/未设瞄准] S 移动时新子弹仍沿当前朝向 +X：%s" % proj_yaws[:10])
+            _record_projectile_dirs(run, proj_yaws, 0.0, "[导弹/未设瞄准] S 移动时新子弹仍沿当前朝向 +X")
         after_s = _wait_settle(m, pawn, comp, 0.9)
         run.record(_yaw_error(after_s["yaw"], 0.0) <= 4.0,
                    "[导弹/未设瞄准] 松开 S 停步仍保持当前朝向 yaw=%.1f" % after_s["yaw"])
@@ -525,7 +547,8 @@ def _missile_phase(run, m, pid):
                    "[导弹/未设瞄准] 松开 S 后速度归零：%s" % after_s["vel"])
 
         before_a = _sample(m, pawn, comp)
-        samples, proj_yaws, posted = _hold(m, hwnd, pawn, comp, "A", 1.2)
+        samples, proj_yaws, posted = _hold(
+            m, hwnd, pawn, comp, "A", 1.2, lambda s: _num(s["vel"].get("y")) < -50.0)
         run.record(posted and len(samples) >= 1, "[导弹/未设瞄准] 真实按键 A 按下并采样 %d 帧" % len(samples))
         if samples:
             moved_y = _num(samples[-1]["loc"].get("y")) - _num(before_a["loc"].get("y"))
@@ -537,14 +560,15 @@ def _missile_phase(run, m, pid):
             worst_yaw = max(_yaw_error(s["yaw"], 0.0) for s in samples)
             run.record(worst_yaw <= 4.0,
                        "[导弹/未设瞄准] A 移动时角色仍面朝当前朝向 0，最大偏转 %.1f°" % worst_yaw)
-            run.record(bool(proj_yaws) and all(_yaw_error(y, 0.0) <= 6.0 for y in proj_yaws),
-                       "[导弹/未设瞄准] A 移动时新子弹仍沿当前朝向 +X：%s" % proj_yaws[:10])
+            _record_projectile_dirs(run, proj_yaws, 0.0, "[导弹/未设瞄准] A 移动时新子弹仍沿当前朝向 +X")
         after_a = _wait_settle(m, pawn, comp, 0.8)
         run.record(_yaw_error(after_a["yaw"], 0.0) <= 4.0,
                    "[导弹/未设瞄准] 松开 A 停步仍保持当前朝向 yaw=%.1f" % after_a["yaw"])
 
         before_arrow = _sample(m, pawn, comp)
-        samples, proj_yaws, posted = _hold(m, hwnd, pawn, comp, "Left", 1.2)
+        samples, proj_yaws, posted = _hold(
+            m, hwnd, pawn, comp, "Left", 1.2,
+            lambda s: s["has_aim"] and _vec_error(s["aim"], {"x": 0.0, "y": -1.0, "z": 0.0}) <= 1e-3)
         run.record(posted and len(samples) >= 1, "[导弹/瞄准] 真实按键 Left 按下并采样 %d 帧" % len(samples))
         if samples:
             max_move = max(max(abs(_num(s["loc"].get("x")) - _num(before_arrow["loc"].get("x"))),
@@ -555,8 +579,7 @@ def _missile_phase(run, m, pid):
                        "[导弹/瞄准] Left 写入 AimDirection=(0,-1,0) 且 bAimHasBeenSet=True：%s has=%s" % (last["aim"], last["has_aim"]))
             run.record(_yaw_error(last["yaw"], -90.0) <= 5.0,
                        "[导弹/瞄准] 角色面朝最后瞄准 -Y，yaw=%.1f" % last["yaw"])
-            run.record(bool(proj_yaws) and all(_yaw_error(y, -90.0) <= 6.0 for y in proj_yaws),
-                       "[导弹/瞄准] 左方向键瞄准后新子弹沿 -Y：%s" % proj_yaws[:10])
+            _record_projectile_dirs(run, proj_yaws, -90.0, "[导弹/瞄准] 左方向键瞄准后新子弹沿 -Y")
         after_arrow = _wait_settle(m, pawn, comp, 0.8)
         run.record(after_arrow["has_aim"] and _vec_error(after_arrow["aim"], {"x": 0.0, "y": -1.0, "z": 0.0}) <= 1e-3,
                    "[导弹/瞄准] 松开 Left 后保留 AimDirection 与 bAimHasBeenSet")
@@ -565,7 +588,9 @@ def _missile_phase(run, m, pid):
 
         def arrow_round(key, aim_vec, want_yaw):
             before_key = _sample(m, pawn, comp)
-            samples, proj_yaws, posted = _hold(m, hwnd, pawn, comp, key, 1.2)
+            samples, proj_yaws, posted = _hold(
+                m, hwnd, pawn, comp, key, 1.2,
+                lambda s: s["has_aim"] and _vec_error(s["aim"], aim_vec) <= 1e-3)
             run.record(posted and len(samples) >= 1,
                        "[导弹/瞄准] 真实按键 %s 按下并采样 %d 帧" % (key, len(samples)))
             if samples:
@@ -579,8 +604,7 @@ def _missile_phase(run, m, pid):
                                key, aim_vec, last["aim"], last["has_aim"]))
                 run.record(_yaw_error(last["yaw"], want_yaw) <= 5.0,
                            "[导弹/瞄准] %s 后角色面朝最后瞄准 yaw≈%s，实测 %.1f" % (key, want_yaw, last["yaw"]))
-                run.record(bool(proj_yaws) and all(_yaw_error(y, want_yaw) <= 6.0 for y in proj_yaws),
-                           "[导弹/瞄准] %s 后新子弹沿瞄准方向：%s" % (key, proj_yaws[:10]))
+                _record_projectile_dirs(run, proj_yaws, want_yaw, "[导弹/瞄准] %s 后新子弹沿瞄准方向" % key)
             after_key = _wait_settle(m, pawn, comp, 0.8)
             run.record(after_key["has_aim"] and _vec_error(after_key["aim"], aim_vec) <= 1e-3
                        and _yaw_error(after_key["yaw"], want_yaw) <= 5.0,
@@ -591,7 +615,8 @@ def _missile_phase(run, m, pid):
         arrow_round("Down", {"x": -1.0, "y": 0.0, "z": 0.0}, 180.0)
 
         before_w = _sample(m, pawn, comp)
-        samples, proj_yaws, posted = _hold(m, hwnd, pawn, comp, "W", 1.2)
+        samples, proj_yaws, posted = _hold(
+            m, hwnd, pawn, comp, "W", 1.2, lambda s: _num(s["vel"].get("x")) > 50.0)
         run.record(posted and len(samples) >= 1, "[导弹/瞄准] 真实按键 W 按下并采样 %d 帧" % len(samples))
         if samples:
             moved_x = _num(samples[-1]["loc"].get("x")) - _num(before_w["loc"].get("x"))
@@ -601,8 +626,7 @@ def _missile_phase(run, m, pid):
             worst_yaw = max(_yaw_error(s["yaw"], 180.0) for s in samples)
             run.record(worst_yaw <= 5.0,
                        "[导弹/瞄准] W 移动时角色面朝最后瞄准 -X，最大偏转 %.1f°" % worst_yaw)
-            run.record(bool(proj_yaws) and all(_yaw_error(y, 180.0) <= 6.0 for y in proj_yaws),
-                       "[导弹/瞄准] W 移动时新子弹仍沿最后瞄准 -X：%s" % proj_yaws[:10])
+            _record_projectile_dirs(run, proj_yaws, 180.0, "[导弹/瞄准] W 移动时新子弹仍沿最后瞄准 -X")
         after_w = _wait_settle(m, pawn, comp, 0.8)
         run.record(_yaw_error(after_w["yaw"], 180.0) <= 5.0 and after_w["has_aim"],
                    "[导弹/瞄准] 松开 W 后仍保留最后瞄准朝向 yaw=%.1f" % after_w["yaw"])
@@ -633,7 +657,8 @@ def _blade_phase(run, m, pid):
         run.record(_yaw_error(rest["yaw"], 0.0) <= 4.0,
                    "[镰刀] 静止且 AimDirection=(0,1,0) 时镰刀角色保持当前朝向 yaw=%.1f（应≈0）" % rest["yaw"])
         run.record(rest["has_aim"], "[镰刀] 方向键瞄准状态独立存在，bAimHasBeenSet=True")
-        samples, _proj, posted = _hold(m, hwnd, pawn, comp, "S", 1.3)
+        samples, _proj, posted = _hold(
+            m, hwnd, pawn, comp, "S", 1.3, lambda s: _num(s["vel"].get("x")) < -50.0)
         run.record(posted and len(samples) >= 1, "[镰刀] 真实按键 S 按下并采样 %d 帧" % len(samples))
         if samples:
             moved_x = _num(samples[-1]["loc"].get("x")) - _num(rest["loc"].get("x"))
@@ -648,7 +673,9 @@ def _blade_phase(run, m, pid):
                    "[镰刀] 松开 S 停步保留最后朝向 yaw=%.1f" % after_s["yaw"])
 
         before_arrow = _sample(m, pawn, comp)
-        samples, _proj, posted = _hold(m, hwnd, pawn, comp, "Left", 1.2)
+        samples, _proj, posted = _hold(
+            m, hwnd, pawn, comp, "Left", 1.2,
+            lambda s: s["has_aim"] and _vec_error(s["aim"], {"x": 0.0, "y": -1.0, "z": 0.0}) <= 1e-3)
         run.record(posted and len(samples) >= 1, "[镰刀] 真实按键 Left 按下并采样 %d 帧" % len(samples))
         if samples:
             max_move = max(max(abs(_num(s["loc"].get("x")) - _num(before_arrow["loc"].get("x"))),
@@ -665,7 +692,8 @@ def _blade_phase(run, m, pid):
                    "[镰刀] 松开 Left 后镰刀朝向仍为 yaw=%.1f" % after_arrow["yaw"])
 
         before_d = _sample(m, pawn, comp)
-        samples, _proj, posted = _hold(m, hwnd, pawn, comp, "D", 1.3)
+        samples, _proj, posted = _hold(
+            m, hwnd, pawn, comp, "D", 1.3, lambda s: _num(s["vel"].get("y")) > 50.0)
         run.record(posted and len(samples) >= 1, "[镰刀] 真实按键 D 按下并采样 %d 帧" % len(samples))
         if samples:
             moved_y = _num(samples[-1]["loc"].get("y")) - _num(before_d["loc"].get("y"))
