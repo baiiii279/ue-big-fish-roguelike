@@ -3074,7 +3074,7 @@ def main() -> int:
             print("FAIL " + text)
         worst = 1
     else:
-        print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，精英头目按 EnemyKind>=4 常显，M_HitFlash 闪白按 HitFlashTime 还原，控件只吃 Apply*View 的派生值")
+        print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，精英头目按 EnemyKind>=4 常显，FlashBody/FlashBodyEnd 调 C++ BeginEnemyHitFlash/EndEnemyHitFlash（0.15s 硬上限+0.12s 冷却+恢复原材质），控件只吃 Apply*View 的派生值")
     if hunyuan_problems:
         for text in hunyuan_problems:
             print("FAIL " + text)
@@ -3097,7 +3097,7 @@ def main() -> int:
         worst = 1
     else:
         print(
-            "PASS T13 音效/BGM：11 个 SoundWave 与 S_BGM_Loop 在盘且 bLooping，15 个触发点（10 类事件含 6 个按钮入口）各挂指向正确资产的 PlaySound2D 并在入口执行链上，击杀在死亡分支、受伤在扣血后、拾取在 TryConsume 之后 Destroy 之前，EventBeginPlay 的 SpawnSound2D 播循环 BGM 且 VolumeMultiplier 来自 BP_GameConfig.BgmVolume"
+            "PASS T13 音效/BGM：16 个 SoundWave 与 S_BGM_Loop 在盘且 bLooping，15 个触发点（10 类事件含 6 个按钮入口）各挂指向正确资产的 PlaySound2D 并在入口执行链上（命中走 PlayEnemyHitSound 三变体轮换 + Boss/镰刀/冲击波专属音），击杀在死亡分支、受伤在扣血后、拾取在 TryConsume 之后 Destroy 之前，EventBeginPlay 的 SpawnSound2D 播循环 BGM 且 VolumeMultiplier 来自 BP_GameConfig.BgmVolume"
         )
     if review_problems:
         for text in review_problems:
