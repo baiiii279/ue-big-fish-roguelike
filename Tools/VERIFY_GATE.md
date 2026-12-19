@@ -418,6 +418,20 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 全量门禁：`python Tools/verify_gate.py` 2026-12-19 17:06:38–17:15:47 仅跑这一轮即 PASS：playcheck exit 0（23 PASS/0 FAIL）、verify_pie --short exit 0、round2_check 118/118 PASS（含 art89、art91、perf）、sim_full_run exit 0；资产零漂移 114 个 uasset/umap（白名单仅 BP_GameConfig）、GameConfig 118 项与成员集合一致、改动蓝图 4 个全部编译、存档守卫 PASS。日志 `art91_verify_gate_20261219-170638.log`，汇总 `art91_verify_gate_summary_20261219-171547.txt`。全量内 `art91` 阶段另抓最终截图 `art91_after_20261219-171525.png`；#89 阶段本次均值 92.89、过曝 0.1314% 且 14 项 PASS，#90 静态 `GRASS ... 问题=0`，旧门禁未放宽。
 - 用户试玩确认仍待确认；脚本通过与性能/亮度读数不代表用户已验收。
 
+### #85 基础移速 600→500 判据
+
+- 修改（MCP）：`set_properties` 写 `BP_GameConfig` CDO `PlayerMoveSpeed` 600→500，显式 `save_assets(['/Game/Game/Data/BP_GameConfig'])`，读回 `PlayerMoveSpeed=500`、`UpgradeMoveSpeedAdd=40`、`is_dirty=False`；`Tools/formal_defaults.py` 的唯一 `FORMAL_CFG["PlayerMoveSpeed"]` 同步 500.0。`MEMBERS GameConfig=118 FORMAL_CFG=118 多=0 少=0`，`config_formal_check` 问题 0（118 项正式值一致）；未改其它正式值、成员或 `GI_GameInstance`。
+- 静态：`round2_gate.speed_check()` 注册进 `round2_static_check`（名称「玩家基础移速500」）。核 `FORMAL_CFG` 与 CDO 的 `PlayerMoveSpeed` 都为 500、二者一致，`FORMAL_CFG` 与 CDO 的 `UpgradeMoveSpeedAdd` 都为 40；输出固定一行 `SPEED 配置=500 校验表=500 升级增量=40 问题=0`。
+- 造红（2026-12-19，修复前或仅在内存改值，不落盘坏值）：
+  - 校验表先改 500、CDO 仍 600：`SPEED 配置=600 校验表=500 升级增量=40 问题=2`，报 `BP_GameConfig CDO PlayerMoveSpeed=600.0 应为 500` 与 `配置 600.0 与校验表 500.0 不一致`（`neg_85_cdo600_20261219-172341.txt`）。
+  - 全绿后只把内存里的 `FORMAL_CFG` 改回 600：`SPEED 配置=500 校验表=600 升级增量=40 问题=2`，报 `formal_defaults.PlayerMoveSpeed=600.0 应为 500` 与 `配置 500.0 与校验表 600.0 不一致`；恢复 500 后 `问题=0`。
+  - 全绿后只把 CDO 内存改回 600（不保存）：`SPEED 配置=600 校验表=500 升级增量=40 问题=2`，报 `BP_GameConfig CDO PlayerMoveSpeed=600.0 应为 500` 与 `配置 600.0 与校验表 500.0 不一致`；恢复 500、`save_assets`、读回 500/40 且 `is_dirty=False`，`问题=0`（`neg_85_redprobes_20261219-172439.txt`）。
+  - 还原后完整静态 `ROUND2_STATIC PASS problems=0`（`neg_85_restored_green_20261219-172414.txt`、`neg_85_restored_round2_static_20261219-172748.txt`）。
+- 运行期（`python Tools/round2_check.py --tag ticket85 --phases hud`，10/10 PASS）：在 PropsLease 下读回配置基础 `PlayerMoveSpeed=500`，PIE 角色 `MoveSpeedRef=740`、`CharacterMovement.MaxWalkSpeed=740`、Slate HUD 活文本移速 `740`；判据只断言 `HUD=角色=MaxWalkSpeed` 且配置基础=500，不写死 PIE 总移速（740=500+6×40，正式存档先机 6 级）。PropsLease 退出后 `PlayerMaxHealth=100`、`EnemyContactDamage=5` 读回一致；PIE 零蓝图运行时错误。报告 `D:\Projects\BigFishRoguelike\Tools\out\art-20261219\round2_check_ticket85_20261219-172533_report.txt`。
+- `verify_pie.py` 未改：当前版本环绕刃命中观测窗仍为 6s，本轮全量出现 10 次恰好 38 点掉血且离刃 ≤240（需 ≥3），无需沿用旧 WIP 的 12s 放宽。
+- 全量 `python Tools/verify_gate.py` 2026-12-19 17:29:46–17:43:26 仅跑一轮即 PASS：playcheck PASS（23 PASS/0 FAIL）、verify_pie exit 0、round2_check 119/119 PASS（含 HUD 移速四读数及 art89/art91/perf）、sim_full_run exit 0；资产零漂移 114 个 uasset/umap（白名单仅 BP_GameConfig）、GameConfig 118 项正式值与成员集合一致、改动蓝图 1 个编译通过、存档守卫 PASS。日志 `D:\Projects\BigFishRoguelike\Tools\out\art-20261219\verify_gate_85_20261219-172946.log`，round2 报告 `round2_check_gate_20261219-174257_report.txt`，摘要 `verify-gate-run-20261219-174326.txt`。
+- 用户试玩手感确认待确认；脚本通过不代表用户已验收。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
