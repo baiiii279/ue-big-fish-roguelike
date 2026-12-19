@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "BigFishRunLibrary.generated.h"
 
@@ -24,6 +25,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool IsCombatBlocked(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static bool IsPauseToggleKey(const FKey& Key);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static void RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds);
