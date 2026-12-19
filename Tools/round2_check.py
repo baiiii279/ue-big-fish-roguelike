@@ -27,6 +27,7 @@ from mcp_ue import (
     probe_mcp,
     ref_path,
     resolve_enemy_classes,
+    set_props,
     start_pie,
     stop_pie,
     unwrap,
@@ -887,6 +888,7 @@ def phase_aim(run, m):
 
 
 def phase_walls(run, m):
+    pcd = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
     ov = {
         "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
         "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
@@ -895,11 +897,13 @@ def phase_walls(run, m):
         ov["SpawnInterval%d" % i] = 9999.0
         ov["SpawnBatch%d" % i] = 0
         ov["SpawnCap%d" % i] = 0
-    lease = PropsLease(m, {CFG_CDO: ov})
+    lease = PropsLease(m, {CFG_CDO: ov, pcd: {"bAimHasBeenSet": True, "AimDirection": {"x": 1.0, "y": 0.0, "z": 0.0}}})
     lease.enter()
     try:
         start_and_wait(m)
+        time.sleep(0.5)
         walls = {}
+        visible_walls = []
         for a in find_actors(m, actor_type="/Script/Engine.StaticMeshActor"):
             try:
                 lab = str(unwrap(m.call(TS_ACTOR, "get_label", {"actor": a}, 30)) or "").strip()
@@ -908,14 +912,18 @@ def phase_walls(run, m):
             if lab.startswith("Wall_"):
                 t = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": a}, 60)) or {}
                 walls[lab] = t.get("location") or {}
-        run.record(set(walls.keys()) >= {"Wall_East", "Wall_West", "Wall_North", "Wall_South"},
-                   "PIE 运行期四面围墙存在：%s" % {k: (v.get("x"), v.get("y"), v.get("z")) for k, v in walls.items()})
+                for c in unwrap(m.call(TS_ACTOR, "get_components", {"actor": a}, 60)) or []:
+                    p = get_props(m, c, ["StaticMesh", "bVisible", "CastShadow"])
+                    if "StaticMesh" in p and p.get("bVisible") is not False:
+                        visible_walls.append(lab)
+        run.record(set(walls.keys()) >= {"Wall_East", "Wall_West", "Wall_North", "Wall_South"} and not visible_walls,
+                   "PIE 运行期四面外墙网格全部隐藏，只剩空气墙碰撞代理：%s；仍可见网格=%s" % ({k: (v.get("x"), v.get("y"), v.get("z")) for k, v in walls.items()}, sorted(set(visible_walls))))
         dists = {}
         for name, end in (("east", {"x": 4600.0, "y": 0.0, "z": 95.0}), ("west", {"x": -4600.0, "y": 0.0, "z": 95.0}), ("north", {"x": 0.0, "y": 4600.0, "z": 95.0}), ("south", {"x": 0.0, "y": -4600.0, "z": 95.0})):
             d = unwrap(m.call(TS_SCENE, "trace_world", {"start": {"x": 0.0, "y": 0.0, "z": 95.0}, "end": end}, 60))
             dists[name] = round(float(d), 1) if isinstance(d, (int, float)) else None
         run.record(all(v is not None and 3950.0 <= v <= 4010.0 for v in dists.values()),
-                   "PIE 墙体碰撞 trace（角色高度 z=95 从中心向外）：命中距离 %s（墙内侧面 4000）" % dists)
+                   "PIE 空气墙碰撞 trace（角色高度 z=95 从中心向外）：命中距离 %s（空气墙内表面与木栅线 4000 重合）" % dists)
         pawn = find_pawn(m)
         pts = [(3950.0, 3950.0), (-3950.0, 3950.0), (3950.0, -3950.0), (-3950.0, -3950.0), (3950.0, 0.0), (-3950.0, 0.0), (0.0, 3950.0), (0.0, -3950.0)]
         worst_out = 0.0
@@ -931,11 +939,57 @@ def phase_walls(run, m):
             worst_out = max(worst_out, max(0.0, abs(lx) - 4000.0), max(0.0, abs(ly) - 4000.0))
         run.record(worst_out <= 1.0 and min_z > -200.0,
                    "PIE 边界 8 点站立：玩家最大 |x|/|y|=%.1f（场地半宽 4000，超出=%.1f），最低 z=%.1f（未掉出场地）" % (max_abs, worst_out, min_z))
-        run.notes.append("围墙：walls=%s trace=%s 边界8点 max_abs=%.1f min_z=%.1f" % (sorted(walls.keys()), dists, max_abs, min_z))
+        comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 60)) or []
+        cm = next((c for c in comps if "CharMoveComp" in ref_path(c)), None)
+        pushed = {}
+        for name, axis, sign in (("east", "x", 1.0), ("west", "x", -1.0), ("north", "y", 1.0), ("south", "y", -1.0)):
+            start = {"x": 0.0, "y": 0.0, "z": 100.0}
+            start[axis] = sign * 3935.0
+            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": pawn, "xform": {"location": start}}, 60))
+            time.sleep(0.05)
+            best = 0.0
+            t0 = time.time()
+            while time.time() - t0 < 3.0:
+                vel = {"x": 0.0, "y": 0.0, "z": 0.0}
+                vel[axis] = sign * 1200.0
+                set_props(m, cm, {"Velocity": vel})
+                pl = (unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60)) or {}).get("location") or {}
+                best = max(best, sign * float(pl.get(axis, 0.0)))
+                if best >= 3960.0:
+                    break
+                time.sleep(0.01)
+            pushed[name] = round(best, 1)
+        run.record(all(3950.0 <= v < 4000.0 for v in pushed.values()),
+                   "PIE 玩家真实 CharacterMovement 抵住四面空气墙：最大坐标 %s（墙线 4000，从 3935 起推、均 <4000 且确实顶到墙边）" % pushed)
+        unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": pawn, "xform": {"location": {"x": 3700.0, "y": 0.0, "z": 100.0}}}, 60))
+        proj_cls = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
+        shots = {}
+        max_px = None
+        t0 = time.time()
+        while time.time() - t0 < 4.0:
+            for pr in find_actors(m, actor_type=proj_cls):
+                if "UEDPIE" not in ref_path(pr):
+                    continue
+                rp = ref_path(pr)
+                tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pr}, 30)) or {}
+                loc = tx.get("location") if isinstance(tx, dict) else None
+                if not isinstance(loc, dict) or "x" not in loc:
+                    continue
+                x = float(loc.get("x", 0.0))
+                if rp not in shots or x > shots[rp]:
+                    shots[rp] = x
+                if max_px is None or x > max_px:
+                    max_px = x
+            if max_px is not None and max_px >= 3990.0 and time.time() - t0 > 0.8:
+                break
+            time.sleep(0.03)
+        run.record(len(shots) >= 1 and max_px is not None and 3920.0 <= max_px <= 4000.5,
+                   "PIE 导弹真实飞行被 +X 空气墙挡住：观测弹数=%d 最大 x=%s（墙线 4000，未越界）" % (len(shots), "None" if max_px is None else "%.1f" % max_px))
+        run.notes.append("边界：walls=%s visible=%s trace=%s 边界8点 max_abs=%.1f min_z=%.1f 推向=%s 导弹 max_x=%s 弹数=%d" % (sorted(walls.keys()), sorted(set(visible_walls)), dists, max_abs, min_z, pushed, max_px, len(shots)))
     finally:
         stop_and_settle(m)
         lease.exit()
-    run.record(lease.restored and lease.restore_ok and not lease.problems, "围墙阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnCap1", "EnemyContactDamage"]), ensure_ascii=False))
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "边界阶段配置与角色 CDO 已还原读回一致：%s %s" % (json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnCap1", "EnemyContactDamage"]), ensure_ascii=False), json.dumps(get_props(m, {"refPath": pcd}, ["bAimHasBeenSet", "AimDirection"]), ensure_ascii=False)))
 
 
 def phase_spawn_safety(run, m):
@@ -987,8 +1041,34 @@ def phase_spawn_safety(run, m):
         xs = [s["x"] for s in samples] or [0.0]
         ys = [s["y"] for s in samples] or [0.0]
         run.record(len(samples) >= 8, "PIE 采样新刷敌人=%d 只（玩家在墙边 (3900,0) 与角落 (3900,3900)）" % len(samples))
-        run.record(len(samples) >= 8 and not out_of, "刷怪（首次观测含 ≤0.2s 移动）全部仍在围墙内 ±4000：越界=%d，范围 x[%.1f,%.1f] y[%.1f,%.1f]" % (len(out_of), min(xs), max(xs), min(ys), max(ys)))
+        run.record(len(samples) >= 8 and not out_of, "刷怪（首次观测含 ≤0.2s 移动）全部仍在空气墙/木栅线 ±4000 内：越界=%d，范围 x[%.1f,%.1f] y[%.1f,%.1f]" % (len(out_of), min(xs), max(xs), min(ys), max(ys)))
         run.record(len(samples) >= 8 and mind >= 380.0, "刷怪与玩家保持安全距离（圆心=玩家+越界反射，首次观测）：最小=%.1f 中位=%.1f 最大=%.1f（要求≥380；环半径 500-1200 扣 0.2s 移动）" % (mind, med, max(ds) if ds else 0.0))
+        alive = []
+        for cls in classes:
+            for e in find_actors(m, actor_type=cls):
+                if "UEDPIE" not in ref_path(e):
+                    continue
+                loc = ((unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": e}, 60)) or {}).get("location") or {})
+                alive.append((float(loc.get("x", 0.0)), float(loc.get("y", 0.0))))
+        alive_max = max((max(abs(x), abs(y)) for x, y in alive), default=0.0)
+        alive_out = sum(1 for x, y in alive if abs(x) > 4000.0 or abs(y) > 4000.0)
+        run.record(len(alive) >= 8 and alive_out == 0 and alive_max <= 4000.0,
+                   "PIE 玩家贴角落 7s+7s 后全部存活敌人仍在场内：敌人=%d 最大 |x|/|y|=%.1f 越界=%d" % (len(alive), alive_max, alive_out))
+        probe_enemy = None
+        for cls in classes:
+            arr = [e for e in find_actors(m, actor_type=cls) if "UEDPIE" in ref_path(e)]
+            if arr:
+                probe_enemy = arr[0]
+                break
+        if probe_enemy:
+            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": probe_enemy, "xform": {"location": {"x": 4300.0, "y": 0.0, "z": 100.0}}}, 60))
+            time.sleep(0.6)
+            loc = ((unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": probe_enemy}, 60)) or {}).get("location") or {})
+            px, py = float(loc.get("x", 0.0)), float(loc.get("y", 0.0))
+            run.record(max(abs(px), abs(py)) <= 3960.0,
+                       "PIE 出界敌人（瞬移到 x=4300）被 TickEnemy 收回场内：0.6s 后位置=(%.1f, %.1f)" % (px, py))
+        else:
+            run.record(False, "PIE 出界敌人回收检查没有可用的存活敌人")
         run.notes.append("刷怪安全距离样本：" + json.dumps(samples[:24], ensure_ascii=False))
     finally:
         stop_and_settle(m)
@@ -1056,15 +1136,11 @@ def phase_art89(run, m, evidence_dir=None):
             pp_ok = False
     run.record(pp_ok, "PIE PostProcessVolume：count=%d unbound=%s exposure=%s/%s bias=%s bloom=%s contrast=%s saturation=%s vignette=%s" % (len(pp), pp[0].get("bUnbound") if pp else None, ps.get("AutoExposureMinBrightness"), ps.get("AutoExposureMaxBrightness"), ps.get("AutoExposureBias"), ps.get("BloomIntensity"), ps.get("ColorContrast"), ps.get("ColorSaturation"), ps.get("VignetteIntensity")))
     sh = rt.get("player_shadow") or {}
-    sc = sh.get("scale") or {}
-    try:
-        radius = 50.0 * max(float(sc.get("x", 0.0)), float(sc.get("y", 0.0)))
-        sh_ok = (sh.get("cast_shadow") is False and 56.0 <= radius <= 64.0 and 0.5 <= float(sh.get("world_z", -1.0)) <= 5.0 and any("M_PlayerShadow" in str((m or {}).get("refPath") if isinstance(m, dict) else m) for m in (sh.get("materials") or [])))
-    except Exception:
-        sh_ok = False
-    run.record(sh_ok, "PIE 玩家圆影：组件=%s CastShadow=%s 相对Z=%s 世界Z=%s 半径≈%.1fcm 材质=%s" % (sh.get("component"), sh.get("cast_shadow"), sh.get("relative_z"), sh.get("world_z"), 50.0 * max(float(sc.get("x", 0.0)), float(sc.get("y", 0.0))), sh.get("materials")))
+    sh_comps = rt.get("player_shadow_components") or []
+    sh_mats = rt.get("player_shadow_materials") or []
+    run.record(not sh and not sh_comps and not sh_mats, "PIE 玩家脚下无影子：PlayerShadow 组件=%s、引用材质=%s" % (sh_comps, sh_mats))
     walls = rt.get("walls") or []
-    run.record(len(walls) == 4 and all(w.get("cast_shadow") is False for w in walls), "PIE 四面墙 CastShadow：%s" % walls)
+    run.record(len(walls) == 4 and all(w.get("visible") is False and w.get("cast_shadow") is False for w in walls), "PIE 四面外墙网格已隐藏（4 个空气墙代理 bVisible=False）：%s" % walls)
     gcs = rt.get("gpt_components") or []
     run.record(bool(gcs) and all(c.get("cast_shadow") is False for c in gcs), "PIE GPT 网格组件 CastShadow：%s" % [(c.get("component", "").rsplit(":", 1)[-1], c.get("cast_shadow")) for c in gcs])
 

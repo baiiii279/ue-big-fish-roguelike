@@ -30,4 +30,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
 	static void TickEnemy(AActor* Enemy, double DeltaSeconds);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static int32 EnforceProjectileBounds(UObject* WorldContextObject, double DeltaSeconds);
 };

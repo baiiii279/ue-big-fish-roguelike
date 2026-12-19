@@ -138,9 +138,9 @@ def collect_runtime(m):
         if not lab.startswith("Wall_"):
             continue
         for c in _component(a, m):
-            p = get_props(m, c, ["StaticMesh", "CastShadow"])
+            p = get_props(m, c, ["StaticMesh", "CastShadow", "bVisible"])
             if "StaticMesh" in p:
-                walls.append({"label": lab, "cast_shadow": p.get("CastShadow")})
+                walls.append({"label": lab, "cast_shadow": p.get("CastShadow"), "visible": p.get("bVisible")})
     out["walls"] = walls
     import round2_check as C
     pawn = C.find_pawn(m)
@@ -148,6 +148,15 @@ def collect_runtime(m):
         pl = C.actor_loc(m, pawn) or {}
         comps = _component(pawn, m)
         shadow = next((c for c in comps if "PlayerShadow" in ref_path(c)), None)
+        out["player_shadow_components"] = [ref_path(c) for c in comps if "PlayerShadow" in ref_path(c)]
+        shadow_materials = []
+        for c in comps:
+            cp = get_props(m, c, ["OverrideMaterials"])
+            for mm in cp.get("OverrideMaterials") or []:
+                rp = str(mm.get("refPath") if isinstance(mm, dict) else mm)
+                if "M_PlayerShadow" in rp:
+                    shadow_materials.append(rp)
+        out["player_shadow_materials"] = shadow_materials
         if shadow:
             sp = get_props(m, shadow, ["CastShadow", "RelativeLocation", "RelativeScale3D", "OverrideMaterials", "Mobility"])
             rz = (sp.get("RelativeLocation") or {}).get("z")

@@ -16,6 +16,8 @@ public:
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 
+	static constexpr float HalfExtent = 4000.0f;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Decor")
 	TObjectPtr<UHierarchicalInstancedStaticMeshComponent> FenceMesh;
 };

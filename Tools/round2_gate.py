@@ -1049,91 +1049,29 @@ def lighting_check(mcp):
                 pass
 
     player_cdo = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
-    shadow_props = {}
     shadow_ref = ""
     try:
         comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": player_cdo}}, 60)) or []
-        shadow = next((c for c in comps if "PlayerShadow" in str((c or {}).get("refPath") if isinstance(c, dict) else c)), None)
-        if not shadow:
-            problems.append("BP_PlayerCharacter 缺 PlayerShadow 子组件")
-        else:
-            shadow_ref = str(shadow.get("refPath") if isinstance(shadow, dict) else shadow)
-            shadow_props = get_props(mcp, shadow, ["StaticMesh", "OverrideMaterials", "CastShadow", "Mobility", "RelativeScale3D", "RelativeLocation"])
-            mesh = shadow_props.get("StaticMesh") or {}
-            mesh_path = str(mesh.get("refPath") if isinstance(mesh, dict) else mesh)
-            if not mesh_path.startswith("/Engine/BasicShapes/Plane."):
-                problems.append("PlayerShadow StaticMesh 应为 Plane（现为 %s）" % mesh_path)
-            mats = shadow_props.get("OverrideMaterials") or []
+        for comp in comps:
+            comp_ref = str(comp.get("refPath") if isinstance(comp, dict) else comp)
+            if "PlayerShadow" in comp_ref:
+                shadow_ref = comp_ref
+                problems.append("BP_PlayerCharacter 仍有 PlayerShadow 子组件：%s" % comp_ref.rsplit(":", 1)[-1])
+            p = get_props(mcp, comp, ["OverrideMaterials", "StaticMesh"])
+            mats = p.get("OverrideMaterials") or []
             mat_paths = [str(v.get("refPath") if isinstance(v, dict) else v) for v in mats]
-            if not any("M_PlayerShadow" in p for p in mat_paths):
-                problems.append("PlayerShadow 材质不是 M_PlayerShadow（现为 %s）" % mat_paths)
-            if shadow_props.get("CastShadow") is not False:
-                problems.append("PlayerShadow CastShadow 应为 false（现为 %s）" % shadow_props.get("CastShadow"))
-            if shadow_props.get("Mobility") != "Movable":
-                problems.append("PlayerShadow Mobility 应为 Movable（现为 %s）" % shadow_props.get("Mobility"))
-            sc = shadow_props.get("RelativeScale3D") or {}
-            try:
-                sx, sy, sz = float(sc.get("x")), float(sc.get("y")), float(sc.get("z"))
-                radius = 50.0 * max(sx, sy)
-                if not (56.0 <= radius <= 64.0) or abs(sz - 1.0) > 0.03:
-                    problems.append("PlayerShadow 平面 scale=(%.2f, %.2f, %.2f)，对应半径 %.1fcm，应约 60cm" % (sx, sy, sz, radius))
-            except Exception:
-                problems.append("PlayerShadow RelativeScale3D 读不到：%s" % sc)
-            rl = shadow_props.get("RelativeLocation") or {}
-            try:
-                rz = float(rl.get("z"))
-                if not (-104.0 <= rz <= -94.0):
-                    problems.append("PlayerShadow RelativeLocation.z=%.1f 未贴近脚下地面（应在 -104..-94）" % rz)
-            except Exception:
-                problems.append("PlayerShadow RelativeLocation 读不到：%s" % rl)
+            if any("M_PlayerShadow" in m for m in mat_paths):
+                problems.append("BP_PlayerCharacter 组件 %s 仍引用 M_PlayerShadow" % comp_ref.rsplit(":", 1)[-1])
+            mesh = p.get("StaticMesh") or {}
+            mesh_path = str(mesh.get("refPath") if isinstance(mesh, dict) else mesh)
+            if mesh_path.startswith("/Engine/BasicShapes/Plane.") and any("Shadow" in m for m in mat_paths):
+                problems.append("BP_PlayerCharacter 仍保留脚下影子平面：%s" % comp_ref.rsplit(":", 1)[-1])
     except Exception as exc:
-        problems.append("PlayerShadow 组件核对异常：%s" % str(exc)[:120])
+        problems.append("PlayerShadow 移除核对异常：%s" % str(exc)[:120])
 
-    mat_ref = "/Game/Game/Art/Env/M_PlayerShadow.M_PlayerShadow"
-    mat_props = get_props(mcp, {"refPath": mat_ref}, ["blendMode", "shadingModel", "twoSided", "materialDomain"])
-    if not mat_props:
-        problems.append("M_PlayerShadow 材质资产读不到")
-    else:
-        if mat_props.get("blendMode") != "BLEND_Translucent":
-            problems.append("M_PlayerShadow blendMode=%s 应为 BLEND_Translucent" % mat_props.get("blendMode"))
-        if mat_props.get("shadingModel") != "MSM_Unlit":
-            problems.append("M_PlayerShadow shadingModel=%s 应为 MSM_Unlit" % mat_props.get("shadingModel"))
-        try:
-            mts = "editor_toolset.toolsets.material.MaterialTools"
-            exprs = unwrap(mcp.call(mts, "get_expressions", {"material_or_function": {"refPath": mat_ref}}, 60)) or []
-            refs = [str(e.get("refPath") if isinstance(e, dict) else e) for e in exprs]
-            scalar_ok = False
-            dark_ok = False
-            for rp in refs:
-                if "Constant3Vector" in rp:
-                    c = (get_props(mcp, {"refPath": rp}, ["constant"]) or {}).get("constant") or {}
-                    try:
-                        rgb = (float(c.get("r")), float(c.get("g")), float(c.get("b")))
-                        if max(rgb) <= 0.05:
-                            dark_ok = True
-                    except Exception:
-                        pass
-                else:
-                    c = get_props(mcp, {"refPath": rp}, ["r"]) or {}
-                    try:
-                        if _close(c.get("r", -1), 0.35, 0.01):
-                            scalar_ok = True
-                    except Exception:
-                        pass
-            if not dark_ok:
-                problems.append("M_PlayerShadow 缺深色 Emissive 常量（Unlit 圆影颜色）")
-            if not scalar_ok:
-                problems.append("M_PlayerShadow 缺 Opacity 0.35 常量")
-            for prop in ("MP_EmissiveColor", "MP_Opacity"):
-                try:
-                    src = unwrap(mcp.call(mts, "get_property_input", {"material": {"refPath": mat_ref}, "material_property": prop}, 60)) or {}
-                    expr = (src.get("expression") if isinstance(src, dict) else None) or {}
-                    if not (isinstance(expr, dict) and expr.get("refPath")):
-                        problems.append("M_PlayerShadow %s 未连接" % prop)
-                except Exception as exc:
-                    problems.append("M_PlayerShadow %s 连接读不到：%s" % (prop, str(exc)[:100]))
-        except Exception as exc:
-            problems.append("M_PlayerShadow 表达式读不到：%s" % str(exc)[:120])
+    mat_file = ROOT / "Content" / "Game" / "Art" / "Env" / "M_PlayerShadow.uasset"
+    if mat_file.exists():
+        problems.append("M_PlayerShadow 资产仍在盘（应随 PlayerShadow 一起删除）")
 
     walls_ok = 0
     for actor in find_actors(mcp, actor_type="/Script/Engine.StaticMeshActor"):
@@ -1194,7 +1132,7 @@ def lighting_check(mcp):
         dl.get("CastShadows"), float(dl.get("SpecularScale", 0.0)), float(sky.get("Intensity", 0.0)),
         float(fog.get("FogDensity", 0.0)), float(fog.get("FogMaxOpacity", 0.0)), float(fog.get("StartDistance", 0.0)),
         bool(pp_settings.get("bOverride_AutoExposureMinBrightness") and pp_settings.get("bOverride_AutoExposureMaxBrightness") and pp_settings.get("bOverride_AutoExposureBias")),
-        bool(shadow_props), enemy_meshes, len(enemy_shadow_bad), walls_ok, gem_meshes, len(problems)), flush=True)
+        "present" if shadow_ref else "absent", enemy_meshes, len(enemy_shadow_bad), walls_ok, gem_meshes, len(problems)), flush=True)
     return problems
 
 
@@ -1202,12 +1140,14 @@ def walls_check(mcp):
     import time
 
     problems = []
+    boundary = 4000.0
     try:
         load_level(mcp, "/Game/Game/Maps/L_Arena")
     except Exception:
         pass
     time.sleep(0.8)
     walls = {}
+    wall_props = {}
     for a in find_actors(mcp, actor_type="/Script/Engine.StaticMeshActor"):
         try:
             lab = str(unwrap(mcp.call(TS_ACTOR, "get_label", {"actor": a}, 30)) or "").strip()
@@ -1216,10 +1156,16 @@ def walls_check(mcp):
         if lab.startswith("Wall_"):
             t = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": a}, 30)) or {}
             walls[lab] = (t.get("location") or {}, t.get("scale") or {})
-    specs = {"Wall_East": ("x", 4050.0, "y"), "Wall_West": ("x", -4050.0, "y"), "Wall_North": ("y", 4050.0, "x"), "Wall_South": ("y", -4050.0, "x")}
-    for name, (axis, expect, other) in specs.items():
+            for comp in unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": a}, 60)) or []:
+                p = get_props(mcp, comp, ["StaticMesh", "bVisible", "CastShadow", "BodyInstance"])
+                if "StaticMesh" in p:
+                    wall_props[lab] = p
+    specs = {"Wall_East": ("x", 4050.0, "y", -1.0), "Wall_West": ("x", -4050.0, "y", 1.0), "Wall_North": ("y", 4050.0, "x", -1.0), "Wall_South": ("y", -4050.0, "x", 1.0)}
+    air_faces = {}
+    visible_walls = []
+    for name, (axis, expect, other, sign) in specs.items():
         if name not in walls:
-            problems.append("L_Arena 缺墙 " + name)
+            problems.append("L_Arena 缺空气墙代理 " + name)
             continue
         loc, sc = walls[name]
         if abs(float(loc.get(axis, 0.0)) - expect) > 1.0:
@@ -1229,6 +1175,60 @@ def walls_check(mcp):
         long_axis = "y" if axis == "x" else "x"
         if float(sc.get("z", 0.0)) < 2.0 or float(sc.get(long_axis, 0.0)) < 80.0:
             problems.append("%s 尺寸不够（scale=%s）" % (name, sc))
+        air_faces[name] = round(float(loc.get(axis, 0.0)) + sign * 50.0 * float(sc.get(axis, 1.0)), 2)
+        p = wall_props.get(name) or {}
+        if p.get("bVisible") is not False:
+            visible_walls.append(name)
+            problems.append("%s 空气墙网格仍可见（bVisible=%s），应只保留碰撞" % (name, p.get("bVisible")))
+        if p.get("CastShadow") is not False:
+            problems.append("%s CastShadow 应为 false（现为 %s）" % (name, p.get("CastShadow")))
+        if ((p.get("BodyInstance") or {}).get("collisionEnabled")) != "QueryAndPhysics":
+            problems.append("%s 碰撞被关闭（collisionEnabled=%s）" % (name, (p.get("BodyInstance") or {}).get("collisionEnabled")))
+    for name, face in air_faces.items():
+        if abs(abs(face) - boundary) > 1.0:
+            problems.append("空气墙 %s 内表面=%.1f 与木栅线 ±%.0f 不重合" % (name, face, boundary))
+    skin = next((a for a in find_actors(mcp) if "BP_ArenaWallSkin" in _decor_ref(a)), None)
+    if not skin:
+        problems.append("L_Arena 缺 BP_ArenaWallSkin，空气墙没有木栅线可对")
+    else:
+        comp = next((c for c in (unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": skin}, 60)) or []) if _decor_ref(c).endswith(".WallFence")), None)
+        if not comp:
+            problems.append("BP_ArenaWallSkin 缺 WallFence HISM")
+        else:
+            props = _decor_hism_props(mcp, comp)
+            instances = props.get("perInstanceSMData")
+            if not isinstance(instances, list):
+                instances = []
+            skin_transform = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
+            skin_loc = skin_transform.get("location") or {}
+            skin_rel = props.get("relativeLocation") or {}
+            ox = float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0))
+            oy = float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0))
+            sides = {"north": [], "south": [], "east": [], "west": []}
+            for row in instances:
+                x, y, _ = _decor_instance_pos(row)
+                x += ox
+                y += oy
+                if abs(y - boundary) <= 1.0 and abs(x) <= 3900.5:
+                    sides["north"].append(x)
+                elif abs(y + boundary) <= 1.0 and abs(x) <= 3900.5:
+                    sides["south"].append(x)
+                elif abs(x - boundary) <= 1.0 and abs(y) <= 3900.5:
+                    sides["east"].append(y)
+                elif abs(x + boundary) <= 1.0 and abs(y) <= 3900.5:
+                    sides["west"].append(y)
+            if sum(len(v) for v in sides.values()) != len(instances):
+                problems.append("木栅有 %d 段不在 ±%.0f 木栅线上" % (len(instances) - sum(len(v) for v in sides.values()), boundary))
+            for side, vals in sides.items():
+                vals.sort()
+                if len(vals) != 40:
+                    problems.append("木栅 %s 段数=%d 应为 40（沿墙连续、中心 ±%.0f）" % (side, len(vals), boundary))
+                    continue
+                if abs(vals[0] + 3900.0) > 1.0 or abs(vals[-1] - 3900.0) > 1.0:
+                    problems.append("木栅 %s 端点 %.1f..%.1f 未贴齐边界 ±%.0f" % (side, vals[0], vals[-1], boundary))
+                gaps = [round(b - a, 1) for a, b in zip(vals, vals[1:]) if abs((b - a) - 200.0) > 1.0]
+                if gaps:
+                    problems.append("木栅 %s 有缺口或不等距：%s" % (side, gaps[:5]))
     WS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner"
     by = _by(_infos(mcp, WS, "EventGraph"))
     clamps = [r for r, i in by.items() if _tail(i.get("type_id")) == "Clamp(Float)"]
@@ -1291,7 +1291,7 @@ def walls_check(mcp):
         wired.add(vout)
     if wired != {"X", "Y"}:
         problems.append("刷怪位置夹紧未覆盖 X/Y 两轴（已接=%s）" % sorted(wired))
-    print("WALLS walls=%d clamp_axes=%d 问题=%d" % (len(walls), len(wired), len(problems)), flush=True)
+    print("WALLS walls=%d visible=%d air=%s fence=±%.0f clamp_axes=%d 问题=%d" % (len(walls), len(visible_walls), json.dumps(air_faces, ensure_ascii=False), boundary, len(wired), len(problems)), flush=True)
     return problems
 
 
@@ -1566,13 +1566,13 @@ def decor_check(mcp):
                 x, y, _ = _decor_instance_pos(row)
                 x += skin_offset_x
                 y += skin_offset_y
-                if abs(y - 3892.0) <= 1.0 and abs(x) <= 3900.5:
+                if abs(y - 4000.0) <= 1.0 and abs(x) <= 3900.5:
                     wall_sides["north"] += 1
-                elif abs(y + 3892.0) <= 1.0 and abs(x) <= 3900.5:
+                elif abs(y + 4000.0) <= 1.0 and abs(x) <= 3900.5:
                     wall_sides["south"] += 1
-                elif abs(x - 3892.0) <= 1.0 and abs(y) <= 3900.5:
+                elif abs(x - 4000.0) <= 1.0 and abs(y) <= 3900.5:
                     wall_sides["east"] += 1
-                elif abs(x + 3892.0) <= 1.0 and abs(y) <= 3900.5:
+                elif abs(x + 4000.0) <= 1.0 and abs(y) <= 3900.5:
                     wall_sides["west"] += 1
             if any(count != 40 for count in wall_sides.values()):
                 problems.append("BP_ArenaWallSkin 四面段数不是各 40：%s" % wall_sides)

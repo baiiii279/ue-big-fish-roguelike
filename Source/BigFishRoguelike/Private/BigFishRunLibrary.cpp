@@ -1,4 +1,5 @@
 #include "BigFishRunLibrary.h"
+#include "ArenaWallSkin.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
@@ -7,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
@@ -804,7 +806,53 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		Info->ContactCooldown.Set(Enemy, ContactCooldown);
 	}
 
+	const double EnemyLimit = AArenaWallSkin::HalfExtent - 50.0;
+	const FVector FinalLocation = Enemy->GetActorLocation();
+	const FVector Bounded(
+		FMath::Clamp(FinalLocation.X, -EnemyLimit, EnemyLimit),
+		FMath::Clamp(FinalLocation.Y, -EnemyLimit, EnemyLimit),
+		FinalLocation.Z);
+	if (!Bounded.Equals(FinalLocation))
+	{
+		SetEnemyRootTransform(Enemy, Bounded, nullptr);
+	}
+
 	TickEnemyAnim(Enemy, *Info, DeltaSeconds);
+}
+
+int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, double DeltaSeconds)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World)
+	{
+		return 0;
+	}
+	const double Limit = AArenaWallSkin::HalfExtent - 40.0;
+	const double Step = FMath::Max(0.0, DeltaSeconds);
+	int32 ClampedCount = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor) || Actor->GetClass()->GetName() != TEXT("BP_OpeningProjectile_C"))
+		{
+			continue;
+		}
+		UProjectileMovementComponent* Movement = Actor->FindComponentByClass<UProjectileMovementComponent>();
+		const FVector Location = Actor->GetActorLocation();
+		const FVector Velocity = Movement ? Movement->Velocity : FVector::ZeroVector;
+		const FVector Next = Location + Velocity * Step;
+		if (FMath::Abs(Next.X) > Limit || FMath::Abs(Next.Y) > Limit)
+		{
+			const FVector Clamped(FMath::Clamp(Next.X, -Limit, Limit), FMath::Clamp(Next.Y, -Limit, Limit), Location.Z);
+			Actor->SetActorLocation(Clamped, false, nullptr, ETeleportType::TeleportPhysics);
+			if (Movement)
+			{
+				Movement->StopMovementImmediately();
+			}
+			++ClampedCount;
+		}
+	}
+	return ClampedCount;
 }
 
 void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds)
