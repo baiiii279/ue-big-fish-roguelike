@@ -1398,6 +1398,13 @@ def phase_hitfx(run, m):
         target_body = _enemy_body_ref(m, target)
         baseline_mats = _flash_material_names(m, target_body) if target_body else []
         hp_start = get_props(m, target, ["Health"]).get("Health")
+        cam = None
+        for comp in unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 60)) or []:
+            if "CameraBoom" in ref_path(comp):
+                cam = comp
+                break
+        cam0 = get_props(m, cam, ["SocketOffset"]) if cam else {}
+        socket_z0 = float((cam0.get("SocketOffset") or {}).get("z") or 0.0)
         _pin_enemies_ring(m, pawn, [target])
         samples = []
         t0 = time.time()
@@ -1478,8 +1485,9 @@ def phase_hitfx(run, m):
         run.notes.append("hitfx 循环：attempts=%d elapsed=%.2fs body_missing=%d" % (attempts, time.time() - t0, body_missing))
 
         fb = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaFeedback" in ref_path(a)), None)
-        fb_props = get_props(m, fb, ["HitSparkCount", "ActiveHitSparkCount", "ShakeOffsetZ", "ShakeOffsetZ"]) if fb else {}
+        fb_props = get_props(m, fb, ["HitSparkCount", "ActiveHitSparkCount", "ShakeOffsetZ", "ShakeActivationCount", "ShakePeakOffsetZ", "BaseSocketOffsetZ"]) if fb else {}
         run.record(bool(fb) and int(fb_props.get("HitSparkCount") or 0) > 0, "hitfx 命中火星池被触达：HitSparkCount=%s Active=%s ShakeOffsetZ=%s" % (fb_props.get("HitSparkCount"), fb_props.get("ActiveHitSparkCount"), fb_props.get("ShakeOffsetZ")))
+        run.record(bool(fb) and int(fb_props.get("ShakeActivationCount") or 0) >= 1 and float(fb_props.get("ShakePeakOffsetZ") or 0.0) > 0.0, "hitfx 第一次 PIE 轻震实际生效：激活 %s 次、峰值 %.3fcm、ShakeOffsetZ=%s、BaseSocketOffsetZ=%s" % (fb_props.get("ShakeActivationCount"), float(fb_props.get("ShakePeakOffsetZ") or 0.0), fb_props.get("ShakeOffsetZ"), fb_props.get("BaseSocketOffsetZ")))
 
         variants = sorted(set(re.findall(r"HITFX sound variant=(\d)", text_a)))
         run.record(variants == ["0", "1", "2"], "hitfx 普通命中运行期轮换三个音色：日志 variant=%s" % variants)
@@ -1494,6 +1502,11 @@ def phase_hitfx(run, m):
         run.record(len(rows) > 0 and white_after == 0, "hitfx 停止命中后恢复原材质：采样 %d 只，仍白 %d 只" % (len(rows), white_after))
         restored = _flash_material_names(m, target_body) if target_body else []
         run.record(bool(baseline_mats) and restored == baseline_mats and not any("M_HitFlash" in x for x in restored), "hitfx 恢复后材质与受击前基线一致：%s" % (restored == baseline_mats))
+        cam1 = get_props(m, cam, ["SocketOffset"]) if cam else {}
+        socket_z1 = float((cam1.get("SocketOffset") or {}).get("z") or 0.0)
+        base_socket_z = float(fb_props.get("BaseSocketOffsetZ") or 0.0)
+        run.record(cam is not None and abs(socket_z1 - socket_z0) <= 0.01 and abs(socket_z1 - base_socket_z) <= 0.01, "hitfx 轻震后相机 SocketOffset.Z 复原为蓝图原值：停手后 %.3f、起始 %.3f、运行时 BaseSocketOffsetZ %.3f" % (socket_z1, socket_z0, base_socket_z))
+        run.notes.append("hitfx 轻震(第一次 PIE)：activations=%s peak=%.3f base_socket_z=%.3f socket_before=%.3f socket_after=%.3f" % (fb_props.get("ShakeActivationCount"), float(fb_props.get("ShakePeakOffsetZ") or 0.0), base_socket_z, socket_z0, socket_z1))
         run.notes.append("hitfx 恢复采样：" + json.dumps([{ "materials": r["materials"], "white": r["white"] } for r in rows[:3]], ensure_ascii=False))
     finally:
         stop_and_settle(m)
@@ -1526,6 +1539,11 @@ def phase_hitfx(run, m):
         text_b = _log_since(log0)
         clean = text_b.count("HITFX death cleanup")
         run.record(clean > cleanup_before, "hitfx 闪白中被击杀触发死亡清理：日志 HITFX death cleanup=%d（阶段前 %d）" % (clean, cleanup_before))
+        fb_b = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaFeedback" in ref_path(a)), None)
+        fb_b_props = get_props(m, fb_b, ["HitSparkCount", "ShakeActivationCount", "ShakePeakOffsetZ"]) if fb_b else {}
+        run.record(bool(fb_b) and int(fb_b_props.get("ShakeActivationCount") or 0) >= 1 and float(fb_b_props.get("ShakePeakOffsetZ") or 0.0) > 0.0, "hitfx 第二次 PIE/新世界轻震重新生效：激活 %s 次、峰值 %.3fcm（同一编辑器进程、新世界时间从 0 开始）" % (fb_b_props.get("ShakeActivationCount"), float(fb_b_props.get("ShakePeakOffsetZ") or 0.0)))
+        run.record(bool(fb_b) and int(fb_b_props.get("HitSparkCount") or 0) > 0, "hitfx 第二次 PIE/新世界火星重新触达：HitSparkCount=%s" % fb_b_props.get("HitSparkCount"))
+        run.notes.append("hitfx 轻震(第二次 PIE)：activations=%s peak=%.3f sparks=%s" % (fb_b_props.get("ShakeActivationCount"), float(fb_b_props.get("ShakePeakOffsetZ") or 0.0), fb_b_props.get("HitSparkCount")))
         loc = actor_loc(m, pawn)
         set_actor_loc(m, pawn, {"x": loc["x"] + 2500.0, "y": loc["y"] + 2500.0, "z": loc["z"]})
         time.sleep(1.0)

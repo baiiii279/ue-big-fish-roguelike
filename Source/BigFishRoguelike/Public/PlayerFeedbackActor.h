@@ -83,6 +83,15 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
 	float ShakeOffsetZ = 0.0f;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 ShakeActivationCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float ShakePeakOffsetZ = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float BaseSocketOffsetZ = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
 	float HitSparkLifetime = 0.16f;
 
@@ -113,6 +122,8 @@ private:
 
 	TArray<float> HitSparkStartTimes;
 	uint64 HitSparkCursor = 0;
+	bool bShakeActive = false;
+	bool bSocketOffsetCaptured = false;
 	bool bHasLastLocation = false;
 	FVector LastPlayerLocation = FVector::ZeroVector;
 	FVector CurrentDirection = FVector::ZeroVector;

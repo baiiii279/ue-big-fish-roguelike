@@ -524,14 +524,36 @@ namespace
 	struct FHitSparkRecord
 	{
 		FVector Location = FVector::ZeroVector;
+		TWeakObjectPtr<UWorld> World;
 		double Time = -1.0;
 		uint64 Serial = 0;
 	};
 
 	FHitSparkRecord GHitSparkRecords[HitSparkRecords];
 	uint64 GHitSparkSerial = 0;
-	double GHitShakeTime = -1000.0;
 	int32 GFlashSerial = 0;
+
+	struct FWorldHitFxState
+	{
+		double LastShakeTime = -1000.0;
+	};
+
+	TMap<TWeakObjectPtr<UWorld>, FWorldHitFxState>& WorldHitFxStates()
+	{
+		static TMap<TWeakObjectPtr<UWorld>, FWorldHitFxState> States;
+		return States;
+	}
+
+	void SweepWorldHitFxStates()
+	{
+		for (auto It = WorldHitFxStates().CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
 
 	void LogFlashEvent(UWorld* World, const FString& Message)
 	{
@@ -594,11 +616,16 @@ namespace
 		}
 	}
 
-	void PushHitSpark(const FVector& Location, double Time)
+	void PushHitSpark(UWorld* World, const FVector& Location, double Time)
 	{
+		if (!World)
+		{
+			return;
+		}
 		++GHitSparkSerial;
 		FHitSparkRecord& Record = GHitSparkRecords[GHitSparkSerial % HitSparkRecords];
 		Record.Location = Location;
+		Record.World = World;
 		Record.Time = Time;
 		Record.Serial = GHitSparkSerial;
 	}
@@ -1181,11 +1208,13 @@ void UBigFishRunLibrary::BeginEnemyHitFlash(AActor* Enemy)
 			State.bBaseScaleSet = true;
 		}
 	}
-	if (Now - GHitShakeTime >= HitShakeMinInterval)
+	SweepWorldHitFxStates();
+	FWorldHitFxState& FxState = WorldHitFxStates().FindOrAdd(World);
+	if (Now - FxState.LastShakeTime >= HitShakeMinInterval)
 	{
-		GHitShakeTime = Now;
+		FxState.LastShakeTime = Now;
 	}
-	PushHitSpark(Enemy->GetActorLocation() + FVector(0.0, 0.0, 60.0), Now);
+	PushHitSpark(World, Enemy->GetActorLocation() + FVector(0.0, 0.0, 60.0), Now);
 	if (State.bFlashing || Now < State.NextAllowedTime)
 	{
 		return;
@@ -1295,7 +1324,12 @@ double UBigFishRunLibrary::GetEnemyHitShake(UObject* WorldContextObject)
 		return 0.0;
 	}
 
-	const double Age = World->GetTimeSeconds() - GHitShakeTime;
+	const FWorldHitFxState* FxState = WorldHitFxStates().Find(World);
+	if (!FxState)
+	{
+		return 0.0;
+	}
+	const double Age = World->GetTimeSeconds() - FxState->LastShakeTime;
 	if (Age < 0.0 || Age >= HitShakeWindow)
 	{
 		return 0.0;
@@ -1304,9 +1338,9 @@ double UBigFishRunLibrary::GetEnemyHitShake(UObject* WorldContextObject)
 	return 1.0 - Age / HitShakeWindow;
 }
 
-bool UBigFishRunLibrary::NextEnemyHitSpark(uint64 InSerial, FVector& OutLocation, double& OutTime, uint64& OutSerial)
+bool UBigFishRunLibrary::NextEnemyHitSpark(UWorld* World, uint64 InSerial, FVector& OutLocation, double& OutTime, uint64& OutSerial)
 {
-	if (InSerial >= GHitSparkSerial)
+	if (!World || InSerial >= GHitSparkSerial)
 	{
 		return false;
 	}
@@ -1316,17 +1350,26 @@ bool UBigFishRunLibrary::NextEnemyHitSpark(uint64 InSerial, FVector& OutLocation
 	{
 		Candidate = GHitSparkSerial - HitSparkRecords + 1;
 	}
-	const FHitSparkRecord& Record = GHitSparkRecords[Candidate % HitSparkRecords];
-	if (Record.Serial != Candidate)
+	while (Candidate <= GHitSparkSerial)
 	{
-		OutSerial = GHitSparkSerial;
-		return false;
+		const FHitSparkRecord& Record = GHitSparkRecords[Candidate % HitSparkRecords];
+		if (Record.Serial != Candidate)
+		{
+			OutSerial = GHitSparkSerial;
+			return false;
+		}
+		if (Record.World.Get() == World)
+		{
+			OutLocation = Record.Location;
+			OutTime = Record.Time;
+			OutSerial = Candidate;
+			return true;
+		}
+		++Candidate;
 	}
 
-	OutLocation = Record.Location;
-	OutTime = Record.Time;
-	OutSerial = Candidate;
-	return true;
+	OutSerial = GHitSparkSerial;
+	return false;
 }
 
 uint64 UBigFishRunLibrary::GetEnemyHitSparkSerial()

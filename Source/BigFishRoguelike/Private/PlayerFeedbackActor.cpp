@@ -164,8 +164,8 @@ void ABigFishArenaFeedback::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	LastFeedbackTime += DeltaSeconds;
-	const float TimeNow = LastFeedbackTime;
+	const float TimeNow = GetWorld()->GetTimeSeconds();
+	LastFeedbackTime = TimeNow;
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
 	if (!Pawn)
 	{
@@ -272,7 +272,7 @@ void ABigFishArenaFeedback::Tick(float DeltaSeconds)
 	FVector HitLocation = FVector::ZeroVector;
 	double HitTime = -1.0;
 	uint64 HitSerial = 0;
-	while (UBigFishRunLibrary::NextEnemyHitSpark(HitSparkCursor, HitLocation, HitTime, HitSerial))
+	while (UBigFishRunLibrary::NextEnemyHitSpark(GetWorld(), HitSparkCursor, HitLocation, HitTime, HitSerial))
 	{
 		HitSparkCursor = HitSerial;
 		if (HitTime >= 0.0 && HitTime <= static_cast<double>(TimeNow) + 0.001 && static_cast<double>(TimeNow) - HitTime < 0.25)
@@ -283,8 +283,26 @@ void ABigFishArenaFeedback::Tick(float DeltaSeconds)
 	UpdateHitSparks(DeltaSeconds, TimeNow);
 	const float ShakePulse = static_cast<float>(FMath::Clamp(UBigFishRunLibrary::GetEnemyHitShake(this), 0.0, 1.0));
 	ShakeOffsetZ = ShakePulse * HitShakeMaxOffset;
+	if (ShakePulse > 0.0f)
+	{
+		if (!bShakeActive)
+		{
+			bShakeActive = true;
+			++ShakeActivationCount;
+		}
+		ShakePeakOffsetZ = FMath::Max(ShakePeakOffsetZ, ShakeOffsetZ);
+	}
+	else
+	{
+		bShakeActive = false;
+	}
 	if (Boom)
 	{
-		Boom->SocketOffset.Z = ShakeOffsetZ;
+		if (!bSocketOffsetCaptured)
+		{
+			BaseSocketOffsetZ = Boom->SocketOffset.Z;
+			bSocketOffsetCaptured = true;
+		}
+		Boom->SocketOffset.Z = BaseSocketOffsetZ + ShakeOffsetZ;
 	}
 }

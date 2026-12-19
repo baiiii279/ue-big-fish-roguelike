@@ -47,7 +47,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Feedback", meta = (WorldContext = "WorldContextObject"))
 	static double GetEnemyHitShake(UObject* WorldContextObject);
 
-	static bool NextEnemyHitSpark(uint64 InSerial, FVector& OutLocation, double& OutTime, uint64& OutSerial);
+	static bool NextEnemyHitSpark(UWorld* World, uint64 InSerial, FVector& OutLocation, double& OutTime, uint64& OutSerial);
 
 	static uint64 GetEnemyHitSparkSerial();
 
