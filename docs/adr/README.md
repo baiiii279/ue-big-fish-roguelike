@@ -31,6 +31,7 @@
 | [0021](0021-playtest-feedback-round2.md) | 试玩反馈修复：UI 文本、血条吸附、性能与内容裁定 |
 | [0022](0022-round3-low-poly-art.md) | 改版 3 美术：低多边形卡通、可读光照、草地贴图与移动参照 |
 | [0023](0023-round4-combat-performance-minimap.md) | 改版 4：战斗门控、敌人模拟缓存、小地图与镰刀朝向 |
+| [0024](0024-round5-input-facing.md) | 改版 5：WASD 移动与方向键瞄准分离，导弹不再回退速度朝向 |
 
 ## 新增一条时
 
