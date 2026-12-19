@@ -1,0 +1,340 @@
+{
+  "ticket": "126",
+  "title": "R5-O 大肥鱼玩家模型重新生成",
+  "character": "DeepSeek娘（鲸鱼娘）",
+  "generatedOn": "2026-12-20",
+  "timezone": "Asia/Shanghai",
+  "site": {
+    "name": "腾讯混元 3D",
+    "page": "https://3d.hunyuan.tencent.com/studio/creation/model/high",
+    "home": "https://3d.hunyuan.tencent.com/"
+  },
+  "settings": {
+    "mode": "高模生成 / 图生3D / 单图",
+    "modelLabel": "3D生成 - V3.6 flash",
+    "modelVersion": "v3.6",
+    "model": "hy-3d-image2geometry-v3.6;hy-3d-image2texture-v3.6",
+    "workFlow": "hy-3d-image2texture-v3.6",
+    "faceCountRequested": 2000000,
+    "enableTexture": true,
+    "textureOptions": {
+      "texRes": "4k",
+      "texFmt": "jpeg",
+      "removeLighting": true,
+      "seamLess": false
+    },
+    "apose": false,
+    "worksType": 0,
+    "generationType": 2,
+    "promptSubmitted": "",
+    "quotaShown": {
+      "beforeSubmit": 5,
+      "afterSubmit": 4
+    }
+  },
+  "prompt": {
+    "note": "混元 3D 网页端图生 3D 单图表单没有提示词输入框，提交数据 inputInfo.prompt 为空字符串。下列提示词是设定图的原始提示词，用于确定和核对上传参考图，不是网页生成的文本提示词。",
+    "sourcePromptFile": "C:\\Users\\baiiii\\Desktop\\ai娘\\ai-chan-sheets\\设定图\\03_DeepSeek娘_鲸鱼娘\\提示词\\A01_三视图_正面.json",
+    "sourcePromptId": "A01_三视图_正面",
+    "sourcePromptModel": "gpt-image-2.5-sunburst",
+    "sourcePromptSize": "1536x2560",
+    "sourcePromptSha256": "d6eb60f3b71f23b852561ff46e8bf54d0980d25a292bfb8ecaac296a09cc7d1a",
+    "sourcePromptRefs": [
+      "参考原图/03_DeepSeek娘_鲸鱼娘/原图_立绘_鲸鱼女仆.png"
+    ],
+    "sourcePromptText": "角色身份唯一来自所给 DeepSeek 娘（鲸鱼娘）原始立绘。少女体型，深蓝色长发、发丝厚重且发梢渐变为浅蓝，发丝间有浅蓝挑染；蓝色大眼睛，柔和二次元脸型，淡粉腮红。头顶有一根细长的环状呆毛向上卷成圈。两侧耳朵位置各有一枚鲸鱼鳍形状的深蓝色鳍耳，鳍面深蓝带浅蓝高光、边缘是白色羽状鳍条，鳍根有蓝色小蝴蝶结——这是本角色的身份标志，两张图里都必须有，不可省、不可改成猫耳或兔耳。头上戴白色多层褶皱女仆头饰，两侧垂白色蕾丝缎带。服装为深藏青女仆装：白色泡泡袖衬衫配袖口白色蕾丝与金属扣、深藏青马甲前襟带金色纽扣与金线滚边、黑色小蝴蝶结颈饰中央嵌一颗蓝色宝石、白色围裙带荷叶边且在围裙右下角绣一只蓝色小鲸鱼、多层长裙为深藏青外层 + 蓝白竖条纹中层 + 白色荷叶边衬裙，裙面有浅金色缠枝花卉纹与两处深色小蝴蝶结。身后伸出一条鲸鱼尾形状的深蓝色尾鳍。白色连裤袜，深藏青玛丽珍鞋带横带与金色小扣。整体配色为深藏青 / 白 / 蓝，点缀浅金；禁用暖色、禁用红紫配色。沿用原图精细日系二次元绘画风格，清晰线稿、柔和薄涂与赛璐璐色块，细节完整；不改成照片或塑料玩偶。纯白无纹理背景，柔和均匀光，不加环境场景，不加文字、标尺、水印、Logo 文字，不生成拼贴、网格、多个视图或小插图。每张图只绘制本任务指定的一个对象或视图。\n本次只绘制一张严格正面全身设定立绘：镜头正交、无透视夸张，头顶呆毛到鞋底完整可见，人物竖直站立、双脚自然平行，双臂向外稍分开、手指自然伸展（不要举手势、不要提裙摆）。头脸和躯干正对观众，平静温和的自然微笑，视线水平。保留原装完整服装与全部配饰，但**不要**画围裙以外的手持物；本轮不画任何道具。必须清楚交代：两侧鲸鱼鳍耳的形状与位置、白色女仆头饰的褶皱层次、黑色蝴蝶结颈饰与蓝宝石、白色围裙的荷叶边与右下角蓝色小鲸鱼刺绣、多层裙的层次顺序（深藏青外层 / 竖条纹中层 / 白色衬裙）、身后鲸鱼尾鳍的伸出方向、白色连裤袜与玛丽珍鞋。头顶上方与鞋底下方保留少量白边，人物占画面高度约 92%；不要画多个人、局部放大图或额外道具。"
+  },
+  "reference": {
+    "chosenView": "A01_三视图_正面（横版三视图拼板左起第一列）",
+    "localFile": "设计/美术/Q版AI娘/3D/ref_dafeiyu_whale_q_front.png",
+    "localBytes": 1222170,
+    "localSha256": "fc45e4500ed3b40cf8653524690cbba887ff5916543f0e9785cf9d19d5521ba0",
+    "localDimensions": [
+      941,
+      1674
+    ],
+    "originSlice": "C:\\Users\\baiiii\\Desktop\\ai娘\\ai-chan-sheets\\设定图\\03_DeepSeek娘_鲸鱼娘\\原图切片\\横版完整设定图_01_三视图_原图.png",
+    "originSliceDimensions": [
+      3183,
+      1972
+    ],
+    "originSliceSha256": "370216d99c33a5bf21895d43eb5ee80e813272d90707827a983e1987a1be189e",
+    "originSliceLayoutFile": "C:\\Users\\baiiii\\Desktop\\ai娘\\ai-chan-sheets\\设定图\\03_DeepSeek娘_鲸鱼娘\\拼接布局与素材索引.json",
+    "cropBoxPx": {
+      "x0": 83,
+      "y0": 214,
+      "x1": 1024,
+      "y1": 1888,
+      "note": "x1/y1 为排他边界；角色墨迹框 107..999 x 238..1863，外围 24 px 白边，未包含标题、下方说明或其他视图。"
+    },
+    "originalStandingArt": {
+      "path": "C:\\Users\\baiiii\\Desktop\\ai娘\\ai-chan-sheets\\参考原图\\03_DeepSeek娘_鲸鱼娘\\原图_立绘_鲸鱼女仆.png",
+      "dimensions": [
+        1152,
+        2048
+      ],
+      "mode": "RGBA",
+      "note": "已检查元数据；上传参考采用三视图正面切片。"
+    },
+    "uploadedFileToSite": "ref_dafeiyu_whale_q_front.png",
+    "siteUploadedImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032440_1710ce2d60f8449f9917f98aa4042190.png",
+    "siteMatchEvidence": "作品列表 preNodeInfoList[0].singleImage 等于上传后网页显示的参考图地址 https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032440_1710ce2d60f8449f9917f98aa4042190.png"
+  },
+  "task": {
+    "worksId": "9821777055134a579eaa9ee5fbe9b079-0-46fd03db-ac88-459e-b0f0-cce9b0db",
+    "submittedAtUtc": "2026-12-19T19:26:09.279Z",
+    "startedAtUtc": "2026-12-19T19:26:14.341Z",
+    "updatedAtUtc": "2026-12-19T19:33:16.96Z",
+    "createdAtUtc": "2026-12-19T19:26:09.279Z",
+    "status": 2,
+    "pipelineStatus": 2,
+    "errorCode": 0,
+    "errorMsg": "",
+    "estimatedTimeCostSeconds": 341,
+    "requestId": "6Bdm9gCFwKSmccw7LrZUX",
+    "requestPath": "/api/game3d/geometry_generation/image2geometry",
+    "geometryTaskId": "0e1963cc-fbe2-11f1-9ac5-46a2f055d7a3",
+    "textureTaskId": "6f19e54f-fbe2-11f1-8854-be7a611e7e9a",
+    "resultEvidence": "网页资产列表出现成品缩略图；点击后页面显示模型面数 1970038、顶点数 1292635 和下载按钮，与本地 GLB 统计一致。",
+    "browserClickAtUtc": "2026-12-19T19:26:12.619Z",
+    "clockNote": "浏览器点击时间与接口 submittedAt 相差约 3 秒，为页面与服务器时钟差；两者均已记录。"
+  },
+  "resultUrls": {
+    "texturedGlb": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033307_21de74f9.glb",
+    "previewPng": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_af789b37.png",
+    "untexturedGeometryGlb": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032842_b233e153.glb",
+    "texturedFbx": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033309_d4c5dae5.fbx",
+    "objZip": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033314_a7644449.zip",
+    "pbrRoughnessImage": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_5e239f0b.jpeg",
+    "pbrMetallicImage": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_a5e36df5.jpeg",
+    "pbrNormalImage": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_eee3117b.jpeg",
+    "pbrImage": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_42e980f0.jpeg",
+    "note": "texturedGlb 与 previewPng 是本次下载的两个成品；untexturedGeometryGlb 是未上纹理的中间产物，未使用。"
+  },
+  "localArtifacts": [
+    {
+      "path": "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_web.glb",
+      "bytes": 73637084,
+      "sha256": "8066041a86cc1c901c0a027a026d110e06db2a113e28232a07a6f034f1ae8412",
+      "note": "全分辨率带纹理源模型（texturePaintingRsp.glbUrl）"
+    },
+    {
+      "path": "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_preview.png",
+      "bytes": 1028028,
+      "sha256": "e18681afc3524cf7010a798dc93a171d5df887e6fe033ac6b22ac8047b7c9c91",
+      "note": "网页端正式预览 PNG（texturePaintingRsp.imageUrl）",
+      "dimensions": [
+        2048,
+        2048
+      ],
+      "mode": "RGBA"
+    },
+    {
+      "path": "设计/美术/Q版AI娘/3D/ref_dafeiyu_whale_q_front.png",
+      "bytes": 1222170,
+      "sha256": "fc45e4500ed3b40cf8653524690cbba887ff5916543f0e9785cf9d19d5521ba0",
+      "note": "上传到混元 3D 的单角色正面参考",
+      "dimensions": [
+        941,
+        1674
+      ],
+      "mode": "RGB"
+    },
+    {
+      "path": "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_setup.png",
+      "bytes": 569172,
+      "sha256": "d6719bd6a857a8b556b29678f52954f66d63a41433d516a26c8cbea5547bb610",
+      "note": "上传参考图后的网页选项截图",
+      "dimensions": [
+        2534,
+        1138
+      ],
+      "mode": "RGB"
+    },
+    {
+      "path": "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_result.png",
+      "bytes": 763797,
+      "sha256": "12dcf1d4457dd6d619656858a893f9a27ccbab9454f5aef1df13c8e95d344795",
+      "note": "点击结果后的网页详情截图",
+      "dimensions": [
+        2534,
+        1250
+      ],
+      "mode": "RGB"
+    },
+    {
+      "path": "设计/美术/Q版AI娘/生成记录/hunyuan_dafeiyu_q_work.json",
+      "note": "本机器可读记录"
+    }
+  ],
+  "glbStats": {
+    "format": "glTF 2.0 binary",
+    "generator": "pygltflib@v1.16.5",
+    "bytes": 73637084,
+    "declaredLengthMatches": true,
+    "jsonChunkBytes": 2040,
+    "binChunkBytes": 73635016,
+    "scenes": 1,
+    "nodes": 1,
+    "meshes": 1,
+    "primitives": 1,
+    "materials": 1,
+    "textures": 3,
+    "images": 3,
+    "samplers": 1,
+    "animations": 0,
+    "skins": 0,
+    "attributes": [
+      "POSITION",
+      "NORMAL",
+      "TEXCOORD_0"
+    ],
+    "indices": 5910114,
+    "triangles": 1970038,
+    "vertices": 1292635,
+    "materialMaps": {
+      "baseColorTexture": 0,
+      "metallicRoughnessTexture": 1,
+      "normalTexture": 2
+    },
+    "embeddedImages": [
+      {
+        "index": 0,
+        "mimeType": "image/jpeg",
+        "bytes": 5326844,
+        "width": 4096,
+        "height": 4096
+      },
+      {
+        "index": 1,
+        "mimeType": "image/jpeg",
+        "bytes": 1401306,
+        "width": 4096,
+        "height": 4096
+      },
+      {
+        "index": 2,
+        "mimeType": "image/jpeg",
+        "bytes": 1902088,
+        "width": 4096,
+        "height": 4096
+      }
+    ],
+    "bboxMin": [
+      -0.2968657314777374,
+      0.0,
+      -0.2196597307920456
+    ],
+    "bboxMax": [
+      0.3375079333782196,
+      1.1570299863815308,
+      0.14370782673358917
+    ],
+    "dims": [
+      0.634373664855957,
+      1.1570299863815308,
+      0.36336755752563477
+    ],
+    "upAxis": "Y",
+    "feetAtY0": true,
+    "topology": {
+      "degenerateIndexTriangles": 0,
+      "unreferencedVertices": 11,
+      "zeroAreaTriangles": 61,
+      "indexConnectedComponents": 26457,
+      "boundaryEdges": 577936,
+      "nonManifoldEdgesOver2": 0,
+      "note": "导出在 UV 接缝处拆开顶点，连通分量和边界边不能证明破洞或悬空，需目视确认。"
+    },
+    "heightComparison": {
+      "hunyuan_grok_q_web.glb": 1.1294,
+      "hunyuan_glm_q_web.glb": 1.102,
+      "gpt_q_bailong_hunyuan_textured.glb": 1.0214
+    }
+  },
+  "previewStats": {
+    "width": 2048,
+    "height": 2048,
+    "mode": "RGBA",
+    "opaquePercent": 14.5,
+    "transparentPercent": 85.5,
+    "colorNote": "非透明区域以深蓝、藏青和近白为主；由像素统计得到，不替代目视。"
+  },
+  "verification": {
+    "glbHeaderLengthMatches": true,
+    "glbChunksValid": true,
+    "embeddedImagesDecodeOk": true,
+    "uvFiniteInRange": true,
+    "positionsFinite": true,
+    "normalsFinite": true,
+    "pageCountsMatchGlb": true,
+    "visualInspection": "未执行。当前运行模型不支持图像输入，无法直接目视截图或预览；旋转检查正侧背、鲸鱼鳍耳/鲸鱼尾/深蓝长发/深藏青白色女仆装的辨认度、Q 版比例与材质风格、缺件/破洞/悬空/白模均待用户确认。"
+  },
+  "workItem": {
+    "singleImage": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032440_1710ce2d60f8449f9917f98aa4042190.png",
+    "workFlow": "hy-3d-image2texture-v3.6",
+    "reqPath": "/api/game3d/geometry_generation/image2geometry",
+    "updatedAt": "2026-12-19T19:33:16.96Z",
+    "model": "hy-3d-image2geometry-v3.6;hy-3d-image2texture-v3.6",
+    "status": 2,
+    "preNodeInfoList": [
+      {
+        "worksId": "9821777055134a579eaa9ee5fbe9b079-0-46fd03db-ac88-459e-b0f0-cce9b0db",
+        "singleImage": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032440_1710ce2d60f8449f9917f98aa4042190.png",
+        "viewsImage": {},
+        "worksPipeline": 2
+      }
+    ],
+    "department": "",
+    "pipelineStatus": 2,
+    "startedAt": "2026-12-19T19:26:14.341Z",
+    "aheadTaskNum": 0,
+    "worksPipeline": 2,
+    "inputInfo": "{\"requestId\":\"6Bdm9gCFwKSmccw7LrZUX\",\"model\":\"\",\"singleImage\":\"https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032440_1710ce2d60f8449f9917f98aa4042190.png\",\"viewsImage\":{},\"faceCount\":2000000,\"boundingBoxList\":null,\"worksType\":0,\"dependOnWorksId\":\"\",\"modelVersion\":\"v3.6\",\"apose\":false,\"prompt\":\"\",\"enableTexture\":true,\"textureOptions\":{\"texRes\":\"4k\",\"texFmt\":\"jpeg\",\"removeLighting\":true,\"seamLess\":false}}",
+    "nodeList": [
+      2
+    ],
+    "submittedAt": "2026-12-19T19:26:09.279Z",
+    "prompt": "",
+    "remainTime": 0,
+    "worksType": 0,
+    "modelInfo": {
+      "errorMsg": "",
+      "errorCode": 0,
+      "geometryGenerationRsp": {
+        "glbUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032842_b233e153.glb",
+        "fbxUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032852_ea4fa831.fbx",
+        "viewsData": {},
+        "created": 1797708522,
+        "taskId": "0e1963cc-fbe2-11f1-9ac5-46a2f055d7a3",
+        "plyUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032657_9ea09da7.ply",
+        "texturePaintingRsp": {
+          "glbUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033307_21de74f9.glb",
+          "objUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033312_c5673557.obj",
+          "model": "hy-3d-image2texture-v3.6",
+          "taskId": "6f19e54f-fbe2-11f1-8854-be7a611e7e9a",
+          "fbxUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033309_d4c5dae5.fbx",
+          "imageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_af789b37.png",
+          "pbrRoughnessImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_5e239f0b.jpeg",
+          "pbrMetallicImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_a5e36df5.jpeg",
+          "pbrNormalImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_eee3117b.jpeg",
+          "pbrImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033316_42e980f0.jpeg",
+          "objZipUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033314_a7644449.zip",
+          "bakeLighting": false
+        },
+        "imageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032853_8a66e0cf.png"
+      }
+    },
+    "dependonWorksInfo": {
+      "dependOnWorksId": "",
+      "conceptDesignWorksId": ""
+    },
+    "estimatedTimeCost": 341,
+    "secondsToStart": 0,
+    "worksId": "9821777055134a579eaa9ee5fbe9b079-0-46fd03db-ac88-459e-b0f0-cce9b0db",
+    "modelVersion": "v3.6",
+    "viewsImage": {},
+    "createdAt": "2026-12-19T19:26:09.279Z",
+    "generationType": 2
+  }
+}
