@@ -2765,7 +2765,7 @@ def main() -> int:
     print("root", ROOT)
     print(
         "说明：本入口在编辑器空闲时可自动开停 PIE；"
-        "强制读 AppData 会话日志；测完恢复正式默认。"
+        "强制读工程 Saved/Logs/<project>.log 会话日志（UE_VERIFY_SESSION_LOG 可覆盖）；测完恢复正式默认。"
         "脚本通过 ≠ 用户验收通过。"
     )
 

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Current-session log scanner for verify gate.
 
-The editor may write its log either into the project's Saved/Logs or into the
-engine's per-user Saved/Logs. Both are baselined before a run; the file that
-actually grew during the run is the one scanned for errors.
+The forced path is <ROOT>/Saved/Logs/<project>.log; UE_VERIFY_SESSION_LOG
+overrides it. There is no candidate search: a missing, unchanged, truncated or
+out-of-window log fails the run.
 """
 from __future__ import annotations
 
@@ -29,37 +29,18 @@ def project_name() -> str:
     return ups[0].stem if ups else ROOT.name
 
 
-def _matching(base: Path, name: str) -> list[Path]:
-    if not base.is_dir():
-        return []
-    return sorted(
-        p for p in base.glob(name + "*.log") if "-backup-" not in p.name and p.is_file()
-    )
-
-
-def candidate_dirs() -> list[Path]:
-    dirs = [ROOT / "Saved" / "Logs"]
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        engine = Path(local) / "UnrealEngine"
-        if engine.is_dir():
-            dirs += [
-                p / "Saved" / "Logs"
-                for p in sorted(engine.iterdir())
-                if (p / "Saved" / "Logs").is_dir()
-            ]
-    return dirs
+def forced_log_path() -> Path:
+    override = os.environ.get("UE_VERIFY_SESSION_LOG")
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            path = ROOT / path
+        return path
+    return ROOT / "Saved" / "Logs" / (project_name() + ".log")
 
 
 def candidates() -> list[Path]:
-    override = os.environ.get("UE_VERIFY_SESSION_LOG")
-    if override:
-        return [Path(override)]
-    name = project_name()
-    out: list[Path] = []
-    for base in candidate_dirs():
-        out += _matching(base, name)
-    return out
+    return [forced_log_path()]
 
 
 @dataclass
@@ -101,19 +82,23 @@ class Choice:
     mtime: float
 
     def line(self) -> str:
-        return "session_log chosen=%s grew=%d reason=%s" % (
+        return "session_log forced_path=%s existed=%s grew=%s delta=%d baseline_size=%d reason=%s" % (
             self.path or "(none)",
+            self.existed,
+            self.grew,
             self.grew_bytes,
+            self.baseline_size,
             self.reason,
         )
 
 
 REASON_TEXT = {
     "ok": "",
-    "multi": "多份候选日志同时增长，无法归属本场会话，不自行挑选",
-    "mtime_outside": "唯一增长的那份 mtime 不在本场运行窗口内，无法归属本场",
-    "rotated": "主日志被轮转成 -backup- 且新文件比基线小，无法归属本场",
-    "none_grew": "本次运行期间所有候选日志均未增长",
+    "not_single": "强制会话日志基线不是唯一一条，拒绝多候选挑选",
+    "missing": "强制会话日志路径不存在或开跑前未存在",
+    "mtime_outside": "强制会话日志的 mtime 不在本场运行窗口内，无法归属本场",
+    "rotated": "强制会话日志比基线小（被轮转或截断），无法归属本场",
+    "none_grew": "本次运行期间强制会话日志没有增长",
 }
 
 
@@ -121,34 +106,29 @@ def choose_session(
     baselines: list[Baseline], window_start: float, window_end: float
 ) -> Choice:
     detail: list[str] = []
-    grown: list[tuple[Baseline, int, float]] = []
-    shrank: list[Path] = []
-    for b in baselines:
-        try:
-            st = b.path.stat()
-        except OSError:
-            detail.append("%s existed=%s size=%d after=absent" % (b.path, b.existed, b.size))
-            continue
-        delta = st.st_size - b.size
-        detail.append(
-            "%s existed=%s size=%d after=%d delta=%d mtime=%.0f"
-            % (b.path, b.existed, b.size, st.st_size, delta, st.st_mtime)
-        )
-        if delta > 0:
-            grown.append((b, delta, st.st_mtime))
-        elif delta < 0 and b.size > 0:
-            shrank.append(b.path)
-
-    if len(grown) > 1:
-        return Choice(Path(""), 0, sum(g[1] for g in grown), False, True, "multi", detail, 0.0)
-    if len(grown) == 1:
-        b, delta, mtime = grown[0]
-        if mtime < window_start - 1.0 or mtime > window_end + 5.0:
-            return Choice(b.path, b.size, delta, False, True, "mtime_outside", detail, mtime)
-        return Choice(b.path, b.size, delta, True, True, "ok", detail, mtime)
-    if shrank:
-        return Choice(Path(""), 0, 0, False, True, "rotated", detail, 0.0)
-    return Choice(Path(""), 0, 0, False, bool(baselines), "none_grew", detail, 0.0)
+    if len(baselines) != 1:
+        return Choice(forced_log_path(), 0, 0, False, bool(baselines), "not_single", detail, 0.0)
+    b = baselines[0]
+    detail.append("forced=%s baseline_existed=%s baseline_size=%d" % (b.path, b.existed, b.size))
+    if not b.existed:
+        return Choice(b.path, b.size, 0, False, False, "missing", detail, 0.0)
+    try:
+        st = b.path.stat()
+    except OSError:
+        detail.append("%s after=absent" % b.path)
+        return Choice(b.path, b.size, 0, False, False, "missing", detail, 0.0)
+    delta = st.st_size - b.size
+    detail.append(
+        "%s size_before=%d size_after=%d delta=%d mtime=%.0f"
+        % (b.path, b.size, st.st_size, delta, st.st_mtime)
+    )
+    if delta < 0:
+        return Choice(b.path, b.size, delta, False, True, "rotated", detail, st.st_mtime)
+    if delta == 0:
+        return Choice(b.path, b.size, 0, False, True, "none_grew", detail, st.st_mtime)
+    if st.st_mtime < window_start - 1.0 or st.st_mtime > window_end + 5.0:
+        return Choice(b.path, b.size, delta, False, True, "mtime_outside", detail, st.st_mtime)
+    return Choice(b.path, b.size, delta, True, True, "ok", detail, st.st_mtime)
 
 
 @dataclass

@@ -8,7 +8,8 @@ Goals (for gate, not 8-minute hand play):
   - Assert result UI is not placeholder「文本块」/「Text Block」
   - Assert 挑战失败|通关成功 + 回主菜单 + 再来一局
   - Attempt return-to-menu and retry (再来一局) paths
-  - Scan forced AppData session log; Error => fail
+  - Scan only the forced project session log (<ROOT>/Saved/Logs/<project>.log,
+    overridden by UE_VERIFY_SESSION_LOG); Error => fail
   - Save result screenshot under TEMP evidence dir (never paste base64 into reports)
   - Never save_assets([]) — only gate config assets
 
@@ -75,6 +76,7 @@ from session_log import (  # noqa: E402
     REASON_TEXT,
     candidates,
     choose_session,
+    forced_log_path,
     mark_session,
     scan_since,
 )
@@ -508,6 +510,7 @@ def main() -> int:
 
     print("sim_full_run start", now(), "tag=%s" % args.tag)
     print("session_log candidates", len(candidates()))
+    print("session_log forced_path", forced_log_path())
 
     ok_mcp, mcp_text = probe_mcp()
     print("PROBE", "OK" if ok_mcp else "CLOSED", flush=True)
@@ -555,7 +558,7 @@ def main() -> int:
 
     window_start = time.time()
     baselines = mark_session()
-    notes.append("开跑前候选日志：%d 份" % len(baselines))
+    notes.append("开跑前强制日志：%d 份" % len(baselines))
     for b in baselines:
         notes.append("  基线 " + b.line())
 
@@ -762,9 +765,10 @@ def main() -> int:
     choice = choose_session(baselines, window_start, time.time())
     for line in choice.detail:
         print("session_log", line)
-        notes.append("  候选 " + line)
+        notes.append("  " + line)
     print(choice.line(), flush=True)
     notes.append("日志选择：" + choice.line())
+    log_infra = not choice.grew
     if not choice.grew:
         record(False, "日志：" + REASON_TEXT[choice.reason])
     else:
@@ -794,7 +798,12 @@ def main() -> int:
     print("报告：", report)
     if not restore_ok:
         _guard_error("还原守卫：未回到快照原值，本次判 FAIL")
-    return 0 if (all_ok and restore_ok) else 1
+    if all_ok and restore_ok:
+        return 0
+    other_ok = all(ok for ok, text in results if not text.startswith("日志："))
+    if log_infra and restore_ok and other_ok:
+        return 2
+    return 1
 
 
 def _write(

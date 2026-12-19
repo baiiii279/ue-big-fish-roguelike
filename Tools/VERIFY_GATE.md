@@ -4,7 +4,7 @@
 
 ## 一条命令
 
-在仓库根目录（`D:/Projects/BigFishRoguelike`）：
+在仓库根目录（包含 `Tools/` 与 `BigFishRoguelike.uproject` 的目录；本分支 worktree 为 `D:/Projects/BigFishRoguelike-wt/86`）：
 
 ```
 python Tools/verify_gate.py
@@ -25,13 +25,19 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 ## 强制会话日志
 
-只认：
+`#86` 起只认一条确定的强制路径（`session_log.forced_log_path()`）：
 
-`C:/Users/baiiii/AppData/Local/UnrealEngine/5.8/Saved/Logs/BigFishRoguelike.log`
+`<ROOT>/Saved/Logs/<project>.log`
 
-不要用工程目录 `Saved/Logs` 里停住的那份做 Error 判定。  
-日志窗口内出现 `Log*: Error:` / `Accessed None` / 蓝图运行时 Error / PIE Error → **FAIL**。  
-若强制路径已 `Log file closed` 且本局不增长 → **FAIL（INFRA）**，不要偷偷改扫别的文件冒充绿。
+本机当前是 `D:/Projects/BigFishRoguelike-wt/86/Saved/Logs/BigFishRoguelike.log`；project 名从仓库根 `*.uproject` 现取。可用环境变量 `UE_VERIFY_SESSION_LOG` 覆盖整个路径（相对路径按仓库根解析），覆盖后仍然只认这一份。
+
+`session_log.py` 不再扫描 AppData 或其它候选，不接受「谁增长选谁」或「多份同时增长时静默挑一份」。开跑前基线只有这一条：文件必须已存在、本场运行窗口内字节必须增长且 mtime 在窗口内。
+
+缺失或开跑前不存在 → `missing`；不增长 → `none_grew`；被轮转/截断 → `rotated`；mtime 不在窗口内 → `mtime_outside`；基线不是唯一一条 → `not_single`。这些都判 **FAIL（INFRA）**：仅当日志是唯一失败项时三个子脚本 exit 2，同时有其它失败则 exit 1；绝不改扫别的文件冒充绿。
+
+日志窗口内出现 `Log*: Error:` / `Accessed None` / 蓝图运行时 Error / PIE Error → **FAIL**。`verify_pie.py`、`round2_check.py`、`sim_full_run.py` 都走 `session_log.py` 同一规则，报告打印强制路径、`grew=True (before→after)`、错误计数(`Error` / `AccessedNone` / `BPRuntimeError` / `PIEError`)。
+
+自测：`python Tools/test_session_log.py`（已作为 `playcheck.py` 第 2 步）。覆盖默认路径、`UE_VERIFY_SESSION_LOG` 覆盖、缺失、不增长、同目录其它日志增长不影响、增长、Error/Accessed None/PIE Error 计数、路径不对、多基线拒绝挑选、轮转、窗口外。用同一测试跑旧的多候选实现会红（旧实现没有 `forced_log_path()`，且会把多份候选拿来挑）。
 
 ## 正式默认（测完必须仍在）
 
@@ -299,7 +305,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 - 修复：#69 扫尾时已提前做——InitAnimParams 用 GetComponentsByClass(StaticMeshComponent) 缓存 BodyMesh；UpdateAnim 先 IsValid(BodyMesh) 再调 C++ `UBigFishRunLibrary::ApplyEnemyBodyAnim`（C++ 内再 IsValid(Enemy) 与 IsValid(Body) 后才 SetRelativeLocationAndRotation）；EventTick 整套敌人逻辑走 C++ TickEnemy，销毁后不再在蓝图里按对象属性访问失效 Body。
 - 静态：`round2_gate.updateanim_body_check()` 核 InitAnimParams 缓存/SetBodyMesh、UpdateAnim 不再每帧 GetComponentsByClass、ApplyEnemyBodyAnim 前有 IsValid(BodyMesh)、C++ 内有 IsValid(Enemy)/IsValid(Body)/SetRelativeLocationAndRotation。输出 `UPDATEANIM_BODY cache=1 call=1 问题=0`。
-- 运行期：`round2_check.py` 结束时按 `session_log` 规则选本次运行真正增长的强制会话日志（读不到/不增长即 FAIL），统计蓝图运行时错误 / Accessed None / PIE Error，三者任一非 0 判 FAIL；总 Error 行数一并写入报告（测试夹具 set_actor_transform 产生的编辑器 LogUtils 行不计入蓝图错误）。输出 `PASS PIE 零蓝图运行时错误…`。
+- 运行期：`round2_check.py` 结束时按 `session_log` 规则只读强制会话日志（`<ROOT>/Saved/Logs/<project>.log`，`UE_VERIFY_SESSION_LOG` 可覆盖；读不到/不增长/路径不对即 FAIL），统计蓝图运行时错误 / Accessed None / PIE Error，三者任一非 0 判 FAIL；总 Error 行数一并写入报告（测试夹具 set_actor_transform 产生的编辑器 LogUtils 行不计入蓝图错误）。输出 `PASS PIE 零蓝图运行时错误…`。
 - 造红记录（2026-12-18）：临时在 BP_GameMode EventTick 插入对 HUDViewRef.GetHealth 的空对象访问（不保存）后跑 `round2_check --tag red75 --phases hud` → `FAIL PIE 零蓝图运行时错误（AccessedNone=4、BPRuntimeError=2、PIEError=2）`；删掉注入节点、去掉 RedProbe 变量、重编译保存后 `round2_check --tag ticket75` 44 项全 PASS（BPRuntimeError=0、AccessedNone=0、PIEError=0）。
 
 ### #76 EventGraph GameMode Cast 空值判据
@@ -431,6 +437,17 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - `verify_pie.py` 未改：当前版本环绕刃命中观测窗仍为 6s，本轮全量出现 10 次恰好 38 点掉血且离刃 ≤240（需 ≥3），无需沿用旧 WIP 的 12s 放宽。
 - 全量 `python Tools/verify_gate.py` 2026-12-19 17:29:46–17:43:26 仅跑一轮即 PASS：playcheck PASS（23 PASS/0 FAIL）、verify_pie exit 0、round2_check 119/119 PASS（含 HUD 移速四读数及 art89/art91/perf）、sim_full_run exit 0；资产零漂移 114 个 uasset/umap（白名单仅 BP_GameConfig）、GameConfig 118 项正式值与成员集合一致、改动蓝图 1 个编译通过、存档守卫 PASS。日志 `D:\Projects\BigFishRoguelike\Tools\out\art-20261219\verify_gate_85_20261219-172946.log`，round2 报告 `round2_check_gate_20261219-174257_report.txt`，摘要 `verify-gate-run-20261219-174326.txt`。
 - 用户试玩手感确认待确认；脚本通过不代表用户已验收。
+
+### #86 收口：强制日志单一确定路径、最终全量回归与资产基线重录（2026-12-19）
+
+- 强制日志规则：`session_log.py` 只保留一个 `forced_log_path()`：`<ROOT>/Saved/Logs/<project>.log`，可用 `UE_VERIFY_SESSION_LOG` 覆盖；删除 AppData 扫描、project/AppData 多候选与「谁增长选谁」。`choose_session()` 只接受唯一一条强制基线：缺失 → `missing`、不增长 → `none_grew`、轮转/截断 → `rotated`、mtime 不在窗口 → `mtime_outside`、基线不唯一 → `not_single`，都判 FAIL（INFRA）；仅当日志是唯一失败项时三个子脚本 exit 2。`verify_pie.py`、`round2_check.py`、`sim_full_run.py` 共用同一规则并在报告打印强制路径与 `grew=True`。本机编辑器实际写的是 `D:/Projects/BigFishRoguelike-wt/86/Saved/Logs/BigFishRoguelike.log`，改造前旧实现会同时列出工程与 AppData 候选。
+- 自测：`Tools/test_session_log.py` 14/14 PASS，已接入 `playcheck.py` 第 2 步（`check_cleanup` 仍 23 PASS/0 FAIL）。覆盖默认唯一路径、`UE_VERIFY_SESSION_LOG` 覆盖、缺失、不增长、同目录其它日志增长不影响、增长、错误计数、覆盖路径不对、多候选基线拒绝挑选、轮转、窗口外。用同一测试跑 `HEAD` 前旧的多候选实现为红（无 `forced_log_path()`）；另用临时布局对旧实现实测 `OLD candidates=2` 且只有工程日志增长时它从两份候选中选中工程日志并 `reason=ok`，新实现 `NEW candidates=1`，证据 `Tools/out/art-20261219/neg_86_log_heuristic_20261219-180329.txt`。这不是靠阈值放宽或改历史报告得到的绿。
+- 最终全量（本票只跑这一轮，`python Tools/verify_gate.py`，17:52:50–18:02:09 Asia/Shanghai）PASS：playcheck exit 0（check_cleanup 23/0 + test_session_log 14/14）；verify_pie `--short` exit 0（191/191）；round2_check exit 0（119/119，含 perf/art89/art91）；sim_full_run exit 0（137/137，`end_reason=result reached_result=True`）；资产零漂移 114 个 uasset/umap、GameConfig 正式值 118 项、成员集合 118 项、改动蓝图 0 个、存档守卫 PASS。总日志 `Tools/out/art-20261219/verify_gate_86_20261219-175249.log`；汇总 `C:/Users/baiiii/AppData/Local/Temp/dsh-ue-pie/verify-gate-run-20261219-180209.txt`；round2 报告 `Tools/out/round2_check_gate_20261219-180154_report.txt`；verify_pie 报告 `Tools/out/verify_pie_report_20261219-175537.txt`；sim 报告 `Tools/out/sim_full_run_gate_20261219-180208_report.txt`。
+- 强制日志读数（三个入口均同一路径）：verify_pie `existed=True grew=True (423519→2575166) Error=0 AccessedNone=0 BPRuntimeError=0 PIEError=0 lines=27267`；round2_check `existed=True grew=True (2575614→3039388) AccessedNone=0 BPRuntimeError=0 PIEError=0 lines=4163`，总 Error 行 115 全部是测试夹具 `set_actor_transform` 触发的 `LogUtils: Error: The Editor is currently in a play mode.`，不计蓝图运行时错误；sim_full_run `existed=True grew=True (3039613→3095132) Error=0 AccessedNone=0 BPRuntimeError=0 PIEError=0 lines=496`。
+- 关键读数（同轮）：HUD 8 个标签、18 个控件矩形两两不重叠、全在视口内，窗口 `(640,392,646,400)`、`os_scale=2.000 umg_scale=0.666`，最左 x=23、最上 y=85、两组间距 25px；Slate 活文本 `生命 100,119/100,119 / 攻击 50 / 移速 740 / 时间 3.731 / 等级 0 / 击杀 1 / 金币 1 / 经验 0`，标签与数值矩形见 round2 报告（如 生命 x=23 y=85 32.6×18.6，值 x=60 y=85 121.9×18.6，攻击 x=48 y=120，移速 x=60 y=145，时间 x=23 y=195，等级 x=23 y=216，击杀 x=23 y=238，金币 x=23 y=260，经验 x=23 y=281；血条 x=23 y=108 237.1×10.7、经验条 x=23 y=302 210.5×8.0）。三选一：按钮设计宽 `[340,340,340]`、中心距 `[270.0,271.0]px`、卡组中心 645.7 vs 视口中心 646.0、标题/描述/等级最大中心偏差 0.0px、单行高 `[43,43,43]/[28,28,28]/[24,24,24]`；Slate 活文本例 `多重射击 / 每次射击多发 1 颗 / 已强化 0 次`、按钮「按 1/2/3 选择」。连续升级 Level `0→1→2→3→4→5`（5 次），XPToNext 序列 `[1,2,3,4,5,6]`，BarXP 百分比 `[1.0,0.0,…]`。血条吸顶：小怪=2、带血条=0、场上 BP_EnemyHPBar=0；精英/头目带血条=4、12 样本屏幕偏移中位 0.20px 最大 0.41px（容差 5px）、世界坐标最大偏差 0.68（锚点敌人+(0,0,200)）。性能阈值未改：同屏 200 聚怪平均 37.2 / 1% low 21.0 FPS（930 帧，目标 ≥30/≥20）；常规密度 27 只平均 59.8 / 1% low 48.5 FPS（60 上限下 59.5+ 到线）；同屏 200 分散对照平均 54.7 / 1% low 35.1 FPS。art89 亮度均值 92.99、过曝 0.1334%（1258/943160，14/14 PASS）；art91 移动屏幕最大偏移 55.57px、停步 0.52s 偏移 0.48px、前瞻最大 74.54cm、额外前倾 3.00°、含既有摆动实测 7.54°、尘圈移动 2.59s 新增 9 片平均间隔 0.288s、0.5s 后活动 0、俯角 −75°。
+- 资产字节基线：最终全量 PASS 且编辑器关闭（`IsPIERunning=False`）后，`check_asset_hash.py verify` 对旧基线报红：`BP_GameConfig.uasset` 旧 `sha256=3920EDF6…F73A0A5F`（2026-12-17 录制）→ 当前 `1C42CD0E01B6B473F824E3398311E102131759CF2AB12DB7D3591BB52E01E430`，同为 139399 字节，差异来自 #85 的 `PlayerMoveSpeed 600→500` 正式改动。判定应重录：范围只保留默认的 `Content/Game/Data/BP_GameConfig.uasset`（不把 #88–#91 新美术资产纳入还原基线），操作顺序 `record --force` → `backup` → `verify`，时间 2026-12-19T10:02:59Z（`generated_at`），manifest `7FB0B4657EB5D827F3E729806F38C17A3B3A37DDA18F316B84FD325D9DB755DF`，备份字节同步到新哈希，`verify` `RESULT PASS checked=1`；过程日志 `Tools/out/art-20261219/asset_baseline_rerecord_86_20261219-180259.log`。旧基线与旧备份仍在 git 历史，未静默绕过；`verify_gate` 本身不包含资产字节校验。
+- 文档一致性：#86 本地票 `Status: done`；spec 回写 #85/#88–#91/#74；新增 ADR-0022 记录改版 3 美术裁定并更新 ADR 索引；`模块记录.md` 修正 `BP_OpeningProjectile` 的「锁敌」旧表述并写明小怪只闪白、仅精英/头目血条与飘字；`设计/架构骨架.md` 回写当前刷怪/武器/美术现状；`设计/架构修订.md` 顶部标注 2026-12-01 历史快照；`设计/游戏计划.md` 改为当前状态入口。spec 与当前规则文档不再把「8 波 / 第 8 波 GPT / 开局只有导弹 / 自动锁敌」当现行规则（只在历史 ADR / 已撤销说明里出现）。
+- 脚本通过不等于用户验收：本轮只证明机器门禁、性能读数与证据链；#85 手感、#88–#91 画面/手感与 #92 方向仍待用户试玩确认。
 
 ## 脚本绿 ≠ 用户验收
 
