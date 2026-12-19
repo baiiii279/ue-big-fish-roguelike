@@ -198,6 +198,100 @@ def hud_layout_check(mcp):
     return problems
 
 
+def levelup_layout_check(mcp):
+    problems = []
+    base = LEVELUP_WIDGET + ":WidgetTree."
+    widths = []
+    heights = []
+    gaps = []
+    pads = []
+    for i in range(3):
+        size = get_props(mcp, {"refPath": base + "Card%dSize" % i}, ["widthOverride", "heightOverride"])
+        w = float(size.get("widthOverride") or 0.0)
+        h = float(size.get("heightOverride") or 0.0)
+        widths.append(w)
+        heights.append(h)
+        if abs(w - 380.0) > 2.0:
+            problems.append("第 %d 张卡宽 %.0f 应为 380" % (i + 1, w))
+        if not (280.0 <= h <= 320.0):
+            problems.append("第 %d 张卡高 %.0f 应在 280-320" % (i + 1, h))
+        pad = (get_props(mcp, {"refPath": base + "HBoxCards.HorizontalBoxSlot_%d" % i}, ["padding"]).get("padding") or {})
+        left = float(pad.get("left") or 0.0)
+        right = float(pad.get("right") or 0.0)
+        pads.append((left, right))
+        box = get_props(mcp, {"refPath": base + "Card%dBox" % i}, ["padding", "brushColor", "background"])
+        bpad = box.get("padding") or {}
+        pl = float(bpad.get("left") or 0.0)
+        pr = float(bpad.get("right") or 0.0)
+        if pl < 18.0 or pr < 18.0:
+            problems.append("第 %d 张卡内边距左右 %.0f/%.0f 太小（文字会挤出卡外，要求约 20）" % (i + 1, pl, pr))
+        bc = box.get("brushColor") or {}
+        try:
+            rgb = (float(bc.get("r")), float(bc.get("g")), float(bc.get("b")))
+            alpha = float(bc.get("a"))
+        except Exception:
+            rgb, alpha = (0.0, 0.0, 0.0), 0.0
+        if any(abs(a - b) > 0.02 for a, b in zip(rgb, (0.0392, 0.0588, 0.0902))) or not (0.80 <= alpha <= 0.90):
+            problems.append("第 %d 张卡底色应为 #0A0F17 85%%（读到 %s alpha=%.2f）" % (i + 1, rgb, alpha))
+        bg = box.get("background") or {}
+        outline = bg.get("outlineSettings") or {}
+        if bg.get("drawAs") != "RoundedBox" or float(outline.get("width") or 0.0) < 1.0:
+            problems.append("第 %d 张卡缺圆角底板或细描边（drawAs=%s outline=%.1f）" % (i + 1, bg.get("drawAs"), float(outline.get("width") or 0.0)))
+    if len(set(widths)) > 1:
+        problems.append("三张卡不等宽：%s" % widths)
+    for i in range(3):
+        for j in range(i + 1, 3):
+            gap = pads[i][1] + pads[j][0]
+            gaps.append(gap)
+    for gap in gaps:
+        if abs(gap - 24.0) > 1.0:
+            problems.append("卡片间距 %.0f 应为 24（%s）" % (gap, gaps))
+    hbox_slot = get_props(mcp, {"refPath": base + "VBoxRoot.VerticalBoxSlot_1"}, ["padding", "horizontalAlignment"]).get("padding") or {}
+    hbox_align = get_props(mcp, {"refPath": base + "VBoxRoot.VerticalBoxSlot_1"}, ["horizontalAlignment"]).get("horizontalAlignment")
+    if abs(float(hbox_slot.get("left") or 0.0) - float(hbox_slot.get("right") or 0.0)) > 0.5:
+        problems.append("卡片组两侧留白不对称（left=%s right=%s），卡片组没居中" % (hbox_slot.get("left"), hbox_slot.get("right")))
+    if hbox_align != "HAlign_Center":
+        problems.append("卡片组在根竖排里不是居中（%s）" % hbox_align)
+    root_slot = get_props(mcp, {"refPath": base + "RootCanvas.CanvasPanelSlot_2"}, ["layoutData"]).get("layoutData") or {}
+    anchors = root_slot.get("anchors") or {}
+    alignment = root_slot.get("alignment") or {}
+    for name, pt in (("anchors.minimum", anchors.get("minimum") or {}), ("anchors.maximum", anchors.get("maximum") or {}), ("alignment", alignment)):
+        if abs(float(pt.get("x", -1.0)) - 0.5) > 0.001 or abs(float(pt.get("y", -1.0)) - 0.5) > 0.001:
+            problems.append("卡片根布局锚点/对齐不在视口中心（%s=%s）" % (name, pt))
+    text_items = 0
+    for i in range(3):
+        for kind, widget, want_size, slot_idx in (
+            ("Title", "TxtOpt%dTitle" % i, 28.0, 0),
+            ("Desc", "TxtOpt%dDesc" % i, 18.0, 1),
+            ("Lv", "TxtOpt%dLv" % i, 16.0, 2),
+            ("Pick", "TxtPick%d" % i, 20.0, None),
+        ):
+            wref = base + widget
+            got = get_props(mcp, {"refPath": wref}, ["font", "justification", "autoWrapText"])
+            font = got.get("font") or {}
+            fsize = float(font.get("size") or 0.0)
+            if abs(fsize - want_size) > 0.01:
+                problems.append("第 %d 张卡 %s 字号 %.0f 应为 %.0f" % (i + 1, kind, fsize, want_size))
+            if got.get("justification") != "Center":
+                problems.append("第 %d 张卡 %s 不是水平居中（%s）" % (i + 1, kind, got.get("justification")))
+            if got.get("autoWrapText") is not False:
+                problems.append("第 %d 张卡 %s 自动换行未关闭（%s）" % (i + 1, kind, got.get("autoWrapText")))
+            slot_ref = base + ("Card%d.VerticalBoxSlot_%d" % (i, slot_idx) if slot_idx is not None else "BtnPick%d.ButtonSlot_0" % i)
+            salign = get_props(mcp, {"refPath": slot_ref}, ["horizontalAlignment"]).get("horizontalAlignment")
+            if slot_idx is not None and salign not in ("HAlign_Fill", "HAlign_Center"):
+                problems.append("第 %d 张卡 %s 的槽位左对齐/右对齐（%s），文字不居中" % (i + 1, kind, salign))
+            if kind == "Pick":
+                color = (get_props(mcp, {"refPath": wref}, ["colorAndOpacity"]).get("colorAndOpacity") or {}).get("specifiedColor") or {}
+                r, g, b = float(color.get("r", 0.0)), float(color.get("g", 0.0)), float(color.get("b", 0.0))
+                if not (r >= 0.9 and 0.7 <= g <= 0.9 and 0.3 <= b <= 0.55 and r > g > b):
+                    problems.append("第 %d 张卡按钮文本不是金色强调（%s）" % (i + 1, (r, g, b)))
+            text_items += 1
+    print("LEVELUP_LAYOUT card=%sx%s gap=%s content=%s items=%d 问题=%d" % (
+        widths[0] if widths else 0, heights[0] if heights else 0,
+        gaps[0] if gaps else "?", (widths[0] - 40.0) if widths else "?", text_items, len(problems)), flush=True)
+    return problems
+
+
 def xpbar_check(mcp):
     problems = []
     widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD_WIDGET}}, 120)) or {}
@@ -813,7 +907,7 @@ def spawn_safety_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

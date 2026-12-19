@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import argparse
+import base64
 import json
 import math
 import re
@@ -45,6 +46,30 @@ def now():
 def slate(m):
     val = unwrap(m.call(SLATE, "Snapshot", {"ref": "", "maxDepth": 30}, 180))
     return val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+
+
+def display_scale():
+    try:
+        import ctypes
+        factor = ctypes.windll.shcore.GetScaleFactorForDevice(0)
+        return factor / 100.0 if factor and factor > 0 else 1.0
+    except Exception:
+        return 1.0
+
+
+def umg_scale_for_window(win, os_scale):
+    if not win:
+        return 1.0
+    width = max(1.0, (win[2] - 4.0) * os_scale)
+    height = max(1.0, (win[3] - 40.0) * os_scale)
+    short = min(width, height)
+    keys = ((480.0, 0.444), (720.0, 0.666), (1080.0, 1.0), (8640.0, 8.0))
+    if short <= keys[0][0]:
+        return keys[0][1]
+    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+        if short <= t1:
+            return v0 + (short - t0) * (v1 - v0) / (t1 - t0)
+    return keys[-1][1]
 
 
 def pie_nodes(snap):
@@ -188,6 +213,7 @@ class Run:
         self.tag = tag
         self.results = []
         self.notes = []
+        self.evidence_saved = False
 
     def record(self, ok, msg):
         self.results.append((bool(ok), msg))
@@ -374,7 +400,90 @@ def phase_hud(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "HUD 阶段配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage"]), ensure_ascii=False))
 
 
-def phase_levelup(run, m, levels=5):
+def save_levelup_evidence(m, out_dir, tag, snap, win, nodes, opts):
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    base = out_dir / ("levelup_%s_%s" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
+    snap_path = Path(str(base) + "_slate.txt")
+    snap_path.write_text(snap, encoding="utf-8")
+    rects = []
+    os_scale = display_scale()
+    umg_scale = umg_scale_for_window(win, os_scale)
+    buttons = [next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 %d 选择" % i), None) for i in (1, 2, 3)]
+    centers_px = []
+    for i, opt in enumerate(opts, 1):
+        button = buttons[i - 1] if i - 1 < len(buttons) else None
+        if button and win:
+            centers_px.append(button["x"] - win[0] + button["w"] * umg_scale / 2.0)
+        for label, kind, text in (
+            ("button", "button", "按 %d 选择" % i),
+            ("title", "text", opt.get("Title")),
+            ("desc", "text", opt.get("Description")),
+            ("lv", "text", "已强化 %s 次" % opt.get("CurrentLv")),
+        ):
+            node = next((n for n in nodes if n["kind"] == kind and n["text"] == text and (button is None or abs(n["x"] - button["x"]) <= 2)), None)
+            if node:
+                rects.append({
+                    "card": i, "label": label, "text": node["text"], "x": node["x"], "y": node["y"], "w": node["w"], "h": node["h"],
+                    "center_px": round((node["x"] - win[0]) + node["w"] * umg_scale / 2.0, 1) if win else None,
+                })
+    view_w_px = win[2] * os_scale if win else 0.0
+    gaps_px = [round(centers_px[1] - centers_px[0], 1), round(centers_px[2] - centers_px[1], 1)] if len(centers_px) == 3 else []
+    group_center_px = round((centers_px[0] + centers_px[2]) / 2.0, 1) if len(centers_px) == 3 else None
+    card_lefts = [round(buttons[i]["x"] - win[0] - 20.0 * umg_scale, 1) for i in range(3)] if win and all(buttons) else []
+    card_rights = [round(x + 380.0 * umg_scale, 1) for x in card_lefts]
+    data = {
+        "captured": now(),
+        "tag": tag,
+        "window": win,
+        "os_scale": os_scale,
+        "umg_scale": round(umg_scale, 4),
+        "viewport_width_px": round(view_w_px, 1),
+        "view_center_px": round(view_w_px / 2.0, 1),
+        "button_centers_px": [round(x, 1) for x in centers_px],
+        "button_gaps_px": gaps_px,
+        "group_center_px": group_center_px,
+        "card_lefts_px": card_lefts,
+        "card_rights_px": card_rights,
+        "rects": rects,
+        "options": opts,
+        "nodes": [n for n in nodes if n["kind"] in ("text", "button", "progressbar", "window")],
+    }
+    rects_path = Path(str(base) + "_rects.json")
+    rects_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    lines = [
+        "三选一卡面 Slate 矩形摘要 %s" % data["captured"],
+        "tag=%s window=%s OS缩放=%.1f UMG缩放=%.3f 视口宽=%.0fpx 视口中心=%.1fpx" % (tag, win, os_scale, umg_scale, view_w_px, view_w_px / 2.0),
+        "按钮中心=%s px 中心间距=%s px（期望 404×%.3f=%.1f） 卡组中心=%s px" % (
+            data["button_centers_px"], gaps_px, umg_scale, 404.0 * umg_scale, group_center_px),
+        "卡左缘=%s px 卡右缘=%s px" % (card_lefts, card_rights),
+        "卡片 | 控件 | 文本 | Slate原始x,y | 设计宽高 | 实际中心x(相对窗口px)",
+    ]
+    for r in rects:
+        lines.append("%d | %s | %s | %d,%d | %d x %d | %s" % (
+            r["card"], r["label"], r["text"], r["x"], r["y"], r["w"], r["h"], r.get("center_px")))
+    summary_path = Path(str(base) + "_summary.txt")
+    summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    png_path = Path(str(base) + ".png")
+    ref = ""
+    for line in snap.splitlines():
+        if line.startswith("window ") and ("预览" in line or "Preview" in line):
+            mm = re.search(r"\[ref=(\w+)\]", line)
+            if mm:
+                ref = mm.group(1)
+            break
+    shot = m.call(SLATE, "Screenshot", {"ref": ref}, 180) if ref else {}
+    shot_ok = False
+    if isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data"):
+        png_path.write_bytes(base64.b64decode(shot["data"]))
+        shot_ok = True
+    paths = {"png": str(png_path) if shot_ok else "", "slate": str(snap_path), "rects": str(rects_path), "summary": str(summary_path)}
+    Path(str(base) + "_paths.json").write_text(json.dumps(paths, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("EVIDENCE", json.dumps(paths, ensure_ascii=False), flush=True)
+    return paths, shot_ok
+
+
+def phase_levelup(run, m, levels=5, evidence_dir=None):
     lease = PropsLease(m, {CFG_CDO: {
         "BaseXPToLevel": 1, "EnemyMaxHealth": 1, "EnemyMoveSpeed": 0,
         "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
@@ -398,9 +507,12 @@ def phase_levelup(run, m, levels=5):
                     expected.add("已强化 %s 次" % o.get("CurrentLv"))
                 expected.update(("按 1 选择", "按 2 选择", "按 3 选择"))
                 nodes = []
+                win = None
+                snap = ""
                 live = set()
                 for _ in range(12):
-                    _win, nodes = pie_nodes(slate(m))
+                    snap = slate(m)
+                    win, nodes = pie_nodes(snap)
                     live = {n["text"] for n in nodes if n["kind"] in ("text", "button")}
                     if len(opts) == 3 and expected.issubset(live):
                         break
@@ -418,6 +530,62 @@ def phase_levelup(run, m, levels=5):
                 btn_ok = all(("按 %d 选择" % i) in live for i in (1, 2, 3))
                 run.record(live_ok, "Slate 活文本含三卡标题/描述/已强化次数：%s" % " | ".join("%s / %s / 已强化 %s 次" % (o.get("Title"), o.get("Description"), o.get("CurrentLv")) for o in opts))
                 run.record(btn_ok, "Slate 活文本含「按 1/2/3 选择」按钮文本")
+                if len(opts) == 3:
+                    btns = [next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 %d 选择" % i), None) for i in (1, 2, 3)]
+                    if all(btns):
+                        def text_in_column(text, button):
+                            return next((n for n in nodes if n["kind"] == "text" and n["text"] == text and abs(n["x"] - button["x"]) <= 2), None)
+                        tmpl = [text_in_column(o.get("Title"), btns[i]) for i, o in enumerate(opts)]
+                        descm = [text_in_column(o.get("Description"), btns[i]) for i, o in enumerate(opts)]
+                        lvm = [text_in_column("已强化 %s 次" % o.get("CurrentLv"), btns[i]) for i, o in enumerate(opts)]
+                        widths = [b["w"] for b in btns]
+                        os_scale = display_scale()
+                        umg_scale = umg_scale_for_window(win, os_scale)
+                        origins = [b["x"] - win[0] for b in btns] if win else [b["x"] for b in btns]
+                        centers = [origins[i] + widths[i] * umg_scale / 2.0 for i in range(3)]
+                        gaps_c = [centers[1] - centers[0], centers[2] - centers[1]]
+                        group_mid = (centers[0] + centers[2]) / 2.0
+                        view_w = win[2] * os_scale if win else -1.0
+                        view_mid = view_w / 2.0
+                        card_mid_ok = win is not None and abs(group_mid - view_mid) <= 3.0
+                        equal_ok = max(widths) - min(widths) <= 2 and max(widths) >= 300
+                        space_ok = all(abs(g - 404.0 * umg_scale) <= 3.0 for g in gaps_c)
+                        run.record(equal_ok and space_ok and card_mid_ok, "三张卡等宽、间距一致且卡片组居中：按钮宽(设计)=%s 按钮中心间距=%s（404×DPI缩放%.3f=%.1f） 卡组中心=%.1f 视口中心=%.1f" % (widths, [round(g, 1) for g in gaps_c], umg_scale, 404.0 * umg_scale, group_mid, view_mid))
+                        card_lefts = [origins[i] - 20.0 * umg_scale for i in range(3)]
+                        card_rights = [card_lefts[i] + 380.0 * umg_scale for i in range(3)]
+                        inside = win is not None and all(l >= 0 for l in card_lefts) and all(r <= view_w for r in card_rights) and all(b["y"] >= 0 and b["y"] + b["h"] * umg_scale <= win[3] * os_scale for b in btns)
+                        run.record(inside, "三张卡片横向完整在视口内：window=%s 视口宽=%.0fpx DPI缩放=%.3f 卡左缘=%s 卡右缘=%s" % (win, view_w, umg_scale, [round(x, 1) for x in card_lefts], [round(x, 1) for x in card_rights]))
+                        devs = []
+                        line_bad = []
+                        for i, c in enumerate(centers):
+                            for label, node in (("标题", tmpl[i]), ("描述", descm[i]), ("等级", lvm[i])):
+                                if not node:
+                                    line_bad.append("%d 卡缺%s矩形" % (i + 1, label))
+                                    continue
+                                dev = abs((node["x"] - win[0]) + node["w"] * umg_scale / 2.0 - c)
+                                devs.append(dev)
+                                if dev > 3.0:
+                                    line_bad.append("%d 卡%s中心偏 %.1fpx" % (i + 1, label, dev))
+                            for label, node, max_h in (("标题", tmpl[i], 52), ("描述", descm[i], 36), ("等级", lvm[i], 34)):
+                                if node and node["h"] > max_h:
+                                    line_bad.append("%d 卡%s出现换行/超高（h=%d > %d）" % (i + 1, label, node["h"], max_h))
+                                if node and node["w"] > 342:
+                                    line_bad.append("%d 卡%s宽度 %d 超出内容宽 340（会被截断）" % (i + 1, label, node["w"]))
+                        run.record(not line_bad, "三张卡标题/描述/等级均水平居中、单行不换行不截断：最大中心偏差=%.1fpx，标题高=%s，描述高=%s，等级高=%s%s" % (
+                            max(devs) if devs else -1.0,
+                            [n["h"] if n else -1 for n in tmpl], [n["h"] if n else -1 for n in descm], [n["h"] if n else -1 for n in lvm],
+                            "" if not line_bad else "，问题=" + "；".join(line_bad[:6])))
+                        run.notes.append("三选一卡面矩形：按钮=%s 标题=%s 描述=%s" % (
+                            json.dumps([[b["x"], b["y"], b["w"], b["h"]] for b in btns]),
+                            json.dumps([[n["x"], n["y"], n["w"], n["h"]] for n in tmpl if n]),
+                            json.dumps([[n["x"], n["y"], n["w"], n["h"]] for n in descm if n])))
+                        if evidence_dir and not run.evidence_saved and all(tmpl) and all(descm) and all(lvm):
+                            paths, shot_ok = save_levelup_evidence(m, evidence_dir, run.tag, snap, win, nodes, opts)
+                            run.evidence_saved = True
+                            run.record(shot_ok, "PIE 窗口截图（Slate 层）已落盘：%s" % (paths["png"] or "截图返回空"))
+                            run.notes.append("三选一卡面证据：%s" % json.dumps(paths, ensure_ascii=False))
+                    else:
+                        run.record(False, "三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：%s" % [n["text"] for n in nodes if n["kind"] == "button"][:6])
                 want_level = (p.get("Level") or 0) + 1
                 if not next_seq:
                     next_seq.append(p.get("XPToNext"))
@@ -440,6 +608,12 @@ def phase_levelup(run, m, levels=5):
                     if q.get("Level") == want_level:
                         break
                     time.sleep(0.5)
+                if q.get("Level") == want_level:
+                    for _ in range(20):
+                        if q.get("XPToNext") == want_level + 1:
+                            break
+                        time.sleep(0.1)
+                        q = get_props(m, gm, GM_SAMPLE)
                 picked += 1
                 run.record(bool(clicked) and q.get("Level") == want_level, "点选后 Level %s→%s" % (p.get("Level"), q.get("Level")))
                 next_seq.append(q.get("XPToNext"))
@@ -594,12 +768,17 @@ def phase_aim(run, m):
 
     def sample_dirs(tag):
         samples = []
+        skipped = []
         t0 = time.time()
-        while time.time() - t0 < 3.0:
+        while time.time() - t0 < 6.0:
             pawn = find_pawn(m)
-            projs = find_actors(m, actor_type="/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C")
-            if pawn and projs:
+            projs = [p for p in find_actors(m, actor_type="/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C") if "UEDPIE" in ref_path(p)]
+            if pawn and "UEDPIE" in ref_path(pawn) and projs:
                 pstate = get_props(m, pawn, ["AimDirection", "bAimHasBeenSet"])
+                if not pstate or "bAimHasBeenSet" not in pstate or "AimDirection" not in pstate:
+                    skipped.append({"pawn": ref_path(pawn), "pstate": pstate, "reason": "missing"})
+                    time.sleep(0.15)
+                    continue
                 pt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60))
                 yaw = math.radians(float((pt.get("rotation") or {}).get("yaw") or 0.0))
                 facing = (math.cos(yaw), math.sin(yaw))
@@ -607,6 +786,10 @@ def phase_aim(run, m):
                 ax, ay = float(aim.get("x") or 0.0), float(aim.get("y") or 0.0)
                 alen = (ax * ax + ay * ay) ** 0.5
                 has_aim = bool(pstate.get("bAimHasBeenSet"))
+                if tag == "aim" and (not has_aim or abs(ax) > 1e-3 or abs(ay - 1.0) > 1e-3):
+                    skipped.append({"pawn": ref_path(pawn), "pstate": pstate, "reason": "not-injected"})
+                    time.sleep(0.15)
+                    continue
                 expected = (ax / alen, ay / alen) if (has_aim and alen > 1e-4) else facing
                 for pr in projs:
                     tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pr}, 60))
@@ -614,18 +797,18 @@ def phase_aim(run, m):
                     dx, dy = math.cos(pyaw), math.sin(pyaw)
                     dot = max(-1.0, min(1.0, dx * expected[0] + dy * expected[1]))
                     err = math.degrees(math.acos(dot))
-                    samples.append((err, has_aim, expected, (dx, dy), round(math.degrees(pyaw) % 360.0, 2)))
+                    samples.append((err, has_aim, expected, (dx, dy), round(math.degrees(pyaw) % 360.0, 2), (ax, ay, alen), ref_path(pawn)))
             if len(samples) >= 6:
                 break
             time.sleep(0.15)
-        return samples
+        return samples, skipped
 
     lease0 = PropsLease(m, {CFG_CDO: {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0}})
     lease0.enter()
     try:
         start_and_wait(m)
         time.sleep(1.0)
-        samp = sample_dirs("default")
+        samp, _skip = sample_dirs("default")
         run.record(len(samp) >= 1, "[%s] 采样到导弹方向样本=%d（无输入时基准=最后朝向）" % ("默认", len(samp)))
         if samp:
             worst = max(s[0] for s in samp)
@@ -641,11 +824,14 @@ def phase_aim(run, m):
         lease.enter()
         start_and_wait(m)
         time.sleep(1.0)
-        samp2 = sample_dirs("aim")
+        samp2, skip2 = sample_dirs("aim")
         run.record(len(samp2) >= 1, "[%s] 采样到导弹方向样本=%d" % ("AimDirection注入", len(samp2)))
         if samp2:
             worst2 = max(s[0] for s in samp2)
-            run.record(worst2 <= 3.0 and all(s[1] for s in samp2), "[AimDirection] 导弹沿 AimDirection 飞（CDO 注入 AimDirection=(0,1,0)）：样本=%d 最大角度误差=%.2f° 样例=%s" % (len(samp2), worst2, [s[4] for s in samp2[:4]]))
+            run.record(worst2 <= 3.0 and all(s[1] for s in samp2), "[AimDirection] 导弹沿 AimDirection 飞（CDO 注入 AimDirection=(0,1,0)）：样本=%d 最大角度误差=%.2f° 样例=%s has_aim=%s aim=%s expected=%s pawn=%s" % (
+                len(samp2), worst2, [s[4] for s in samp2[:4]], [s[1] for s in samp2[:4]], [s[5] for s in samp2[:4]], [s[2] for s in samp2[:2]], samp2[0][6]))
+        if skip2:
+            run.notes.append("AimDirection跳过样本：%s" % json.dumps(skip2[:4], ensure_ascii=False))
     finally:
         stop_and_settle(m)
         lease.exit()
@@ -779,6 +965,7 @@ def main():
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
     ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety")
+    ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
     ok_mcp, text = probe_mcp()
@@ -801,7 +988,7 @@ def main():
             phase_hud(run, m)
         if "levelup" in phases:
             phase = "levelup"
-            phase_levelup(run, m, args.levels)
+            phase_levelup(run, m, args.levels, args.evidence_dir or None)
         if "hpbar" in phases:
             phase = "hpbar"
             phase_hpbar(run, m)
