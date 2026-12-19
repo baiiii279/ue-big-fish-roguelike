@@ -126,8 +126,8 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 `enemy_hitfx_check(mcp)`：静态核「受伤出血条、两秒消失、精英头目常显、闪白、飘字，派生值仍在调用方」。
 
 - `BP_EnemyBase:TakeHit`：`ShowEnemyHPBar` 的 exec 上游含 `SetHealth`，`Damage` 来自入口
-- `FlashBody`：`SetHitFlashTime <- GetClassDefaults.HitFlashTime`，`SetMaterial` 的 0 号槽写 `M_HitFlash` 且先经 `SetBodyMaterial0` 存原材质，计时器 `FunctionName=FlashBodyEnd`、时长取 `GetHitFlashTime`
-- `FlashBodyEnd`：`SetMaterial` 的 0 号槽回填 `GetBodyMaterial0`
+- `FlashBody`：只调 `BigFish|Feedback|BeginEnemyHitFlash(self)`；闪白状态机在 `BigFishRunLibrary` C++，硬上限/冷却/恢复见 #124 节
+- `FlashBodyEnd`：只调 `EndEnemyHitFlash(self)`，同样走 #124 的状态机
 - `InitEnemyData`：spawn `BP_EnemyHPBar` 后 `AttachActorToActor(ParentActor=Self)`，`Setup(Always)` 的入参来自 `EnemyKind >= 4`，之后置 `bBarReady`
 - `InitEnemyData` 末步调 `InitEnemyChargeData`（子类玩法初始化的唯一入口）
 - 除基类外的敌人资产不得有 `InitEnemyData` 函数图或 `EventInitEnemyData` 事件节点（否则顶掉基类血条段）
@@ -205,12 +205,12 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 ## 音效与 BGM 判据（T13 #51 加）
 
-`audio_check(mcp)`：静态核「11 个音效 + 1 条循环 BGM 在盘，10 类事件 15 个触发点的 PlaySound2D 接在入口执行链上并指向正确资产，BGM 由配置音量驱动」。
+`audio_check(mcp)`：静态核「16 个音效 + 1 条循环 BGM 在盘，10 类事件 15 个触发点的 PlaySound2D 接在入口执行链上并指向正确资产，命中另走 PlayEnemyHitSound 轮换，BGM 由配置音量驱动」。
 
 - 资产：`Content/Game/Audio/SFX/` 下 11 个 `S_SFX_*.uasset` 与 `Content/Game/Audio/BGM/S_BGM_Loop.uasset` 都在盘；`S_BGM_Loop` 的 `bLooping` 为 True
 - 触发点，逐图读节点：`PlaySound2D` 的 Sound 引脚值含目标资产名，且从该图函数/事件入口沿 Exec 边可达
   - 导弹射出：`BP_Projectile:EventGraph` 的 EventBeginPlay，`S_SFX_Shot`
-  - 命中、击杀：`BP_EnemyBase:TakeHit`，入口链上 `S_SFX_Hit`；`S_SFX_Kill` 须在 `SpawnActorBPXPGem` 的下游（死亡分支才响）
+  - 命中、击杀：`BP_EnemyBase:TakeHit`，入口链上须有 `PlayEnemyHitSound` 调用（三个普通命中音色轮换与 Boss 变体在 C++，见 #124）；`S_SFX_Kill` 须在 `SpawnActorBPXPGem` 的下游（死亡分支才响）
   - 受伤：`BP_GameMode:ApplyPlayerDamage`，`S_SFX_Hurt` 须在 `SetHealth` 下游（冷却挡掉的伤害不响）
   - 升级弹出：`BP_GameMode:BeginLevelUp`，`S_SFX_LevelUp`
   - 选卡确认：`BP_GameMode:PickOption`，`S_SFX_CardConfirm`
@@ -221,7 +221,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - BGM：`BP_GameMode:EventGraph` 有 `SpawnSound2D`，Sound 是 `S_BGM_Loop`；VolumeMultiplier 的来源引脚名为 `BgmVolume` 且源节点是 Class 指向 `BP_GameConfig` 的 `GetClassDefaults`；EventBeginPlay 可达它，它又接回 `SetbGameModeReady`
 - 判据非空转的验法：把任一 `PlaySound2D` 的 Sound 引脚改指别的资产，报「没有播放 S_SFX_X 的 PlaySound2D 节点」；把 `SpawnSound2D.then` 断开，报「之后没接回 SetbGameModeReady」；把 VolumeMultiplier 断线，报「悬空，没读 BP_GameConfig.BgmVolume」。改回保存即归零
 
-音源：11 个音效由 `Tools/gen_sfx.py` 程序化合成；BGM `S_BGM_Loop.wav` 是外部现成曲目《Determined Pursuit (epic orchestra loop)》（Emma_MA，CC0 公有领域，OpenGameArt），108 秒立体声，`import_audio.py` 导入时置 `bLooping`。`SfxVolume` 未进配置：音效响度烘焙在 WAV 振幅里，配置只留 BGM 音量 `BgmVolume=0.65`（`FORMAL_CFG` 118 项）。听感验收归耳朵，脚本只核事件接线与资产存在。
+音源：16 个音效由 `Tools/gen_sfx.py` 程序化合成（新增 `S_SFX_HitB`、`S_SFX_HitC`、`S_SFX_BladeHit`、`S_SFX_BossHit`、`S_SFX_Shockwave`，均为脚本原创合成、无外部采样，按 CC0 意向随仓库使用）；BGM `S_BGM_Loop.wav` 是外部现成曲目《Determined Pursuit (epic orchestra loop)》（Emma_MA，CC0 公有领域，OpenGameArt），108 秒立体声，`import_audio.py` 导入时置 `bLooping`。`SfxVolume` 未进配置：音效响度烘焙在 WAV 振幅里，配置只留 BGM 音量 `BgmVolume=0.65`（`FORMAL_CFG` 118 项）。听感验收归耳朵，脚本只核事件接线与资产存在。
 
 ## code review 修复判据（T13 后修复单）
 
@@ -504,6 +504,14 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 造红记录：基线上新静态检查 `INPUT_FACING_STATIC … problems=4`：导弹未设置瞄准仍回退速度、FireOpeningShot 没有统一走公共朝向函数、仍读速度作为子弹方向、仍有 SelectVector 旧后备。基线 PIE 造红（`round2_check --phases input --tag red113`，49 项中 5 FAIL）：真实 S 移动时导弹角色/子弹实际 yaw=180，停步仍 180，而验收要求当前朝向 0；另两条镰刀 S/D 是测试首帧采到 RInterp 起转帧的伪红，改为输入生效后采样后通过。修复后上述导弹三条转绿，镰刀保留绿。
 - 回归：`python Tools/playcheck.py` PASS（check_cleanup 23/0、test_session_log 14/14）；`python Tools/round2_gate.py` ROUND2_STATIC PASS problems=0；`python Tools/round2_check.py --phases aim --tag 113aim4` 7/7 PASS（默认 1 样本、注入 Aim +Y 7 样本最大误差 0.00°；为防慢机把已销毁弹体的零变换混入样本，sample_dirs 跳过零变换）。`blade_formation_check` 的旧 C++ 断言已同步到新规则。
 - 人工未验：PIE 注入覆盖了真实键码的按下/松开与全部八个方向键行为，但不是人手物理键盘；仍待用户试玩确认 WASD 与方向键同按、快速切换武器/暂停/升级面板时的手感和信息显示。脚本通过不等于用户验收。
+
+### 改版 5 · #124 受击闪白与命中反馈
+
+- 实现：`BP_EnemyBase.FlashBody/FlashBodyEnd` 改调 C++ `BeginEnemyHitFlash/EndEnemyHitFlash`；`TakeHit` 把普通 `PlaySound2D(S_SFX_Hit)` 换成 `PlayEnemyHitSound(self)`。C++ `BigFishRunLibrary` 维护每只敌人的独立计时器：`HitFlashHardCap=0.15` 钳住配置 `HitFlashTime`，`HitFlashCooldown=0.12` 作为结束后再亮起的冷却，进行中或冷却中的命中只更新受击反馈不再重置计时器；原材质只在开始闪白时保存一次，结束时恢复；`SweepDestroyedHitFlash` 在 TickEnemy 中清掉已销毁敌人的状态并记一条 `HITFX death cleanup active=1` 日志。`TickEnemyAnim` 叠加有上限的受击挤压（XY +6%、Z -10%，0.09s），`ABigFishArenaFeedback` 新增固定 10 个命中火星环池与 2.5cm 轻震（SocketOffset.Z）。普通命中轮换 `S_SFX_Hit/HitB/HitC`，精英头目（EnemyKind>=4）用 `S_SFX_BossHit`，镰刀命中在 `BigFishWeaponBase::ApplyContact` 叠 `S_SFX_BladeHit`，冲击波在 `TryFireShockwave` 播 `S_SFX_Shockwave`。
+- 静态：`round2_gate.hit_feedback_check(mcp)` 核 BP 三个接线点在入口执行链上、C++ 硬上限/冷却/恢复/死亡清理/挤压/火星/轻震/三变体/Boss/镰刀/冲击波、六个音效资产与源 WAV、`gen_sfx.py` 与 `import_audio.py` 收录、SFX README 写出程序化合成与许可。打印 `HIT_FEEDBACK flash=1 end=1 sound=1 variants=3 问题=0`。**注意**：`spawn_pacing_check.py` 等原先只许 8001 的端口守卫在集成分支 #113 已改为「专用本地非 8000 端口」，本票工作树用 `UE_MCP_URL=http://127.0.0.1:8124/mcp`。
+- 运行期：`UE_MCP_URL=http://127.0.0.1:8124/mcp python Tools/round2_check.py --phases hitfx --tag <tag>`（已并入默认 phases 与 `verify_gate`）。阶段 A 把 `HitFlashTime` 临时借成 1.5s（远超上限，用来证明钳制）、镰刀 4 刃 720°/s、0.05s 命中间隔，把一只普通怪钉在刃环上；阶段 B 借 1 血 + 500 刃伤验证死亡清理。断言从引擎日志时间戳解析 `HITFX flash begin id=N duration=...` / `flash end id=N`：计时器时长全 ≤0.15s、实际回落 ≤ 0.15s+调度余量（实测 0.152–0.192s）、结束到再亮起最短 0.125s ≥0.09s（冷却 0.12s）、完整循环 12 次、掉血 164（连续命中仍在发生）；材质采样白帧占比 0.54、恢复后材质与受击前基线一致、死后存活敌人无 `M_HitFlash`；日志里 `HITFX sound variant=0/1/2` 与 `kind=blade`、`HITFX death cleanup active=1` 均出现；`HitSparkCount>0`；PIE 蓝图运行时报错/Accessed None/PIE Error 均 0。16/16 PASS（报告 `Tools/out/round2_check_r5_124_green7_20261220-050843_report.txt`）。
+- 造红记录（2026-12-20 04:09，改代码前同一 `hitfx` 阶段在旧构建上）：`HitFlashTime` 借成 1.5s、连续命中 5.5s、掉血 17：白帧占比 1.00、最长连续白 4.668s、只亮起 1 次；停手后采样 6 只小怪仍有 4 只白；无任何音效变体/镰刀音/死亡清理日志；命中火星读数为空。静态造红：`hit_feedback_check` 报 8 条（FlashBody/End/TakeHit 没调新入口 + 5 个新音效资产缺失），见 `Tools/out/art-20261220/124_red_pie_before_impl.txt`、`124_red_static_before_impl.txt`。
+- 人工未验：三个普通命中音色的听感与响度平衡、Boss/镰刀/冲击波叠音是否可区分且不吵、闪白 0.12s 与挤压/轻震/火星的观感是否克制可读不挡弹幕、真实对局高密度命中下 200 怪性能（由门禁 perf 阶段另行回归）。脚本绿不等于手感验收。
 
 ## 脚本绿 ≠ 用户验收
 
