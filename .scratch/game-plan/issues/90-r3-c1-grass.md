@@ -4,10 +4,12 @@
 
 **Blocked by:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 贴图与材质落盘，README 记来源与 CC0 许可
-- [ ] 材质含贴图采样 + 法线、tiling ≥32、非纯色
-- [ ] 静态门禁 + 造红（换回纯色 / tiling=1）
-- [ ] PIE 窗口截图（带 Slate 层）：地面有草纹理细节、无明显重复
-- [ ] playcheck 与 verify_gate 通过
+- [x] 贴图与材质落盘，README 记来源与 CC0 许可
+- [x] 材质含贴图采样 + 法线、tiling ≥32、非纯色
+- [x] 静态门禁 + 造红（换回纯色 / tiling=1）
+- [x] PIE 窗口截图（带 Slate 层）：地面有草纹理细节、无明显重复
+- [x] playcheck 与 verify_gate 通过
+
+用户试玩/目视确认待确认。

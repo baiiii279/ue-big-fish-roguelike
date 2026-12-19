@@ -146,6 +146,7 @@ python Tools/sim_full_run.py --tag gate --wall 90
 python Tools/check_upgrade_wiring.py
 python Tools/probe_levelup_cap.py 3 capformal
 python Tools/art89_lighting.py --tag after --evidence-dir Tools/out/art-20261219
+python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/out/art-20261219
 ```
 
 `check_upgrade_wiring.py` 只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 的接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。`probe_levelup_cap.py CAP TAG` 要 MCP 在线，借 `MaxUpgradeLevel=CAP`（CAP 给 0 用正式值）跑一局 PIE，逐级点升级、记 `OPT`/`ALL` 组件数、封顶后 post-cap 8 秒，快照写 `Tools/out/_tmp_probe_cap_%s_*.txt`（临时件，已 ignore）。
@@ -160,4 +161,6 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 
 旧工程的 `verify_pie.py` / `sim_full_run.py` / `sim_probe.py` 只作模式参考；本工程已按新资产路径自备对应脚本，不改旧工程文件。
 
-#89 光照与玩家圆影：`Tools/art89_lighting.py` 抓含 Slate HUD 的 PIE Preview 窗口图（GPT 提前出场、普通刷怪关闭、PropsLease 还原）并计算裁掉标题栏后的平均亮度与过曝比例；`round2_gate.lighting_check()` 做静态核对，`round2_check.py --phases art89` 做运行期核对。判据与证据见 `Tools/VERIFY_GATE.md`。
+#89 光照与玩家圆影：`Tools/art89_lighting.py` 抓含 Slate HUD 的 PIE Preview 窗口图（GPT 提前出场、普通刷怪关闭、PropsLease 还原）并计算裁掉标题栏后的平均亮度与过曝比例；`--prefix` 可改证据名前缀（默认 art89，#90 用 art90）。`round2_gate.lighting_check()` 做静态核对，`round2_check.py --phases art89` 做运行期核对。判据与证据见 `Tools/VERIFY_GATE.md`。
+
+#90 草地贴图材质：`round2_gate.grass_check()` 核 L_Arena Floor 指向 `M_Grass_LowPoly`，材质图有 `T_Grass_Diff`/`T_Grass_Normal` 采样、UV 48 高频与 UV 4 低频 Lerp（Alpha 0.30）、低饱和、法线 `SAMPLERTYPE_Normal` 接 MP_Normal、Roughness 0.85。判据、造红和 PIE 读数见 `Tools/VERIFY_GATE.md`。

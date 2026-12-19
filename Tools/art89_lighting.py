@@ -172,7 +172,7 @@ def collect_runtime(m):
     return out
 
 
-def capture(m, tag, out_dir):
+def capture(m, tag, out_dir, prefix="art89"):
     import round2_check as C
 
     out_dir = Path(out_dir)
@@ -229,7 +229,7 @@ def capture(m, tag, out_dir):
         data["gpt_location_at_capture"] = C.actor_loc(m, gpt) or {}
         data["player_location_at_capture"] = C.actor_loc(m, pawn) or {}
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        base = out_dir / ("art89_%s_%s" % (tag, stamp))
+        base = out_dir / ("%s_%s_%s" % (prefix, tag, stamp))
         full_path = Path(str(base) + "_window.png")
         game_path = Path(str(base) + ".png")
         full_path.write_bytes(raw)
@@ -274,7 +274,7 @@ def capture(m, tag, out_dir):
         Path(str(base) + "_slate.txt").write_text(snap, encoding="utf-8")
         Path(str(base) + "_metrics.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         lines = [
-            "art89 光照截图 %s tag=%s" % (data["captured_at"], tag),
+            "%s 截图 %s tag=%s" % (prefix, data["captured_at"], tag),
             "窗口=%s 窗口截图=%dx%d 裁掉标题栏=%dpx 游戏内容=%dx%d" % (list(win), iw, ih, title_px, crop.width, crop.height),
             "平均亮度=%.3f（目标 70–170）%s" % (mean, "PASS" if metrics["mean_pass"] else "FAIL"),
             "≥250 过曝像素=%d/%d = %.4f%%（目标 <2%%）%s" % (metrics["overexposed_pixels"], metrics["total_pixels"], over * 100.0, "PASS" if metrics["overexposed_pass"] else "FAIL"),
@@ -301,6 +301,7 @@ def capture(m, tag, out_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="capture")
+    ap.add_argument("--prefix", default="art89")
     ap.add_argument("--evidence-dir", default=str(ROOT / "Tools" / "out" / "art-20261219"))
     args = ap.parse_args()
     ok, text = probe_mcp()
@@ -312,7 +313,7 @@ def main():
     if is_pie_running(m):
         print("BUSY IsPIERunning=True，不抢局", flush=True)
         return 3
-    data = capture(m, args.tag, args.evidence_dir)
+    data = capture(m, args.tag, args.evidence_dir, args.prefix)
     print(json.dumps({"image": data["image"], "paths": data["paths"]}, ensure_ascii=False, indent=2), flush=True)
     raise SystemExit(0 if data["image"]["mean_pass"] and data["image"]["overexposed_pass"] else 1)
 
