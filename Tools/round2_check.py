@@ -996,11 +996,15 @@ def phase_walls(run, m):
 
 
 def phase_spawn_safety(run, m):
+    speed_keys = ("EnemyMoveSpeed", "EnemyNormalMoveSpeed", "EnemyFastMoveSpeed", "EnemyHeavyMoveSpeed")
     ov = {
         "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "BaseXPToLevel": 999999.0, "EnemyXP": 0.0,
         "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
         "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.25, "SpawnBatch1": 1, "SpawnCap1": 400,
     }
+    for k in speed_keys:
+        ov[k] = 0.0
     for i in range(2, 6):
         ov["SpawnInterval%d" % i] = 9999.0
         ov["SpawnBatch%d" % i] = 0
@@ -1024,7 +1028,6 @@ def phase_spawn_safety(run, m):
                     seen.add(ref_path(e))
             t0 = time.time()
             while time.time() - t0 < 7.0:
-                pl = (unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60)) or {}).get("location") or {}
                 for cls in classes:
                     for e in find_actors(m, actor_type=cls):
                         rp = ref_path(e)
@@ -1033,10 +1036,10 @@ def phase_spawn_safety(run, m):
                         seen.add(rp)
                         t = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": e}, 60)) or {}
                         loc = t.get("location") or {}
-                        dx = float(loc.get("x", 0.0)) - float(pl.get("x", 0.0))
-                        dy = float(loc.get("y", 0.0)) - float(pl.get("y", 0.0))
+                        dx = float(loc.get("x", 0.0)) - spot[0]
+                        dy = float(loc.get("y", 0.0)) - spot[1]
                         samples.append({"spot": spot, "x": round(float(loc.get("x", 0.0)), 1), "y": round(float(loc.get("y", 0.0)), 1), "dist": round((dx * dx + dy * dy) ** 0.5, 1)})
-                time.sleep(0.2)
+                time.sleep(0.05)
         out_of = [s for s in samples if abs(s["x"]) > 4000.0 or abs(s["y"]) > 4000.0]
         ds = sorted(s["dist"] for s in samples)
         mind = ds[0] if ds else 0.0
@@ -1045,29 +1048,38 @@ def phase_spawn_safety(run, m):
         ys = [s["y"] for s in samples] or [0.0]
         run.record(len(samples) >= 8, "PIE 采样新刷敌人=%d 只（玩家在墙边 (3900,0) 与角落 (3900,3900)）" % len(samples))
         run.record(len(samples) >= 8 and not out_of, "刷怪（首次观测含 ≤0.2s 移动）全部仍在空气墙/木栅线 ±4000 内：越界=%d，范围 x[%.1f,%.1f] y[%.1f,%.1f]" % (len(out_of), min(xs), max(xs), min(ys), max(ys)))
-        run.record(len(samples) >= 8 and mind >= 380.0, "刷怪与玩家保持安全距离（圆心=玩家+越界反射，首次观测）：最小=%.1f 中位=%.1f 最大=%.1f（要求≥380；环半径 500-1200 扣 0.2s 移动）" % (mind, med, max(ds) if ds else 0.0))
+        run.record(len(samples) >= 8 and mind >= 380.0, "刷怪落点与玩家保持安全距离（测试期敌速置 0 排除慢机观测延迟，圆心=玩家+越界反射）：最小=%.1f 中位=%.1f 最大=%.1f（要求≥380；环半径 500-1200）" % (mind, med, max(ds) if ds else 0.0))
+        snap = lease.snapshot.get(CFG_CDO, {})
+        set_props(m, CFG_CDO, {k: snap[k] for k in speed_keys if k in snap})
+        time.sleep(4.0)
         alive = []
         for cls in classes:
             for e in find_actors(m, actor_type=cls):
-                if "UEDPIE" not in ref_path(e):
+                rp = ref_path(e)
+                if "UEDPIE" not in rp:
                     continue
-                loc = ((unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": e}, 60)) or {}).get("location") or {})
-                alive.append((float(loc.get("x", 0.0)), float(loc.get("y", 0.0))))
-        alive_max = max((max(abs(x), abs(y)) for x, y in alive), default=0.0)
-        alive_out = sum(1 for x, y in alive if abs(x) > 4000.0 or abs(y) > 4000.0)
+                try:
+                    loc = ((unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 60)) or {}).get("location") or {})
+                except Exception:
+                    continue
+                alive.append((rp, float(loc.get("x", 0.0)), float(loc.get("y", 0.0))))
+        alive_max = max((max(abs(x), abs(y)) for _, x, y in alive), default=0.0)
+        alive_out = sum(1 for _, x, y in alive if abs(x) > 4000.0 or abs(y) > 4000.0)
         run.record(len(alive) >= 8 and alive_out == 0 and alive_max <= 4000.0,
                    "PIE 玩家贴角落 7s+7s 后全部存活敌人仍在场内：敌人=%d 最大 |x|/|y|=%.1f 越界=%d" % (len(alive), alive_max, alive_out))
-        probe_enemy = None
-        for cls in classes:
-            arr = [e for e in find_actors(m, actor_type=cls) if "UEDPIE" in ref_path(e)]
-            if arr:
-                probe_enemy = arr[0]
-                break
-        if probe_enemy:
-            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": probe_enemy, "xform": {"location": {"x": 4300.0, "y": 0.0, "z": 100.0}}}, 60))
-            time.sleep(0.6)
-            loc = ((unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": probe_enemy}, 60)) or {}).get("location") or {})
-            px, py = float(loc.get("x", 0.0)), float(loc.get("y", 0.0))
+        probed = None
+        for rp, _, _ in alive[:6]:
+            try:
+                unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": {"refPath": rp}, "xform": {"location": {"x": 4300.0, "y": 0.0, "z": 100.0}}}, 60))
+                time.sleep(0.6)
+                loc = ((unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 60)) or {}).get("location") or {})
+                if isinstance(loc, dict) and loc:
+                    probed = (rp, float(loc.get("x", 0.0)), float(loc.get("y", 0.0)))
+                    break
+            except Exception:
+                continue
+        if probed:
+            px, py = probed[1], probed[2]
             run.record(max(abs(px), abs(py)) <= 3960.0,
                        "PIE 出界敌人（瞬移到 x=4300）被 TickEnemy 收回场内：0.6s 后位置=(%.1f, %.1f)" % (px, py))
         else:

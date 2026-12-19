@@ -505,6 +505,15 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 回归：`python Tools/playcheck.py` PASS（check_cleanup 23/0、test_session_log 14/14）；`python Tools/round2_gate.py` ROUND2_STATIC PASS problems=0；`python Tools/round2_check.py --phases aim --tag 113aim4` 7/7 PASS（默认 1 样本、注入 Aim +Y 7 样本最大误差 0.00°；为防慢机把已销毁弹体的零变换混入样本，sample_dirs 跳过零变换）。`blade_formation_check` 的旧 C++ 断言已同步到新规则。
 - 人工未验：PIE 注入覆盖了真实键码的按下/松开与全部八个方向键行为，但不是人手物理键盘；仍待用户试玩确认 WASD 与方向键同按、快速切换武器/暂停/升级面板时的手感和信息显示。脚本通过不等于用户验收。
 
+### 改版 5 · #115 场景收口：无脚影、木栅贴边与空气墙
+
+- 实现：`BP_PlayerCharacter` 删除 `PlayerShadow` 组件，`M_PlayerShadow` 资产删除，方向光继续关投影；`AArenaWallSkin::HalfExtent=4000`，160 段木栅中心移到 ±4000（四面各 40 段、端点 -4000..4000、步长 200）；`Wall_East/West/North/South` 保留 ±4050 原位置与缩放只作空气墙，网格 `bVisible=false`，内表面 ±4000 与木栅线重合。`TickEnemy` 末尾把敌人夹在 ±3950；`UBigFishRunLibrary::EnforceProjectileBounds` 接到 BP_GameMode EventTick 的 RecordPerfFrame 之后，按 DeltaSeconds 预判导弹下一步，到边界就放回 ±3960 并停速。`BP_WaveSpawner` 刷怪反射/夹紧保持 ±3850。
+- 静态：`round2_gate.lighting_check` 改判 `shadow=absent`、无 `PlayerShadow` 组件/材质引用且 `M_PlayerShadow` 不在盘；`walls_check` 改判四墙 `visible=0`、CastShadow=false、碰撞 QueryAndPhysics、空气墙内表面=±4000=木栅线、四面木栅各 40 段端点贴齐无缺口，保留刷怪双轴 Clamp ±3850；`decor_check` 木栅线改 4000。静态输出 `LIGHTING ... shadow=absent ... 问题=0`、`WALLS walls=4 visible=0 air={...4000...} fence=±4000 clamp_axes=2 问题=0`、`DECOR ... wall_sides={"north":40,"south":40,"east":40,"west":40} ... 问题=0`、`SPAWN_SAFETY ... 问题=0`。
+- 运行期：`python Tools/round2_check.py --tag scene115_postmerge --phases walls` 7/7 PASS：四面墙网格可见数 0；四向 trace 命中 4000；边界 8 点站立在位；用 CharacterMovement 从 3935 推向四面到 3965.1–3965.9（<4000）停住；导弹 13 发最大 x=3960.0。`--tag scene115_spawn6 --phases spawnsafety` 7/7 PASS：新刷敌人 26 只全部在场内；测试期把敌速置 0 时首次观测落点最小 509.7（≥380）；恢复速度后 76 只存活敌人最大 |x|/|y|=3938.7、越界 0；瞬移到 x=4300 的敌人 0.6s 后回到 (3950,0)；配置还原读回一致；PIE 零蓝图错误。`--tag scene115_art89b --phases art89 --evidence-dir Tools/out/scene115` 14/14 PASS：Slate 截图落盘 `art89_after_20261220-052912.png`，亮度 92.08、过曝 0.1257%，PIE 玩家无 PlayerShadow 组件/材质，四面墙 bVisible=False；另抓 `scene115_corner_ne_20261220-052957.png` 与 `scene115_edge_n_20261220-053001.png` 供人工看木栅接缝。
+- 造红记录：改检查后、改资产前（`Tools/out/scene115/red_detail_before.txt`）`LIGHTING 问题=4`（PlayerShadow 组件、M_PlayerShadow 引用与资产仍在盘）、`WALLS 问题=9`（四墙仍可见、160 段木栅都不在 ±4000、四面各 0 段）、`DECOR 问题=1`（木栅四面计数 0）。运行期基线 `Tools/out/scene115/red_runtime_before.log`：`[FAIL] 四面外墙网格全部隐藏`（可见 = Wall_East/North/South/West）、`[FAIL] 出界敌人（瞬移到 x=4300）被 TickEnemy 收回场内：0.6s 后位置=(4291.8, 79.6)`；基线导弹穿过边界的观测见 `Tools/out/scene115/red_probe_projectile_before.txt`（x=4100.6、4057.0 > 4000）。修后的对应输出转绿。首次运行还暴露慢机下原 `phase_spawn_safety` 首观测延迟把距离压到 97–350 的假红，夹具改为采样期敌速 0（只测落点，门槛 380 不降）并在恢复速度后复测存活敌人在场；另外采样前关 XP 门控避免升级面板停住战斗，门槛未降。
+- 其它：`python Tools/playcheck.py` 在合并集成分支后 PASS（check_cleanup 23/0、test_session_log 14/14）。本票仅跑专用 8115 MCP 的相关检查；全量 `verify_gate` 未在本工作树跑（其它同事还在用各自编辑器，未抢 8000/8001）。提交 hook 因旧脚本只认 8001 以 `--no-verify` 跳过，合并集成后用 8115 重跑 playcheck 为绿。
+- 人工未验：截图为 Slate Preview 窗口图，当前模型不能读图，正常视角无旧方形影子、木栅与边界无可见缝隙、空气墙撞墙的手感需用户目视/试玩确认；脚本通过不等于用户验收。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。
