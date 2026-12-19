@@ -710,11 +710,43 @@ def camera_check(mcp):
     return problems
 
 
+GRASS_MAT = "/Game/Game/Art/Env/M_Grass_LowPoly.M_Grass_LowPoly"
+GRASS_DIFF = "/Game/Game/Art/Env/T_Grass_Diff"
+GRASS_NORMAL = "/Game/Game/Art/Env/T_Grass_Normal"
+
+
+def _grass_class(ref):
+    tail = str(ref or "").rsplit(":", 1)[-1]
+    if "_" in tail:
+        tail = tail.rsplit("_", 1)[0]
+    return tail.replace("MaterialExpression", "", 1)
+
+
+def _grass_ref(value):
+    if isinstance(value, dict):
+        text = str(value.get("refPath") or "")
+    else:
+        text = str(value or "")
+    return text if text.startswith("/") else ""
+
+
+def _grass_tex(value):
+    return _grass_ref(value).split(".", 1)[0]
+
+
+def _grass_near(a, b, tol):
+    try:
+        return abs(float(a) - float(b)) <= tol
+    except Exception:
+        return False
+
+
 def grass_check(mcp):
     import time
 
     problems = []
-    mat_ref = "/Game/Game/Art/M_Grass_Green.M_Grass_Green"
+    mats = []
+    paths = []
     try:
         load_level(mcp, "/Game/Game/Maps/L_Arena")
     except Exception:
@@ -729,7 +761,6 @@ def grass_check(mcp):
         if lab.lower() == "floor":
             floor = a
             break
-    mats = []
     if not floor:
         problems.append("L_Arena 找不到 Floor")
     else:
@@ -738,22 +769,145 @@ def grass_check(mcp):
         props = get_props(mcp, comp, ["overrideMaterials", "OverrideMaterials"]) if comp else {}
         mats = props.get("OverrideMaterials") or props.get("overrideMaterials") or []
         paths = [str(v.get("refPath") if isinstance(v, dict) else v) for v in mats]
-        if not any("M_Grass_Green" in p for p in paths):
-            problems.append("L_Arena Floor 材质不是 M_Grass_Green（现为 %s）" % paths)
-    color = None
+        if not any(p.startswith("/Game/Game/Art/Env/M_Grass_LowPoly.") for p in paths):
+            problems.append("L_Arena Floor 材质不是 M_Grass_LowPoly（现为 %s）" % paths)
+
+    base_cls = ""
+    alpha_value = None
+    rough_value = None
+    desat_values = []
+    normal_type = ""
     try:
-        exprs = unwrap(mcp.call("editor_toolset.toolsets.material.MaterialTools", "get_expressions", {"material_or_function": {"refPath": mat_ref}}, 60)) or []
-        expr = next(((e.get("refPath") if isinstance(e, dict) else e) for e in exprs if "Constant3Vector" in str(e.get("refPath") if isinstance(e, dict) else e)), None)
-        if not expr:
-            problems.append("M_Grass_Green 缺 BaseColor 颜色表达式")
-        else:
-            c = (get_props(mcp, {"refPath": expr}, ["constant", "Constant"]).get("constant") or get_props(mcp, {"refPath": expr}, ["Constant"]).get("Constant") or {})
-            color = (round(float(c.get("r", 0)), 2), round(float(c.get("g", 0)), 2), round(float(c.get("b", 0)), 2))
-            if not (color[1] > color[0] and color[1] > color[2]):
-                problems.append("M_Grass_Green 基色不是绿色 %s" % (color,))
+        TS_MAT = "editor_toolset.toolsets.material.MaterialTools"
+        material = {"refPath": GRASS_MAT}
+        exprs = unwrap(mcp.call(TS_MAT, "get_expressions", {"material_or_function": material}, 60)) or []
+        classes = {}
+        for e in exprs:
+            r = _grass_ref(e)
+            if r:
+                classes[r] = _grass_class(r)
+        inputs = {}
+        props_by_ref = {}
+        for r, cls in classes.items():
+            rows = unwrap(mcp.call(TS_MAT, "get_expression_inputs", {"material_or_function": material, "expression": {"refPath": r}}, 60)) or []
+            inputs[r] = {str(row.get("input_name")): _grass_ref(row.get("expression")) for row in rows if isinstance(row, dict)}
+            if "TextureSample" in cls:
+                keys = ["texture", "parameterName", "samplerType"]
+            elif cls == "TextureCoordinate":
+                keys = ["uTiling", "vTiling"]
+            elif cls == "Constant":
+                keys = ["r"]
+            elif cls == "Constant3Vector":
+                keys = ["constant"]
+            else:
+                keys = []
+            props_by_ref[r] = get_props(mcp, {"refPath": r}, keys) if keys else {}
+
+        def upstream(seed):
+            seen = set()
+            stack = [seed] if seed else []
+            while stack:
+                cur = stack.pop()
+                if not cur or cur in seen:
+                    continue
+                seen.add(cur)
+                stack.extend(v for v in inputs.get(cur, {}).values() if v)
+            return seen
+
+        def const_value(ref):
+            if _grass_class(ref) != "Constant":
+                return None
+            try:
+                return float(props_by_ref.get(ref, {}).get("r"))
+            except Exception:
+                return None
+
+        samples = [r for r, cls in classes.items() if "TextureSample" in cls]
+        tex_paths = {_grass_tex(props_by_ref.get(r, {}).get("texture")) for r in samples}
+        diff_samples = [r for r in samples if _grass_tex(props_by_ref.get(r, {}).get("texture")) == GRASS_DIFF]
+        normal_samples = [r for r in samples if _grass_tex(props_by_ref.get(r, {}).get("texture")) == GRASS_NORMAL]
+        if len(samples) < 2 or GRASS_DIFF not in tex_paths or GRASS_NORMAL not in tex_paths:
+            problems.append("材质图缺 T_Grass_Diff/T_Grass_Normal 两张贴图采样（samples=%d textures=%s）" % (len(samples), sorted(tex_paths)))
+
+        def uv_of(sample):
+            uv = inputs.get(sample, {}).get("UVs", "")
+            if _grass_class(uv) != "TextureCoordinate":
+                return None, uv
+            got = props_by_ref.get(uv, {})
+            u, v = got.get("uTiling"), got.get("vTiling")
+            if _grass_near(u, v, 0.001):
+                return float(u), uv
+            return None, uv
+
+        diff48 = [r for r in diff_samples if uv_of(r)[0] is not None and _grass_near(uv_of(r)[0], 48.0, 1.0)]
+        diff4 = [r for r in diff_samples if uv_of(r)[0] is not None and _grass_near(uv_of(r)[0], 4.0, 0.25)]
+        normal48 = [r for r in normal_samples if uv_of(r)[0] is not None and _grass_near(uv_of(r)[0], 48.0, 1.0)]
+        if not diff48:
+            problems.append("缺 tiling≈48 的 T_Grass_Diff 采样")
+        if not diff4:
+            problems.append("缺 tiling≈4 的低频 T_Grass_Diff 采样")
+        if not normal48:
+            problems.append("法线采样没有 tiling≈48 的 UV")
+
+        def prop_source(prop):
+            try:
+                got = unwrap(mcp.call(TS_MAT, "get_property_input", {"material": material, "material_property": prop}, 60)) or {}
+                return _grass_ref(got.get("expression"))
+            except Exception:
+                return ""
+
+        normal_src = prop_source("MP_Normal")
+        if normal_src not in normal_samples or normal_src not in normal48:
+            problems.append("MP_Normal 没接到 T_Grass_Normal 且 tiling≈48 的采样（现为 %s）" % (normal_src or "未连接"))
+        elif normal_samples:
+            normal_type = str(props_by_ref.get(normal_src, {}).get("samplerType") or "")
+            if normal_type.lower() != "samplertype_normal":
+                problems.append("法线采样 samplerType=%s 应为 SAMPLERTYPE_Normal" % normal_type)
+
+        rough_src = prop_source("MP_Roughness")
+        rough_value = const_value(rough_src)
+        if rough_value is None or abs(rough_value - 0.85) > 0.02:
+            problems.append("MP_Roughness 应来自 Constant≈0.85（现为 %s）" % (rough_src or "未连接"))
+
+        base_src = prop_source("MP_BaseColor")
+        base_cls = _grass_class(base_src)
+        up = upstream(base_src)
+        if not base_src or base_cls in ("Constant", "Constant3Vector", "VectorParameter") or not any(r in up for r in diff_samples):
+            problems.append("MP_BaseColor 是纯色或未经过 T_Grass_Diff 采样（现为 %s）" % (base_cls or "未连接"))
+        if not (up & set(diff48)):
+            problems.append("BaseColor 上游缺 tiling≈48 的 Diff 采样")
+        if not (up & set(diff4)):
+            problems.append("BaseColor 上游缺 tiling≈4 的低频 Diff 层")
+        lerps = [r for r in up if _grass_class(r) == "LinearInterpolate"]
+        mix_ok = False
+        for lr in lerps:
+            pins = inputs.get(lr, {})
+            av = const_value(pins.get("Alpha", ""))
+            if av is None or not (0.25 <= av <= 0.35):
+                continue
+            a_up = upstream(pins.get("A", ""))
+            b_up = upstream(pins.get("B", ""))
+            if (a_up & set(diff48)) and (b_up & set(diff4)):
+                mix_ok = True
+                alpha_value = av
+                break
+        if not lerps:
+            problems.append("BaseColor 上游缺 LinearInterpolate 混色")
+        elif not mix_ok and (up & set(diff48)) and (up & set(diff4)):
+            problems.append("BaseColor 混色不是 Alpha≈0.25–0.35 的高频 48 + 低频 4 Lerp")
+        desats = [r for r in up if _grass_class(r) == "Desaturation"]
+        if not desats:
+            problems.append("BaseColor 上游缺 Desaturation 低饱和节点")
+        desat_values = [const_value(inputs.get(d, {}).get("Fraction", "")) for d in desats]
     except Exception as exc:
-        problems.append("M_Grass_Green 读不到：%s" % str(exc)[:120])
-    print("GRASS material=%s base=%s 问题=%d" % (str(mats[0].get("refPath") if mats and isinstance(mats[0], dict) else mats), color, len(problems)), flush=True)
+        problems.append("M_Grass_LowPoly 材质图读不到：%s" % str(exc)[:160])
+
+    floor_out = paths[0] if paths else str(mats)
+    tex_out = "diff+normal" if not any("缺 T_Grass_Diff/T_Grass_Normal" in p for p in problems) else "missing"
+    desat_out = ",".join("%.2f" % v for v in desat_values if v is not None) or "-"
+    print("GRASS material=%s floor=%s base=%s textures=%s tiling=48/4 mix_alpha=%s normal=%s roughness=%s desat=%s 问题=%d" % (
+        GRASS_MAT, floor_out, base_cls or "-", tex_out, ("%.2f" % alpha_value) if alpha_value is not None else "-",
+        normal_type or "-", ("%.2f" % rough_value) if rough_value is not None else "-", desat_out, len(problems)), flush=True)
     return problems
 
 
@@ -1192,7 +1346,7 @@ def spawn_safety_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
