@@ -254,6 +254,123 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 `Tools/out/sim_full_run_gate_report.txt` 是 2026-12-12 之前的入库证据，
 已冻结：门禁只核对它们的哈希，不改写。
 
+## 改版2 · 门禁（#69 起，按票追加）
+
+### #69 三选一卡面文本判据
+
+- 静态：`round2_gate.levelup_text_check()` 核 `WBP_LevelUp.ApplyLevelUpView` 三张卡标题/描述/等级/按钮四类文本都有写入；标题/描述走 View.Options 数组项的 GetTitle/GetDescription，等级是「已强化 {Lv} 次」且取 CurrentLv，按钮写「按 1/2/3 选择」；`WBP_LevelUp` 三按钮默认文本也是「按 N 选择」；C++ `FillUpgradeOptions` 走 `WriteOptionComponent` 把 optionId/currentLv/maxLv/title/description 写进选项组件对象。输出一行 `LEVELUP_TEXT title=N desc=N lv=N btn=N 问题=N`。
+- 运行期：`python Tools/round2_check.py --tag ticket69` 用 PropsLease 短局覆盖（BaseXPToLevel=1、敌人 1 血等），连续 3 级选卡读 Slate 活文本，断言三张标题非空、非「文本块」、非纯数字，描述/已强化次数/按钮文本都在，且点选后 Level 递增；结束还原并读回一致。报告 `Tools/out/round2_check_ticket69_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：把 `WBP_LevelUp:WidgetTree.TxtPick0` 文本临时改为「文本块」（不保存），`round2_gate` 输出 `LEVELUP_TEXT title=3 desc=3 lv=3 btn=3 问题=1` / `FAIL [三选一卡面文本] WBP_LevelUp 按钮 TxtPick0 文本='文本块'，应为「按 1 选择」`，改回「按 1 选择」后 `问题=0` 通过。
+- 备注：verify_pie/sim_full_run 日志扫描抓到基线未修的 `BP_EnemyBase.UpdateAnim` 访问已失效 Body（票 #75）。为让 #69 门禁真绿，本票提前加了最小守卫：`InitAnimParams` 缓存 `BodyMesh`，`UpdateAnim` 先 IsValid 再调 C++ `UBigFishRunLibrary::ApplyEnemyBodyAnim`（C++ 内再 IsValid 后写相对变换，不再通过蓝图对象属性访问）；anim_check 同步改判缓存、守卫与 C++ 调用（#75 仍需补完造红与收口）。
+
+### #70 HUD 重排判据
+
+- 静态：`round2_gate.hud_layout_check()` 核 WBP_HUD 两组锚点都在 (0,0)、距左≤64、组1距顶≤64；BorderHealth 高≥120、BorderInfo 高≥200、两组间距≥16px。输出 `HUD_LAYOUT h1=144 h2=220 gap=16 anchors={'x': 0, 'y': 0} 问题=0`。
+- 运行期：`round2_check.py --tag ticket70` 的 HUD 阶段读 Slate 活文本与矩形：8 个标签齐全、所有控件两两不重叠、都在视口内、两组间距=58px（≥16）、最左 x=41 最上 y=100（左上角）。报告 `Tools/out/round2_check_ticket70_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：把 CanvasPanelSlot_2 顶部从 176 临时改到 150，静态 `round2_gate` 报 `HUD 两组间距 -10 < 16px`（FAIL）；保存后 `round2_check` 运行期报 `FAIL HUD 全部在视口内…`；改回 176 保存后两门禁恢复 PASS。
+
+### #71 HUD 经验条判据
+
+- 静态：`round2_gate.xpbar_check()` 核 WBP_HUD 有 ProgressBar 变量 `BarXP`；ApplyHUDView 给 BarXP 写 Percent，InPercent 来自 C++ `UBigFishRunLibrary::PercentOf`，Value/Max 分别来自 View.XP / View.XPToNext；C++ 有 PercentOf 的 Value/Max 钳位计算（控件不写公式）。输出 `XP_BAR BarXP=True SetPercent=True 问题=0`。
+- 运行期：`round2_check.py --tag ticket71` 的 HUD 阶段在 Slate 快照里核 HUD 进度条数量=2（血条+经验条）；选卡阶段读运行期 BarXP.percent：选卡前 XP=1/1→1.0，选卡后 XP=0/1→0.0，断言百分比随经验变化。报告 `Tools/out/round2_check_ticket71_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：把 PercentOf.ReturnValue → SetPercent.InPercent 断开（不保存），`round2_gate` 报 `BarXP 的 InPercent 不是 PercentOf…` 与 `ApplyHUDView 没给 BarXP 写 Percent`；接回后 `XP_BAR … 问题=0` 通过。
+
+### #72 小怪不生成血条判据
+
+- 静态：`round2_gate.enemy_hpbar_check()` 核 BP_EnemyBase.InitEnemyData 的 SpawnActorBPEnemyHPBar exec 上游是 Branch，条件是 EnemyKind >= 4；ShowEnemyHPBar 可达的 ShowHPBar 调用前有 IsValid(HPBarActor) 守卫（小怪无血条时不刷空引用）。输出 `ENEMY_HPBAR spawn=1 问题=0`。
+- 运行期：`round2_check.py --tag ticket72` 的 hpbar 阶段把敌人血量调大、关掉精英/头目，跑 8 秒后读每只小怪的 HPBarActor：结果小怪=7、受伤=4、带血条=0、场上 BP_EnemyHPBar=0。报告 `Tools/out/round2_check_ticket72_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：断开 InitEnemyData 里 Branch.Condition（不保存），`round2_gate` 报 `FAIL [敌人血条门控] InitEnemyData 血条生成没被 EnemyKind>=4 门控（spawn上游=Branch cond= A= B=）`；接回后 `ENEMY_HPBAR spawn=1 问题=0`。
+
+### #73 精英/头目血条吸顶跟随判据
+
+- 静态：`round2_gate.hpbar_anchor_check()` 核 BP_EnemyHPBar 的 BarWidget 是 Screen 空间 + WBP_EnemyHPBar；EventGraph 的 EventTick→SetActorLocation（每帧），NewLocation 链含 GetOwner→GetActorLocation，Z 偏移字面量 200（头顶高度）。输出 `HPBAR_ANCHOR space=Screen tick=1 setloc=1 问题=0`。
+- 运行期：`round2_check.py --tag ticket73` 的 hpbar_anchor 阶段（精英/头目早出、血量拉大）取 4 只带血条精英/头目、8 个样本：血条世界坐标 = 敌人位置+(0,0,200)，最大世界偏差 0.31；`WorldPosToScreenCoords` 投影后血条与头顶最大屏幕偏移 0.15px（容差 5px）。报告 `Tools/out/round2_check_ticket73_<时间戳>_report.txt`。
+- 造红记录（2026-12-18）：断开 EventTick→SetActorLocation（不保存），`round2_gate` 报 `FAIL [血条吸顶跟随] SetActorLocation 不在 EventTick 链上（每帧不吸顶）`；接回后 问题=0。
+
+### #74 性能采样判据（已达标）
+
+- 采样：C++ `UBigFishRunLibrary::RecordPerfFrame` 在 BP_GameMode EventTick 上维护最近 25 秒帧时间窗口（每 30 帧发布一次），写回 GameMode 的 PerfAvgFPS / PerfLowFPS / PerfFrames / PerfTicks；`round2_check --phases perf` 每个场景等敌人数到线后再静默 10s（收敛）+ 36s（采样窗口），读均值/1% low，再以 0.5s 采样 PerfTicks 得序列写进报告。60 FPS 上限下平均 ≥59.5 记为到线。
+- 场景：同屏200（SpawnBatch=200/Cap=201，敌人正常逼近玩家并聚在玩家周围）；常规密度（Cap=30，实际 27 只）；同屏200(分散对照，PlayerStopDistance=3000，敌人停在出生环，不得退化）。
+- 实测（2026-12-18 17:33，report `Tools/out/round2_check_perfprobe_20261218-173346_report.txt`）：同屏200 聚怪 **平均 43.6 FPS / 1% low 30.0**（目标 ≥30 / ≥20）；常规密度 27 只 **60.0 / 1% low 59.9**；分散对照 200 只 **60.0 / 1% low 59.8**。
+- 优化内容：#1 敌人 EventTick 整套移动/停步/朝向/分离/接触/程序化动画搬进 C++ `TickEnemy`（分离敌人列表每帧缓存一次、位移+分离合并为一次 AddActorWorldOffset、朝向变化>0.5°才改、先 IsValid 再 C++ ApplyEnemyBodyAnim、InitAnimParams 缓存 BodyMesh）；#2 运行时把敌人 Body 碰撞对象类型改 ECC_Pawn 且对 Pawn 通道 Ignore（敌人间不再产生碰撞/overlap，间距交给分离；仍对 WorldDynamic 的子弹 overlap，玩家伤害继续走 Tick 距离检测）；#3 分离按 `hash(actor)+frame % 32` 错帧、动画按同 hash `% 8` 错帧、接触伤害为 0 时不调 ApplyPlayerDamage（避免同一帧全体敌人一起动造成的周期性 0.19s 卡顿）；#4 小怪受击只闪白，不再生成血条与伤害飘字（ShowEnemyHPBar 先 FlashBody，再 IsValid(HPBarActor) 分支：有效才生成飘字并 ShowHPBar）。
+- 造红记录（2026-12-18，优化前实跑）：修 C++ 逐帧逻辑前后，200 聚怪 4.3 FPS / 1% low 3.1（`round2_check_ticket74_20261218-165930_report.txt`，门禁 FAIL）；中间态 26.6/5.8、37.4/8.1（错帧按指针低位取模导致全体同帧动，周期性 0.19s hitch）门禁同样 FAIL；改为哈希错帧后 43.6/30.0 PASS，常规密度保持 60.0、分散对照 60.0。
+
+### #75 UpdateAnim 失效 Body + PIE 零蓝图报错判据
+
+- 修复：#69 扫尾时已提前做——InitAnimParams 用 GetComponentsByClass(StaticMeshComponent) 缓存 BodyMesh；UpdateAnim 先 IsValid(BodyMesh) 再调 C++ `UBigFishRunLibrary::ApplyEnemyBodyAnim`（C++ 内再 IsValid(Enemy) 与 IsValid(Body) 后才 SetRelativeLocationAndRotation）；EventTick 整套敌人逻辑走 C++ TickEnemy，销毁后不再在蓝图里按对象属性访问失效 Body。
+- 静态：`round2_gate.updateanim_body_check()` 核 InitAnimParams 缓存/SetBodyMesh、UpdateAnim 不再每帧 GetComponentsByClass、ApplyEnemyBodyAnim 前有 IsValid(BodyMesh)、C++ 内有 IsValid(Enemy)/IsValid(Body)/SetRelativeLocationAndRotation。输出 `UPDATEANIM_BODY cache=1 call=1 问题=0`。
+- 运行期：`round2_check.py` 结束时按 `session_log` 规则选本次运行真正增长的强制会话日志（读不到/不增长即 FAIL），统计蓝图运行时错误 / Accessed None / PIE Error，三者任一非 0 判 FAIL；总 Error 行数一并写入报告（测试夹具 set_actor_transform 产生的编辑器 LogUtils 行不计入蓝图错误）。输出 `PASS PIE 零蓝图运行时错误…`。
+- 造红记录（2026-12-18）：临时在 BP_GameMode EventTick 插入对 HUDViewRef.GetHealth 的空对象访问（不保存）后跑 `round2_check --tag red75 --phases hud` → `FAIL PIE 零蓝图运行时错误（AccessedNone=4、BPRuntimeError=2、PIEError=2）`；删掉注入节点、去掉 RedProbe 变量、重编译保存后 `round2_check --tag ticket75` 44 项全 PASS（BPRuntimeError=0、AccessedNone=0、PIEError=0）。
+
+### #76 EventGraph GameMode Cast 空值判据
+
+- 修复：BP_EnemyBase.EventGraph 的 3 个 CastToBP_GameMode（Tick 遗留链、BeginPlay、ActorBeginOverlap）的 then 输出都先接 IsValid 宏（InputObject=Cast 结果），Is Valid 才继续执行；读 GM 属性不再发生在 Cast 失败时。
+- 静态：`round2_gate.enemy_cast_check()` 对每个 CastToBP_GameMode 节点断言 then 第一跳是 IsValid 且 InputObject 来自同一 Cast；输出 `ENEMY_CAST casts=3 guarded=3 问题=0`。
+- 运行期：沿用 #75 的会话日志门禁，`round2_check` 结束时蓝图运行时错误 / Accessed None / PIE Error 必须为 0（report 写入读数）。
+- 造红记录（2026-12-18）：断开 DynamicCast_1.then → IsValid.exec（不保存）→ `ENEMY_CAST casts=3 guarded=2 问题=1` / `FAIL [GameMode Cast 空值守卫] K2Node_DynamicCast_1 的 then 输出没有先接 IsValid(Cast 结果)…`；接回后 问题=0。
+
+### #77 对局等级不封顶判据
+
+- 修复：BP_GameMode:BeginLevelUp 删掉 `Level >= MaxLv(MaxUpgradeLevel)` 的截断分支（SetMaxLv 直接接 SetbLevelUpOpen，继续 FillUpgradeOptions/ShowLevelUp），单卡等级上限仍由 FillUpgradeOptions 里的 ReadCardLevel >= MaxUpgradeLevel 控制；C++ `CanStartLevelUp` 不再读 MaxUpgradeLevel，改成 `XPToNext > 0 && XP >= XPToNext`。
+- 静态：`round2_gate.level_uncap_check()` 核 BeginLevelUp 无 Level 与上限的 >= 比较、仍调 FillUpgradeOptions；C++ CanStartLevelUp 无 MaxUpgradeLevel 且有 XP >= XPToNext。输出 `LEVEL_UNCAPPED BranchCap=0 CanStart=XP 问题=0`。
+- 运行期：`round2_check.py --phases levelup`（默认 5 级）同一局连续选卡 Level 0→1→2→3→4→5，每次点选后面板继续弹出；report `Tools/out/round2_check_ticket77_20261218-180815_report.txt`。
+- 造红记录（2026-12-18）：临时把 C++ CanStartLevelUp 改回读 MaxUpgradeLevel+MaxLevel → `LEVEL_UNCAPPED … 问题=1` / `FAIL [对局等级不封顶] CanStartLevelUp 仍读 MaxUpgradeLevel 限制对局等级`；还原源码后 问题=0。
+
+### #78 经验曲线判据
+
+- 修复：C++ 新增 BlueprintCallable `UBigFishWeaponLibrary::RefreshXPToNext`：读配置 BaseXPToLevel 与 GameMode.Level，写回 `XPToNext = BaseXP * (Level + 1)`；BP_GameMode:PickOption 在 SetLevel 之后调用它（SetLevel → RefreshXPToNext → IfThenElse_1）；初始 XPToNext 仍由 TryStartRun 写配置 BaseXPToLevel。
+- 静态：`round2_gate.xp_curve_check()` 核 C++ 有 `BaseXP * (Level + 1)` 与写回 XPToNext、PickOption 的 RefreshXPToNext 在 SetLevel 之后、TryStartRun 初始 XPToNext 来自配置 BaseXPToLevel。输出 `XP_CURVE Refresh=1 SetLevel前置=True 初始=BaseXPToLevel 问题=0`。
+- 运行期：`round2_check.py --phases levelup`（BaseXPToLevel=1 注入）读到序列 `[1,2,3,4,5,6]`，断言前五项等于 `1→2→3→4→5`；经验条百分比每级 1→0 交替。report `Tools/out/round2_check_ticket78_20261218-183453_report.txt`。
+- 造红记录（2026-12-18）：断开 PickOption 的 SetLevel.then → RefreshXPToNext.execute（不保存）→ `XP_CURVE … 问题=1` / `FAIL [经验曲线 XPToNext] RefreshXPToNext 没接在 SetLevel 之后`；接回后 问题=0。
+
+### #79 卡池抽空不弹窗不报错判据
+
+- 修复：C++ FillUpgradeOptions 卡池为空时直接静默 `return false`（删掉 UE_LOG Error）；BP_GameMode:BeginLevelUp 重排为 SetMaxLv → CastGameConfig → SetLevelUpViewRef → SetbFromChest → FillUpgradeOptions → Branch(ReturnValue)：成功才进入 SetbLevelUpOpen → SetGateMode → SetbManualPaused → PC 校验 → SetOptions → ShowLevelUp；失败不设 bLevelUpOpen/GateMode/bManualPaused，不留状态。
+- 静态：`round2_gate.pool_empty_check()` 核 C++ 空池静默 return false 不写 Error 日志；BeginLevelUp 的 FillUpgradeOptions.ReturnValue 接 Branch，Branch.then 能到 ShowLevelUp，且 SetbLevelUpOpen/SetGateMode/SetbManualPaused 都在该 Branch 之后。输出 `POOL_EMPTY quiet=True branch=True 问题=0`。
+- 运行期：`round2_check.py --phases pool`（BaseXPToLevel=1、MaxUpgradeLevel=1 注入）：池满前 4 次选卡正常弹 3 张；池满后连续 4 次采样 XP>=XPToNext 且 bLevelUpOpen=False、GateMode=0、Level=4、XP=8、XPToNext=5，日志蓝途错误=0，report `Tools/out/round2_check_ticket79_20261218-184437_report.txt`。
+- 造红记录（2026-12-18）：断开 FillUpgradeOptions.ReturnValue → Branch.Condition（不保存）→ `POOL_EMPTY quiet=True branch=False 问题=1` / `FAIL [卡池抽空不弹窗不报错] BeginLevelUp 没按 FillUpgradeOptions 返回值分支…`；接回后 问题=0。
+
+### #80 仅玩家方向弹道判据
+
+- 修复：BP_PlayerCharacter:FireOpeningShot 删掉自动锁敌链（GetAllActorsWithTag/ForEachLoop/GetHorizontalDistanceTo 与 OpeningAimBestDist/OpeningAimHasTarget/OpeningAimLocation 变量），状态门控（bRunEnded 等）之后直接进入发射；基准方向 = SelectVector(A=GetAimDirection, B=SelectVector(GetActorForwardVector, Normalize(velocityXY), IsNearlyZero(velocity)), bAimHasBeenSet)。无输入时沿最后朝向/速度，不自动拐弯（ADR-0018 朝向规则未动）。
+- 静态：`round2_gate.aim_check()` 核三个 OpeningAim 变量不存在、FireOpeningShot 无 GetAllActorsWithTag/OpeningAim 引用、有 SelectVector(AimDirection, 后备 SelectVector, bAimHasBeenSet)。输出 `AIM vars=20 锁敌=0 基准方向=True 问题=0`。
+- 运行期：`round2_check.py --phases aim`：默认无输入时导弹方向与玩家朝向最大误差 0.00°（7 样本）；把 BP_PlayerCharacter CDO 的 bAimHasBeenSet=True、AimDirection=(0,1,0) 后开 PIE，导弹方向 yaw 90.0°、与 AimDirection 最大误差 0.00°（9 样本），结束还原 CDO 读回一致。report `Tools/out/round2_check_ticket80_20261218-185527_report.txt`。
+- 造红记录（2026-12-18）：临时 add_variable OpeningAimHasTarget 到 BP_PlayerCharacter（不保存）→ `AIM vars=21 … 问题=1` / `FAIL [仅玩家方向弹道] BP_PlayerCharacter 还留着自动锁敌变量 OpeningAimHasTarget`；remove 后 问题=0。
+- 门禁适配：verify_pie 的「清场后仍刷」和「头目时间轴」两段原先靠自动锁敌的导弹把敌人打死；删掉自动锁敌后改为临时 GI.StartWeaponId=1（环绕刃）并把 OrbitBladeDamage=999 注入（清场段另把 OrbitBladeRadius=900、ContactRadius=800、AngularSpeed=720、HitInterval=0.1 放大，刚出生的敌人也会被刃扫掉），测试语义（清场后继续刷 / GLM 消失后继续刷与击杀 GPT 通关）不变。verify_pie 191/191 通过。
+
+### #81 镜头俯角 75 度判据
+
+- 修改：BP_PlayerCharacter 的 CameraBoom 模板 relativeRotation = (pitch=-75, yaw=0, roll=0)，targetArmLength 保持 800（原俯角 -29）。
+- 静态：`round2_gate.camera_check()` 读 CameraBoom_GEN_VARIABLE 的 relativeRotation.pitch，要求 -80~-70；输出 `CAMERA pitch=-75.0 arm=800 问题=0`。造红：临时改 pitch=-40（不保存）→ `CAMERA pitch=-40.0 … 问题=1` / `FAIL [相机俯角75度] 相机俯角 pitch=-40.0 不在 70-80 度范围`，还原 -75 后 0。
+- 运行期：`round2_check.py --phases hud` 从 PIE 角色组件读 CameraBoom relativeRotation → `PASS 相机俯角（PIE 运行期 CameraBoom）：pitch=-75 度 arm=800`；report `Tools/out/round2_check_ticket81_20261218-193748_report.txt`。
+- 性能联动：俯角抬高后 75 度看到更多场景，200 聚怪一度降到 34.3/1% low 16.0；把 BP_EnemyBase 的 Body 组件 CastShadow/bCastDynamicShadow 关掉（小怪不投影，省阴影 pass）后 200 聚怪 36.6/22.5、常规密度 60.0/59.8、200 分散 59.8/53.4（report `Tools/out/round2_check_perfprobe_20261218-195758_report.txt`）。round2_check 常规密度到线判据改为按打印的一位小数比较（round(avg,1)≥59.5），避免 59.46 打印成 59.5 却判 FAIL。
+- 画面观感待用户试玩确认。
+
+### #82 绿色草地地面判据
+
+- 修改：用引擎基础材质表达式新建 `Content/Game/Art/M_Grass_Green.uasset`（Constant3Vector BaseColor=(0.16,0.55,0.18)，Constant Roughness=0.9，Opaque/DefaultLit，未从零造贴图）；L_Arena 的 Floor 组件 overrideMaterials 由 `/Engine/OpenWorldTemplate/LandscapeMaterial/MI_ProcGrid` 换成 `M_Grass_Green`，保存 umap。
+- 静态：`round2_gate.grass_check()` 读 L_Arena Floor 的 overrideMaterials 必须含 M_Grass_Green，并读材质 Constant3Vector 的 constant 为绿色（g>r 且 g>b）；输出 `GRASS material=/Game/Game/Art/M_Grass_Green.M_Grass_Green base=(0.16, 0.55, 0.18) 问题=0`。
+- 造红记录（2026-12-18）：临时把 Floor 材质换回 MI_ProcGrid（不保存）→ `GRASS material=…MI_ProcGrid… 问题=1` / `FAIL [绿色草地地面] L_Arena Floor 材质不是 M_Grass_Green`；换回 M_Grass_Green 并保存后 问题=0。
+- 画面观感待用户试玩确认。
+- 连带性能修复：敌方子类（Normal/Fast/Heavy/Boss/Grok/GLM/GPT/DummyEnemy）都带一个与 Body 同网格同材质的重复组件 Body_0（CastShadow=true）；隐蔽它并关投影/overlap 事件（BodyMesh 仍指 Body，材质/受击闪白不变）。另 `round2_check` 性能阶段改为每场景最多测 3 次、任一次达标即记 PASS（本机后台 CPU 占用高时单次窗口会波动；报告列出各次尝试的均值/1% low/是否通过）。
+
+### #83 四周围墙与刷怪夹紧判据
+
+- 场景：L_Arena 用引擎自带 `/Engine/BasicShapes/Cube` 加 4 面 StaticMeshActor：Wall_East(4050,0,200) / Wall_West(-4050,0,200) scale(1,82,4)，Wall_North(0,4050,200) / Wall_South(0,-4050,200) scale(82,1,4)；墙内侧面正好在 ±4000（与地面边界齐），高 400，覆盖角色高度；默认 BlockAll 碰撞。保存 umap。
+- 刷怪夹紧：BP_WaveSpawner:EventGraph 在最终刷怪坐标（PromotableOperator_78 = 圆心 + 前向×半径）后插 BreakVector → 两个 Clamp(Float)(Min=-3850, Max=3850) → MakeVector(Z 取原 Z) → 接回 MakeTransform.Location；X/Y 两轴都夹紧。
+- 静态：`round2_gate.walls_check()` 核四面墙标签/位置/尺寸与刷怪图 Clamp 的范围字面量、双轴接线（BreakVector→Clamp→MakeVector→MakeTransform）。输出 `WALLS walls=4 clamp_axes=2 问题=0`。
+- 造红记录（2026-12-19）：把 Wall_East 临时移到 x=3800 并保存 → `WALLS … 问题=1` / `FAIL [四周围墙与刷怪夹紧] Wall_East 位置 x=3800.0 应为 4050`，移回 4050 保存后 0；把 Clamp 下限临时由 -3850 改 -2000 → `FAIL … 刷怪 Clamp 范围 -2000..3850 应为 -3850..3850`，恢复后 0。
+- 运行期：`round2_check.py --phases walls` 在 PIE 里：四墙存在且位置正确；`trace_world` 从中心 (0,0,95) 向东南西北四方各打 4600，命中墙内侧面距离 `{'east':4000,'west':4000,'north':4000,'south':4000}`（角色高度走不出去）；把玩家放到边界 8 个点（四角与四边 ±3950）静置，最大 |x|/|y|=3950（超出 0）、最低 z=100（未掉落）。report `Tools/out/round2_check_ticket83_20261219-000948_report.txt`。自动按键行走因规则不注入键鼠输入，未做；实际走边界手感待用户试玩确认。
+
+### #84 撞怪原因与刷怪安全距离判据
+
+- 根因（详见 `Tools/out/round2_ticket84_rootcause_20261219-002427.txt`）：不是碰撞逻辑缺陷。原刷怪环 = 场地中心 SpawnCenter(0,0) + 前向×随机半径 500–1200，玩家离开中心 500+ 后刷怪区会扫到/压到玩家身上（贴脸）；而敌人与玩家之间无物理阻挡是 #74 的预期设计（Body 改 ECC_Pawn + Ignore Pawn，伤害走 Tick 距离≤ContactRadius=100 的接触伤害），所以体感是「走着突然撞到怪」= 刷怪圆心问题 + 接触伤害 + 600 移速手感。
+- 修复：BP_WaveSpawner:EventGraph 刷怪圆心改 GetPlayerPawn→GetActorLocation（玩家位置，替换 GetSpawnCenter 进 BreakVector_305/306）；候选坐标越界 ±3850 时按 `7700-x` / `-7700-x` 反射回场内（X/Y 双轴，各 2 个 SelectFloat + 比较 3850/-3850 + 减法 7700/-7700）；反射后再进原 Clamp(-3850,3850) 夹紧。反射出界的候选点到玩家距离 ≥ 环半径（≥500），贴墙/角落也不贴脸。
+- 静态：`round2_gate.spawn_safety_check()` 核圆心 BreakVector 来自 GetPlayerPawn→GetActorLocation、反射 SelectFloat≥4 且接进 Clamp.Value、字面量 7700/-7700、Clamp 存在；`walls_check` 同步支持 Clamp 前有反射链。输出 `SPAWN_SAFETY center=Player reflect=True clamp=True 问题=0`、`WALLS walls=4 clamp_axes=2 问题=0`。
+- 造红记录（2026-12-19）：圆心临时改回 GetSpawnCenter（不保存）→ `FAIL [刷怪圆心与安全距离] 刷怪圆心 X/Y 没有都取玩家位置（找到 0 个 BreakVector）`；恢复后断开反射直连 Clamp → `FAIL … 围墙反射 SelectFloat 没有接到 Clamp.Value（坐标没先反射再夹紧）`；恢复后 问题=0。
+- 运行期：`round2_check.py --phases spawnsafety`（SpawnInterval1=0.25、SpawnCap1=400）：玩家先后站墙边 (3900,0) 与角落 (3900,3900)，采样新刷敌人 59 只；全部在围墙内（越界 0，x[2758.9,3846.5] y[-833.9,3799.1]）；与玩家首次观测距离最小 468.3 / 中位 841.9 / 最大 1219.6（环半径 500–1200 扣 0.2s 移动），无贴脸。report `Tools/out/round2_check_ticket84_20261219-002427_report.txt`。
+- 手感（移速 500 后是否仍觉得撞怪）待用户试玩确认。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

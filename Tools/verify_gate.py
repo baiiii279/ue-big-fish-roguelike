@@ -2309,6 +2309,20 @@ def anim_check(mcp) -> list[str]:
         if not any("VectorLengthXY" in str(i.get("type_id") or "") for i in infos):
             problems.append("玩家 %s 没有 VectorLengthXY，待机与走路分不开" % graph)
 
+    try:
+        init_infos = _graph_infos(mcp, ANIM_ENEMY_BP, "InitAnimParams")
+    except McpError as exc:
+        init_infos = []
+        problems.append("BP_EnemyBase:InitAnimParams 节点读不到（%s）" % str(exc)[:120])
+    init_by = {str(i.get("node", {}).get("refPath", "")): i for i in init_infos}
+    comps = [ref for ref, info in init_by.items() if "GetComponentsByClass" in str(info.get("type_id") or "")]
+    if not comps:
+        problems.append("BP_EnemyBase:InitAnimParams 没有 GetComponentsByClass，BodyMesh 缓存没建")
+    elif not any(_pin_value_of(init_by, ref, "ComponentClass") == "/Script/Engine.StaticMeshComponent" for ref in comps):
+        problems.append("BP_EnemyBase:InitAnimParams 的 GetComponentsByClass 组件类不是 /Script/Engine.StaticMeshComponent")
+    if not any(_tail(i.get("type_id")) == "SetBodyMesh" for i in init_infos):
+        problems.append("BP_EnemyBase:InitAnimParams 没有 SetBodyMesh，BodyMesh 缓存没写入")
+
     enemy_by_ref: dict[str, dict] = {}
     try:
         enemy_infos = _graph_infos(mcp, ANIM_ENEMY_BP, ANIM_ENEMY_GRAPH)
@@ -2318,61 +2332,29 @@ def anim_check(mcp) -> list[str]:
     if not enemy_by_ref:
         problems.append("BP_EnemyBase:%s 读不到节点，判 FAIL（读不到不兜底）" % ANIM_ENEMY_GRAPH)
     else:
-        comps = [ref for ref, info in enemy_by_ref.items() if "GetComponentsByClass" in str(info.get("type_id") or "")]
-        if not comps:
-            problems.append("BP_EnemyBase:%s 没有 GetComponentsByClass，按组件摆动的通道断了" % ANIM_ENEMY_GRAPH)
-        elif not any(
-            _pin_value_of(enemy_by_ref, ref, "ComponentClass") == ANIM_COMPONENT_CLASS for ref in comps
-        ):
-            problems.append(
-                "BP_EnemyBase:%s 的 GetComponentsByClass 组件类不是 %s" % (ANIM_ENEMY_GRAPH, ANIM_COMPONENT_CLASS)
-            )
-        if not any(_tail(i.get("type_id")) == "CastToStaticMeshComponent" for i in enemy_infos):
-            problems.append("BP_EnemyBase:%s 没有 CastToStaticMeshComponent，拿不到模型组件" % ANIM_ENEMY_GRAPH)
-        for call_tail, need in (("SetRelativeLocation", "上下弹跳"), ("SetRelativeRotation", "摆动")):
-            hits = [
-                ref
-                for ref, info in enemy_by_ref.items()
-                if _tail(info.get("type_id")) == call_tail
-                and _tail(_pin_type(enemy_by_ref, ref, "self")) == "CastToStaticMeshComponent"
-            ]
-            if not hits:
-                problems.append(
-                    "BP_EnemyBase:%s 缺 %s 且 Target 来自 CastToStaticMeshComponent（%s没落点）"
-                    % (ANIM_ENEMY_GRAPH, call_tail, need)
-                )
-        for ref in [
-            r
-            for r, info in enemy_by_ref.items()
-            if _tail(info.get("type_id")) == "SetRelativeLocation"
-            and _tail(_pin_type(enemy_by_ref, r, "self")) == "CastToStaticMeshComponent"
-        ]:
-            guard = _exec_source(enemy_by_ref, ref)
+        getters = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "GetBodyMesh"]
+        if not getters:
+            problems.append("BP_EnemyBase:%s 没有 GetBodyMesh，动画落点没有缓存组件" % ANIM_ENEMY_GRAPH)
+        body_calls = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "ApplyEnemyBodyAnim"]
+        if not body_calls:
+            problems.append("BP_EnemyBase:%s 没有调用 ApplyEnemyBodyAnim（弹跳与摆动没落点）" % ANIM_ENEMY_GRAPH)
+        else:
+            guard = _exec_source(enemy_by_ref, body_calls[0])
             guard_tail = _tail((enemy_by_ref.get(guard) or {}).get("type_id"))
             if guard_tail != "IsValid":
-                problems.append(
-                    "BP_EnemyBase:%s 的 SetRelativeLocation exec 上游是 %s，应是 IsValid 守卫"
-                    "（组件可能已 pending kill，直写会刷蓝图运行时错误）" % (ANIM_ENEMY_GRAPH, guard_tail or "空")
-                )
-                continue
-            guard_src = _pin_source(enemy_by_ref, guard, "InputObject")
-            guard_src_tail = _tail((enemy_by_ref.get(guard_src) or {}).get("type_id"))
-            if guard_src_tail != "CastToStaticMeshComponent":
-                problems.append(
-                    "BP_EnemyBase:%s 的 IsValid 守卫 InputObject 来自 %s，应来自 CastToStaticMeshComponent"
-                    % (ANIM_ENEMY_GRAPH, guard_src_tail or "空")
-                )
+                problems.append("BP_EnemyBase:%s 的 ApplyEnemyBodyAnim exec 上游是 %s，应是 IsValid 守卫（BodyMesh 可能已失效）" % (ANIM_ENEMY_GRAPH, guard_tail or "空"))
+            else:
+                guard_src = _pin_source(enemy_by_ref, guard, "InputObject")
+                guard_src_tail = _tail((enemy_by_ref.get(guard_src) or {}).get("type_id"))
+                if guard_src_tail != "GetBodyMesh":
+                    problems.append("BP_EnemyBase:%s 的 IsValid 守卫 InputObject 来自 %s，应来自 GetBodyMesh" % (ANIM_ENEMY_GRAPH, guard_src_tail or "空"))
+            rot_facts, _rot_members = _upstream_facts(enemy_by_ref, body_calls[0], depth=6)
+            for need in ("GetAnimSwayAngle", "GetAnimNodAngle", "GetAnimTailAngle"):
+                if need not in rot_facts:
+                    problems.append("BP_EnemyBase:%s 的摆动上游缺 %s" % (ANIM_ENEMY_GRAPH, need))
         prev_sets = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "SetAnimPrevLoc"]
         if not prev_sets:
             problems.append("BP_EnemyBase:%s 没有 SetAnimPrevLoc，下帧位移差算不出来" % ANIM_ENEMY_GRAPH)
-        for ref in prev_sets:
-            src = _exec_source(enemy_by_ref, ref)
-            src_tail = _tail((enemy_by_ref.get(src) or {}).get("type_id"))
-            if src_tail != "ForEachLoop":
-                problems.append(
-                    "BP_EnemyBase:%s 的 SetAnimPrevLoc exec 上一步是 %s，应是 ForEachLoop（先算本帧位移再覆盖 prev，"
-                    "挪到入口前会让速度恒 0）" % (ANIM_ENEMY_GRAPH, src_tail or "空")
-                )
         blend_sets = [ref for ref, info in enemy_by_ref.items() if _tail(info.get("type_id")) == "SetAnimBlend"]
         if not blend_sets:
             problems.append("BP_EnemyBase:%s 没有 SetAnimBlend，待机与走路不会混合" % ANIM_ENEMY_GRAPH)
@@ -2386,21 +2368,14 @@ def anim_check(mcp) -> list[str]:
             problems.append("BP_EnemyBase:%s 没有 GetActorLocation，速度源断了" % ANIM_ENEMY_GRAPH)
         if not any(_tail(i.get("type_id")) == "VectorLength" for i in enemy_infos):
             problems.append("BP_EnemyBase:%s 没有 VectorLength，位移差不转成速度" % ANIM_ENEMY_GRAPH)
-        rot = [
-            ref
-            for ref, info in enemy_by_ref.items()
-            if _tail(info.get("type_id")) == "SetRelativeRotation"
-        ]
-        if rot:
-            rot_facts, _rot_members = _upstream_facts(enemy_by_ref, rot[0], depth=6)
-            for need in ("GetAnimSwayAngle", "GetAnimNodAngle", "GetAnimTailAngle"):
-                if need not in rot_facts:
-                    problems.append("BP_EnemyBase:%s 的旋转上游缺 %s" % (ANIM_ENEMY_GRAPH, need))
+        run_cpp_text = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+        if not all(t in run_cpp_text for t in ("TickEnemy", "TickEnemyAnim", "ApplyEnemyBodyAnim", "BodyMesh")):
+            problems.append("BigFishRunLibrary.cpp 缺 TickEnemy/TickEnemyAnim/ApplyEnemyBodyAnim/BodyMesh（敌人逐帧逻辑或动画没搬完）")
 
     tick_sites = 0
     for bp, label, funcs in (
         (ANIM_PLAYER_BP, "玩家", ANIM_PLAYER_GRAPHS),
-        (ANIM_ENEMY_BP, "敌人", (ANIM_ENEMY_GRAPH,)),
+        (ANIM_ENEMY_BP, "敌人", ("TickEnemy",)),
     ):
         try:
             event_infos = _graph_infos(mcp, bp, "EventGraph")
@@ -2924,6 +2899,16 @@ def main() -> int:
     except McpError as exc:
         review_problems = ["code review 修复核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
+    round2_problems: list[str] = []
+    try:
+        from round2_gate import round2_static_check
+
+        mcp_round2 = Mcp(client_name="verify-gate-round2")
+        mcp_round2.initialize()
+        round2_problems = round2_static_check(mcp_round2)
+    except Exception as exc:
+        round2_problems = ["改版2静态核对连不上 MCP 或异常，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+
     save_guard = SaveGuard(PROGRESS_SAV)
     save_guard.snapshot()
     try:
@@ -2939,6 +2924,21 @@ def main() -> int:
                             "--short",
                             "--seconds",
                             str(args.pie_seconds),
+                        ],
+                    ),
+                )
+            )
+
+            codes.append(
+                (
+                    "round2_check",
+                    run_step(
+                        "round2_check",
+                        [
+                            sys.executable,
+                            str(TOOLS / "round2_check.py"),
+                            "--tag",
+                            args.tag,
                         ],
                     ),
                 )
@@ -3090,7 +3090,7 @@ def main() -> int:
         worst = 1
     else:
         print(
-            "PASS T12 骨骼动画：待机/走路共十项调到 BP_GameConfig，玩家两段程序化动画每帧写 BodyMesh(位置+旋转)，敌人 UpdateAnim 在 tick 上按 GetComponentsByClass 逐组件弹跳与摆动，SetAnimPrevLoc 在 ForEachLoop 之后（惰性求值不再把速度打成 0）"
+            "PASS T12 骨骼动画：待机/走路共十项调到 BP_GameConfig，玩家两段程序化动画每帧写 BodyMesh(位置+旋转)，敌人 EventTick 调 C++ TickEnemy（移动/停步/朝向/分离/接触/程序化动画），InitAnimParams 缓存 BodyMesh，UpdateAnim 仍保留 IsValid 守卫 + C++ ApplyEnemyBodyAnim"
         )
     if audio_problems:
         for text in audio_problems:
@@ -3114,6 +3114,12 @@ def main() -> int:
         worst = 1
     else:
         print("PASS 存档守卫：Progress.sav 跑前后字节一致（快照-还原-读回比对）")
+    if round2_problems:
+        for text in round2_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS 改版2 静态核对：三选一卡面文本写入与选项组件数据源")
     if worst == 3:
         print("门禁未运行：编辑器被占用（IsPIERunning），不是判据失败", flush=True)
     print("verify_gate", labels.get(worst, "FAIL"), now())
@@ -3157,6 +3163,9 @@ def main() -> int:
     lines.append("review_problems=%d" % len(review_problems))
     for text in review_problems:
         lines.append("review " + text)
+    lines.append("round2_problems=%d" % len(round2_problems))
+    for text in round2_problems:
+        lines.append("round2 " + text)
     for text in save_problems:
         lines.append("save " + text)
     for text in drift:

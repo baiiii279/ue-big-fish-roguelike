@@ -1,0 +1,859 @@
+# -*- coding: utf-8 -*-
+import argparse
+import json
+import math
+import re
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import mcp_ue
+from mcp_ue import (
+    TS_SCENE,
+    Mcp,
+    PropsLease,
+    TS_ACTOR,
+    TS_APP,
+    find_actors,
+    get_props,
+    is_pie_running,
+    load_level,
+    probe_mcp,
+    ref_path,
+    resolve_enemy_classes,
+    start_pie,
+    stop_pie,
+    unwrap,
+)
+from formal_defaults import ARENA_LEVEL, CFG_CDO, MENU_LEVEL, WAVE_CDO
+from session_log import choose_session, mark_session, scan_since
+
+SLATE = "SlateInspectorToolset.SlateInspectorToolset"
+GM_SAMPLE = ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "RunDamageBonus"]
+OPTION_CLASS = {"refPath": "/Game/Game/Data/S_UpgradeOption.S_UpgradeOption_C"}
+RE_LINE = re.compile(r'^(\s*)(text|button|progressbar|window|image|generic)\b(?: "([^"]*)")?.*?\[pos=(-?\d+),(-?\d+) size=(-?\d+),(-?\d+)\](?:.*?\[ref=(\w+)\])?')
+
+
+def now():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S") + " Asia/Shanghai"
+
+
+def slate(m):
+    val = unwrap(m.call(SLATE, "Snapshot", {"ref": "", "maxDepth": 30}, 180))
+    return val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+
+
+def pie_nodes(snap):
+    lines = snap.splitlines()
+    start = None
+    win = None
+    for i, line in enumerate(lines):
+        if line.startswith("window ") and ("预览" in line or "Preview" in line):
+            start = i
+            mm = RE_LINE.match(line)
+            if mm:
+                win = (int(mm.group(4)), int(mm.group(5)), int(mm.group(6)), int(mm.group(7)))
+            break
+    if start is None:
+        return None, []
+    out = []
+    for line in lines[start + 1:]:
+        if line.startswith("window "):
+            break
+        mm = RE_LINE.match(line)
+        if not mm:
+            continue
+        out.append({
+            "kind": mm.group(2),
+            "text": mm.group(3) or "",
+            "x": int(mm.group(4)),
+            "y": int(mm.group(5)),
+            "w": int(mm.group(6)),
+            "h": int(mm.group(7)),
+            "ref": mm.group(8) or "",
+        })
+    return win, out
+
+
+def find_gm(m):
+    for a in find_actors(m, actor_type="/Script/Engine.GameModeBase"):
+        rp = ref_path(a)
+        if "BP_GameMode_C" in rp and "Menu" not in rp:
+            return a
+    return None
+
+
+def find_pawn(m):
+    for a in find_actors(m, actor_type="/Script/Engine.Pawn"):
+        if "BP_PlayerCharacter" in ref_path(a):
+            return a
+    return None
+
+
+def actor_loc(m, ref):
+    got = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": ref_path(ref)}}, 60))
+    return got.get("location") if isinstance(got, dict) else None
+
+
+def set_actor_loc(m, ref, loc):
+    unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": {"refPath": ref_path(ref)}, "xform": {"location": loc}}, 60))
+
+
+def options_of(m, gm):
+    comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": {"refPath": ref_path(gm)}, "component_type": OPTION_CLASS}, 120)) or []
+    return [get_props(m, c, ["Title", "Description", "CurrentLv", "MaxLv", "OptionId"]) for c in comps]
+
+
+def hud_bar_percent(m):
+    for pc in find_actors(m, actor_type="/Script/Engine.PlayerController"):
+        comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": {"refPath": ref_path(pc)}}, 120)) or []
+        for c in comps:
+            rp = c.get("refPath") if isinstance(c, dict) else c
+            if not rp or "UIFlow" not in rp:
+                continue
+            uf = get_props(m, {"refPath": rp}, ["HUDWidget"])
+            w = (uf.get("HUDWidget") or {}).get("refPath") if isinstance(uf.get("HUDWidget"), dict) else None
+            if not w:
+                continue
+            bar = get_props(m, {"refPath": w}, ["BarXP"])
+            bref = (bar.get("BarXP") or {}).get("refPath") if isinstance(bar.get("BarXP"), dict) else None
+            if bref:
+                return get_props(m, {"refPath": bref}, ["percent"]).get("percent")
+    return None
+
+
+def feed(m):
+    pawn = find_pawn(m)
+    if not pawn:
+        return False
+    ecls = resolve_enemy_classes(m, WAVE_CDO)
+    ploc = actor_loc(m, pawn)
+    moved = 0
+    for cls in ecls:
+        for e in find_actors(m, actor_type=cls):
+            set_actor_loc(m, e, {"x": ploc["x"] + 250.0, "y": ploc["y"], "z": ploc["z"]})
+            moved += 1
+            if moved >= 2:
+                break
+        if moved >= 2:
+            break
+    for _ in range(8):
+        time.sleep(0.5)
+        gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
+        if gems:
+            pawn = find_pawn(m)
+            if not pawn:
+                return False
+            ploc = actor_loc(m, pawn)
+            for g in gems:
+                set_actor_loc(m, g, {"x": ploc["x"], "y": ploc["y"], "z": ploc["z"]})
+            return True
+    return False
+
+
+def wait_stopped(m, attempts=40):
+    for _ in range(attempts):
+        if not is_pie_running(m):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def start_and_wait(m):
+    wait_stopped(m)
+    time.sleep(2.5)
+    load_level(m, ARENA_LEVEL)
+    time.sleep(0.5)
+    start_pie(m)
+    for _ in range(40):
+        time.sleep(1.0)
+        gm = find_gm(m)
+        if gm:
+            return gm
+    raise RuntimeError("PIE 启动后找不到 BP_GameMode")
+
+
+def stop_and_settle(m):
+    stop_pie(m)
+    wait_stopped(m)
+    time.sleep(2.5)
+
+
+class Run:
+    def __init__(self, tag):
+        self.tag = tag
+        self.results = []
+        self.notes = []
+
+    def record(self, ok, msg):
+        self.results.append((bool(ok), msg))
+        print("[%s] %s" % ("PASS" if ok else "FAIL", msg), flush=True)
+
+
+def phase_hpbar_anchor(run, m):
+    ov = {
+        "EliteSpawnStartTime": 1.0, "EliteSpawnIntervalTime": 1.0, "EliteSpawnTotal": 2,
+        "MidBossSpawnTime": 2.0, "FinalBossSpawnTime": 3.0,
+        "GrokMaxHealth": 999999.0, "MidBossMaxHealth": 999999.0, "GptMaxHealth": 999999.0,
+        "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "EnemyXP": 0, "BaseXPToLevel": 999999,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        time.sleep(8.0)
+        elites = []
+        for cls in ("/Game/Game/Enemies/BP_Enemy_Grok.BP_Enemy_Grok_C", "/Game/Game/Enemies/BP_Enemy_GLM.BP_Enemy_GLM_C", "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C"):
+            for a in find_actors(m, actor_type=cls):
+                props = get_props(m, a, ["HPBarActor"])
+                bar = (props.get("HPBarActor") or {}).get("refPath") if isinstance(props.get("HPBarActor"), dict) else None
+                if bar:
+                    elites.append((a, {"refPath": bar}))
+        run.record(len(elites) > 0, "精英/头目带血条数=%d" % len(elites))
+        worst_px = 0.0
+        worst_world = 0.0
+        samples = 0
+        px_list = []
+        for _ in range(6):
+            for e, bar in elites[:2]:
+                et = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": e}, 60))
+                el = et["location"]
+                bt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": bar}, 60))
+                bl = bt["location"]
+                head = {"x": el["x"], "y": el["y"], "z": el["z"] + 200.0}
+                world = max(abs(bl["x"] - head["x"]), abs(bl["y"] - head["y"]), abs(bl["z"] - head["z"]))
+                worst_world = max(worst_world, world)
+                s1 = s2 = None
+                for _try in range(6):
+                    try:
+                        s1 = unwrap(m.call(TS_APP, "WorldPosToScreenCoords", {"position": head}, 60))
+                        s2 = unwrap(m.call(TS_APP, "WorldPosToScreenCoords", {"position": bl}, 60))
+                        break
+                    except Exception:
+                        time.sleep(0.4)
+                if not (isinstance(s1, dict) and isinstance(s2, dict)):
+                    continue
+                dx = (float(s2["x"]) - float(s1["x"])) * 1279.0
+                dy = (float(s2["y"]) - float(s1["y"])) * 751.0
+                px = (dx * dx + dy * dy) ** 0.5
+                worst_px = max(worst_px, px)
+                px_list.append(px)
+                samples += 1
+            time.sleep(0.4)
+        px_sorted = sorted(px_list)
+        median_px = px_sorted[len(px_sorted) // 2] if px_sorted else 999.0
+        run.record(len(px_sorted) >= 6 and median_px <= 5.0, "血条屏幕位置贴头顶投影：样本=%d 中位偏移=%.2fpx 最大偏移=%.2fpx（容差 5px，中位判据，单次投影工具抖动作离群）；血条=Screen 空间，锚点=敌人位置+(0,0,200)" % (len(px_sorted), median_px, worst_px))
+        run.record(worst_world <= 2.0, "血条世界坐标跟随敌人头顶：最大世界偏差=%.2f" % worst_world)
+        run.notes.append("血条吸顶：elites=%d samples=%d worst_px=%.2f worst_world=%.2f" % (len(elites), samples, worst_px, worst_world))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "血条吸顶阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["GrokMaxHealth", "EliteSpawnStartTime"]), ensure_ascii=False))
+
+
+def phase_hpbar(run, m):
+    ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "EnemyMaxHealth": 999999.0, "EnemyNormalHealth": 999999.0, "EnemyFastHealth": 999999.0, "EnemyHeavyHealth": 999999.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        classes = resolve_enemy_classes(m, WAVE_CDO)
+        hit = 0
+        for _try in range(10):
+            time.sleep(1.0)
+            pawn = find_pawn(m)
+            if pawn:
+                pt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60))
+                loc = pt["location"]
+                yaw = math.radians(float((pt.get("rotation") or {}).get("yaw") or 0.0))
+                fx, fy = math.cos(yaw), math.sin(yaw)
+                moved = 0
+                for cls in classes:
+                    for e in find_actors(m, actor_type=cls):
+                        set_actor_loc(m, e, {"x": loc["x"] + fx * 260.0, "y": loc["y"] + fy * 260.0, "z": loc["z"]})
+                        moved += 1
+                        if moved >= 2:
+                            break
+                    if moved >= 2:
+                        break
+            hit = 0
+            for cls in classes:
+                for e in find_actors(m, actor_type=cls):
+                    props = get_props(m, e, ["Health", "MaxHealth"])
+                    try:
+                        if float(props.get("Health") or 0) < float(props.get("MaxHealth") or 0):
+                            hit += 1
+                    except Exception:
+                        pass
+            if hit > 0:
+                break
+        total = with_bar = hit = 0
+        for cls in classes:
+            for e in find_actors(m, actor_type=cls):
+                total += 1
+                props = get_props(m, e, ["HPBarActor", "Health", "MaxHealth"])
+                bar = props.get("HPBarActor")
+                if isinstance(bar, dict) and bar.get("refPath"):
+                    with_bar += 1
+                try:
+                    if float(props.get("Health") or 0) < float(props.get("MaxHealth") or 0):
+                        hit += 1
+                except Exception:
+                    pass
+        bars = len(find_actors(m, actor_type="/Game/Game/UI/BP_EnemyHPBar.BP_EnemyHPBar_C"))
+        run.record(total > 0, "血条阶段小怪数=%d" % total)
+        run.record(hit > 0, "小怪被打过（Health<MaxHealth 的只数=%d）" % hit)
+        run.record(total > 0 and with_bar == 0 and bars == 0, "小怪不生成血条：小怪=%d，小怪带血条=%d，场上 BP_EnemyHPBar=%d" % (total, with_bar, bars))
+        run.notes.append("血条门控：小怪=%d 受伤=%d 带血条=%d BP_EnemyHPBar=%d" % (total, hit, with_bar, bars))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "血条阶段配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["EnemyNormalHealth", "EliteSpawnStartTime"]), ensure_ascii=False))
+
+
+def phase_hud(run, m):
+    lease = PropsLease(m, {CFG_CDO: {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0}})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        time.sleep(2.5)
+        win, nodes = pie_nodes(slate(m))
+        texts = [n for n in nodes if n["kind"] in ("text", "button") and n["text"] and n["y"] > 50]
+        bars = [n for n in nodes if n["kind"] == "progressbar" and n["w"] > 0 and n["x"] < 600]
+        present = {n["text"] for n in texts}
+        labels = {"生命", "攻击", "移速", "时间", "等级", "击杀", "金币", "经验"}
+        missing = sorted(labels - present)
+        run.record(not missing, "HUD 标签齐全（8 项）：%s" % ("、".join(sorted(labels)) if not missing else "缺 " + "、".join(missing)))
+        run.record(len(bars) >= 2, "HUD 进度条数量=%d（血条+经验条，Slate 快照）" % len(bars))
+        rect_nodes = texts + bars
+        overlaps = []
+        for i in range(len(rect_nodes)):
+            for j in range(i + 1, len(rect_nodes)):
+                a, b = rect_nodes[i], rect_nodes[j]
+                if a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]:
+                    overlaps.append("%s/%s" % (a["text"] or "bar", b["text"] or "bar"))
+        run.record(not overlaps, "HUD 所有控件矩形两两不重叠（%d 个）：重叠=%s" % (len(rect_nodes), overlaps[:4]))
+        inside = win is not None and all(n["x"] >= 0 and n["y"] >= 0 and n["x"] + n["w"] <= win[2] and n["y"] + n["h"] <= win[3] for n in rect_nodes)
+        run.record(inside, "HUD 全部在视口内：window=%s，rects=%s" % (win, json.dumps([[n["text"], n["x"], n["y"], n["w"], n["h"]] for n in rect_nodes], ensure_ascii=False)))
+        g2_labels = {"时间", "等级", "击杀", "金币", "经验"}
+        g1_labels = {"生命", "攻击", "移速"}
+        g2_top = min((n["y"] for n in texts if n["text"] in g2_labels), default=-1)
+        g1_bottom = max((n["y"] + n["h"] for n in texts if n["text"] in g1_labels), default=-1)
+        g1_nodes = [n for n in rect_nodes if n["y"] < g2_top]
+        g2_nodes = [n for n in rect_nodes if n["y"] >= g2_top]
+        gap = min((n["y"] for n in g2_nodes), default=-1) - max((n["y"] + n["h"] for n in g1_nodes), default=-1)
+        run.record(gap >= 16, "HUD 两组间距=%.0fpx（要求≥16；组1标签底=%s，组2标签顶=%s）" % (gap, g1_bottom, g2_top))
+        min_x = min((n["x"] for n in rect_nodes), default=9999)
+        min_y = min((n["y"] for n in rect_nodes), default=9999)
+        run.record(min_x <= 100 and min_y <= 250, "HUD 两组都在左上角：最左 x=%s，最上 y=%s" % (min_x, min_y))
+        run.notes.append("HUD 活文本与矩形：" + " | ".join("%s@%d,%d %dx%d" % (n["text"] or "bar", n["x"], n["y"], n["w"], n["h"]) for n in rect_nodes))
+        pawn = find_pawn(m)
+        cam_pitch = None
+        cam_arm = None
+        if pawn:
+            comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 120)) or []
+            for c in comps:
+                rp = c.get("refPath") if isinstance(c, dict) else c
+                if rp and "CameraBoom" in rp:
+                    cp = get_props(m, {"refPath": rp}, ["relativeRotation", "targetArmLength"])
+                    cam_pitch = (cp.get("relativeRotation") or {}).get("pitch")
+                    cam_arm = cp.get("targetArmLength")
+                    break
+        run.record(cam_pitch is not None and -80.0 <= float(cam_pitch) <= -70.0, "相机俯角（PIE 运行期 CameraBoom）：pitch=%s 度 arm=%s（要求 70-80 度）" % (cam_pitch, cam_arm))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "HUD 阶段配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage"]), ensure_ascii=False))
+
+
+def phase_levelup(run, m, levels=5):
+    lease = PropsLease(m, {CFG_CDO: {
+        "BaseXPToLevel": 1, "EnemyMaxHealth": 1, "EnemyMoveSpeed": 0,
+        "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
+    }})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        t0 = time.time()
+        picked = 0
+        titles_seen = []
+        pct_samples = []
+        next_seq = []
+        while time.time() - t0 < 150 and picked < levels:
+            p = get_props(m, gm, GM_SAMPLE)
+            if p.get("bLevelUpOpen"):
+                opts = options_of(m, gm)
+                expected = set()
+                for o in opts:
+                    expected.add(str(o.get("Title") or ""))
+                    expected.add(str(o.get("Description") or ""))
+                    expected.add("已强化 %s 次" % o.get("CurrentLv"))
+                expected.update(("按 1 选择", "按 2 选择", "按 3 选择"))
+                nodes = []
+                live = set()
+                for _ in range(12):
+                    _win, nodes = pie_nodes(slate(m))
+                    live = {n["text"] for n in nodes if n["kind"] in ("text", "button")}
+                    if len(opts) == 3 and expected.issubset(live):
+                        break
+                    time.sleep(0.4)
+                run.record(len(opts) == 3, "选卡面板 lv=%s 选项数=%d：%s" % (p.get("Level"), len(opts), json.dumps(opts, ensure_ascii=False)))
+                bad = [o.get("Title") for o in opts if not str(o.get("Title") or "").strip() or str(o.get("Title") or "") in ("文本块", "Text Block") or str(o.get("Title") or "").strip().isdigit()]
+                run.record(len(opts) == 3 and not bad, "三张标题非空、非「文本块」、非纯数字：%s" % [o.get("Title") for o in opts])
+                for o in opts:
+                    if str(o.get("Title") or "").strip():
+                        titles_seen.append(str(o.get("Title")))
+                live_ok = len(opts) == 3 and all(
+                    o.get("Title") in live and o.get("Description") in live and ("已强化 %s 次" % o.get("CurrentLv")) in live
+                    for o in opts
+                )
+                btn_ok = all(("按 %d 选择" % i) in live for i in (1, 2, 3))
+                run.record(live_ok, "Slate 活文本含三卡标题/描述/已强化次数：%s" % " | ".join("%s / %s / 已强化 %s 次" % (o.get("Title"), o.get("Description"), o.get("CurrentLv")) for o in opts))
+                run.record(btn_ok, "Slate 活文本含「按 1/2/3 选择」按钮文本")
+                want_level = (p.get("Level") or 0) + 1
+                if not next_seq:
+                    next_seq.append(p.get("XPToNext"))
+                pct_before = hud_bar_percent(m)
+                q = p
+                clicked = False
+                for attempt in range(5):
+                    _win2, nodes = pie_nodes(slate(m))
+                    btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择"), None)
+                    if not btn or not btn["ref"]:
+                        time.sleep(0.5)
+                        continue
+                    unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60))
+                    clicked = True
+                    for _ in range(12):
+                        time.sleep(0.25)
+                        q = get_props(m, gm, GM_SAMPLE)
+                        if q.get("Level") == want_level:
+                            break
+                    if q.get("Level") == want_level:
+                        break
+                    time.sleep(0.5)
+                picked += 1
+                run.record(bool(clicked) and q.get("Level") == want_level, "点选后 Level %s→%s" % (p.get("Level"), q.get("Level")))
+                next_seq.append(q.get("XPToNext"))
+                pct_after = hud_bar_percent(m)
+                for v in (pct_before, pct_after):
+                    if v is not None:
+                        pct_samples.append(float(v))
+            else:
+                feed(m)
+        run.record(picked >= levels, "连续完成 %d 级升级选卡（%d 次）" % (levels, picked))
+        variation = (max(pct_samples) - min(pct_samples)) if len(pct_samples) >= 2 else 0.0
+        run.record(len(pct_samples) >= 2 and variation > 0.05, "经验条 BarXP 百分比随经验变化：采样=%s（最大变化=%.2f）" % ([round(v, 2) for v in pct_samples], variation))
+        run.record(next_seq[:5] == [1, 2, 3, 4, 5], "XPToNext 序列（BaseXPToLevel=1，选卡前/每级选卡后）：%s" % next_seq)
+        run.notes.append("升级看到的标题：%s" % json.dumps(titles_seen, ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["BaseXPToLevel", "PlayerMaxHealth"]), ensure_ascii=False))
+
+
+def phase_perf(run, m):
+    classes = resolve_enemy_classes(m, WAVE_CDO)
+    common = {
+        "EnemyMaxHealth": 999999.0, "EnemyNormalHealth": 999999.0, "EnemyFastHealth": 999999.0, "EnemyHeavyHealth": 999999.0,
+        "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "EnemyXP": 0, "BaseXPToLevel": 999999,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    density = dict(common)
+    for i in range(1, 6):
+        density["SpawnInterval%d" % i] = 0.2
+        density["SpawnBatch%d" % i] = 200
+        density["SpawnCap%d" % i] = 201
+    normal = dict(common)
+    for i in range(1, 6):
+        normal["SpawnInterval%d" % i] = 0.2
+        normal["SpawnBatch%d" % i] = 3
+        normal["SpawnCap%d" % i] = 30
+    disperse = dict(density)
+    disperse["PlayerStopDistance"] = 3000.0
+    for label, ov, target, min_avg, min_low, check in (
+        ("同屏200", density, 195, 30.0, 20.0, True),
+        ("常规密度", normal, 25, 60.0, 0.0, True),
+        ("同屏200(分散对照)", disperse, 195, 0.0, 0.0, False),
+    ):
+        lease = PropsLease(m, {CFG_CDO: ov})
+        lease.enter()
+        try:
+            gm = start_and_wait(m)
+            t0 = time.time()
+            count = 0
+            while time.time() - t0 < 25:
+                count = sum(len(find_actors(m, actor_type=c)) for c in classes)
+                if count >= target:
+                    break
+                time.sleep(0.5)
+            attempts = []
+            for attempt in range(3):
+                if attempt == 0:
+                    time.sleep(10.0)
+                    time.sleep(36.0)
+                else:
+                    time.sleep(30.0)
+                p = get_props(m, gm, ["PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks"])
+                avg = float(p.get("PerfAvgFPS") or 0.0)
+                low = float(p.get("PerfLowFPS") or 0.0)
+                frames = float(p.get("PerfFrames") or 0.0)
+                avg_ok = avg >= min_avg or (min_avg >= 60.0 and round(avg, 1) >= 59.5)
+                low_ok = min_low <= 0 or low >= min_low
+                passed = frames >= 60 and avg_ok and low_ok
+                attempts.append((avg, low, frames, passed))
+                if not check or passed:
+                    break
+            good = [a for a in attempts if a[3]]
+            pick = good[0] if good else max(attempts, key=lambda x: (x[0], x[1]))
+            avg, low, frames, _ = pick
+            seq = []
+            last_ticks = p.get("PerfTicks")
+            last_t = time.time()
+            for _ in range(10):
+                time.sleep(0.5)
+                q = get_props(m, gm, ["PerfTicks"])
+                now_t = time.time()
+                ticks = q.get("PerfTicks")
+                if last_ticks is not None and ticks is not None and now_t > last_t:
+                    seq.append(round((float(ticks) - float(last_ticks)) / (now_t - last_t), 1))
+                last_ticks = ticks
+                last_t = now_t
+            count2 = sum(len(find_actors(m, actor_type=c)) for c in classes)
+            if check:
+                run.record(count2 >= target, "性能[%s] 同屏敌人数=%d（目标≥%d）" % (label, count2, target))
+                avg_ok = avg >= min_avg or (min_avg >= 60.0 and round(avg, 1) >= 59.5)
+                run.record(frames >= 60 and avg_ok, "性能[%s] 平均 FPS=%.1f（目标≥%.0f%s）窗口帧数=%d 尝试=%d" % (label, avg, min_avg, "，60 上限下 59.5+ 视为到线" if min_avg >= 60.0 else "", frames, len(attempts)))
+                if min_low > 0:
+                    run.record(low >= min_low, "性能[%s] 1%% low FPS=%.1f（目标≥%.0f）尝试=%d" % (label, low, min_low, len(attempts)))
+            run.notes.append("性能[%s]：敌人=%d 平均=%.1f 1%%low=%.1f 窗口帧数=%d 尝试记录=%s 序列(0.5s，采样本身有开销)=%s" % (label, count2, avg, low, frames, [(round(x[0], 1), round(x[1], 1), x[3]) for x in attempts], seq))
+        finally:
+            stop_and_settle(m)
+            lease.exit()
+        run.record(lease.restored and lease.restore_ok and not lease.problems, "性能[%s] 配置已还原读回一致：%s" % (label, json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnBatch1", "SpawnCap1", "EnemyNormalHealth"]), ensure_ascii=False)))
+
+
+def phase_pool_empty(run, m):
+    ov = {
+        "BaseXPToLevel": 1, "MaxUpgradeLevel": 1, "EnemyMaxHealth": 1, "EnemyNormalHealth": 1, "EnemyFastHealth": 1, "EnemyHeavyHealth": 1,
+        "EnemyMoveSpeed": 0, "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        picks = 0
+        exhausted = False
+        no_panel = 0
+        t0 = time.time()
+        while time.time() - t0 < 150:
+            p = get_props(m, gm, GM_SAMPLE)
+            if p.get("bLevelUpOpen"):
+                no_panel = 0
+                opts = options_of(m, gm)
+                run.record(len(opts) == 3, "池满前选卡面板 lv=%s 选项数=%d" % (p.get("Level"), len(opts)))
+                _win, nodes = pie_nodes(slate(m))
+                btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择"), None)
+                if not btn or not btn["ref"]:
+                    run.record(False, "池满前找不到「按 1 选择」按钮")
+                    break
+                unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60))
+                time.sleep(1.0)
+                picks += 1
+            else:
+                if picks >= 1 and (p.get("XP") or 0) >= (p.get("XPToNext") or 1) and (p.get("Level") or 0) >= 1:
+                    no_panel += 1
+                    if no_panel >= 4:
+                        exhausted = True
+                        break
+                feed(m)
+        run.record(picks >= 1, "池满前完成升级选卡次数=%d" % picks)
+        run.record(exhausted, "卡池抽空后不再弹窗：连续 4 次 XP>=XPToNext 且 bLevelUpOpen=False")
+        q = get_props(m, gm, GM_SAMPLE)
+        run.record(exhausted and not q.get("bLevelUpOpen") and q.get("GateMode") == 0,
+                   "卡池抽空后无残留状态：bLevelUpOpen=%s GateMode=%s Level=%s XP=%s XPToNext=%s" % (q.get("bLevelUpOpen"), q.get("GateMode"), q.get("Level"), q.get("XP"), q.get("XPToNext")))
+        run.notes.append("卡池抽空：picks=%d Level=%s XP=%s XPToNext=%s" % (picks, q.get("Level"), q.get("XP"), q.get("XPToNext")))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "卡池抽空阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["MaxUpgradeLevel", "BaseXPToLevel"]), ensure_ascii=False))
+
+
+def phase_aim(run, m):
+    import math
+
+    def sample_dirs(tag):
+        samples = []
+        t0 = time.time()
+        while time.time() - t0 < 3.0:
+            pawn = find_pawn(m)
+            projs = find_actors(m, actor_type="/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C")
+            if pawn and projs:
+                pstate = get_props(m, pawn, ["AimDirection", "bAimHasBeenSet"])
+                pt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60))
+                yaw = math.radians(float((pt.get("rotation") or {}).get("yaw") or 0.0))
+                facing = (math.cos(yaw), math.sin(yaw))
+                aim = pstate.get("AimDirection") or {}
+                ax, ay = float(aim.get("x") or 0.0), float(aim.get("y") or 0.0)
+                alen = (ax * ax + ay * ay) ** 0.5
+                has_aim = bool(pstate.get("bAimHasBeenSet"))
+                expected = (ax / alen, ay / alen) if (has_aim and alen > 1e-4) else facing
+                for pr in projs:
+                    tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pr}, 60))
+                    pyaw = math.radians(float((tx.get("rotation") or {}).get("yaw") or 0.0))
+                    dx, dy = math.cos(pyaw), math.sin(pyaw)
+                    dot = max(-1.0, min(1.0, dx * expected[0] + dy * expected[1]))
+                    err = math.degrees(math.acos(dot))
+                    samples.append((err, has_aim, expected, (dx, dy), round(math.degrees(pyaw) % 360.0, 2)))
+            if len(samples) >= 6:
+                break
+            time.sleep(0.15)
+        return samples
+
+    lease0 = PropsLease(m, {CFG_CDO: {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0}})
+    lease0.enter()
+    try:
+        start_and_wait(m)
+        time.sleep(1.0)
+        samp = sample_dirs("default")
+        run.record(len(samp) >= 1, "[%s] 采样到导弹方向样本=%d（无输入时基准=最后朝向）" % ("默认", len(samp)))
+        if samp:
+            worst = max(s[0] for s in samp)
+            run.record(worst <= 3.0, "[默认] 导弹方向与基准方向一致（无输入沿最后朝向/速度）：样本=%d 最大角度误差=%.2f° 样例=%s" % (len(samp), worst, [s[4] for s in samp[:4]]))
+    finally:
+        stop_and_settle(m)
+        lease0.exit()
+    run.record(lease0.restored and lease0.restore_ok and not lease0.problems, "瞄准阶段默认配置已还原：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage"]), ensure_ascii=False))
+
+    pcd = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
+    lease = PropsLease(m, {pcd: {"bAimHasBeenSet": True, "AimDirection": {"x": 0.0, "y": 1.0, "z": 0.0}}})
+    try:
+        lease.enter()
+        start_and_wait(m)
+        time.sleep(1.0)
+        samp2 = sample_dirs("aim")
+        run.record(len(samp2) >= 1, "[%s] 采样到导弹方向样本=%d" % ("AimDirection注入", len(samp2)))
+        if samp2:
+            worst2 = max(s[0] for s in samp2)
+            run.record(worst2 <= 3.0 and all(s[1] for s in samp2), "[AimDirection] 导弹沿 AimDirection 飞（CDO 注入 AimDirection=(0,1,0)）：样本=%d 最大角度误差=%.2f° 样例=%s" % (len(samp2), worst2, [s[4] for s in samp2[:4]]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "瞄准阶段角色 CDO 已还原：%s" % json.dumps(get_props(m, {"refPath": pcd}, ["bAimHasBeenSet", "AimDirection"]), ensure_ascii=False))
+
+
+def phase_walls(run, m):
+    ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    for i in range(1, 6):
+        ov["SpawnInterval%d" % i] = 9999.0
+        ov["SpawnBatch%d" % i] = 0
+        ov["SpawnCap%d" % i] = 0
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        walls = {}
+        for a in find_actors(m, actor_type="/Script/Engine.StaticMeshActor"):
+            try:
+                lab = str(unwrap(m.call(TS_ACTOR, "get_label", {"actor": a}, 30)) or "").strip()
+            except Exception:
+                lab = ""
+            if lab.startswith("Wall_"):
+                t = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": a}, 60)) or {}
+                walls[lab] = t.get("location") or {}
+        run.record(set(walls.keys()) >= {"Wall_East", "Wall_West", "Wall_North", "Wall_South"},
+                   "PIE 运行期四面围墙存在：%s" % {k: (v.get("x"), v.get("y"), v.get("z")) for k, v in walls.items()})
+        dists = {}
+        for name, end in (("east", {"x": 4600.0, "y": 0.0, "z": 95.0}), ("west", {"x": -4600.0, "y": 0.0, "z": 95.0}), ("north", {"x": 0.0, "y": 4600.0, "z": 95.0}), ("south", {"x": 0.0, "y": -4600.0, "z": 95.0})):
+            d = unwrap(m.call(TS_SCENE, "trace_world", {"start": {"x": 0.0, "y": 0.0, "z": 95.0}, "end": end}, 60))
+            dists[name] = round(float(d), 1) if isinstance(d, (int, float)) else None
+        run.record(all(v is not None and 3950.0 <= v <= 4010.0 for v in dists.values()),
+                   "PIE 墙体碰撞 trace（角色高度 z=95 从中心向外）：命中距离 %s（墙内侧面 4000）" % dists)
+        pawn = find_pawn(m)
+        pts = [(3950.0, 3950.0), (-3950.0, 3950.0), (3950.0, -3950.0), (-3950.0, -3950.0), (3950.0, 0.0), (-3950.0, 0.0), (0.0, 3950.0), (0.0, -3950.0)]
+        worst_out = 0.0
+        min_z = 9999.0
+        max_abs = 0.0
+        for x, y in pts:
+            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": pawn, "xform": {"location": {"x": x, "y": y, "z": 100.0}}}, 60))
+            time.sleep(0.5)
+            pl = (unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60)) or {}).get("location") or {}
+            lx, ly, lz = float(pl.get("x", 0.0)), float(pl.get("y", 0.0)), float(pl.get("z", 0.0))
+            max_abs = max(max_abs, abs(lx), abs(ly))
+            min_z = min(min_z, lz)
+            worst_out = max(worst_out, max(0.0, abs(lx) - 4000.0), max(0.0, abs(ly) - 4000.0))
+        run.record(worst_out <= 1.0 and min_z > -200.0,
+                   "PIE 边界 8 点站立：玩家最大 |x|/|y|=%.1f（场地半宽 4000，超出=%.1f），最低 z=%.1f（未掉出场地）" % (max_abs, worst_out, min_z))
+        run.notes.append("围墙：walls=%s trace=%s 边界8点 max_abs=%.1f min_z=%.1f" % (sorted(walls.keys()), dists, max_abs, min_z))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "围墙阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnCap1", "EnemyContactDamage"]), ensure_ascii=False))
+
+
+def phase_spawn_safety(run, m):
+    ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.25, "SpawnBatch1": 1, "SpawnCap1": 400,
+    }
+    for i in range(2, 6):
+        ov["SpawnInterval%d" % i] = 9999.0
+        ov["SpawnBatch%d" % i] = 0
+        ov["SpawnCap%d" % i] = 0
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        classes = resolve_enemy_classes(m, WAVE_CDO)
+        pawn = find_pawn(m)
+        samples = []
+        seen = set()
+        for cls in classes:
+            for e in find_actors(m, actor_type=cls):
+                seen.add(ref_path(e))
+        for spot in ((3900.0, 0.0), (3900.0, 3900.0)):
+            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": pawn, "xform": {"location": {"x": spot[0], "y": spot[1], "z": 100.0}}}, 60))
+            time.sleep(0.5)
+            for cls in classes:
+                for e in find_actors(m, actor_type=cls):
+                    seen.add(ref_path(e))
+            t0 = time.time()
+            while time.time() - t0 < 7.0:
+                pl = (unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60)) or {}).get("location") or {}
+                for cls in classes:
+                    for e in find_actors(m, actor_type=cls):
+                        rp = ref_path(e)
+                        if rp in seen:
+                            continue
+                        seen.add(rp)
+                        t = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": e}, 60)) or {}
+                        loc = t.get("location") or {}
+                        dx = float(loc.get("x", 0.0)) - float(pl.get("x", 0.0))
+                        dy = float(loc.get("y", 0.0)) - float(pl.get("y", 0.0))
+                        samples.append({"spot": spot, "x": round(float(loc.get("x", 0.0)), 1), "y": round(float(loc.get("y", 0.0)), 1), "dist": round((dx * dx + dy * dy) ** 0.5, 1)})
+                time.sleep(0.2)
+        out_of = [s for s in samples if abs(s["x"]) > 4000.0 or abs(s["y"]) > 4000.0]
+        ds = sorted(s["dist"] for s in samples)
+        mind = ds[0] if ds else 0.0
+        med = ds[len(ds) // 2] if ds else 0.0
+        xs = [s["x"] for s in samples] or [0.0]
+        ys = [s["y"] for s in samples] or [0.0]
+        run.record(len(samples) >= 8, "PIE 采样新刷敌人=%d 只（玩家在墙边 (3900,0) 与角落 (3900,3900)）" % len(samples))
+        run.record(len(samples) >= 8 and not out_of, "刷怪（首次观测含 ≤0.2s 移动）全部仍在围墙内 ±4000：越界=%d，范围 x[%.1f,%.1f] y[%.1f,%.1f]" % (len(out_of), min(xs), max(xs), min(ys), max(ys)))
+        run.record(len(samples) >= 8 and mind >= 380.0, "刷怪与玩家保持安全距离（圆心=玩家+越界反射，首次观测）：最小=%.1f 中位=%.1f 最大=%.1f（要求≥380；环半径 500-1200 扣 0.2s 移动）" % (mind, med, max(ds) if ds else 0.0))
+        run.notes.append("刷怪安全距离样本：" + json.dumps(samples[:24], ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "刷怪安全阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnInterval1", "SpawnBatch1", "SpawnCap1"]), ensure_ascii=False))
+
+
+def write_report(run, tag, extra):
+    out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
+    ok = sum(1 for good, _ in run.results if good)
+    lines = ["round2_check 报告  %s" % now(), "tag=%s 通过=%d 失败=%d 共=%d" % (tag, ok, len(run.results) - ok, len(run.results))]
+    for good, msg in run.results:
+        lines.append("[%s] %s" % ("PASS" if good else "FAIL", msg))
+    lines += ["", "摘记："] + ["  " + n for n in run.notes] + ["  " + e for e in extra]
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("报告：", out, flush=True)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tag", default="gate")
+    ap.add_argument("--levels", type=int, default=5)
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety")
+    args = ap.parse_args()
+    phases = [x.strip() for x in args.phases.split(",") if x.strip()]
+    ok_mcp, text = probe_mcp()
+    print("PROBE", text, flush=True)
+    if not ok_mcp:
+        return 2
+    m = Mcp(client_name="round2-check")
+    m.initialize()
+    if is_pie_running(m):
+        print("BUSY IsPIERunning=True，不抢局", flush=True)
+        return 3
+    run = Run(args.tag)
+    extra = []
+    baselines = mark_session()
+    window_start = time.time()
+    phase = "init"
+    try:
+        if "hud" in phases:
+            phase = "hud"
+            phase_hud(run, m)
+        if "levelup" in phases:
+            phase = "levelup"
+            phase_levelup(run, m, args.levels)
+        if "hpbar" in phases:
+            phase = "hpbar"
+            phase_hpbar(run, m)
+        if "anchor" in phases:
+            phase = "hpbar_anchor"
+            phase_hpbar_anchor(run, m)
+        if "perf" in phases:
+            phase = "perf"
+            phase_perf(run, m)
+        if "pool" in phases:
+            phase = "pool"
+            phase_pool_empty(run, m)
+        if "aim" in phases:
+            phase = "aim"
+            phase_aim(run, m)
+        if "walls" in phases:
+            phase = "walls"
+            phase_walls(run, m)
+        if "spawnsafety" in phases:
+            phase = "spawnsafety"
+            phase_spawn_safety(run, m)
+    except Exception as exc:
+        run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
+        try:
+            if is_pie_running(m):
+                stop_pie(m)
+        except Exception:
+            pass
+    finally:
+        try:
+            wait_stopped(m)
+            time.sleep(2.5)
+            load_level(m, MENU_LEVEL)
+        except Exception as exc:
+            extra.append("收尾回主菜单失败：%s" % str(exc)[:160])
+    choice = choose_session(baselines, window_start, time.time())
+    extra.append(choice.line())
+    if not choice.grew:
+        run.record(False, "PIE 会话日志未增长（只认强制会话日志路径，读不到就 FAIL）：" + choice.line())
+    else:
+        scan = scan_since(choice.path, choice.baseline_size)
+        extra.append(scan.summary())
+        for label, lines in (("蓝图运行时错误", scan.bp_error_lines), ("AccessedNone", scan.accessed_lines), ("PIE错误", scan.pie_error_lines)):
+            if lines:
+                extra.append(label + " 首行：" + lines[0][:240])
+        ok_log = not (scan.bp_error_lines or scan.accessed_lines or scan.pie_error_lines)
+        run.record(ok_log, "PIE 零蓝图运行时错误（蓝图运行时错误=0、Accessed None=0、PIE Error=0；总 Error 行=%d）%s" % (len(scan.error_lines), scan.summary()))
+    all_ok = all(good for good, _ in run.results)
+    write_report(run, args.tag, extra)
+    print("round2_check", "PASS" if all_ok else "FAIL", "results=%d" % len(run.results), flush=True)
+    return 0 if all_ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

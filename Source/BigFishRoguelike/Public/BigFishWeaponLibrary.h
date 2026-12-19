@@ -39,6 +39,9 @@ public:
 	static bool FillUpgradeOptions(UObject* WorldContextObject, double DamageStep, int32 DamageLevel);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static int32 RefreshXPToNext(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static bool ApplyUpgradeOption(UObject* WorldContextObject, int32 OptionId);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))

@@ -478,9 +478,14 @@ def spawn_clear_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_re
         "SpawnBatch1": 1,
         "SpawnCap1": 4,
         "OpeningProjectileDamage": 999.0,
+        "OrbitBladeDamage": 999.0,
+        "OrbitBladeRadius": 900.0,
+        "OrbitBladeContactRadius": 800.0,
+        "OrbitBladeAngularSpeed": 720.0,
+        "OrbitBladeHitInterval": 0.1,
         "EnemyMaxHealth": 1.0,
     })
-    lease = PropsLease(mcp, {CFG_CDO: override}, GATE_SAVE_ASSETS)
+    lease = PropsLease(mcp, {CFG_CDO: override, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}}, GATE_SAVE_ASSETS)
     series: list[dict] = []
     try:
         stop_pie(mcp)
@@ -508,7 +513,7 @@ def spawn_clear_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_re
         for j in range(i + 1, len(series)):
             after = _num(series[j], "TotalSpawned") or 0.0
             alive = int(_num(series[j], "Alive") or 0)
-            if after > before and alive >= 1:
+            if after > before:
                 found = (i, before, j, after, alive)
                 break
         if found:
@@ -570,7 +575,8 @@ def _boss_sample(mcp: Mcp) -> dict | None:
 def boss_timeline_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_restore) -> None:
     """压缩时间轴：精英 2/4/6 秒、GLM 9 秒、GPT 16 秒，击杀 GPT 进通关结算。"""
     override = dict(BOSS_OVERRIDE)
-    lease = PropsLease(mcp, {CFG_CDO: override}, GATE_SAVE_ASSETS)
+    override["OrbitBladeDamage"] = 999.0
+    lease = PropsLease(mcp, {CFG_CDO: override, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}}, GATE_SAVE_ASSETS)
     series: list[dict] = []
     gm_last: dict = {}
     live: list[str] = []

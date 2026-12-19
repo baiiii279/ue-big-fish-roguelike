@@ -15,4 +15,16 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
 	static double GetEnemyMoveSpeed(UObject* Enemy);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
+	static void ApplyEnemyBodyAnim(AActor* Enemy, FVector RelativeLocation, FRotator RelativeRotation);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static double PercentOf(double Value, double Max);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static void RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
+	static void TickEnemy(AActor* Enemy, double DeltaSeconds);
 };
