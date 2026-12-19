@@ -1952,6 +1952,112 @@ def blade_formation_static_check(mcp):
     return list(report.problems)
 
 
+def _exec_reaches_entry(infos, target):
+    by = _by(infos)
+    seen = set()
+    stack = [target]
+    while stack:
+        cur = stack.pop()
+        info = by.get(cur)
+        if not info:
+            continue
+        tid = str(info.get("type_id") or "")
+        if "K2Node_FunctionEntry" in cur or "FunctionEntry" in tid or tid.startswith("AddEvent"):
+            return True
+        if cur in seen:
+            continue
+        seen.add(cur)
+        for pin in info.get("input_pins") or []:
+            if str(pin.get("type_id")) in ("Exec", "执行"):
+                for conn in pin.get("connected_pins") or []:
+                    stack.append(conn["node"]["refPath"])
+    return False
+
+
+def hit_feedback_check(mcp):
+    problems = []
+    run_path = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp"
+    run = run_path.read_text(encoding="utf-8", errors="replace") if run_path.is_file() else ""
+    weapon_path = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp"
+    weapon = weapon_path.read_text(encoding="utf-8", errors="replace") if weapon_path.is_file() else ""
+    library_path = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp"
+    library = library_path.read_text(encoding="utf-8", errors="replace") if library_path.is_file() else ""
+    feedback_path = ROOT / "Source" / "BigFishRoguelike" / "Private" / "PlayerFeedbackActor.cpp"
+    feedback = feedback_path.read_text(encoding="utf-8", errors="replace") if feedback_path.is_file() else ""
+
+    flash_by = _infos(mcp, ENEMY_BP, "FlashBody")
+    flash_end_by = _infos(mcp, ENEMY_BP, "FlashBodyEnd")
+    take_hit_by = _infos(mcp, ENEMY_BP, "TakeHit")
+
+    def calls(infos, name):
+        return [i for i in infos if _tail(i.get("type_id")) == name]
+
+    flash_calls = calls(flash_by, "BeginEnemyHitFlash")
+    if not flash_calls:
+        problems.append("BP_EnemyBase.FlashBody 没调用 BeginEnemyHitFlash（闪白不由受击入口驱动）")
+    elif not any(_exec_reaches_entry(flash_by, i["node"]["refPath"]) for i in flash_calls):
+        problems.append("BP_EnemyBase.FlashBody 的 BeginEnemyHitFlash 没接在函数入口执行链上")
+    end_calls = calls(flash_end_by, "EndEnemyHitFlash")
+    if not end_calls:
+        problems.append("BP_EnemyBase.FlashBodyEnd 没调用 EndEnemyHitFlash（计时结束不恢复材质）")
+    elif not any(_exec_reaches_entry(flash_end_by, i["node"]["refPath"]) for i in end_calls):
+        problems.append("BP_EnemyBase.FlashBodyEnd 的 EndEnemyHitFlash 没接在函数入口执行链上")
+    sound_calls = calls(take_hit_by, "PlayEnemyHitSound")
+    if not sound_calls:
+        problems.append("BP_EnemyBase.TakeHit 没调用 PlayEnemyHitSound（命中音效没走轮换入口）")
+    elif not any(_exec_reaches_entry(take_hit_by, i["node"]["refPath"]) for i in sound_calls):
+        problems.append("BP_EnemyBase.TakeHit 的 PlayEnemyHitSound 没接在函数入口执行链上")
+
+    checks = (
+        ("闪白硬上限", "HitFlashHardCap" in run and "FMath::Clamp(FlashTime, 0.0, HitFlashHardCap)" in run, "C++ 闪白时长没钳到 HitFlashHardCap"),
+        ("连续命中不续期", "State.bFlashing || Now < State.NextAllowedTime" in run and "State.NextAllowedTime = Now + HitFlashCooldown" in run, "C++ 闪白没挡住进行中/冷却中的重复触发"),
+        ("原材质只存一次", "State.OriginalMaterial = Original" in run and "Body->SetMaterial(0, Flash)" in run, "C++ 没在换白前保存原材质"),
+        ("计时结束恢复", "Body->SetMaterial(0, Original)" in run and "ClearTimer(State.Timer)" in run, "C++ 闪白计时结束没恢复原材质/清计时器"),
+        ("死亡清理", "SweepDestroyedHitFlash" in run and "death cleanup active=1" in run and "It.RemoveCurrent()" in run and "SweepDestroyedHitFlash();" in run.split("UBigFishRunLibrary::TickEnemy", 1)[-1], "C++ 没在敌人死亡后清掉闪白状态并记录清理"),
+        ("受击挤压", "HitReactDuration" in run and "SetRelativeScale3D_Direct" in run, "C++ 没做受击挤压/回弹"),
+        ("命中火星", "HitSpark" in feedback and "NextEnemyHitSpark" in run, "命中火星池没接到受击事件"),
+        ("轻震", "GetEnemyHitShake" in feedback and "SocketOffset.Z" in feedback and "HitShakeWindow" in run, "轻震脉冲没接到相机"),
+        ("轻震按世界隔离", "WorldHitFxStates" in run and "GHitShakeTime" not in run and "FxState.LastShakeTime" in run and "FxState->LastShakeTime" in run, "轻震时间戳不是按 UWorld 保存（第二次 PIE 世界时间归零后可能失效）"),
+        ("火星按世界隔离且同一时钟", "Record.World = World" in run and "Record.World.Get() == World" in run and "NextEnemyHitSpark(GetWorld()" in feedback and "GetWorld()->GetTimeSeconds()" in feedback, "火星事件没按世界隔离或与反馈时钟不一致"),
+        ("轻震保留相机原值", "BaseSocketOffsetZ = Boom->SocketOffset.Z" in feedback and "BaseSocketOffsetZ + ShakeOffsetZ" in feedback and "bSocketOffsetCaptured" in feedback, "轻震写相机 SocketOffset.Z 前没保存原值/结束后没回填原值"),
+        ("轻震可观测计数", "ShakeActivationCount" in feedback and "ShakePeakOffsetZ" in feedback and "bShakeActive" in feedback, "反馈演员没记录轻震激活次数/峰值"),
+        ("普通命中三变体", "NextVariant % 3" in run and "S_SFX_HitB" in run and "S_SFX_HitC" in run, "C++ 普通命中没在三个音色间轮换"),
+        ("Boss 命中有别", "EnemyKind" in run and "S_SFX_BossHit" in run, "C++ 没给精英/头目命中换专属音色"),
+        ("镰刀命中音", "S_SFX_BladeHit" in weapon, "镰刀命中没播专属音色"),
+        ("冲击波音", "S_SFX_Shockwave" in library, "冲击波释放没播专属音色"),
+    )
+    for label, ok, message in checks:
+        if not ok:
+            problems.append("%s：%s" % (label, message))
+
+    sfx_names = ("S_SFX_Hit", "S_SFX_HitB", "S_SFX_HitC", "S_SFX_BladeHit", "S_SFX_BossHit", "S_SFX_Shockwave")
+    for name in sfx_names:
+        if not (ROOT / "Content" / "Game" / "Audio" / "SFX" / (name + ".uasset")).is_file():
+            problems.append("缺命中音效资产 S_SFX 资产：%s.uasset" % name)
+        if not (ROOT / "设计" / "美术" / "音频源" / (name + ".wav")).is_file():
+            problems.append("缺命中音效源 WAV：%s.wav" % name)
+    gen_path = ROOT / "Tools" / "gen_sfx.py"
+    gen = gen_path.read_text(encoding="utf-8", errors="replace") if gen_path.is_file() else ""
+    imp_path = ROOT / "Tools" / "import_audio.py"
+    imp = imp_path.read_text(encoding="utf-8", errors="replace") if imp_path.is_file() else ""
+    for name in ("S_SFX_HitB", "S_SFX_HitC", "S_SFX_BladeHit", "S_SFX_BossHit", "S_SFX_Shockwave"):
+        if name not in gen:
+            problems.append("gen_sfx.py 没合成 %s（来源不可追溯）" % name)
+        if name not in imp:
+            problems.append("import_audio.py 没列出 %s（资产导入不可重复）" % name)
+    readme = ROOT / "Content" / "Game" / "Audio" / "SFX" / "README.md"
+    readme_text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
+    if "gen_sfx.py" not in readme_text or "CC0" not in readme_text:
+        problems.append("音效 README 没写明程序化合成来源与可自由使用许可")
+
+    print(
+        "HIT_FEEDBACK flash=%d end=%d sound=%d variants=3 问题=%d"
+        % (len(flash_calls), len(end_calls), len(sound_calls), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 def input_facing_static_check(mcp):
     import input_facing_check
 
@@ -1960,7 +2066,7 @@ def input_facing_static_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("受击表现与命中音效", hit_feedback_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

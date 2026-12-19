@@ -1,4 +1,5 @@
 #include "PlayerFeedbackActor.h"
+#include "BigFishRunLibrary.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -33,6 +34,22 @@ ABigFishArenaFeedback::ABigFishArenaFeedback()
 		DustRings.Add(Ring);
 	}
 	DustStartTimes.Init(-100.0f, 4);
+	for (int32 Index = 0; Index < 10; ++Index)
+	{
+		const FName Name(*FString::Printf(TEXT("HitSpark%d"), Index));
+		UStaticMeshComponent* Spark = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Spark->SetupAttachment(Root);
+		Spark->SetMobility(EComponentMobility::Movable);
+		Spark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Spark->SetGenerateOverlapEvents(false);
+		Spark->SetCastShadow(false);
+		Spark->SetReceivesDecals(false);
+		Spark->SetVisibility(false);
+		Spark->SetCanEverAffectNavigation(false);
+		Spark->ComponentTags.Add(TEXT("HitSpark"));
+		HitSparks.Add(Spark);
+	}
+	HitSparkStartTimes.Init(-100.0f, 10);
 }
 
 void ABigFishArenaFeedback::BeginPlay()
@@ -50,6 +67,17 @@ void ABigFishArenaFeedback::BeginPlay()
 			DustRings[Index]->SetMaterial(0, Instance);
 		}
 	}
+	for (int32 Index = 0; Index < HitSparks.Num(); ++Index)
+	{
+		HitSparks[Index]->SetStaticMesh(Mesh);
+		UMaterialInstanceDynamic* Instance = Material ? UMaterialInstanceDynamic::Create(Material, this) : nullptr;
+		HitSparkMaterials.Add(Instance);
+		if (Instance)
+		{
+			HitSparks[Index]->SetMaterial(0, Instance);
+		}
+	}
+	HitSparkCursor = UBigFishRunLibrary::GetEnemyHitSparkSerial();
 }
 
 void ABigFishArenaFeedback::SpawnDust(const FVector& Location, float TimeNow)
@@ -91,6 +119,44 @@ void ABigFishArenaFeedback::UpdateDust(float DeltaSeconds, float TimeNow)
 	}
 }
 
+void ABigFishArenaFeedback::SpawnHitSpark(const FVector& Location, float TimeNow)
+{
+	if (HitSparks.Num() == 0)
+	{
+		return;
+	}
+	const int32 Index = HitSparkCount % HitSparks.Num();
+	UStaticMeshComponent* Spark = HitSparks[Index];
+	Spark->SetWorldLocation(Location);
+	Spark->SetWorldRotation(FRotator(0.0f, FMath::Fmod(TimeNow * 137.0f + Index * 53.0f, 360.0f), 0.0f));
+	Spark->SetWorldScale3D(FVector(0.22f, 0.22f, 1.0f));
+	Spark->SetVisibility(true);
+	HitSparkStartTimes[Index] = TimeNow;
+	++HitSparkCount;
+}
+
+void ABigFishArenaFeedback::UpdateHitSparks(float DeltaSeconds, float TimeNow)
+{
+	ActiveHitSparkCount = 0;
+	for (int32 Index = 0; Index < HitSparks.Num(); ++Index)
+	{
+		const float Age = TimeNow - HitSparkStartTimes[Index];
+		if (Age < 0.0f || Age >= HitSparkLifetime)
+		{
+			HitSparks[Index]->SetVisibility(false);
+			continue;
+		}
+		const float Alpha = FMath::Clamp(Age / HitSparkLifetime, 0.0f, 1.0f);
+		const float Scale = FMath::Lerp(0.22f, 0.72f, Alpha);
+		HitSparks[Index]->SetWorldScale3D(FVector(Scale, Scale, 1.0f));
+		if (HitSparkMaterials.IsValidIndex(Index) && HitSparkMaterials[Index])
+		{
+			HitSparkMaterials[Index]->SetScalarParameterValue(TEXT("Opacity"), 0.9f * (1.0f - Alpha));
+		}
+		++ActiveHitSparkCount;
+	}
+}
+
 void ABigFishArenaFeedback::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -98,8 +164,8 @@ void ABigFishArenaFeedback::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	LastFeedbackTime += DeltaSeconds;
-	const float TimeNow = LastFeedbackTime;
+	const float TimeNow = GetWorld()->GetTimeSeconds();
+	LastFeedbackTime = TimeNow;
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
 	if (!Pawn)
 	{
@@ -202,4 +268,41 @@ void ABigFishArenaFeedback::Tick(float DeltaSeconds)
 		TimeSinceDust = 0.0f;
 	}
 	UpdateDust(DeltaSeconds, TimeNow);
+
+	FVector HitLocation = FVector::ZeroVector;
+	double HitTime = -1.0;
+	uint64 HitSerial = 0;
+	while (UBigFishRunLibrary::NextEnemyHitSpark(GetWorld(), HitSparkCursor, HitLocation, HitTime, HitSerial))
+	{
+		HitSparkCursor = HitSerial;
+		if (HitTime >= 0.0 && HitTime <= static_cast<double>(TimeNow) + 0.001 && static_cast<double>(TimeNow) - HitTime < 0.25)
+		{
+			SpawnHitSpark(HitLocation, TimeNow);
+		}
+	}
+	UpdateHitSparks(DeltaSeconds, TimeNow);
+	const float ShakePulse = static_cast<float>(FMath::Clamp(UBigFishRunLibrary::GetEnemyHitShake(this), 0.0, 1.0));
+	ShakeOffsetZ = ShakePulse * HitShakeMaxOffset;
+	if (ShakePulse > 0.0f)
+	{
+		if (!bShakeActive)
+		{
+			bShakeActive = true;
+			++ShakeActivationCount;
+		}
+		ShakePeakOffsetZ = FMath::Max(ShakePeakOffsetZ, ShakeOffsetZ);
+	}
+	else
+	{
+		bShakeActive = false;
+	}
+	if (Boom)
+	{
+		if (!bSocketOffsetCaptured)
+		{
+			BaseSocketOffsetZ = Boom->SocketOffset.Z;
+			bSocketOffsetCaptured = true;
+		}
+		Boom->SocketOffset.Z = BaseSocketOffsetZ + ShakeOffsetZ;
+	}
 }
