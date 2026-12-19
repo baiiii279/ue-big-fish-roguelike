@@ -1951,6 +1951,132 @@ def spawn_pacing_formal_check(_mcp):
     return list(spawn_pacing_check.check_formal().get("problems") or [])
 
 
+def pause_menu_check(mcp):
+    problems = []
+    PW = "/Game/Game/UI/WBP_Pause.WBP_Pause"
+    UI = "/Game/Game/UI/AC_UIFlow.AC_UIFlow"
+    GM = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    PC = "/Game/Game/Core/BP_PlayerController.BP_PlayerController"
+    PROJ = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
+    PLAYER = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
+
+    def dsl(bp, graph):
+        try:
+            val = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": bp + ":" + graph}}, 180))
+        except Exception as exc:
+            problems.append("%s:%s 读不到：%s" % (bp.rsplit(".", 1)[-1], graph, str(exc)[:120]))
+            return ""
+        return val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": PW}}, 120)) or {}
+    wmap = {w.get("widgetName"): w.get("widget") for w in (widgets.get("widgets") or [])}
+
+    def wprop(name, prop):
+        ref = wmap.get(name)
+        if not ref:
+            return None
+        try:
+            got = unwrap(mcp.call(TS_OBJECT, "get_properties", {"instance": ref, "properties": [prop]}, 30))
+        except Exception:
+            return None
+        return got.get(prop) if isinstance(got, dict) else None
+
+    want_texts = {"TxtPause": "游戏暂停", "TxtContinue": "继续游戏", "TxtMenu": "退出本局返回主菜单"}
+    texts_ok = 0
+    for name, want in want_texts.items():
+        got = wprop(name, "text")
+        if got == want:
+            texts_ok += 1
+        else:
+            problems.append("WBP_Pause.%s 文本是 %r，应为 %r" % (name, got, want))
+
+    color = wprop("BtnContinue", "colorAndOpacity")
+    color_ok = False
+    if isinstance(color, dict):
+        nums = [color.get(k) for k in ("r", "g", "b", "a")]
+        color_ok = all(isinstance(v, (int, float)) and math.isfinite(v) for v in nums) and min(nums) >= 0.99
+    if not color_ok:
+        problems.append("WBP_Pause.BtnContinue colorAndOpacity 不是不透明白色：%s" % json.dumps(color, ensure_ascii=False))
+
+    for name in ("BtnContinue", "BtnMenu"):
+        if wprop(name, "visibility") != "Visible":
+            problems.append("WBP_Pause.%s 不可见" % name)
+
+    pw_dsl = dsl(PW, "EventGraph")
+    for token in ("OnClicked(BtnContinue)", "OnClicked(BtnMenu)", "Class|ACUIFlow|RequestTogglePause", "Class|ACUIFlow|RequestOpenMenu"):
+        if token not in pw_dsl:
+            problems.append("WBP_Pause 缺少 %s" % token)
+    for bad in ("OpenLevel", "SetGamePaused", "RequestStartRun", "RequestRetry", "EndRun", "BankGold"):
+        if bad in pw_dsl:
+            problems.append("WBP_Pause 出现禁止的 %s" % bad)
+
+    pc_dsl = dsl(PC, "EventGraph")
+    for key in ("Escape", "P"):
+        if not re.search(r'WasInputKeyJustPressed[^\n]*"%s"' % key, pc_dsl):
+            problems.append("BP_PlayerController.EventTick 没有读取暂停键 %s" % key)
+    if "Class|ACUIFlow|RequestTogglePause" not in pc_dsl:
+        problems.append("BP_PlayerController.EventTick 没有调用 UIFlow.RequestTogglePause")
+
+    show = dsl(UI, "ShowPause")
+    if not re.search(r"ApplyInputMode\s+\S+\s+2\s+true", show):
+        problems.append("UIFlow.ShowPause 没切到 UIOnly（2,true）")
+    if "SetKeyboardFocus" not in show or "GetBtnContinue" not in show:
+        problems.append("UIFlow.ShowPause 没把键盘焦点放到「继续游戏」按钮")
+
+    hide = dsl(UI, "HidePause")
+    if not re.search(r"ApplyInputMode\s+\S+\s+1(?:\s+false)?\s*\)", hide):
+        problems.append("UIFlow.HidePause 没切回 GameOnly（1,false）")
+    if not re.search(r'SetUserWidgetClassVisibility "/Game/Game/UI/WBP_HUD\.WBP_HUD_C"\s+true', hide):
+        problems.append("UIFlow.HidePause 没把 HUD 重新设为可见")
+    if "FlushPlayerInput" not in hide:
+        problems.append("UIFlow.HidePause 没清掉暂停期间残留的按键状态")
+
+    onkey = dsl(PW, "OnKeyDown")
+    for token in ("GetKey", "IsPauseToggleKey", "RequestTogglePause", "EventReply|Handled"):
+        if token not in onkey:
+            problems.append("WBP_Pause.OnKeyDown 缺少 %s" % token)
+
+    run_h = (ROOT / "Source" / "BigFishRoguelike" / "Public" / "BigFishRunLibrary.h").read_text(encoding="utf-8")
+    run_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+    if "static bool IsPauseToggleKey(const FKey& Key);" not in run_h:
+        problems.append("BigFishRunLibrary.h 缺 BlueprintPure IsPauseToggleKey")
+    if "bool UBigFishRunLibrary::IsPauseToggleKey(const FKey& Key)" not in run_cpp or "Key == EKeys::Escape || Key == EKeys::P" not in run_cpp:
+        problems.append("BigFishRunLibrary.cpp 缺 IsPauseToggleKey Escape/P 判定")
+
+    tog = dsl(GM, "ToggleManualPause")
+    for token in ("GetbRunEnded", "GetbLevelUpOpen", "GetbRunActive", "SetbManualPaused true", "SetGateMode 1", "ShowPause",
+                  "SetbManualPaused false", "SetGateMode 0", "HidePause"):
+        if token not in tog:
+            problems.append("BP_GameMode.ToggleManualPause 缺少 %s" % token)
+    if "OpenLevel" in tog:
+        problems.append("BP_GameMode.ToggleManualPause 直接调用了 OpenLevel")
+
+    proj = dsl(PROJ, "EventGraph")
+    if "EventTick" not in proj or "GetbManualPaused" not in proj:
+        problems.append("BP_OpeningProjectile 没有按 GameMode.bManualPaused 冻结")
+    if "SetComponentTickEnabled" not in proj or "GetProjectileMovement" not in proj:
+        problems.append("BP_OpeningProjectile 没按 bManualPaused 关/恢复 ProjectileMovement 的 tick")
+
+    player = dsl(PLAYER, "EventGraph")
+    if "GetbManualPaused" not in player or "StopMovementImmediately" not in player:
+        problems.append("BP_PlayerCharacter 暂停分支没有 StopMovementImmediately 清掉残余速度")
+
+    open_menu = dsl(UI, "RequestOpenMenu")
+    if 'OpenLevel(byName) "/Game/Game/Maps/L_MainMenu"' not in open_menu:
+        problems.append("UIFlow.RequestOpenMenu 不是最后 OpenLevel L_MainMenu")
+    if "Teardown" not in open_menu:
+        problems.append("UIFlow.RequestOpenMenu 没有 Teardown")
+    for bad in ("EndRun", "BankGold", "ShowResult", "AddGold", "RequestRetry"):
+        if bad in open_menu:
+            problems.append("UIFlow.RequestOpenMenu 出现 %s（退出不应结算/发奖励）" % bad)
+
+    print("PAUSE_MENU texts=%d/3 btn=%s esc=%s resume=%s freeze=%s openmenu=%s 问题=%d" % (
+        texts_ok, color_ok, "Escape" in pc_dsl and "RequestTogglePause" in pc_dsl,
+        "ApplyInputMode" in hide and "WBP_HUD_C" in hide, "SetComponentTickEnabled" in proj and "StopMovementImmediately" in player,
+        "L_MainMenu" in open_menu, len(problems)), flush=True)
+    return problems
+
+
 def minimap_wiring_check(mcp):
     import minimap_check
 
@@ -1980,7 +2106,7 @@ def input_facing_static_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("基础战斗数值与有限射程", base_combat_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("输入与朝向分离", input_facing_static_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check))):
         try:
             got = fn(mcp)
         except McpError as exc:
