@@ -197,113 +197,6 @@ def wait_hud_pair(m, gm, timeout=2.0):
     return live, state
 
 
-def init_player_orbit(m, elapsed, radius=400.0):
-    pawn = find_pawn(m)
-    if not pawn:
-        return None
-    pt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60))
-    if not isinstance(pt, dict):
-        return None
-    loc = pt.get("location") or {}
-    px = float(loc.get("x") or 0.0)
-    py = float(loc.get("y") or 0.0)
-    speed = float(get_props(m, pawn, ["MoveSpeedRef"]).get("MoveSpeedRef") or FORMAL_CFG["PlayerMoveSpeed"])
-    return {
-        "pawn": pawn,
-        "cx": px,
-        "cy": py - radius,
-        "radius": radius,
-        "speed": max(1.0, speed),
-        "t0": float(elapsed),
-        "scale": pt.get("scale"),
-        "z": float(loc.get("z") or 100.0),
-        "aim_target": (px - 1000.0, py),
-        "aim_valid": False,
-    }
-
-
-def orbit_position(orbit, elapsed):
-    theta = -math.pi / 2.0 + orbit["speed"] / orbit["radius"] * (float(elapsed) - orbit["t0"])
-    return (
-        max(-3700.0, min(3700.0, orbit["cx"] + orbit["radius"] * math.cos(theta))),
-        max(-3700.0, min(3700.0, orbit["cy"] + orbit["radius"] * math.sin(theta))),
-    )
-
-
-def orbit_default_player(m, orbit, elapsed):
-    new_x, new_y = orbit_position(orbit, elapsed)
-    target = orbit.get("aim_target")
-    if target:
-        yaw = math.degrees(math.atan2(target[1] - new_y, target[0] - new_x))
-    else:
-        yaw = 180.0
-    xform = {
-        "location": {"x": new_x, "y": new_y, "z": orbit["z"]},
-        "rotation": {"pitch": 0.0, "yaw": yaw, "roll": 0.0},
-    }
-    if isinstance(orbit.get("scale"), dict):
-        xform["scale"] = orbit["scale"]
-    unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": orbit["pawn"], "xform": xform}, 60))
-    orbit["pos"] = (new_x, new_y)
-    orbit["elapsed"] = float(elapsed)
-    return True
-
-
-def move_player_toward(m, orbit, goal, elapsed):
-    px, py = orbit.get("pos") or orbit_position(orbit, elapsed)
-    last_elapsed = float(orbit.get("elapsed") if orbit.get("elapsed") is not None else elapsed)
-    dx = float(goal[0]) - px
-    dy = float(goal[1]) - py
-    distance = math.sqrt(dx * dx + dy * dy)
-    step = orbit["speed"] * max(0.0, float(elapsed) - last_elapsed)
-    if distance <= step + 1.0 or distance < 1e-3:
-        new_x, new_y = float(goal[0]), float(goal[1])
-        arrived = True
-    else:
-        new_x = px + dx / distance * step
-        new_y = py + dy / distance * step
-        arrived = False
-    new_x = max(-3700.0, min(3700.0, new_x))
-    new_y = max(-3700.0, min(3700.0, new_y))
-    yaw = math.degrees(math.atan2(float(goal[1]) - new_y, float(goal[0]) - new_x)) if distance > step + 1.0 else orbit.get("yaw", 0.0)
-    xform = {
-        "location": {"x": new_x, "y": new_y, "z": orbit["z"]},
-        "rotation": {"pitch": 0.0, "yaw": yaw, "roll": 0.0},
-    }
-    if isinstance(orbit.get("scale"), dict):
-        xform["scale"] = orbit["scale"]
-    unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": orbit["pawn"], "xform": xform}, 60))
-    orbit["pos"] = (new_x, new_y)
-    orbit["elapsed"] = float(elapsed)
-    orbit["yaw"] = yaw
-    return arrived
-
-
-def sample_enemy_aim(m, orbit, enemy_classes, elapsed, per_class=2):
-    started_wall = time.time()
-    best = None
-    best_pos = None
-    for cls in enemy_classes:
-        for enemy in find_actors(m, actor_type=cls)[:per_class]:
-            et = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": enemy}, 60))
-            if not isinstance(et, dict):
-                continue
-            eloc = et.get("location") or {}
-            estimated = float(elapsed) + (time.time() - started_wall)
-            px, py = orbit_position(orbit, estimated)
-            dx = float(eloc.get("x") or 0.0) - px
-            dy = float(eloc.get("y") or 0.0) - py
-            dist2 = dx * dx + dy * dy
-            if best is None or dist2 < best[0]:
-                best = (dist2, dx, dy)
-                best_pos = (float(eloc.get("x") or 0.0), float(eloc.get("y") or 0.0))
-    if best is None:
-        return None
-    orbit["aim_target"] = best_pos
-    orbit["aim_valid"] = True
-    return best[0] ** 0.5
-
-
 def feed(m):
     pawn = find_pawn(m)
     if not pawn:
@@ -1040,7 +933,6 @@ def phase_default_xp(run, m):
     base = int(FORMAL_CFG["BaseXPToLevel"])
     enemy_xp = float(FORMAL_CFG["EnemyXP"])
     gm = start_and_wait(m)
-    enemy_classes = resolve_enemy_classes(m, WAVE_CDO)
     started = False
     t0 = time.time()
     while time.time() - t0 < 15:
@@ -1070,109 +962,157 @@ def phase_default_xp(run, m):
         return
     run.record(True, "默认 HUD 经验活文本显示 当前/需求：%s" % initial_text)
 
-    level_events = []
-    text_samples = [(0.0, initial_text)]
-    max_gems = 0
-    orbit = None
-    orbit_radius = 400.0
-    loot_target = None
-    last_kills = 0
-    last_scan = 0.0
-    last_sample = 0.0
-    last_state = {}
-    t0 = time.time()
-    while time.time() - t0 < 200 and len(level_events) < 2:
-        now = time.time()
-        p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
-        last_state = p
-        if p.get("bRunEnded"):
-            run.record(False, "默认对局在两次自然升级前结束：Level=%s Kills=%s Elapsed=%s" % (
-                p.get("Level"), p.get("Kills"), p.get("Elapsed")))
-            break
-        if p.get("bLevelUpOpen"):
-            live_before, _before = wait_hud_pair(m, gm, 2.0)
-            opts = options_of(m, gm)
-            ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
-            valid = len(opts) == 3 and len(set(ids)) == 3 and all(
-                oid >= 0 and str(o.get("Title") or "").strip() not in ("", "文本块", "Text Block")
-                for oid, o in zip(ids, opts)
-            )
-            run.record(valid, "自然升级 Lv%s 面板三张有效不同卡：ids=%s" % (p.get("Level"), ids))
-            prev_level = int(p.get("Level") or 0)
-            prev_xp = int(p.get("XP") or 0)
-            prev_next = int(p.get("XPToNext") or 0)
-            clicked = click_option(m, 1)
-            q = p
-            for _ in range(25):
-                time.sleep(0.2)
-                q = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
-                if q.get("Level") == prev_level + 1:
-                    break
-            if not clicked or q.get("Level") != prev_level + 1:
-                run.record(False, "自然升级点选后 Level 未递增：%s→%s" % (prev_level, q.get("Level")))
-                break
-            live_after, after = wait_hud_pair(m, gm, 2.0)
-            new_level = int(q.get("Level") or 0)
-            new_next = int(q.get("XPToNext") or 0)
-            want_next = base * (new_level + 1)
-            run.record(new_next == want_next, "自然升级后 Level=%d XPToNext=%d（BaseXPToLevel*(Level+1)=%d）" % (
-                new_level, new_next, want_next))
-            pair_ok = live_after is not None and live_after == "%d/%d" % (int(after.get("XP") or 0), int(after.get("XPToNext") or 0))
-            run.record(pair_ok and live_after.endswith("/%d" % want_next),
-                       "升级后 Slate 活文本立即刷新为 %s（当前/下一档需求，Level=%d）" % (live_after, new_level))
-            run.record(prev_xp >= prev_next and int(p.get("Kills") or 0) > 0,
-                       "自然升级靠默认杀怪拾取：Lv%d→%d 前 XP=%d>=需求%d Kills=%s" % (
-                           prev_level, new_level, prev_xp, prev_next, p.get("Kills")))
-            level_events.append({
-                "level": new_level,
-                "level_before": prev_level,
-                "xp_before": prev_xp,
-                "xp_to_next_before": prev_next,
-                "next": new_next,
-                "kills": int(p.get("Kills") or 0),
-                "elapsed": float(p.get("Elapsed") or 0.0),
-                "hud_before": live_before,
-                "hud_after": live_after,
-            })
-            orbit = None
-            orbit_radius = 700.0
-            loot_target = None
-            last_kills = int(q.get("Kills") or last_kills)
-            last_scan = 0.0
-            if new_level >= 2:
-                break
-            continue
+    import input_facing_check as IF
+    import minimap_pie_check as MP
 
-        elapsed_now = float(p.get("Elapsed") or 0.0)
-        kills_now = int(p.get("Kills") or 0)
-        if kills_now > last_kills and orbit is not None and orbit.get("aim_valid") and loot_target is None:
-            loot_target = orbit.get("aim_target")
-        last_kills = max(last_kills, kills_now)
-        if loot_target is not None and orbit is not None:
-            arrived = move_player_toward(m, orbit, loot_target, elapsed_now)
-            if arrived:
-                loot_target = None
-                orbit = None
-                last_scan = 0.0
-            continue
-        if orbit is None:
-            orbit = init_player_orbit(m, elapsed_now, orbit_radius)
-        if orbit is not None:
-            orbit_default_player(m, orbit, elapsed_now)
-            scan_now = time.time()
-            if scan_now - last_scan >= 1.2:
-                sample_enemy_aim(m, orbit, enemy_classes, elapsed_now, 2)
-                latest = get_props(m, gm, ["Elapsed"])
-                orbit_default_player(m, orbit, float(latest.get("Elapsed") or elapsed_now))
-                last_scan = time.time()
-        if now - last_sample >= 0.5:
-            live, _nodes = hud_xp_text(m)
-            if live and (not text_samples or text_samples[-1][1] != live):
-                text_samples.append((round(float(p.get("Elapsed") or 0.0), 1), live))
-            gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
-            max_gems = max(max_gems, len(gems))
-            last_sample = now
-        time.sleep(0.08)
+    pawn = find_pawn(m)
+    pid = IF._editor_pid()
+    hwnd, title = IF._preview_window(pid)
+    run.record(bool(hwnd), "自然升级真实输入：本工作树 Preview 窗口=%s（PID=%s）" % (title or "无", pid))
+    if not pawn or not hwnd:
+        stop_and_settle(m)
+        return
+    minimap_refs = MP.find_minimap_refs(m)
+    if not minimap_refs:
+        run.record(False, "自然升级真实输入：找不到本局 HUD 小地图 LastView，无法读取敌人方位")
+        stop_and_settle(m)
+        return
+    held = set()
+
+    def set_held(want):
+        want = set(want)
+        for key in sorted(held - want):
+            IF._post_key(hwnd, key, False)
+            held.discard(key)
+        for key in sorted(want - held):
+            IF._post_key(hwnd, key, True)
+            held.add(key)
+
+    def sector(dx, dy):
+        if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+            return 0
+        return int(round(math.degrees(math.atan2(dy, dx)) / 45.0)) % 8
+
+    aim_map = {
+        0: {"Up"}, 1: {"Up", "Right"}, 2: {"Right"}, 3: {"Down", "Right"},
+        4: {"Down"}, 5: {"Down", "Left"}, 6: {"Left"}, 7: {"Up", "Left"},
+    }
+    move_map = {
+        0: {"W"}, 1: {"W", "D"}, 2: {"D"}, 3: {"S", "D"},
+        4: {"S"}, 5: {"S", "A"}, 6: {"A"}, 7: {"W", "A"},
+    }
+
+    level_events = []
+    max_gems = 0
+    last_state = {}
+    kills_seen = 0
+    t0 = time.time()
+    try:
+        while time.time() - t0 < 300 and len(level_events) < 2:
+            p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
+            last_state = p
+            if p.get("bRunEnded"):
+                run.record(False, "默认对局在两次自然升级前结束：Level=%s Kills=%s Elapsed=%s" % (
+                    p.get("Level"), p.get("Kills"), p.get("Elapsed")))
+                break
+            if p.get("bLevelUpOpen"):
+                set_held(set())
+                live_before, _before = wait_hud_pair(m, gm, 2.0)
+                opts = options_of(m, gm)
+                ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+                valid = len(opts) == 3 and len(set(ids)) == 3 and all(
+                    oid >= 0 and str(o.get("Title") or "").strip() not in ("", "文本块", "Text Block")
+                    for oid, o in zip(ids, opts)
+                )
+                run.record(valid, "自然升级 Lv%s 面板三张有效不同卡：ids=%s" % (p.get("Level"), ids))
+                prev_level = int(p.get("Level") or 0)
+                prev_xp = int(p.get("XP") or 0)
+                prev_next = int(p.get("XPToNext") or 0)
+                priority = [1, 0, 2, 6, 3, 5, 7, 4, 8, 9]
+                slot = min(range(len(opts)), key=lambda i: priority.index(ids[i]) if ids[i] in priority else 99)
+                clicked = click_option(m, slot + 1)
+                q = p
+                for _ in range(25):
+                    time.sleep(0.2)
+                    q = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
+                    if q.get("Level") == prev_level + 1:
+                        break
+                if not clicked or q.get("Level") != prev_level + 1:
+                    run.record(False, "自然升级点选后 Level 未递增：%s→%s" % (prev_level, q.get("Level")))
+                    break
+                live_after, after = wait_hud_pair(m, gm, 2.0)
+                new_level = int(q.get("Level") or 0)
+                new_next = int(q.get("XPToNext") or 0)
+                want_next = base * (new_level + 1)
+                run.record(new_next == want_next, "自然升级后 Level=%d XPToNext=%d（BaseXPToLevel*(Level+1)=%d）" % (
+                    new_level, new_next, want_next))
+                pair_ok = live_after is not None and live_after == "%d/%d" % (int(after.get("XP") or 0), int(after.get("XPToNext") or 0))
+                run.record(pair_ok and live_after.endswith("/%d" % want_next),
+                           "升级后 Slate 活文本立即刷新为 %s（当前/下一档需求，Level=%d）" % (live_after, new_level))
+                run.record(prev_xp >= prev_next and int(p.get("Kills") or 0) > 0,
+                           "自然升级靠默认杀怪拾取：Lv%d→%d 前 XP=%d>=需求%d Kills=%s" % (
+                               prev_level, new_level, prev_xp, prev_next, p.get("Kills")))
+                level_events.append({
+                    "level": new_level,
+                    "level_before": prev_level,
+                    "xp_before": prev_xp,
+                    "xp_to_next_before": prev_next,
+                    "next": new_next,
+                    "kills": int(p.get("Kills") or 0),
+                    "elapsed": float(p.get("Elapsed") or 0.0),
+                    "hud_before": live_before,
+                    "hud_after": live_after,
+                })
+                if new_level >= 2:
+                    break
+                continue
+
+            sample = MP.sample_minimap(m, minimap_refs)
+            markers = ((sample or {}).get("view") or {}).get("markers") or []
+            player = next((marker for marker in markers if marker.get("kind") == "Player"), None)
+            if player is not None:
+                x = float(player.get("x") or 0.0)
+                y = float(player.get("y") or 0.0)
+            else:
+                loc = actor_loc(m, pawn) or {}
+                x = float(loc.get("x") or 0.0)
+                y = float(loc.get("y") or 0.0)
+            nearest = None
+            for marker in markers:
+                if marker.get("kind") == "Player":
+                    continue
+                dx = float(marker.get("x") or 0.0) - x
+                dy = float(marker.get("y") or 0.0) - y
+                d2 = dx * dx + dy * dy
+                if nearest is None or d2 < nearest[0]:
+                    nearest = (d2, dx, dy)
+            rx, ry = x, y - 1500.0
+            rlen = max(1.0, math.sqrt(rx * rx + ry * ry))
+            tx, ty = -ry / rlen, rx / rlen
+            radial = (rlen - 1500.0) / 1500.0
+            vx = tx - rx / rlen * radial * 1.2
+            vy = ty - ry / rlen * radial * 1.2
+            move_keys = move_map[sector(vx, vy)]
+            if nearest is not None:
+                aim_keys = aim_map[sector(nearest[1], nearest[2])]
+            else:
+                aim_keys = aim_map[sector(vx, vy)]
+            set_held(move_keys | aim_keys)
+            kills_now = int(p.get("Kills") or 0)
+            if kills_now > kills_seen:
+                kills_seen = kills_now
+                gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
+                max_gems = max(max_gems, len(gems))
+            time.sleep(0.03)
+    finally:
+        try:
+            set_held(set())
+        except Exception:
+            for key in sorted(held):
+                try:
+                    IF._post_key(hwnd, key, False)
+                except Exception:
+                    pass
 
     if len(level_events) >= 2:
         nexts = [base] + [e["next"] for e in level_events]
@@ -1184,12 +1124,13 @@ def phase_default_xp(run, m):
                    "两次自然升级前累计击杀=%d（EnemyXP=%g，需求总计 %d XP）" % (
                        kills_for_two, enemy_xp, base * 3))
         run.notes.append("默认自然升级读数：%s" % json.dumps(level_events, ensure_ascii=False))
-        run.notes.append("默认自然流程 HUD 采样：%s；场上经验宝石峰值=%d" % (
-            json.dumps(text_samples[:24], ensure_ascii=False), max_gems))
+        run.notes.append("默认自然流程 HUD 采样：起始 %s；升级后 %s；场上经验宝石峰值=%d" % (
+            initial_text, json.dumps([e["hud_after"] for e in level_events], ensure_ascii=False), max_gems))
     else:
         run.record(False, "默认配置未在时限内完成两次自然升级：Level=%s Kills=%s XP=%s XPToNext=%s Elapsed=%s" % (
             last_state.get("Level"), last_state.get("Kills"), last_state.get("XP"),
             last_state.get("XPToNext"), last_state.get("Elapsed")))
+    run.notes.append("自然升级使用 Preview 窗口真实 WASD/方向键注入；脚本不写 XP/敌人/宝石/配置。")
     stop_and_settle(m)
 
 
