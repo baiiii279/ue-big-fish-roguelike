@@ -11,6 +11,11 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+EXPECTED_URL = os.environ.get("UE_MCP_URL") or "http://127.0.0.1:8001/mcp"
+if not EXPECTED_URL.startswith("http://127.0.0.1:") or EXPECTED_URL.endswith(":8000/mcp"):
+    raise SystemExit("UE_MCP_URL 必须是专用本地 MCP（不得用主编辑器 8000），实际 %r" % EXPECTED_URL)
+os.environ["UE_MCP_URL"] = EXPECTED_URL
+
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 if str(TOOLS) not in sys.path:
@@ -21,7 +26,8 @@ import formal_defaults as F
 from formal_defaults import CFG_ASSET, CFG_CDO, WAVE_ASSET, WAVE_CDO
 from session_log import mark_session, scan_since
 
-EXPECTED_URL = M.MCP_URL
+if M.MCP_URL != EXPECTED_URL:
+    raise SystemExit("mcp_ue.MCP_URL 必须是 %s，实际 %r" % (EXPECTED_URL, M.MCP_URL))
 
 PACING_KEYS = tuple("SpawnInterval%d" % i for i in range(1, 6))
 TARGET_INTERVALS = (0.8, 0.65, 0.55, 0.5, 0.5)

@@ -682,20 +682,22 @@ def aim_check(mcp):
         problems.append("FireOpeningShot 仍有 GetAllActorsWithTag 自动锁敌链")
     if any("OpeningAim" in json.dumps(i, ensure_ascii=False) for i in infos):
         problems.append("FireOpeningShot 仍引用 OpeningAim* 变量")
-    aim_ok = False
-    for ref, info in by.items():
-        if _tail(info.get("type_id")) != "SelectVector":
-            continue
-        a, _ = _pin_src(by, ref, "A")
-        if _vname((by.get(a) or {}).get("type_id")) == "AimDirection":
-            b, _ = _pin_src(by, ref, "B")
-            picka, _ = _pin_src(by, ref, "bPickA")
-            b_tail = _tail((by.get(b) or {}).get("type_id"))
-            picka_name = _vname((by.get(picka) or {}).get("type_id"))
-            if b_tail == "SelectVector" and picka_name == "bAimHasBeenSet":
-                aim_ok = True
+    facing = [r for r, i in by.items() if _tail(i.get("type_id")) == "GetWeaponFacingDirection"]
+    aim_ok = len(facing) == 1
+    if aim_ok:
+        ref = facing[0]
+        aim_src, _ = _pin_src(by, ref, "AimDirection")
+        flag_src, _ = _pin_src(by, ref, "bAimHasBeenSet")
+        owner_src, _ = _pin_src(by, ref, "Owner")
+        aim_ok = (
+            _vname((by.get(aim_src) or {}).get("type_id")) == "AimDirection"
+            and _vname((by.get(flag_src) or {}).get("type_id")) == "bAimHasBeenSet"
+            and bool(owner_src)
+        )
     if not aim_ok:
-        problems.append("FireOpeningShot 基准方向不是 SelectVector(AimDirection, 最后朝向/速度方向, bAimHasBeenSet)")
+        problems.append("FireOpeningShot 基准方向没有走 GetWeaponFacingDirection(AimDirection, bAimHasBeenSet, Owner)")
+    if any(_tail(i.get("type_id")) == "SelectVector" for i in infos):
+        problems.append("FireOpeningShot 仍有按速度回退的 SelectVector")
     print("AIM vars=%d 锁敌=%d 基准方向=%s 问题=%d" % (len(vars_), 0, aim_ok, len(problems)), flush=True)
     return problems
 
@@ -1926,9 +1928,15 @@ def hit_feedback_check(mcp):
     return problems
 
 
+def input_facing_static_check(mcp):
+    import input_facing_check
+
+    return input_facing_check.static_check(mcp)
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("受击表现与命中音效", hit_feedback_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("受击表现与命中音效", hit_feedback_check), ("输入与朝向分离", input_facing_static_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

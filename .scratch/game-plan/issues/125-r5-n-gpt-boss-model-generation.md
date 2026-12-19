@@ -20,3 +20,13 @@
 None (can start immediately)
 
 **Status:** ready-for-agent
+
+## 实现记录（2026-12-20）
+
+- 源模型：`设计/美术/Q版AI娘/3D/hunyuan_gpt_q_bailong_r5.glb`，70,330,788 字节，SHA-256 `947f22db7877d22cf2cec48846b8b94346cc76075a9cffefb06feb473c3a2bc0`。本次在混元 3D 网页端新生成，旧 `gpt_q_bailong_hunyuan*.glb` 未动。
+- 预览：`设计/美术/Q版AI娘/3D/hunyuan_gpt_q_bailong_r5_preview.png`，1,181,488 字节，2048x2048 RGBA PNG，SHA-256 `3323bd92b0d42dfe7026677c56f2bcf211375323a7a35775a405e742c6ea4bc9`。
+- 参考裁图：`设计/美术/Q版AI娘/3D/ref_gpt_q_bailong_front_r5.png`，1024x1600，从 02 白龙娘三视图切片的正面单角色裁出，1,456,175 字节，SHA-256 `204dd35620f0d8719856fc26b05d9d49d9bd80510b78e9c8847a250157d648a6`。
+- 任务：worksId `9821777055134a579eaa9ee5fbe9b079-0-469a4991-05b4-47f8-8a82-7cb58af8`，v3.6 高模，图生 3D 单图，2M 面，纹理开，4K JPEG，去光处理开，无缝贴图关；2026-12-20 03:29:50 +08 提交，03:36:10 完成，status 2。
+- 提示词：网页该模式没有提示词输入框，`prompt` 实际为空串。正面提示词 `A01_三视图_正面.json` 只用于核对角色和裁图，未提交到网页。
+- 校验：GLB 为 1 mesh、1 material、3 张 4096x4096 JPEG 贴图（baseColor、metallicRoughness、normal），1,996,110 三角面；完整结构与哈希见 `设计/美术/Q版AI娘/3D/R5_GPT白龙娘_生成记录.md` 和 `设计/美术/Q版AI娘/生成记录/hunyuan_r5_gpt_bailong.json`。
+- 待人工：执行环境不能查看图片，未做正侧背旋转目视。第 2、3 条的外观、造型相似度和完整性待用户看预览与 GLB 后确认。本次未导入或接入游戏。
