@@ -1799,6 +1799,170 @@ def combat_gate_check(mcp):
     return problems
 
 
+R5C_BASE_FIELDS = (
+    "PlayerMaxHealth",
+    "EnemyContactDamage",
+    "PlayerHurtInvuln",
+    "PlayerFireInterval",
+    "OpeningProjectileDamage",
+    "OpeningProjectileSpeed",
+    "OpeningProjectileRange",
+    "EnemyNormalHealth",
+    "EnemyNormalMoveSpeed",
+    "EnemyFastHealth",
+    "EnemyFastMoveSpeed",
+    "EnemyHeavyHealth",
+    "EnemyHeavyMoveSpeed",
+)
+R5C_PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
+R5C_PROJECTILE_BP = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
+
+
+def _r5_src(by, info, pin_name):
+    for p in (info or {}).get("input_pins") or []:
+        if p.get("name") != pin_name:
+            continue
+        for c in p.get("connected_pins") or []:
+            src = by.get(str((c.get("node") or {}).get("refPath", "")))
+            if src:
+                return src, c.get("index_id")
+    return None, None
+
+
+def _r5_out_by_index(info, index):
+    for p in (info or {}).get("output_pins") or []:
+        if (p.get("pin_id") or {}).get("index_id") == index:
+            return p
+    return None
+
+
+def base_combat_check(mcp):
+    from balance_model import load_baseline
+    from formal_defaults import CFG_CDO, FORMAL_CFG
+
+    problems = []
+    baseline = load_baseline()["config"]
+    values = get_props(mcp, {"refPath": CFG_CDO}, list(R5C_BASE_FIELDS))
+    for field in R5C_BASE_FIELDS:
+        want = float(baseline[field])
+        got = values.get(field)
+        formal = FORMAL_CFG.get(field)
+        if got is None:
+            problems.append("BP_GameConfig 缺字段 %s" % field)
+        elif abs(float(got) - want) > 1e-3:
+            problems.append("BP_GameConfig.%s=%s，模型基线 %s" % (field, got, want))
+        if formal is None:
+            problems.append("FORMAL_CFG 缺字段 %s" % field)
+        elif abs(float(formal) - want) > 1e-3:
+            problems.append("FORMAL_CFG.%s=%s，模型基线 %s" % (field, formal, want))
+
+    proj_cdo = unwrap(mcp.call(TS_BP, "get_default_object", {"blueprint": {"refPath": R5C_PROJECTILE_BP}}, 120))
+    proj_cdo_ref = proj_cdo.get("refPath") if isinstance(proj_cdo, dict) else str(proj_cdo or "")
+    timeout = get_props(mcp, {"refPath": proj_cdo_ref}, ["InitialLifeSpan"]) if proj_cdo_ref else {}
+    if timeout.get("InitialLifeSpan") != 2:
+        problems.append("BP_OpeningProjectile CDO InitialLifeSpan=%s，超时销毁仍应为 2 秒" % timeout.get("InitialLifeSpan"))
+
+    player_infos = _infos(mcp, R5C_PLAYER_BP, "EventGraph")
+    pby = _by(player_infos)
+    timer = next((i for i in player_infos if _tail(i.get("type_id")) == "SetTimerbyFunctionName"), None)
+    if timer is None:
+        problems.append("BP_PlayerCharacter EventGraph 读不到 SetTimerbyFunctionName")
+    else:
+        src, out_idx = _r5_src(pby, timer, "Time")
+        out_pin = _r5_out_by_index(src, out_idx)
+        cls_pin = None
+        for p in (src or {}).get("input_pins") or []:
+            if p.get("name") == "Class":
+                cls_pin = p
+        if src is None or _tail(src.get("type_id")) != "GetClassDefaults":
+            problems.append("BP_PlayerCharacter 射击间隔 Time 不是来自配置 GetClassDefaults")
+        elif not out_pin or out_pin.get("name") != "PlayerFireInterval":
+            problems.append("BP_PlayerCharacter 射击间隔没读配置 PlayerFireInterval（接到 %s）" % (out_pin or {}).get("name"))
+        if cls_pin is None or "BP_GameConfig" not in str(cls_pin.get("value") or ""):
+            problems.append("BP_PlayerCharacter 射击间隔配置源不是 BP_GameConfig")
+
+    proj_vars = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": R5C_PROJECTILE_BP}}, 120)) or []
+    proj_vars = [n if isinstance(n, str) else str(n.get("name", "")) for n in proj_vars]
+    for token in ("StartLocation", "MaxRange"):
+        if token not in proj_vars:
+            problems.append("BP_OpeningProjectile 缺变量 %s" % token)
+
+    proj_infos = _infos(mcp, R5C_PROJECTILE_BP, "EventGraph")
+    qby = _by(proj_infos)
+    tick = next((i for i in proj_infos if _tail(i.get("type_id")) == "EventTick"), None)
+    if tick is None:
+        problems.append("BP_OpeningProjectile 没有 EventTick 射程检查")
+    else:
+        branch = None
+        cursor = tick
+        seen_exec = set()
+        while cursor is not None:
+            c_ref = str((cursor.get("node") or {}).get("refPath", ""))
+            if c_ref in seen_exec:
+                break
+            seen_exec.add(c_ref)
+            nxt_refs = [str((c.get("node") or {}).get("refPath", "")) for p in cursor.get("output_pins") or [] if p.get("name") == "then" for c in p.get("connected_pins") or []]
+            if not nxt_refs:
+                break
+            nxt = qby.get(nxt_refs[0])
+            if nxt is None:
+                break
+            if _tail(nxt.get("type_id")) == "Branch":
+                cs, _ = _r5_src(qby, nxt, "Condition")
+                if cs is not None and ">=" in _tail(cs.get("type_id")):
+                    branch = nxt
+                    break
+            cursor = nxt
+        if branch is None:
+            problems.append("BP_OpeningProjectile EventTick 链上没有射程 Branch")
+        else:
+            branch_then = [str((c.get("node") or {}).get("refPath", "")) for p in branch.get("output_pins") or [] if p.get("name") == "then" for c in p.get("connected_pins") or []]
+            if not any(_tail((qby.get(r) or {}).get("type_id")) == "DestroyActor" for r in branch_then):
+                problems.append("BP_OpeningProjectile 射程 Branch.then 没接 DestroyActor")
+            cmp_src, _cmp_idx = _r5_src(qby, branch, "Condition")
+            if cmp_src is None or ">=" not in _tail(cmp_src.get("type_id")):
+                problems.append("BP_OpeningProjectile 射程条件不是 距离>=MaxRange")
+            else:
+                a_src, _ = _r5_src(qby, cmp_src, "A")
+                b_src, _ = _r5_src(qby, cmp_src, "B")
+                if a_src is None or _tail(a_src.get("type_id")) != "VectorLength":
+                    problems.append("BP_OpeningProjectile 射程比较左侧不是 VectorLength")
+                else:
+                    d_src, _ = _r5_src(qby, a_src, "A")
+                    if d_src is None or _tail(d_src.get("type_id")) != "vector-vector":
+                        problems.append("BP_OpeningProjectile 射程距离不是 当前位置-StartLocation")
+                    else:
+                        la, _ = _r5_src(qby, d_src, "A")
+                        lb, _ = _r5_src(qby, d_src, "B")
+                        if la is None or _tail(la.get("type_id")) != "GetActorLocation":
+                            problems.append("BP_OpeningProjectile 射程距离左侧不是 GetActorLocation")
+                        if lb is None or _tail(lb.get("type_id")) != "GetStartLocation":
+                            problems.append("BP_OpeningProjectile 射程距离右侧不是 GetStartLocation")
+                if b_src is None or _tail(b_src.get("type_id")) != "GetMaxRange":
+                    problems.append("BP_OpeningProjectile 射程上限不是变量 MaxRange")
+    set_max = next((i for i in proj_infos if _tail(i.get("type_id")) == "SetMaxRange"), None)
+    if set_max is None:
+        problems.append("BP_OpeningProjectile BeginPlay 没写 MaxRange")
+    else:
+        src, idx = _r5_src(qby, set_max, "MaxRange")
+        out_pin = _r5_out_by_index(src, idx)
+        if src is None or _tail(src.get("type_id")) != "GetClassDefaults" or not out_pin or out_pin.get("name") != "OpeningProjectileRange":
+            problems.append("BP_OpeningProjectile MaxRange 不是读配置 OpeningProjectileRange")
+    set_start = next((i for i in proj_infos if _tail(i.get("type_id")) == "SetStartLocation"), None)
+    if set_start is None:
+        problems.append("BP_OpeningProjectile BeginPlay 没写 StartLocation")
+    else:
+        src, _ = _r5_src(qby, set_start, "StartLocation")
+        if src is None or _tail(src.get("type_id")) != "GetActorLocation":
+            problems.append("BP_OpeningProjectile StartLocation 不是出生 GetActorLocation")
+
+    print(
+        "R5_BASE 字段=%d 问题=%d" % (len(R5C_BASE_FIELDS), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 def spawn_pacing_formal_check(_mcp):
     import spawn_pacing_check
 
@@ -2066,7 +2230,7 @@ def input_facing_static_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("受击表现与命中音效", hit_feedback_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
