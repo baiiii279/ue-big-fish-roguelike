@@ -20,6 +20,7 @@ from mcp_ue import (
     PropsLease,
     TS_ACTOR,
     TS_APP,
+    current_level,
     find_actors,
     get_props,
     is_pie_running,
@@ -1349,6 +1350,399 @@ def phase_art91(run, m, evidence_dir=None):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "art91 临时配置已还原（玩家高血量、接触伤害 0、普通/精英/头目刷怪关闭），读数=%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMoveSpeed", "FinalBossSpawnTime", "SpawnCap1"]), ensure_ascii=False))
 
 
+def phase_pause(run, m):
+    from formal_defaults import GI_CDO, START_WEAPON_MISSILE
+
+    PROJ_CLS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
+    SPAWNER_CLS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
+    ENEMY_CLS = [
+        "/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C",
+        "/Game/Game/Enemies/BP_Enemy_Fast.BP_Enemy_Fast_C",
+        "/Game/Game/Enemies/BP_Enemy_Heavy.BP_Enemy_Heavy_C",
+    ]
+    PROPS = ["bManualPaused", "GateMode", "bRunActive", "bLevelUpOpen", "bRunEnded", "Elapsed",
+             "Kills", "RunGold", "Level", "XP", "XPToNext", "Health"]
+    SPAWN_PROPS = ["Elapsed", "SpawnTimer", "TotalSpawned"]
+
+    def refs(cls):
+        return [ref_path(a) for a in find_actors(m, actor_type=cls) if "UEDPIE" in ref_path(a)]
+
+    def enemies():
+        out = []
+        for cls in ENEMY_CLS:
+            out.extend(refs(cls))
+        return out
+
+    def projectiles():
+        return refs(PROJ_CLS)
+
+    def spawner_ref():
+        got = refs(SPAWNER_CLS)
+        return got[0] if got else ""
+
+    def loc(ref):
+        try:
+            got = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": ref}}, 30)) or {}
+            p = got.get("location") or {}
+            return (float(p.get("x") or 0.0), float(p.get("y") or 0.0), float(p.get("z") or 0.0))
+        except Exception:
+            return None
+
+    def dist(a, b):
+        if a is None or b is None:
+            return None
+        return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
+
+    def menu_gold(snap):
+        _win, nodes = pie_nodes(snap)
+        for n in nodes:
+            if n["kind"] in ("text", "button") and "金币" in n["text"]:
+                return n["text"]
+        return ""
+
+    def focus_game():
+        try:
+            snap = slate(m)
+            win, nodes = pie_nodes(snap)
+            if not win:
+                return False
+            cands = [n for n in nodes if n["kind"] == "image" and n["ref"]
+                     and n["w"] >= win[2] * 0.8 and n["h"] >= win[3] * 0.7]
+            if not cands:
+                return False
+            unwrap(m.call(SLATE, "Click", {"ref": cands[-1]["ref"]}, 30))
+            time.sleep(0.12)
+            return True
+        except Exception:
+            return False
+
+    def press_pause_key(gm, want):
+        for attempt in range(3):
+            cur = get_props(m, gm, PROPS)
+            if bool(cur.get("bManualPaused")) == want:
+                return True, cur
+            if attempt > 0 and not cur.get("bManualPaused"):
+                focus_game()
+                time.sleep(0.15)
+            try:
+                unwrap(m.call(SLATE, "PressKey", {"key": "P"}, 30))
+            except Exception:
+                time.sleep(0.2)
+                continue
+            for _ in range(25):
+                time.sleep(0.1)
+                st = get_props(m, gm, PROPS)
+                if bool(st.get("bManualPaused")) == want:
+                    return True, st
+            time.sleep(0.2)
+        return False, get_props(m, gm, PROPS)
+
+    def menu_buttons(snap):
+        _win, nodes = pie_nodes(snap)
+        return {n["text"]: n for n in nodes if n["kind"] == "button" and n["ref"]}
+
+    def inside(btn, win):
+        if not win or not btn:
+            return False
+        return (btn["w"] > 20 and btn["h"] > 10 and btn["x"] >= win[0] and btn["y"] >= win[1]
+                and btn["x"] + btn["w"] <= win[0] + win[2] and btn["y"] + btn["h"] <= win[1] + win[3])
+
+    def click_menu_button(text):
+        for _ in range(5):
+            snap = slate(m)
+            btn = menu_buttons(snap).get(text)
+            if btn:
+                try:
+                    unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 30))
+                    return True
+                except Exception:
+                    pass
+            time.sleep(0.3)
+        return False
+
+    menu_before = ""
+
+    ov = {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "EnemyNormalHealth": 60.0,
+        "EnemyFastHealth": 60.0,
+        "EnemyHeavyHealth": 60.0,
+        "EnemyMaxHealth": 60.0,
+        "OpeningProjectileDamage": 100.0,
+        "EnemyXP": 0,
+        "BaseXPToLevel": 999999,
+        "SpawnTierEnd1": 99999.0,
+        "SpawnInterval1": 0.6,
+        "SpawnBatch1": 2,
+        "SpawnCap1": 200,
+        "EliteSpawnStartTime": 99999.0,
+        "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        ready = False
+        st = {}
+        es, ps, sp_ref, sp = [], [], "", {}
+        t0 = time.time()
+        while time.time() - t0 < 25.0:
+            st = get_props(m, gm, PROPS)
+            es = enemies()
+            ps = projectiles()
+            sp_ref = spawner_ref()
+            sp = get_props(m, sp_ref, SPAWN_PROPS) if sp_ref else {}
+            if (st.get("bRunActive") and not st.get("bManualPaused") and not st.get("bLevelUpOpen")
+                    and int(st.get("RunGold") or 0) >= 1 and len(es) >= 3 and len(ps) >= 1 and sp):
+                ready = True
+                break
+            time.sleep(0.25)
+        run.record(ready, "暂停前就绪：bRunActive=%s RunGold=%s 敌人=%d 投射物=%d 刷怪器=%s" % (
+            st.get("bRunActive"), st.get("RunGold"), len(es), len(ps), json.dumps(sp, ensure_ascii=False)))
+        if not ready:
+            return
+
+        runner = ""
+        pre_move = None
+        pawn_ref = ref_path(find_pawn(m) or "")
+        pawn_loc = loc(pawn_ref) if pawn_ref else None
+        for cand in es[:4]:
+            if not pawn_loc:
+                break
+            tx = max(-3300.0, min(3300.0, pawn_loc[0] + (1200.0 if pawn_loc[0] < 2000.0 else -1200.0)))
+            ty = max(-3300.0, min(3300.0, pawn_loc[1] + (800.0 if pawn_loc[1] < 2000.0 else -800.0)))
+            set_actor_loc(m, cand, {"x": tx, "y": ty, "z": pawn_loc[2]})
+            time.sleep(0.35)
+            a = loc(cand)
+            time.sleep(0.35)
+            b = loc(cand)
+            moved = dist(a, b)
+            if moved is not None and moved > 20.0:
+                runner = cand
+                pre_move = moved
+                break
+        run.record(bool(runner), "暂停前选定移动中的敌人：%s 0.35s 位移=%s" % (runner.rsplit(".", 1)[-1] if runner else "-", None if pre_move is None else round(pre_move, 2)))
+
+        if pawn_loc:
+            far_x = -3000.0 if pawn_loc[0] > -1500.0 else 3000.0
+            far_y = -3000.0 if pawn_loc[1] > -1500.0 else 3000.0
+            for idx, en in enumerate(enemies()[:60]):
+                set_actor_loc(m, en, {"x": far_x + (idx % 5) * 40.0, "y": far_y + (idx // 5) * 40.0, "z": pawn_loc[2]})
+            time.sleep(0.15)
+        pre_proj = set(projectiles())
+        t_wait = time.time()
+        while time.time() - t_wait < 4.0 and not (set(projectiles()) - pre_proj):
+            time.sleep(0.04)
+        ok_open, st = press_pause_key(gm, True)
+        run.record(ok_open and st.get("bManualPaused") is True and st.get("GateMode") == 1,
+                   "暂停键 P（与 Esc 共用 RequestTogglePause 路径）打开暂停：bManualPaused=%s GateMode=%s" % (
+                       st.get("bManualPaused"), st.get("GateMode")))
+        if not ok_open:
+            return
+
+        time.sleep(0.4)
+        snap = slate(m)
+        win, nodes = pie_nodes(snap)
+        live_texts = {n["text"] for n in nodes if n["kind"] in ("text", "button")}
+        btns = menu_buttons(snap)
+        btn_continue = btns.get("继续游戏")
+        btn_menu = btns.get("退出本局返回主菜单")
+        run.record("游戏暂停" in live_texts and bool(btn_continue) and bool(btn_menu)
+                   and btn_continue["w"] > 50 and btn_continue["h"] > 15
+                   and btn_menu["w"] > 50 and btn_menu["h"] > 15,
+                   "暂停菜单 Slate 可见：标题=%s 继续按钮=%s 退出按钮=%s 窗口=%s" % (
+                       "游戏暂停" in live_texts,
+                       None if not btn_continue else (btn_continue["x"], btn_continue["y"], btn_continue["w"], btn_continue["h"]),
+                       None if not btn_menu else (btn_menu["x"], btn_menu["y"], btn_menu["w"], btn_menu["h"]), win))
+        note_path = ROOT / "Tools" / "out" / ("pause_slate_%s_%s.txt" % (run.tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
+        note_path.write_text(snap, encoding="utf-8")
+        run.notes.append("暂停 Slate 快照：" + str(note_path))
+
+        base = get_props(m, gm, PROPS)
+        es0 = enemies()
+        ps0 = projectiles()
+        sp0 = get_props(m, spawner_ref(), SPAWN_PROPS) if spawner_ref() else {}
+        sample_enemies = es0[:10]
+        e_loc0 = {e: loc(e) for e in sample_enemies}
+        p_loc0 = {p: loc(p) for p in ps0}
+        pawn0 = loc(pawn_ref)
+        max_elapsed = 0.0
+        max_enemy_move = 0.0
+        max_proj_move = 0.0
+        max_spawn_elapsed = 0.0
+        enemy_missing = 0
+        proj_missing = 0
+        new_enemies = 0
+        new_projs = 0
+        spawn_delta = 0
+        state_changed = False
+        t0 = time.time()
+        while time.time() - t0 < 2.2:
+            time.sleep(0.25)
+            stx = get_props(m, gm, PROPS)
+            ex = enemies()
+            px = projectiles()
+            spx = get_props(m, spawner_ref(), SPAWN_PROPS) if spawner_ref() else {}
+            max_elapsed = max(max_elapsed, float(stx.get("Elapsed") or 0.0) - float(base.get("Elapsed") or 0.0))
+            if spx and sp0:
+                max_spawn_elapsed = max(max_spawn_elapsed, float(spx.get("Elapsed") or 0.0) - float(sp0.get("Elapsed") or 0.0))
+                spawn_delta = max(spawn_delta, int(spx.get("TotalSpawned") or 0) - int(sp0.get("TotalSpawned") or 0))
+            new_enemies += len(set(ex) - set(es0))
+            new_projs += len(set(px) - set(ps0))
+            for e in sample_enemies:
+                if e in ex:
+                    d = dist(loc(e), e_loc0.get(e))
+                    if d is not None:
+                        max_enemy_move = max(max_enemy_move, d)
+                else:
+                    enemy_missing += 1
+            for p in ps0:
+                if p in px:
+                    d = dist(loc(p), p_loc0.get(p))
+                    if d is not None:
+                        max_proj_move = max(max_proj_move, d)
+                else:
+                    proj_missing += 1
+            for key in ("Kills", "RunGold", "Level", "XP", "Health"):
+                if stx.get(key) != base.get(key):
+                    state_changed = True
+
+        run.record(max_elapsed <= 1e-6 and max_spawn_elapsed <= 1e-6 and spawn_delta == 0,
+                   "暂停冻结对局时钟与刷怪：Elapsed +%.4f、刷怪 Elapsed +%.4f、TotalSpawned 增量=%d（2.2s）" % (
+                       max_elapsed, max_spawn_elapsed, spawn_delta))
+        run.record(len(es0) > 0 and enemy_missing == 0 and new_enemies == 0 and max_enemy_move <= 0.1,
+                   "暂停冻结敌人：基数=%d 位移最大=%.4f 消失=%d 新增=%d" % (len(es0), max_enemy_move, enemy_missing, new_enemies))
+        run.record(len(ps0) > 0 and new_projs == 0 and proj_missing == 0 and max_proj_move <= 1.0,
+                   "暂停冻结在飞投射物：基数=%d 位移最大=%.3f 消失=%d 新增=%d" % (len(ps0), max_proj_move, proj_missing, new_projs))
+        pawn_move = dist(loc(pawn_ref), pawn0)
+        run.record(pawn_move is not None and pawn_move <= 0.1 and not state_changed,
+                   "暂停冻结玩家与状态：玩家位移=%.4f Kills/RunGold/Level/XP/Health 变化=%s" % (
+                       pawn_move if pawn_move is not None else -1.0, state_changed))
+        stx = get_props(m, gm, PROPS)
+        run.record(stx.get("bManualPaused") is True and stx.get("GateMode") == 1,
+                   "暂停期间门控保持：bManualPaused=%s GateMode=%s bLevelUpOpen=%s bRunEnded=%s" % (
+                       stx.get("bManualPaused"), stx.get("GateMode"), stx.get("bLevelUpOpen"), stx.get("bRunEnded")))
+        paused_elapsed = float(stx.get("Elapsed") or 0.0)
+
+        clicked = False
+        resumed = False
+        after = {}
+        for _ in range(5):
+            clicked = click_menu_button("继续游戏") or clicked
+            for _ in range(8):
+                time.sleep(0.1)
+                after = get_props(m, gm, PROPS)
+                if after.get("bManualPaused") is False and after.get("GateMode") == 0:
+                    resumed = True
+                    break
+            if resumed:
+                break
+            time.sleep(0.4)
+        run.record(clicked and resumed and after.get("bRunActive") is True and not after.get("bLevelUpOpen") and not after.get("bRunEnded"),
+                   "Slate 点击「继续游戏」恢复：clicked=%s bManualPaused=%s GateMode=%s bRunActive=%s" % (
+                       clicked, after.get("bManualPaused"), after.get("GateMode"), after.get("bRunActive")))
+        time.sleep(0.4)
+        snap2 = slate(m)
+        _w2, nodes2 = pie_nodes(snap2)
+        texts2 = {n["text"] for n in nodes2 if n["kind"] in ("text", "button")}
+        hud_back = any(("生命" in t) or ("攻击" in t) or ("移速" in t) for t in texts2)
+        menu_gone = not any(t in texts2 for t in ("游戏暂停", "继续游戏", "退出本局返回主菜单"))
+        run.record(menu_gone and hud_back, "继续后暂停菜单隐藏且 HUD 恢复：menu_gone=%s hud_texts=%s" % (
+            menu_gone, [t for t in texts2 if ("生命" in t) or ("攻击" in t) or ("移速" in t)][:3]))
+        pc_ref = ""
+        for a in find_actors(m, actor_type="/Script/Engine.PlayerController"):
+            pc_ref = ref_path(a)
+            break
+        cursor = get_props(m, {"refPath": pc_ref}, ["bShowMouseCursor"]).get("bShowMouseCursor") if pc_ref else None
+        run.record(cursor is False, "继续后输入模式恢复：bShowMouseCursor=%s" % cursor)
+
+        es_r = enemies()[:8]
+        sp_r0 = get_props(m, spawner_ref(), SPAWN_PROPS) if spawner_ref() else {}
+        ps_r0 = set(projectiles())
+        rloc = {e: loc(e) for e in es_r}
+        max_move_after = 0.0
+        new_proj_after = 0
+        t0 = time.time()
+        while time.time() - t0 < 1.6:
+            time.sleep(0.25)
+            ex = enemies()
+            for e in es_r:
+                if e in ex:
+                    d = dist(loc(e), rloc.get(e))
+                    if d is not None:
+                        max_move_after = max(max_move_after, d)
+            new_proj_after += len(set(projectiles()) - ps_r0)
+        after2 = get_props(m, gm, PROPS)
+        sp_r1 = get_props(m, spawner_ref(), SPAWN_PROPS) if spawner_ref() else {}
+        elapsed_gain = float(after2.get("Elapsed") or 0.0) - paused_elapsed
+        spawn_gain = int(sp_r1.get("TotalSpawned") or 0) - int(sp_r0.get("TotalSpawned") or 0)
+        run.record(elapsed_gain > 0.5 and spawn_gain > 0 and max_move_after > 20.0 and new_proj_after > 0,
+                   "继续后从原状态恢复：Elapsed %.2f→%.2f(+%.2f) 刷怪 +%d 敌人位移最大=%.1f 新投射物=%d" % (
+                       paused_elapsed, float(after2.get("Elapsed") or 0.0), elapsed_gain, spawn_gain, max_move_after, new_proj_after))
+        run.record(float(after2.get("Elapsed") or 0.0) > paused_elapsed and after2.get("Level") == stx.get("Level")
+                   and after2.get("bRunActive") is True and not after2.get("bRunEnded"),
+                   "继续未重置关卡/进度：Elapsed=%.2f Level=%s bRunActive=%s bRunEnded=%s" % (
+                       float(after2.get("Elapsed") or 0.0), after2.get("Level"), after2.get("bRunActive"), after2.get("bRunEnded")))
+
+        ok2, st2 = press_pause_key(gm, True)
+        snap3 = slate(m)
+        live3 = {n["text"] for n in pie_nodes(snap3)[1] if n["kind"] in ("text", "button")}
+        run.record(ok2 and st2.get("bManualPaused") is True and "继续游戏" in live3,
+                   "再次按 P 打开暂停：bManualPaused=%s GateMode=%s 菜单=%s" % (
+                       st2.get("bManualPaused"), st2.get("GateMode"), "继续游戏" in live3))
+        ok3, st3 = press_pause_key(gm, False)
+        time.sleep(0.4)
+        live4 = {n["text"] for n in pie_nodes(slate(m))[1] if n["kind"] in ("text", "button")}
+        run.record(ok3 and st3.get("bManualPaused") is False and st3.get("GateMode") == 0
+                   and "继续游戏" not in live4 and "游戏暂停" not in live4,
+                   "暂停中再按 P 关闭菜单并恢复：bManualPaused=%s GateMode=%s 菜单残留=%s" % (
+                       st3.get("bManualPaused"), st3.get("GateMode"), "继续游戏" in live4 or "游戏暂停" in live4))
+
+        ok4, st4 = press_pause_key(gm, True)
+        snap5 = slate(m)
+        live5 = {n["text"] for n in pie_nodes(snap5)[1] if n["kind"] in ("text", "button")}
+        pre_exit = get_props(m, gm, PROPS + ["GoldBanked"])
+        run.record(ok4 and st4.get("bManualPaused") is True and "退出本局返回主菜单" in live5 and int(pre_exit.get("RunGold") or 0) >= 1,
+                   "退出前处于暂停且本局已有待入账金币：RunGold=%s GoldBanked=%s 菜单=%s" % (
+                       pre_exit.get("RunGold"), pre_exit.get("GoldBanked"), "退出本局返回主菜单" in live5))
+        clicked_exit = False
+        arrived = False
+        for _ in range(5):
+            clicked_exit = click_menu_button("退出本局返回主菜单") or clicked_exit
+            t0 = time.time()
+            while time.time() - t0 < 3.0:
+                time.sleep(0.3)
+                if not is_pie_running(m):
+                    break
+                snap3 = slate(m)
+                live3b = {n["text"] for n in pie_nodes(snap3)[1] if n["kind"] in ("text", "button")}
+                if "开始游戏" in live3b or "大肥鱼逆袭之路" in live3b:
+                    arrived = True
+                    break
+            if arrived or not is_pie_running(m):
+                break
+        time.sleep(0.8)
+        snap6 = slate(m)
+        live6 = {n["text"] for n in pie_nodes(snap6)[1] if n["kind"] in ("text", "button")}
+        menu_after = menu_gold(snap6)
+        menu_shown = ("大肥鱼逆袭之路" in live6) or ("开始游戏" in live6)
+        no_result = not any(t in live6 for t in ("对局结束", "回主菜单", "再来一局", "继续游戏", "退出本局返回主菜单"))
+        gm_gone = find_gm(m) is None
+        run.record(clicked_exit and arrived and is_pie_running(m) and menu_shown and no_result and gm_gone,
+                   "Slate 点击「退出本局返回主菜单」：clicked=%s 到达主菜单=%s PIE 仍运行=%s 主菜单=%s 无结算/暂停残留=%s GameMode 已销毁=%s 金币读数=%r" % (
+                       clicked_exit, arrived, is_pie_running(m), menu_shown, no_result, gm_gone, menu_after))
+        run.notes.append("暂停 PIE 数值：pre_exit=%s menu_before=%r menu_after=%r" % (
+            json.dumps(pre_exit, ensure_ascii=False), menu_before, menu_after))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "暂停阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "SpawnInterval1", "EnemyNormalHealth"]), ensure_ascii=False))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -1365,7 +1759,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,input,walls,spawnsafety,art89,art91")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,input,walls,spawnsafety,art89,art91,pause")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -1424,6 +1818,9 @@ def main():
         if "art91" in phases:
             phase = "art91"
             phase_art91(run, m, args.evidence_dir or None)
+        if "pause" in phases:
+            phase = "pause"
+            phase_pause(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:
