@@ -1223,6 +1223,9 @@ def phase_aim(run, m):
                 expected = (ax / alen, ay / alen) if (has_aim and alen > 1e-4) else facing
                 for pr in projs:
                     tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pr}, 60))
+                    tloc = tx.get("location") or {}
+                    if all(abs(float(tloc.get(k) or 0.0)) <= 1e-6 for k in ("x", "y", "z")):
+                        continue
                     pyaw = math.radians(float((tx.get("rotation") or {}).get("yaw") or 0.0))
                     dx, dy = math.cos(pyaw), math.sin(pyaw)
                     dot = max(-1.0, min(1.0, dx * expected[0] + dy * expected[1]))
@@ -1656,7 +1659,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,walls,spawnsafety,art89,art91")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,art89,art91")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -1702,6 +1705,10 @@ def main():
         if "aim" in phases:
             phase = "aim"
             phase_aim(run, m)
+        if "input" in phases:
+            phase = "input"
+            import input_facing_check
+            input_facing_check.pie_phase(run, m)
         if "walls" in phases:
             phase = "walls"
             phase_walls(run, m)

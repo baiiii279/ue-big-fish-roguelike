@@ -338,8 +338,8 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 ### #80 仅玩家方向弹道判据
 
-- 修复：BP_PlayerCharacter:FireOpeningShot 删掉自动锁敌链（GetAllActorsWithTag/ForEachLoop/GetHorizontalDistanceTo 与 OpeningAimBestDist/OpeningAimHasTarget/OpeningAimLocation 变量），状态门控（bRunEnded 等）之后直接进入发射；基准方向 = SelectVector(A=GetAimDirection, B=SelectVector(GetActorForwardVector, Normalize(velocityXY), IsNearlyZero(velocity)), bAimHasBeenSet)。无输入时沿最后朝向/速度，不自动拐弯（ADR-0018 朝向规则未动）。
-- 静态：`round2_gate.aim_check()` 核三个 OpeningAim 变量不存在、FireOpeningShot 无 GetAllActorsWithTag/OpeningAim 引用、有 SelectVector(AimDirection, 后备 SelectVector, bAimHasBeenSet)。输出 `AIM vars=20 锁敌=0 基准方向=True 问题=0`。
+- 修复：BP_PlayerCharacter:FireOpeningShot 删掉自动锁敌链（GetAllActorsWithTag/ForEachLoop/GetHorizontalDistanceTo 与 OpeningAimBestDist/OpeningAimHasTarget/OpeningAimLocation 变量），状态门控（bRunEnded 等）之后直接进入发射；无自动拐弯（ADR-0018）。#113 起基准方向统一复用 `GetWeaponFacingDirection`，未设置瞄准时回退当前朝向，不再回退速度（ADR-0024）。
+- 静态：`round2_gate.aim_check()` 核三个 OpeningAim 变量不存在、FireOpeningShot 无 GetAllActorsWithTag/OpeningAim 引用、基准方向走 `GetWeaponFacingDirection(AimDirection, bAimHasBeenSet, Owner)` 且没有旧的 SelectVector 速度后备。输出 `AIM vars=20 锁敌=0 基准方向=True 问题=0`。
 - 运行期：`round2_check.py --phases aim`：默认无输入时导弹方向与玩家朝向最大误差 0.00°（7 样本）；把 BP_PlayerCharacter CDO 的 bAimHasBeenSet=True、AimDirection=(0,1,0) 后开 PIE，导弹方向 yaw 90.0°、与 AimDirection 最大误差 0.00°（9 样本），结束还原 CDO 读回一致。report `Tools/out/round2_check_ticket80_20261218-185527_report.txt`。
 - 造红记录（2026-12-18）：临时 add_variable OpeningAimHasTarget 到 BP_PlayerCharacter（不保存）→ `AIM vars=21 … 问题=1` / `FAIL [仅玩家方向弹道] BP_PlayerCharacter 还留着自动锁敌变量 OpeningAimHasTarget`；remove 后 问题=0。
 - 门禁适配：verify_pie 的「清场后仍刷」和「头目时间轴」两段原先靠自动锁敌的导弹把敌人打死；删掉自动锁敌后改为临时 GI.StartWeaponId=1（环绕刃）并把 OrbitBladeDamage=999 注入（清场段另把 OrbitBladeRadius=900、ContactRadius=800、AngularSpeed=720、HitInterval=0.1 放大，刚出生的敌人也会被刃扫掉），测试语义（清场后继续刷 / GLM 消失后继续刷与击杀 GPT 通关）不变。verify_pie 191/191 通过。
@@ -471,7 +471,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 ### 改版 4 · #105 镰刀正多边形排布与 WASD-only 朝向
 
-- 实现：`ArrangeBladeOrbits` 统一 `SlotAngle=360/Total×Index`、清零并共享 `OrbitAngle`，接入创建/加刃/转速/范围升级；`GetWeaponFacingDirection` 镰刀取水平速度、停步回退 `CurrentYawRot`，导弹按 AimDirection→速度→CurrentYawRot；`UpdateRunAnim` 只接这一来源（旧 SelectRotator 已删）。
+- 实现：`ArrangeBladeOrbits` 统一 `SlotAngle=360/Total×Index`、清零并共享 `OrbitAngle`，接入创建/加刃/转速/范围升级；`GetWeaponFacingDirection` 镰刀取水平速度、停步回退 `CurrentYawRot`，导弹按 AimDirection，未设置时保持 `CurrentYawRot`（#113 起不再回退速度）；`UpdateRunAnim` 只接这一来源（旧 SelectRotator 已删）。
 - 静态：`blade_formation_static_check` 注册进 `round2_gate`，50 PASS；旧蓝图造红 3 FAIL（`105_static_red_before.txt`）。`anim_check`、`enemy_hitfx_check`、`config_member_check`、`aim_check` PASS。
 - PIE v4（`105_pie_report_v4.txt`，55/0 PASS）：2/3/4 刃冻结极角间隔 180.00/120.00/90.00，`OrbitAngle` 逐刃 spread 0.00，速度全 180；实测角速度 180.2/180.4/179.8°/s，转速升级后全 240、实测 240.3°/s；清场后 180°/s 每刃 1.00/1.00/0.99 hits/s（每转 2.00/1.99/1.99），240°/s 每刃 0.66 hits/s（每转1.00），伤害事件均 38、bad=0；导弹局 yaw 90、8 个弹道 yaw 全 90。注入 `CurrentYawRot=135` + Aim=+Y 静止后仍 135（忽略方向键、不回 actor forward）。
 - 人工未验：SlateInspector 进程内 Click+PressKey S 40 次未能产生水平速度，真实 WASD 移动/松键停步留用户试玩；未用 Win32 抢焦点或脚本键鼠。
@@ -494,6 +494,16 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 回归修复记录：全量 gate 首次失败查出两个真实回归并已处理：#1 `changed_blueprint_check` 重编蓝图让永久 FProperty/UFunction 缓存悬空，`IsCombatBlocked` 误判使导弹与镰刀不开火；改为门控读取直接 `FindFProperty`、敌人每类属性每帧重解析一次；`verify_101_pie --allow-8001` 23/23 PASS、round2_check levelup/hpbar/perf 复测通过。#2 verify_pie 的 short 覆盖每级升级太早，选卡面板打开后正确门控停火导致后续阶段坏；`verify_pie` 的 `VERIFY_SHORT_CFG` 设 `BaseXPToLevel=100000/EnemyXP=0`，不改正式默认与生产逻辑。
 - 资产字节基线：正式改值后 `check_asset_hash.py record --force` → `backup` → `verify`，`BP_GameConfig` sha256 `6A2FF0B65AD89F92C33E2A678F1629D8373B7E24B9DAE5E4A3E4A2F625E409E7`、139435 字节，manifest `E8918487671DF0EE1BCB177ADE84758117A650F2E11A0A76A1AE009657622C62`，备份 manifest `48F4954F61E71BAE5C5A5EA959D286DC849FBD0EE89915D9C11F4EBE833F73AB`，verify PASS；旧 1C42… 基线来自 #85，本次因 #103 间隔改动重录。
 - 仍待用户：#106/#107 混元模型等用户提供贴图；#104 暂停隐藏、#105 真实 WASD 移动输入为人工试玩项。脚本通过不等于用户验收；#101–#105/#109 已实现验证，#108 保留外部依赖说明。
+
+### 改版 5 · #113 输入与朝向分离
+
+- 行为：WASD 只移动并决定镰刀朝向，方向键只更新 `AimDirection`/`bAimHasBeenSet`，不改写镰刀朝向。`GetWeaponFacingDirection` 导弹分支在未设置瞄准时改为保持 `CurrentYawRot`（不再回退水平速度），镰刀分支继续只取水平速度、停步保持。`FireOpeningShot` 的发射位置偏移与旋转基准方向统一复用 `GetWeaponFacingDirection`，删掉旧的 SelectVector/GetVelocity 速度后备。ADR-0024 记录并取代 ADR-0021/0023 相应速度回退条款。
+- 静态：`Tools/input_facing_check.py` 的 `static_check` 已注册进 `round2_gate.input_facing_static_check`。它按节点数据流核对 WASD 只进 AddMovementInput、四方向键只进 SetAimDirection/bAimHasBeenSet 的置位分支、C++ 导弹/镰刀分支、FireOpeningShot 走公共朝向函数且无旧 SelectVector/GetVelocity；输出 `INPUT_FACING_STATIC move=['A','D','S','W'] aim=DownLeftRightUp facing_moves=False fallback=True problems=0`。`round2_gate.aim_check` 同步改为核公共朝向函数；`blade_formation_check` 同步改为核导弹无速度回退。
+- PIE：`round2_check` 默认 phases 新增 `input`，走本票据专用 8113 编辑器的 Preview 窗口；从 8113 监听 PID 找到本进程自己的 Preview HWND，再用 `PostMessageW` 注入真实 W/A/S/D/Up/Down/Left/Right 键码按下/松开，绝不向 8000 或用户编辑器发键。每轮 PropsLease 快照/覆盖/还原 CDO。
+- 结果（2026-12-20 04:26，合并集成分支 d3771d7 后 04:53 复跑 `--tag final113b` 同为 73/73 PASS）：`python Tools/round2_check.py --phases input --tag green113b` **73/73 PASS**。导弹未设瞄准时 S/A 分别沿 -X/-Y 移动但仍面向 0，新子弹沿 +X，松开停步 yaw=0 且速度归零；Right/Up/Down/Left 分别写出 `AimDirection=(0,1,0)/(1,0,0)/(-1,0,0)/(0,-1,0)`、`bAimHasBeenSet=True`，玩家位移均为 0.000，角色朝向分别收敛 90/0/180/-90，新子弹 yaw 同向，松开后全部保留；W 移动时瞄准仍为 Down 的 `(-1,0,0)`、yaw=180、子弹沿 -X，角色不被 WASD 改写。镰刀静止忽略 Aim=(0,1,0) 保持 yaw=0；S 移动 yaw=180，D 移动 yaw=90，停步保留最后朝向；Left 不改写镰刀朝向且不移动。两轮 CDO 还原均 True，PIE 蓝图运行时错误/Accessed None/PIE Error 全 0。夹具等待输入生效后采样并跳过已销毁弹体的零变换；窗口内未采到新弹时只记摘记，不伪造方向断言。
+- 造红记录：基线上新静态检查 `INPUT_FACING_STATIC … problems=4`：导弹未设置瞄准仍回退速度、FireOpeningShot 没有统一走公共朝向函数、仍读速度作为子弹方向、仍有 SelectVector 旧后备。基线 PIE 造红（`round2_check --phases input --tag red113`，49 项中 5 FAIL）：真实 S 移动时导弹角色/子弹实际 yaw=180，停步仍 180，而验收要求当前朝向 0；另两条镰刀 S/D 是测试首帧采到 RInterp 起转帧的伪红，改为输入生效后采样后通过。修复后上述导弹三条转绿，镰刀保留绿。
+- 回归：`python Tools/playcheck.py` PASS（check_cleanup 23/0、test_session_log 14/14）；`python Tools/round2_gate.py` ROUND2_STATIC PASS problems=0；`python Tools/round2_check.py --phases aim --tag 113aim4` 7/7 PASS（默认 1 样本、注入 Aim +Y 7 样本最大误差 0.00°；为防慢机把已销毁弹体的零变换混入样本，sample_dirs 跳过零变换）。`blade_formation_check` 的旧 C++ 断言已同步到新规则。
+- 人工未验：PIE 注入覆盖了真实键码的按下/松开与全部八个方向键行为，但不是人手物理键盘；仍待用户试玩确认 WASD 与方向键同按、快速切换武器/暂停/升级面板时的手感和信息显示。脚本通过不等于用户验收。
 
 ## 脚本绿 ≠ 用户验收
 
