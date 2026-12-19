@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcp_ue import TS_BP, TS_UMG, TS_ACTOR, McpError, find_actors, get_props, load_level, set_props, unwrap
+from mcp_ue import TS_BP, TS_UMG, TS_ACTOR, McpError, current_level, find_actors, get_props, load_level, set_props, unwrap
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
 HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
@@ -757,6 +757,291 @@ def grass_check(mcp):
     return problems
 
 
+def _component_with(mcp, actor, keys):
+    comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": actor}, 60)) or []
+    for comp in comps:
+        got = get_props(mcp, comp, keys)
+        if all(k in got for k in keys):
+            return comp, got
+    return None, {}
+
+
+def _color(d, names=("r", "g", "b")):
+    d = d or {}
+    try:
+        return tuple(float(d.get(n)) for n in names)
+    except Exception:
+        return ()
+
+
+def _close(a, b, tol=0.02):
+    return abs(float(a) - float(b)) <= tol
+
+
+def _setting(settings, name):
+    if name in settings:
+        return settings[name]
+    low = name[:1].lower() + name[1:]
+    if low in settings:
+        return settings[low]
+    for k, v in settings.items():
+        if k.lower() == name.lower():
+            return v
+    return None
+
+
+def lighting_check(mcp):
+    import time
+
+    problems = []
+    DL_OLD = 6.0
+    try:
+        if not str(current_level(mcp) or "").endswith("/L_Arena"):
+            load_level(mcp, "/Game/Game/Maps/L_Arena")
+    except Exception as exc:
+        problems.append("载入 L_Arena 失败（读不到不兜底）：%s" % str(exc)[:120])
+    time.sleep(0.8)
+    dl_actor = next(iter(find_actors(mcp, actor_type="/Script/Engine.DirectionalLight")), None)
+    dl = {}
+    if not dl_actor:
+        problems.append("L_Arena 缺 DirectionalLight")
+    else:
+        _dlc, dl = _component_with(mcp, dl_actor, ["Intensity", "CastShadows", "DynamicShadowDistanceMovableLight", "LightColor", "SpecularScale"])
+        if not dl:
+            problems.append("DirectionalLight 组件属性读不到")
+        else:
+            if dl.get("CastShadows") is not False:
+                problems.append("DirectionalLight CastShadows 应为 false（现为 %s）" % dl.get("CastShadows"))
+            if not _close(dl.get("DynamicShadowDistanceMovableLight", -1), 0.0, 1e-6):
+                problems.append("DirectionalLight DynamicShadowDistanceMovableLight 应为 0（现为 %s）" % dl.get("DynamicShadowDistanceMovableLight"))
+            intensity = float(dl.get("Intensity", -1))
+            if not (3.0 <= intensity <= 4.0):
+                problems.append("DirectionalLight Intensity=%.2f 不在目标区间 3–4（现场旧值 %.1f）" % (intensity, DL_OLD))
+            col = _color(dl.get("LightColor"))
+            if len(col) != 3 or not all(_close(a, b, 0.02) for a, b in zip(col, (1.0, 0.96, 0.88))):
+                problems.append("DirectionalLight LightColor=%s 应约为 (1.0, 0.96, 0.88)" % (col or dl.get("LightColor"),))
+            if not _close(dl.get("SpecularScale", -1), 0.3, 0.02):
+                problems.append("DirectionalLight SpecularScale=%.2f 应为 0.3" % float(dl.get("SpecularScale", -1)))
+
+    sky_actor = next(iter(find_actors(mcp, actor_type="/Script/Engine.SkyLight")), None)
+    sky = {}
+    if not sky_actor:
+        problems.append("L_Arena 缺 SkyLight")
+    else:
+        _sc, sky = _component_with(mcp, sky_actor, ["Intensity"])
+        if not sky or not _close(sky.get("Intensity", -1), 0.8, 0.02):
+            problems.append("SkyLight Intensity=%s 应为 0.8" % sky.get("Intensity"))
+
+    fog_actor = next(iter(find_actors(mcp, actor_type="/Script/Engine.ExponentialHeightFog")), None)
+    fog = {}
+    if not fog_actor:
+        problems.append("L_Arena 缺 ExponentialHeightFog")
+    else:
+        _fc, fog = _component_with(mcp, fog_actor, ["FogDensity", "FogMaxOpacity", "StartDistance", "FogInscatteringLuminance", "bEnableVolumetricFog"])
+        if not fog:
+            problems.append("ExponentialHeightFog 组件属性读不到")
+        else:
+            if not _close(fog.get("FogDensity", -1), 0.008, 0.0005):
+                problems.append("FogDensity=%s 应为 0.008" % fog.get("FogDensity"))
+            if not _close(fog.get("FogMaxOpacity", -1), 0.4, 0.02):
+                problems.append("FogMaxOpacity=%s 应为 0.4" % fog.get("FogMaxOpacity"))
+            if not _close(fog.get("StartDistance", -1), 2000.0, 1.0):
+                problems.append("Fog StartDistance=%s 应为 2000" % fog.get("StartDistance"))
+            if fog.get("bEnableVolumetricFog") is not False:
+                problems.append("体积雾未关闭，FogMaxOpacity/StartDistance 不生效（bEnableVolumetricFog=%s）" % fog.get("bEnableVolumetricFog"))
+            fog_col = _color(fog.get("FogInscatteringLuminance"))
+            if len(fog_col) != 3 or not (fog_col[1] > fog_col[0] + 0.05 and fog_col[2] > fog_col[0] + 0.05 and fog_col[0] >= 0.2):
+                problems.append("FogInscatteringLuminance=%s 不是淡青（需 g/b 明显高于 r）" % (fog_col or fog.get("FogInscatteringLuminance"),))
+
+    pp_actor = None
+    pp_settings = {}
+    for actor in find_actors(mcp, actor_type="/Script/Engine.PostProcessVolume"):
+        props = get_props(mcp, actor, ["bUnbound", "Settings"])
+        if "Settings" in props:
+            pp_actor = actor
+            pp_settings = props.get("Settings") or {}
+            if props.get("bUnbound") is not True:
+                problems.append("PostProcessVolume bUnbound 应为 true（现为 %s）" % props.get("bUnbound"))
+            break
+    if not pp_actor:
+        problems.append("L_Arena 缺 PostProcessVolume")
+    else:
+        s = pp_settings
+        for flag, field, want in (
+            ("bOverride_AutoExposureMinBrightness", "AutoExposureMinBrightness", 1.0),
+            ("bOverride_AutoExposureMaxBrightness", "AutoExposureMaxBrightness", 1.0),
+            ("bOverride_AutoExposureBias", "AutoExposureBias", -0.3),
+            ("bOverride_BloomIntensity", "BloomIntensity", 0.2),
+            ("bOverride_VignetteIntensity", "VignetteIntensity", 0.15),
+        ):
+            if _setting(s, flag) is not True:
+                problems.append("PPV %s 未开启（现为 %s），%s 不生效" % (flag, _setting(s, flag), field))
+            elif not _close(_setting(s, field) if _setting(s, field) is not None else -999, want, 0.03):
+                problems.append("PPV %s=%s 应为 %s" % (field, _setting(s, field), want))
+        for flag, field, want in (("bOverride_ColorContrast", "ColorContrast", 1.05), ("bOverride_ColorSaturation", "ColorSaturation", 1.05)):
+            if _setting(s, flag) is not True:
+                problems.append("PPV %s 未开启（现为 %s）" % (flag, _setting(s, flag)))
+            vec_val = _setting(s, field)
+            vec = _color(vec_val, ("x", "y", "z", "w")) or _color(vec_val, ("r", "g", "b", "a"))
+            if len(vec) < 3 or not all(_close(v, want, 0.02) for v in vec[:3]):
+                problems.append("PPV %s=%s 应约为 (%.2f, %.2f, %.2f)" % (field, vec_val, want, want, want))
+        if _setting(s, "bOverride_AutoExposureMinBrightness") is True and _setting(s, "bOverride_AutoExposureMaxBrightness") is True:
+            try:
+                if float(_setting(s, "AutoExposureMinBrightness")) != float(_setting(s, "AutoExposureMaxBrightness")):
+                    problems.append("PPV 曝光 Min/Max 未锁定相等（%s/%s）" % (_setting(s, "AutoExposureMinBrightness"), _setting(s, "AutoExposureMaxBrightness")))
+            except Exception:
+                pass
+
+    player_cdo = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
+    shadow_props = {}
+    shadow_ref = ""
+    try:
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": player_cdo}}, 60)) or []
+        shadow = next((c for c in comps if "PlayerShadow" in str((c or {}).get("refPath") if isinstance(c, dict) else c)), None)
+        if not shadow:
+            problems.append("BP_PlayerCharacter 缺 PlayerShadow 子组件")
+        else:
+            shadow_ref = str(shadow.get("refPath") if isinstance(shadow, dict) else shadow)
+            shadow_props = get_props(mcp, shadow, ["StaticMesh", "OverrideMaterials", "CastShadow", "Mobility", "RelativeScale3D", "RelativeLocation"])
+            mesh = shadow_props.get("StaticMesh") or {}
+            mesh_path = str(mesh.get("refPath") if isinstance(mesh, dict) else mesh)
+            if not mesh_path.startswith("/Engine/BasicShapes/Plane."):
+                problems.append("PlayerShadow StaticMesh 应为 Plane（现为 %s）" % mesh_path)
+            mats = shadow_props.get("OverrideMaterials") or []
+            mat_paths = [str(v.get("refPath") if isinstance(v, dict) else v) for v in mats]
+            if not any("M_PlayerShadow" in p for p in mat_paths):
+                problems.append("PlayerShadow 材质不是 M_PlayerShadow（现为 %s）" % mat_paths)
+            if shadow_props.get("CastShadow") is not False:
+                problems.append("PlayerShadow CastShadow 应为 false（现为 %s）" % shadow_props.get("CastShadow"))
+            if shadow_props.get("Mobility") != "Movable":
+                problems.append("PlayerShadow Mobility 应为 Movable（现为 %s）" % shadow_props.get("Mobility"))
+            sc = shadow_props.get("RelativeScale3D") or {}
+            try:
+                sx, sy, sz = float(sc.get("x")), float(sc.get("y")), float(sc.get("z"))
+                radius = 50.0 * max(sx, sy)
+                if not (56.0 <= radius <= 64.0) or abs(sz - 1.0) > 0.03:
+                    problems.append("PlayerShadow 平面 scale=(%.2f, %.2f, %.2f)，对应半径 %.1fcm，应约 60cm" % (sx, sy, sz, radius))
+            except Exception:
+                problems.append("PlayerShadow RelativeScale3D 读不到：%s" % sc)
+            rl = shadow_props.get("RelativeLocation") or {}
+            try:
+                rz = float(rl.get("z"))
+                if not (-104.0 <= rz <= -94.0):
+                    problems.append("PlayerShadow RelativeLocation.z=%.1f 未贴近脚下地面（应在 -104..-94）" % rz)
+            except Exception:
+                problems.append("PlayerShadow RelativeLocation 读不到：%s" % rl)
+    except Exception as exc:
+        problems.append("PlayerShadow 组件核对异常：%s" % str(exc)[:120])
+
+    mat_ref = "/Game/Game/Art/Env/M_PlayerShadow.M_PlayerShadow"
+    mat_props = get_props(mcp, {"refPath": mat_ref}, ["blendMode", "shadingModel", "twoSided", "materialDomain"])
+    if not mat_props:
+        problems.append("M_PlayerShadow 材质资产读不到")
+    else:
+        if mat_props.get("blendMode") != "BLEND_Translucent":
+            problems.append("M_PlayerShadow blendMode=%s 应为 BLEND_Translucent" % mat_props.get("blendMode"))
+        if mat_props.get("shadingModel") != "MSM_Unlit":
+            problems.append("M_PlayerShadow shadingModel=%s 应为 MSM_Unlit" % mat_props.get("shadingModel"))
+        try:
+            mts = "editor_toolset.toolsets.material.MaterialTools"
+            exprs = unwrap(mcp.call(mts, "get_expressions", {"material_or_function": {"refPath": mat_ref}}, 60)) or []
+            refs = [str(e.get("refPath") if isinstance(e, dict) else e) for e in exprs]
+            scalar_ok = False
+            dark_ok = False
+            for rp in refs:
+                if "Constant3Vector" in rp:
+                    c = (get_props(mcp, {"refPath": rp}, ["constant"]) or {}).get("constant") or {}
+                    try:
+                        rgb = (float(c.get("r")), float(c.get("g")), float(c.get("b")))
+                        if max(rgb) <= 0.05:
+                            dark_ok = True
+                    except Exception:
+                        pass
+                else:
+                    c = get_props(mcp, {"refPath": rp}, ["r"]) or {}
+                    try:
+                        if _close(c.get("r", -1), 0.35, 0.01):
+                            scalar_ok = True
+                    except Exception:
+                        pass
+            if not dark_ok:
+                problems.append("M_PlayerShadow 缺深色 Emissive 常量（Unlit 圆影颜色）")
+            if not scalar_ok:
+                problems.append("M_PlayerShadow 缺 Opacity 0.35 常量")
+            for prop in ("MP_EmissiveColor", "MP_Opacity"):
+                try:
+                    src = unwrap(mcp.call(mts, "get_property_input", {"material": {"refPath": mat_ref}, "material_property": prop}, 60)) or {}
+                    expr = (src.get("expression") if isinstance(src, dict) else None) or {}
+                    if not (isinstance(expr, dict) and expr.get("refPath")):
+                        problems.append("M_PlayerShadow %s 未连接" % prop)
+                except Exception as exc:
+                    problems.append("M_PlayerShadow %s 连接读不到：%s" % (prop, str(exc)[:100]))
+        except Exception as exc:
+            problems.append("M_PlayerShadow 表达式读不到：%s" % str(exc)[:120])
+
+    walls_ok = 0
+    for actor in find_actors(mcp, actor_type="/Script/Engine.StaticMeshActor"):
+        try:
+            lab = str(unwrap(mcp.call(TS_ACTOR, "get_label", {"actor": actor}, 30)) or "").strip()
+        except Exception:
+            lab = ""
+        if not lab.startswith("Wall_"):
+            continue
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": actor}, 60)) or []
+        for comp in comps:
+            p = get_props(mcp, comp, ["StaticMesh", "CastShadow"])
+            if "StaticMesh" in p:
+                if p.get("CastShadow") is not False:
+                    problems.append("%s CastShadow 应为 false（现为 %s）" % (lab, p.get("CastShadow")))
+                else:
+                    walls_ok += 1
+    if walls_ok < 4:
+        problems.append("四墙组件读取不全（CastShadow=false 的墙组件=%d，应 4）" % walls_ok)
+
+    enemy_meshes = 0
+    enemy_shadow_bad = []
+    for ua in sorted((ROOT / "Content" / "Game" / "Enemies").glob("BP_*.uasset")):
+        stem = ua.stem
+        cdo = "/Game/Game/Enemies/%s.Default__%s_C" % (stem, stem)
+        try:
+            comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": cdo}}, 60)) or []
+        except Exception as exc:
+            problems.append("%s 组件读不到：%s" % (stem, str(exc)[:100]))
+            continue
+        for comp in comps:
+            p = get_props(mcp, comp, ["StaticMesh", "CastShadow"])
+            if "StaticMesh" not in p:
+                continue
+            enemy_meshes += 1
+            if p.get("CastShadow") is not False:
+                enemy_shadow_bad.append("%s:%s" % (stem, str(comp.get("refPath") if isinstance(comp, dict) else comp).rsplit(":", 1)[-1]))
+    if enemy_shadow_bad:
+        problems.append("敌人组件仍开 CastShadow：%s" % enemy_shadow_bad[:10])
+    if enemy_meshes < 8:
+        problems.append("敌人网格模板读取不全（只读到 %d 个，至少 8 个）" % enemy_meshes)
+
+    gem_meshes = 0
+    try:
+        gem_cdo = "/Game/Game/Pickups/BP_XPGem.Default__BP_XPGem_C"
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": gem_cdo}}, 60)) or []
+        for comp in comps:
+            p = get_props(mcp, comp, ["StaticMesh", "CastShadow"])
+            if "StaticMesh" in p:
+                gem_meshes += 1
+                if p.get("CastShadow") is not False:
+                    problems.append("BP_XPGem 网格组件仍开 CastShadow")
+    except Exception as exc:
+        problems.append("BP_XPGem 组件核对异常：%s" % str(exc)[:100])
+
+    print("LIGHTING DL_old=%.2f DL=%.2f ratio=%.1f%% shadows=%s spec=%.2f sky=%.2f fog=(%.3f,%.2f,%.0f) pp_ov=%s shadow=%s enemy_meshes=%d enemies_bad=%d walls_ok=%d gem_meshes=%d 问题=%d" % (
+        DL_OLD, float(dl.get("Intensity", 0.0)), (float(dl.get("Intensity", 0.0)) / DL_OLD * 100.0) if DL_OLD else 0.0,
+        dl.get("CastShadows"), float(dl.get("SpecularScale", 0.0)), float(sky.get("Intensity", 0.0)),
+        float(fog.get("FogDensity", 0.0)), float(fog.get("FogMaxOpacity", 0.0)), float(fog.get("StartDistance", 0.0)),
+        bool(pp_settings.get("bOverride_AutoExposureMinBrightness") and pp_settings.get("bOverride_AutoExposureMaxBrightness") and pp_settings.get("bOverride_AutoExposureBias")),
+        bool(shadow_props), enemy_meshes, len(enemy_shadow_bad), walls_ok, gem_meshes, len(problems)), flush=True)
+    return problems
+
+
 def walls_check(mcp):
     import time
 
@@ -907,7 +1192,7 @@ def spawn_safety_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("绿色草地地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
