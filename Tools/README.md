@@ -169,3 +169,21 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 #91 地标、围墙外观与镜头反馈：`round2_gate.decor_check()` 读 `L_Arena` 的 `BP_ArenaDecor`、`BP_ArenaWallSkin`、`BP_ArenaFeedback` 与 `BP_PlayerCharacter` 模板，检查 8 种 HISM/106 实例计数、中心 300 避让、大件最近邻 800–1500、无 Enemy 标签、NoCollision、CastShadow=false、受光材质、160 段四面木栅、四墙碰撞代理、CameraLag/前瞻/前倾/尘圈参数和尘圈材质图。不要直接改 `Content/` 资产来跑造红；用 MCP 内存改后还原，记录在 `Tools/VERIFY_GATE.md`。
 
 `round2_check.py --phases art91 --evidence-dir Tools/out/art-20261219` 在 PIE 下让玩家移动，读引擎 `ProjectWorldLocationToScreen` 的玩家屏幕偏移、相机俯角、前瞻最大值、BodyMesh 实际前倾、尘圈出现间隔/寿命，并把带 Slate 层的 PIE Preview 截图、Slate 快照、指标 JSON 与摘要按 `art91_after_<时间戳>*` 落盘。`--phases perf` 仍复用原 #74 性能阶段，阈值未改。
+
+## 改版 5 数值模型（#112）
+
+不依赖编辑器的离线模型，作为塔、Boss、基础战斗和升级曲线的统一校准依据。
+
+- `balance_r5.json`：改版 5 初版参数基线（与 `BP_GameConfig` 字段同名）、统一操作模型、升级路线、塔 Buff 优先级和自检目标。数值尚未写回正式配置时，模型用 `FORMAL_CFG` 叠加本文件的 `config`；末尾“与正式配置的差异”列出待同步字段。
+- `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`load_config()` 供后续票直接引用。
+- `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算。
+- `balance_r5_report.md`：样例报告，无运行时间，可重算。
+
+```
+python Tools/test_balance_model.py
+python Tools/balance_model.py report
+python Tools/balance_model.py case --towers 4 --seed 112
+python Tools/balance_model.py sweep --towers 3 --seeds 20
+```
+
+后续数值改动（#114/#117/#118/#119/#121/#123/#130）的顺序：把 `balance_r5.json` 的 `config` 同步到 `BP_GameConfig` 与 `Tools/formal_defaults.py`，再重跑自检并执行 `python Tools/balance_model.py report`。若同步后数值或操作假设改变，先更新基线再重算，不要手改样例报告。模型只覆盖默认导弹武器；镰刀、质变卡和具体走位未纳入，结果必须与后续 PIE 抽样一起作为证据。
