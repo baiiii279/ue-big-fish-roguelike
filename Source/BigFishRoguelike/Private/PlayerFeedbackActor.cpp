@@ -1,0 +1,205 @@
+#include "PlayerFeedbackActor.h"
+#include "Components/SceneComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+
+ABigFishArenaFeedback::ABigFishArenaFeedback()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	RootComponent = Root;
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		const FName Name(*FString::Printf(TEXT("DustRing%d"), Index));
+		UStaticMeshComponent* Ring = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Ring->SetupAttachment(Root);
+		Ring->SetMobility(EComponentMobility::Movable);
+		Ring->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Ring->SetGenerateOverlapEvents(false);
+		Ring->SetCastShadow(false);
+		Ring->SetReceivesDecals(false);
+		Ring->SetVisibility(false);
+		Ring->SetCanEverAffectNavigation(false);
+		Ring->ComponentTags.Add(TEXT("ArenaDust"));
+		DustRings.Add(Ring);
+	}
+	DustStartTimes.Init(-100.0f, 4);
+}
+
+void ABigFishArenaFeedback::BeginPlay()
+{
+	Super::BeginPlay();
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Art/Env/SM_DustRing.SM_DustRing"));
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Art/Env/M_DustRing.M_DustRing"));
+	for (int32 Index = 0; Index < DustRings.Num(); ++Index)
+	{
+		DustRings[Index]->SetStaticMesh(Mesh);
+		UMaterialInstanceDynamic* Instance = Material ? UMaterialInstanceDynamic::Create(Material, this) : nullptr;
+		DustMaterials.Add(Instance);
+		if (Instance)
+		{
+			DustRings[Index]->SetMaterial(0, Instance);
+		}
+	}
+}
+
+void ABigFishArenaFeedback::SpawnDust(const FVector& Location, float TimeNow)
+{
+	if (DustRings.Num() == 0)
+	{
+		return;
+	}
+	const int32 Index = NextDustIndex;
+	NextDustIndex = (NextDustIndex + 1) % DustRings.Num();
+	UStaticMeshComponent* Ring = DustRings[Index];
+	Ring->SetWorldLocation(FVector(Location.X, Location.Y, 2.0f));
+	Ring->SetWorldRotation(FRotator::ZeroRotator);
+	Ring->SetWorldScale3D(FVector(0.55f, 0.55f, 1.0f));
+	Ring->SetVisibility(true);
+	DustStartTimes[Index] = TimeNow;
+	++DustCount;
+}
+
+void ABigFishArenaFeedback::UpdateDust(float DeltaSeconds, float TimeNow)
+{
+	ActiveDustCount = 0;
+	for (int32 Index = 0; Index < DustRings.Num(); ++Index)
+	{
+		const float Age = TimeNow - DustStartTimes[Index];
+		if (Age < 0.0f || Age >= DustLifetime)
+		{
+			DustRings[Index]->SetVisibility(false);
+			continue;
+		}
+		const float Alpha = FMath::Clamp(Age / DustLifetime, 0.0f, 1.0f);
+		const float Scale = FMath::Lerp(0.55f, 1.55f, Alpha);
+		DustRings[Index]->SetWorldScale3D(FVector(Scale, Scale, 1.0f));
+		if (DustMaterials.IsValidIndex(Index) && DustMaterials[Index])
+		{
+			DustMaterials[Index]->SetScalarParameterValue(TEXT("Opacity"), 0.55f * (1.0f - Alpha));
+		}
+		++ActiveDustCount;
+	}
+}
+
+void ABigFishArenaFeedback::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (DeltaSeconds <= 0.0f || !GetWorld())
+	{
+		return;
+	}
+	LastFeedbackTime += DeltaSeconds;
+	const float TimeNow = LastFeedbackTime;
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Pawn)
+	{
+		UpdateDust(DeltaSeconds, TimeNow);
+		return;
+	}
+	const FVector Location = Pawn->GetActorLocation();
+	FVector Delta = bHasLastLocation ? Location - LastPlayerLocation : FVector::ZeroVector;
+	const float RawSpeed = Delta.Size2D() / DeltaSeconds;
+	LastPlayerLocation = Location;
+	bHasLastLocation = true;
+	CurrentSpeed = FMath::FInterpTo(CurrentSpeed, RawSpeed, DeltaSeconds, 14.0f);
+	if (RawSpeed > MoveThreshold)
+	{
+		CurrentDirection = FMath::VInterpNormalRotationTo(CurrentDirection, Delta.GetSafeNormal2D(), DeltaSeconds, 16.0f);
+	}
+
+	TArray<USpringArmComponent*> Arms;
+	Pawn->GetComponents(Arms);
+	USpringArmComponent* Boom = nullptr;
+	for (USpringArmComponent* Arm : Arms)
+	{
+		if (Arm && (Arm->GetFName() == TEXT("CameraBoom") || !Boom))
+		{
+			Boom = Arm;
+		}
+	}
+
+	const float Ramp = FMath::Clamp(CurrentSpeed / FMath::Max(LookaheadRampSpeed, 1.0f), 0.0f, 1.0f);
+	const FVector DesiredOffset = CurrentDirection * LookaheadMax * Ramp * Ramp * Ramp;
+	if (Boom)
+	{
+		Boom->TargetOffset = FMath::VInterpTo(Boom->TargetOffset, DesiredOffset, DeltaSeconds, 14.0f);
+		CurrentLookaheadOffset = Boom->TargetOffset;
+		CurrentLookahead = Boom->TargetOffset.Size2D();
+	}
+
+	TArray<UStaticMeshComponent*> Meshes;
+	Pawn->GetComponents(Meshes);
+	UStaticMeshComponent* Body = nullptr;
+	for (UStaticMeshComponent* Mesh : Meshes)
+	{
+		if (Mesh && Mesh->GetFName() == TEXT("BodyMesh"))
+		{
+			Body = Mesh;
+			break;
+		}
+	}
+	const float SpeedFactor = FMath::Clamp((CurrentSpeed - MoveThreshold) / 260.0f, 0.0f, 1.0f);
+	const float DesiredLean = MaxLeanDegrees * SpeedFactor;
+	FQuat Lean = FQuat::Identity;
+	if (Body)
+	{
+		FQuat Current = Body->GetComponentQuat();
+		if (LastFinalBodyRotation.Equals(Current, 0.0001f))
+		{
+			Current = LastAppliedLean.Inverse() * Current;
+		}
+		if (DesiredLean > 0.01f && !CurrentDirection.IsNearlyZero())
+		{
+			const FVector Axis = FVector::CrossProduct(FVector::UpVector, CurrentDirection).GetSafeNormal();
+			Lean = FQuat(Axis, FMath::DegreesToRadians(DesiredLean));
+		}
+		const FQuat Final = Lean * Current;
+		Body->SetWorldRotation(Final);
+		LastAppliedLean = Lean;
+		LastFinalBodyRotation = Final;
+	}
+	CurrentLeanDegrees = DesiredLean;
+	if (Body && DesiredLean > 0.01f && !CurrentDirection.IsNearlyZero())
+	{
+		const float ForwardTilt = FMath::Asin(FMath::Clamp(FVector::DotProduct(Body->GetUpVector(), CurrentDirection), -1.0, 1.0));
+		MeasuredBodyLeanDegrees = FMath::RadiansToDegrees(ForwardTilt);
+	}
+	else
+	{
+		MeasuredBodyLeanDegrees = 0.0f;
+	}
+
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		ViewportWidth = 0;
+		ViewportHeight = 0;
+		PC->GetViewportSize(ViewportWidth, ViewportHeight);
+		FVector2D ScreenPosition;
+		if (ViewportWidth > 0 && ViewportHeight > 0 && PC->ProjectWorldLocationToScreen(Location, ScreenPosition, true))
+		{
+			PlayerScreenX = ScreenPosition.X;
+			PlayerScreenY = ScreenPosition.Y;
+			const double DX = ScreenPosition.X - ViewportWidth * 0.5;
+			const double DY = ScreenPosition.Y - ViewportHeight * 0.5;
+			PlayerScreenOffsetPx = static_cast<float>(FMath::Sqrt(DX * DX + DY * DY));
+		}
+	}
+
+	TimeSinceDust += DeltaSeconds;
+	if (RawSpeed > MoveThreshold && CurrentSpeed > MoveThreshold && TimeSinceDust >= DustInterval)
+	{
+		SpawnDust(Location, TimeNow);
+		TimeSinceDust = 0.0f;
+	}
+	UpdateDust(DeltaSeconds, TimeNow);
+}

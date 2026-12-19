@@ -164,3 +164,7 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 #89 光照与玩家圆影：`Tools/art89_lighting.py` 抓含 Slate HUD 的 PIE Preview 窗口图（GPT 提前出场、普通刷怪关闭、PropsLease 还原）并计算裁掉标题栏后的平均亮度与过曝比例；`--prefix` 可改证据名前缀（默认 art89，#90 用 art90）。`round2_gate.lighting_check()` 做静态核对，`round2_check.py --phases art89` 做运行期核对。判据与证据见 `Tools/VERIFY_GATE.md`。
 
 #90 草地贴图材质：`round2_gate.grass_check()` 核 L_Arena Floor 指向 `M_Grass_LowPoly`，材质图有 `T_Grass_Diff`/`T_Grass_Normal` 采样、UV 48 高频与 UV 4 低频 Lerp（Alpha 0.30）、低饱和、法线 `SAMPLERTYPE_Normal` 接 MP_Normal、Roughness 0.85。判据、造红和 PIE 读数见 `Tools/VERIFY_GATE.md`。
+
+#91 地标、围墙外观与镜头反馈：`round2_gate.decor_check()` 读 `L_Arena` 的 `BP_ArenaDecor`、`BP_ArenaWallSkin`、`BP_ArenaFeedback` 与 `BP_PlayerCharacter` 模板，检查 8 种 HISM/106 实例计数、中心 300 避让、大件最近邻 800–1500、无 Enemy 标签、NoCollision、CastShadow=false、受光材质、160 段四面木栅、四墙碰撞代理、CameraLag/前瞻/前倾/尘圈参数和尘圈材质图。不要直接改 `Content/` 资产来跑造红；用 MCP 内存改后还原，记录在 `Tools/VERIFY_GATE.md`。
+
+`round2_check.py --phases art91 --evidence-dir Tools/out/art-20261219` 在 PIE 下让玩家移动，读引擎 `ProjectWorldLocationToScreen` 的玩家屏幕偏移、相机俯角、前瞻最大值、BodyMesh 实际前倾、尘圈出现间隔/寿命，并把带 Slate 层的 PIE Preview 截图、Slate 快照、指标 JSON 与摘要按 `art91_after_<时间戳>*` 落盘。`--phases perf` 仍复用原 #74 性能阶段，阈值未改。

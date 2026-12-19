@@ -1034,6 +1034,195 @@ def phase_art89(run, m, evidence_dir=None):
     run.record(bool(gcs) and all(c.get("cast_shadow") is False for c in gcs), "PIE GPT 网格组件 CastShadow：%s" % [(c.get("component", "").rsplit(":", 1)[-1], c.get("cast_shadow")) for c in gcs])
 
 
+def _art91_overrides():
+    ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0, "BaseXPToLevel": 999999, "EnemyXP": 0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+    }
+    for i in range(1, 6):
+        ov["SpawnInterval%d" % i] = 9999.0
+        ov["SpawnBatch%d" % i] = 0
+        ov["SpawnCap%d" % i] = 0
+    return ov
+
+
+def _art91_comp(m, actor, needle):
+    comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": actor}, 60)) or []
+    return next((c for c in comps if needle in ref_path(c)), None)
+
+
+def phase_art91(run, m, evidence_dir=None):
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "art-20261219"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lease = PropsLease(m, {CFG_CDO: _art91_overrides()})
+    lease.enter()
+    data = {"captured_at": now(), "phase": "art91"}
+    try:
+        start_and_wait(m)
+        time.sleep(1.5)
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("PIE 找不到玩家 Pawn")
+        feedback = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaFeedback" in ref_path(a)), None)
+        decor = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaDecor" in ref_path(a)), None)
+        skin = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaWallSkin" in ref_path(a)), None)
+        if not feedback:
+            raise RuntimeError("PIE 找不到 BP_ArenaFeedback")
+        fb_keys = ["LookaheadMax", "LookaheadRampSpeed", "MaxLeanDegrees", "DustInterval", "DustLifetime", "MoveThreshold", "CurrentSpeed", "CurrentLookahead", "CurrentLookaheadOffset", "CurrentLeanDegrees", "MeasuredBodyLeanDegrees", "DustCount", "ActiveDustCount", "PlayerScreenOffsetPx", "PlayerScreenX", "PlayerScreenY", "ViewportWidth", "ViewportHeight"]
+        cam = _art91_comp(m, pawn, "CameraBoom")
+        body = _art91_comp(m, pawn, "BodyMesh")
+        cam_keys = ["bEnableCameraLag", "CameraLagSpeed", "CameraLagMaxDistance", "relativeRotation", "TargetOffset"]
+        cam0 = get_props(m, cam, cam_keys) if cam else {}
+        cam_ok = bool(cam0) and cam0.get("bEnableCameraLag") is True and 7.5 <= float(cam0.get("CameraLagSpeed", 0.0)) <= 8.5 and 140.0 <= float(cam0.get("CameraLagMaxDistance", 0.0)) <= 160.0
+        pitch0 = float((cam0.get("relativeRotation") or {}).get("pitch", 0.0))
+        run.record(cam_ok, "PIE CameraBoom：pitch=%.1f bEnableCameraLag=%s CameraLagSpeed=%s CameraLagMaxDistance=%s" % (pitch0, cam0.get("bEnableCameraLag"), cam0.get("CameraLagSpeed"), cam0.get("CameraLagMaxDistance")))
+        run.record(-76.0 <= pitch0 <= -74.0, "PIE 相机俯角 pitch=%.1f 在 -75±1" % pitch0)
+        inst_total = 0
+        if decor:
+            for c in unwrap(m.call(TS_ACTOR, "get_components", {"actor": decor}, 60)) or []:
+                rows = get_props(m, c, ["perInstanceSMData"]).get("perInstanceSMData")
+                if isinstance(rows, list):
+                    inst_total += len(rows)
+        wall_total = 0
+        if skin:
+            for c in unwrap(m.call(TS_ACTOR, "get_components", {"actor": skin}, 60)) or []:
+                rows = get_props(m, c, ["perInstanceSMData"]).get("perInstanceSMData")
+                if isinstance(rows, list):
+                    wall_total += len(rows)
+        run.record(inst_total == 106 and wall_total == 160, "PIE HISM 载入：装饰实例=%d（应 106）墙体外皮=%d（应 160）" % (inst_total, wall_total))
+        start = actor_loc(m, pawn)
+        fp0 = get_props(m, feedback, fb_keys)
+        idle_off = float(fp0.get("PlayerScreenOffsetPx", -1.0))
+        run.record(abs(idle_off) <= 2.0, "PIE 待机玩家屏幕偏移=%.2fpx（应≤2，视口=%sx%s）" % (idle_off, fp0.get("ViewportWidth"), fp0.get("ViewportHeight")))
+        dust_start = int(fp0.get("DustCount", 0))
+        max_off = 0.0
+        max_lookahead = 0.0
+        max_lean = 0.0
+        max_measured = 0.0
+        max_active = 0
+        max_speed = 0.0
+        lookahead_dot_min = 999999.0
+        lookahead_dot_max = -999999.0
+        move_start = time.time()
+        steps = 36
+        step_cm = 84.0
+        for i in range(1, steps + 1):
+            loc = {"x": start["x"], "y": start["y"] + i * step_cm, "z": start["z"]}
+            set_actor_loc(m, pawn, loc)
+            time.sleep(0.045)
+            if i % 2 == 0 or i == steps:
+                fp = get_props(m, feedback, fb_keys)
+                off = float(fp.get("PlayerScreenOffsetPx", -1.0))
+                la = float(fp.get("CurrentLookahead", 0.0))
+                lean = float(fp.get("CurrentLeanDegrees", 0.0))
+                measured = float(fp.get("MeasuredBodyLeanDegrees", 0.0))
+                speed = float(fp.get("CurrentSpeed", 0.0))
+                active = int(fp.get("ActiveDustCount", 0))
+                offvec = fp.get("CurrentLookaheadOffset") or {}
+                dx = loc["x"] - start["x"]
+                dy = loc["y"] - start["y"]
+                dot = float(offvec.get("x", 0.0)) * dx + float(offvec.get("y", 0.0)) * dy
+                max_off = max(max_off, off)
+                max_lookahead = max(max_lookahead, la)
+                max_lean = max(max_lean, lean)
+                max_measured = max(max_measured, measured)
+                max_active = max(max_active, active)
+                max_speed = max(max_speed, speed)
+                if i >= 4:
+                    lookahead_dot_min = min(lookahead_dot_min, dot)
+                    lookahead_dot_max = max(lookahead_dot_max, dot)
+        move_end = time.time()
+        move_duration = max(0.001, move_end - move_start)
+        fp_end = get_props(m, feedback, fb_keys)
+        dust_end = int(fp_end.get("DustCount", 0))
+        dust_delta = dust_end - dust_start
+        avg_interval = move_duration / dust_delta if dust_delta > 0 else 999.0
+        final_loc = actor_loc(m, pawn) or {"x": start["x"], "y": start["y"] + steps * step_cm, "z": start["z"]}
+        stop_t = time.time()
+        after = []
+        targets = [0.08, 0.16, 0.24, 0.32, 0.40, 0.50, 0.56]
+        for target in targets:
+            remaining = target - (time.time() - stop_t)
+            if remaining > 0:
+                time.sleep(remaining)
+            fp = get_props(m, feedback, fb_keys)
+            after.append({"t": round(time.time() - stop_t, 3), "offset": round(float(fp.get("PlayerScreenOffsetPx", -1.0)), 3), "active": int(fp.get("ActiveDustCount", 0)), "dust_count": int(fp.get("DustCount", 0)), "speed": round(float(fp.get("CurrentSpeed", 0.0)), 3), "lookahead": round(float(fp.get("CurrentLookahead", 0.0)), 3)})
+        stop500 = next((a for a in after if a["t"] >= 0.49), after[-1])
+        ring_visible = []
+        for c in unwrap(m.call(TS_ACTOR, "get_components", {"actor": feedback}, 60)) or []:
+            if ".DustRing" in ref_path(c):
+                ring_visible.append(get_props(m, c, ["bVisible"]).get("bVisible"))
+        cam1 = get_props(m, cam, cam_keys) if cam else {}
+        pitch1 = float((cam1.get("relativeRotation") or {}).get("pitch", 0.0))
+        run.record(20.0 <= max_off <= 80.0, "PIE 移动玩家屏幕最大偏移=%.2fpx（硬门槛≥20，目标 25–60；最大平滑速度≈%.0fcm/s）" % (max_off, max_speed))
+        run.record(0.0 < max_lookahead <= 100.5 and lookahead_dot_max > 0.0, "PIE 前瞻沿移动方向：最大=%.2fcm（上限 100）；方向点积=%.1f..%.1f" % (max_lookahead, lookahead_dot_min, lookahead_dot_max))
+        run.record(2.0 <= max_lean <= 4.01, "PIE 移动新增前倾 CurrentLeanDegrees=%.2f°（应 2–4）" % max_lean)
+        run.record(2.0 <= max_measured <= 8.01, "PIE BodyMesh 实测前倾=%.2f°（含既有程序化摆动，总前倾应 2–8°）" % max_measured)
+        run.record(dust_delta >= 4 and 0.18 <= avg_interval <= 0.32 and max_active >= 1, "PIE 尘圈出现：移动 %.2fs 新增=%d 平均间隔=%.3fs（目标 0.25）峰值活动=%d" % (move_duration, dust_delta, avg_interval, max_active))
+        run.record(stop500["offset"] <= 5.0, "PIE 停步回中：%.2fs 时玩家屏幕偏移=%.2fpx（要求 0.5s 内≤5px；采样 %s）" % (stop500["t"], stop500["offset"], json.dumps(after, ensure_ascii=False)))
+        run.record(stop500["active"] == 0 and all(v is False for v in ring_visible), "PIE 尘圈寿命：0.5s 时活动=%s、池可见=%s（要求 0.4s 后消失；DustCount %d→%d）" % (stop500["active"], ring_visible, dust_start, stop500["dust_count"]))
+        run.record(-76.0 <= pitch1 <= -74.0, "PIE 移动/停步后相机俯角=%.1f 保持 -75±1" % pitch1)
+        data.update({"loc_start": start, "loc_end": final_loc, "idle_offset": idle_off, "max_screen_offset_px": round(max_off, 3), "max_lookahead_cm": round(max_lookahead, 3), "lookahead_dot_min": round(lookahead_dot_min, 2), "lookahead_dot_max": round(lookahead_dot_max, 2), "max_lean_deg": round(max_lean, 3), "max_measured_body_lean_deg": round(max_measured, 3), "max_smooth_speed": round(max_speed, 2), "dust_start": dust_start, "dust_end": dust_end, "dust_delta": dust_delta, "move_duration": round(move_duration, 3), "dust_avg_interval": round(avg_interval, 3), "dust_max_active": max_active, "after": after, "stop_0p5_offset": stop500["offset"], "ring_visible_after": ring_visible, "camera_pitch": pitch1, "camera_lag_speed": cam1.get("CameraLagSpeed"), "camera_lag_max": cam1.get("CameraLagMaxDistance")})
+        snap = ""
+        win = None
+        wref = ""
+        nodes = []
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            snap = slate(m)
+            win, wref, nodes = art89_lighting._preview(snap)
+            if win and wref and nodes:
+                break
+            time.sleep(0.25)
+        if not win or not wref:
+            raise RuntimeError("Slate 快照找不到 PIE Preview 窗口")
+        shot = m.call(SLATE, "Screenshot", {"ref": wref}, 180)
+        if not (isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data")):
+            raise RuntimeError("SlateInspector.Screenshot 未返回图像")
+        raw = base64.b64decode(shot["data"])
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        base = out_dir / ("art91_after_%s" % stamp)
+        full_path = Path(str(base) + "_window.png")
+        game_path = Path(str(base) + ".png")
+        full_path.write_bytes(raw)
+        from PIL import Image
+        import numpy as np
+        im = Image.open(full_path).convert("RGB")
+        iw, ih = im.size
+        scale = iw / float(win[2])
+        title_px = int(round(art89_lighting.TITLE_BAR_LOGICAL * scale))
+        crop = im.crop((0, title_px, iw, ih))
+        crop.save(game_path)
+        arr = np.asarray(crop).astype(np.float32)
+        lum = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
+        mean = float(lum.mean())
+        over = float((lum >= art89_lighting.OVER_THRESHOLD).mean())
+        data.update({"window": list(win), "slate_ref": wref, "hud_node_count": len(nodes), "image_size": [iw, ih], "crop_top_px": title_px, "crop_size": [crop.width, crop.height], "mean_luminance": round(mean, 3), "overexposed_fraction": round(over, 6), "paths": {"window_png": str(full_path), "game_png": str(game_path), "slate": str(base) + "_slate.txt", "metrics": str(base) + "_metrics.json", "summary": str(base) + "_summary.txt"}})
+        Path(str(base) + "_slate.txt").write_text(snap, encoding="utf-8")
+        Path(str(base) + "_metrics.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        lines = [
+            "art91 PIE 反馈与镜头 %s" % data["captured_at"],
+            "带 Slate 层 PIE Preview 截图：%s" % game_path,
+            "窗口=%s 图像=%dx%d 裁标题栏=%dpx 游戏区=%dx%d HUD节点=%d" % (list(win), iw, ih, title_px, crop.width, crop.height, len(nodes)),
+            "玩家屏幕偏移 待机=%.2fpx 移动最大=%.2fpx（硬门槛≥20，目标25–60） 停步0.5s=%.2fpx" % (idle_off, max_off, stop500["offset"]),
+            "俯角=%.1f° CameraLagSpeed=%s CameraLagMaxDistance=%s 前瞻最大=%.2fcm 上限=100" % (pitch1, cam1.get("CameraLagSpeed"), cam1.get("CameraLagMaxDistance"), max_lookahead),
+            "前倾 CurrentLean=%.2f° 实测BodyMesh=%.2f°（含既有摆动）" % (max_lean, max_measured),
+            "尘圈 移动%.2fs 新增%d 平均间隔%.3fs 峰值活动%d；停步0.5s活动=%s 池可见=%s" % (move_duration, dust_delta, avg_interval, max_active, stop500["active"], ring_visible),
+            "截图亮度均值=%.3f 过曝=%.4f%%（仅记录；#89阈值另行检查）" % (mean, over * 100.0),
+        ]
+        Path(str(base) + "_summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        run.record(bool(nodes), "art91 Slate 层 PIE 截图落盘：%s（HUD活节点=%d，亮度均值=%.2f，过曝=%.4f%%）" % (game_path, len(nodes), mean, over * 100.0))
+        run.notes.append("art91 证据：" + json.dumps(data.get("paths") or {}, ensure_ascii=False))
+        run.notes.append("art91 停步采样：" + json.dumps(after, ensure_ascii=False))
+    finally:
+        try:
+            stop_and_settle(m)
+        finally:
+            lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "art91 临时配置已还原（玩家高血量、接触伤害 0、普通/精英/头目刷怪关闭），读数=%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMoveSpeed", "FinalBossSpawnTime", "SpawnCap1"]), ensure_ascii=False))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -1050,7 +1239,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,art89")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,art89,art91")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -1099,6 +1288,9 @@ def main():
         if "art89" in phases:
             phase = "art89"
             phase_art89(run, m, args.evidence_dir or None)
+        if "art91" in phases:
+            phase = "art91"
+            phase_art91(run, m, args.evidence_dir or None)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

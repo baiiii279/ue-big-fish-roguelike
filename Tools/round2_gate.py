@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 import json
+import math
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcp_ue import TS_BP, TS_UMG, TS_ACTOR, McpError, current_level, find_actors, get_props, load_level, set_props, unwrap
+from mcp_ue import TS_ACTOR, TS_ASSET, TS_BP, TS_OBJECT, TS_STATICMESH, TS_UMG, McpError, current_level, find_actors, get_props, load_level, set_props, unwrap
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
 HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
@@ -1344,9 +1345,318 @@ def spawn_safety_check(mcp):
     return problems
 
 
+def _decor_ref(value):
+    if isinstance(value, dict):
+        return str(value.get("refPath") or "")
+    return str(value or "")
+
+
+def _decor_instance_pos(instance):
+    w = ((instance or {}).get("transform") or {}).get("wPlane") or {}
+    return float(w.get("x", 0.0)), float(w.get("y", 0.0)), float(w.get("z", 0.0))
+
+
+def _decor_hism_props(mcp, comp):
+    return get_props(mcp, comp, ["staticMesh", "castShadow", "perInstanceSMData", "bVisible", "bodyInstance", "componentTags", "relativeLocation"])
+
+
+def _decor_lit_mesh(mcp, mesh_path, problems, label, prefix):
+    slots = unwrap(mcp.call(TS_STATICMESH, "get_material_slots", {"mesh": {"refPath": mesh_path}}, 60)) or []
+    if not slots:
+        problems.append("%s 网格没有材质槽：%s" % (label, mesh_path))
+        return []
+    mats = []
+    for slot in slots:
+        material = unwrap(mcp.call(TS_STATICMESH, "get_material", {"mesh": {"refPath": mesh_path}, "slot_name": slot}, 60))
+        mat_path = _decor_ref(material)
+        mats.append(mat_path)
+        if not mat_path.startswith(prefix):
+            problems.append("%s 槽 %s 材质不是 %s*：%s" % (label, slot, prefix, mat_path or "空"))
+            continue
+        mp = get_props(mcp, {"refPath": mat_path}, ["blendMode", "shadingModel"])
+        if mp.get("shadingModel") != "MSM_DefaultLit" or mp.get("blendMode") != "BLEND_Opaque":
+            problems.append("%s 槽 %s 材质 %s 不是不透明受光材质：%s" % (label, slot, mat_path, mp))
+    return mats
+
+
+def decor_check(mcp):
+    import time
+
+    problems = []
+    try:
+        if not str(current_level(mcp) or "").endswith("/L_Arena"):
+            load_level(mcp, "/Game/Game/Maps/L_Arena")
+    except Exception as exc:
+        problems.append("载入 L_Arena 失败（读不到不兜底）：%s" % str(exc)[:120])
+    time.sleep(0.8)
+    actors = find_actors(mcp)
+    decor = next((a for a in actors if "BP_ArenaDecor" in _decor_ref(a)), None)
+    skin = next((a for a in actors if "BP_ArenaWallSkin" in _decor_ref(a)), None)
+    feedback = next((a for a in actors if "BP_ArenaFeedback" in _decor_ref(a)), None)
+    expected = {
+        "TreeDefault": ("SM_Tree_Default", 4),
+        "TreePineTallB": ("SM_Tree_PineTallB", 4),
+        "RockSmallA": ("SM_Rock_SmallA", 8),
+        "RockSmallG": ("SM_Rock_SmallG", 8),
+        "StumpRound": ("SM_Stump_Round", 12),
+        "Grass": ("SM_Grass", 40),
+        "FlowerRedA": ("SM_Flower_RedA", 15),
+        "FlowerYellowA": ("SM_Flower_YellowA", 15),
+    }
+    counts = {}
+    mesh_paths = []
+    all_positions = []
+    big_positions = []
+    if not decor:
+        problems.append("L_Arena 缺 BP_ArenaDecor")
+    else:
+        tags = unwrap(mcp.call(TS_ACTOR, "get_tags", {"actor": decor}, 60)) or []
+        if any("enemy" in str(t).lower() for t in tags):
+            problems.append("BP_ArenaDecor actor 带 Enemy 标签：%s" % tags)
+        seed = get_props(mcp, decor, ["LayoutSeed"]).get("LayoutSeed")
+        if seed != 91091:
+            problems.append("BP_ArenaDecor LayoutSeed=%s 应为 91091" % seed)
+        decor_transform = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": decor}, 60)) or {}
+        decor_loc = decor_transform.get("location") or {}
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": decor}, 60)) or []
+        for comp in comps:
+            short = _decor_ref(comp).rsplit(".", 1)[-1]
+            if short not in expected:
+                extra = _decor_hism_props(mcp, comp)
+                if isinstance(extra.get("perInstanceSMData"), list):
+                    if extra.get("castShadow") is not False:
+                        problems.append("BP_ArenaDecor.%s CastShadow 应为 false（现为 %s）" % (short, extra.get("castShadow")))
+                    if ((extra.get("bodyInstance") or {}).get("collisionEnabled")) != "NoCollision":
+                        problems.append("BP_ArenaDecor.%s CollisionEnabled 应为 NoCollision（现为 %s）" % (short, (extra.get("bodyInstance") or {}).get("collisionEnabled")))
+                    if any("enemy" in str(t).lower() for t in (extra.get("componentTags") or [])):
+                        problems.append("BP_ArenaDecor.%s 带 Enemy 标签" % short)
+                continue
+            mesh_name, want_count = expected[short]
+            props = _decor_hism_props(mcp, comp)
+            instances = props.get("perInstanceSMData")
+            if not isinstance(instances, list):
+                problems.append("BP_ArenaDecor.%s perInstanceSMData 读不到" % short)
+                continue
+            counts[short] = len(instances)
+            if len(instances) != want_count:
+                problems.append("BP_ArenaDecor.%s 实例=%d 应为 %d" % (short, len(instances), want_count))
+            mesh_path = _decor_ref(props.get("staticMesh"))
+            mesh_paths.append(mesh_path)
+            if not mesh_path.endswith("/" + mesh_name + "." + mesh_name):
+                problems.append("BP_ArenaDecor.%s StaticMesh=%s 应为 /Game/Game/Art/Env/%s" % (short, mesh_path, mesh_name))
+            else:
+                _decor_lit_mesh(mcp, mesh_path, problems, "BP_ArenaDecor." + short, "/Game/Game/Art/Env/M_Kenney_")
+            if props.get("castShadow") is not False:
+                problems.append("BP_ArenaDecor.%s CastShadow 应为 false（现为 %s）" % (short, props.get("castShadow")))
+            if props.get("bVisible") is not True:
+                problems.append("BP_ArenaDecor.%s 不可见（bVisible=%s）" % (short, props.get("bVisible")))
+            collision = ((props.get("bodyInstance") or {}).get("collisionEnabled"))
+            if collision != "NoCollision":
+                problems.append("BP_ArenaDecor.%s CollisionEnabled=%s 应为 NoCollision" % (short, collision))
+            ctags = props.get("componentTags") or []
+            if any("enemy" in str(t).lower() for t in ctags):
+                problems.append("BP_ArenaDecor.%s 带 Enemy 标签：%s" % (short, ctags))
+            rel_loc = props.get("relativeLocation") or {}
+            offset_x = float(decor_loc.get("x", 0.0)) + float(rel_loc.get("x", 0.0))
+            offset_y = float(decor_loc.get("y", 0.0)) + float(rel_loc.get("y", 0.0))
+            offset_z = float(decor_loc.get("z", 0.0)) + float(rel_loc.get("z", 0.0))
+            positions = [(x + offset_x, y + offset_y, z + offset_z) for x, y, z in (_decor_instance_pos(row) for row in instances)]
+            all_positions.extend(positions)
+            if short in ("TreeDefault", "TreePineTallB", "RockSmallA", "RockSmallG", "StumpRound"):
+                big_positions.extend(positions)
+        missing = [name for name in expected if name not in counts]
+        if missing:
+            problems.append("BP_ArenaDecor 缺 HISM 组件：%s" % missing)
+        if len(set(mesh_paths)) != 8:
+            problems.append("BP_ArenaDecor 网格种类=%d 应为 8（%s）" % (len(set(mesh_paths)), sorted(set(mesh_paths))))
+        if len(all_positions) != 106:
+            problems.append("BP_ArenaDecor HISM 实例总数=%d 应为 106" % len(all_positions))
+        min_radius = min((math.hypot(x, y) for x, y, _ in all_positions), default=-1.0)
+        if all_positions and min_radius < 300.0:
+            bad = [(round(x, 1), round(y, 1), round(math.hypot(x, y), 1)) for x, y, _ in all_positions if math.hypot(x, y) < 300.0]
+            problems.append("装饰进入出生点 300 半径：%s" % bad[:6])
+        max_xy = max((max(abs(x), abs(y)) for x, y, _ in all_positions), default=99999.0)
+        if all_positions and max_xy > 4000.0:
+            problems.append("装饰超出围墙 ±4000：max|xy|=%.1f" % max_xy)
+    big_min = 999999.0
+    big_nn_min = 999999.0
+    big_nn_max = 0.0
+    if len(big_positions) >= 2:
+        nearest = []
+        for i, p in enumerate(big_positions):
+            distances = []
+            for j, q in enumerate(big_positions):
+                if i == j:
+                    continue
+                d = math.hypot(p[0] - q[0], p[1] - q[1])
+                distances.append(d)
+                if j > i:
+                    big_min = min(big_min, d)
+            nearest.append(min(distances))
+        big_nn_min = min(nearest)
+        big_nn_max = max(nearest)
+        if big_min < 800.0:
+            problems.append("大件两两最近距=%.1f < 800（最近邻区间 %.1f–%.1f）" % (big_min, big_nn_min, big_nn_max))
+        if big_nn_max > 1500.0 or big_nn_min < 800.0:
+            problems.append("大件最近邻距范围 %.1f–%.1f 不在 800–1500" % (big_nn_min, big_nn_max))
+    else:
+        problems.append("大件实例读取不足（%d）" % len(big_positions))
+
+    wall_instances = 0
+    wall_sides = {"north": 0, "south": 0, "east": 0, "west": 0}
+    if not skin:
+        problems.append("L_Arena 缺 BP_ArenaWallSkin")
+    else:
+        tags = unwrap(mcp.call(TS_ACTOR, "get_tags", {"actor": skin}, 60)) or []
+        if any("enemy" in str(t).lower() for t in tags):
+            problems.append("BP_ArenaWallSkin actor 带 Enemy 标签：%s" % tags)
+        comp = next((c for c in (unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": skin}, 60)) or []) if _decor_ref(c).endswith(".WallFence")), None)
+        if not comp:
+            problems.append("BP_ArenaWallSkin 缺 WallFence HISM")
+        else:
+            props = _decor_hism_props(mcp, comp)
+            skin_transform = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
+            skin_loc = skin_transform.get("location") or {}
+            skin_rel = props.get("relativeLocation") or {}
+            skin_offset_x = float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0))
+            skin_offset_y = float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0))
+            instances = props.get("perInstanceSMData")
+            if not isinstance(instances, list):
+                problems.append("BP_ArenaWallSkin.WallFence perInstanceSMData 读不到")
+                instances = []
+            wall_instances = len(instances)
+            if wall_instances != 160:
+                problems.append("BP_ArenaWallSkin 段数=%d 应为 160（四面各 40）" % wall_instances)
+            mesh_path = _decor_ref(props.get("staticMesh"))
+            if not mesh_path.endswith("/SM_Fence_Simple.SM_Fence_Simple"):
+                problems.append("BP_ArenaWallSkin StaticMesh=%s 应为 SM_Fence_Simple" % mesh_path)
+            else:
+                _decor_lit_mesh(mcp, mesh_path, problems, "BP_ArenaWallSkin", "/Game/Game/Art/Env/M_Kenney_")
+            if props.get("castShadow") is not False:
+                problems.append("BP_ArenaWallSkin CastShadow 应为 false（现为 %s）" % props.get("castShadow"))
+            if props.get("bVisible") is not True:
+                problems.append("BP_ArenaWallSkin 不可见（bVisible=%s）" % props.get("bVisible"))
+            collision = ((props.get("bodyInstance") or {}).get("collisionEnabled"))
+            if collision != "NoCollision":
+                problems.append("BP_ArenaWallSkin CollisionEnabled=%s 应为 NoCollision" % collision)
+            if any("enemy" in str(t).lower() for t in (props.get("componentTags") or [])):
+                problems.append("BP_ArenaWallSkin 带 Enemy 标签：%s" % (props.get("componentTags") or []))
+            for row in instances:
+                x, y, _ = _decor_instance_pos(row)
+                x += skin_offset_x
+                y += skin_offset_y
+                if abs(y - 3892.0) <= 1.0 and abs(x) <= 3900.5:
+                    wall_sides["north"] += 1
+                elif abs(y + 3892.0) <= 1.0 and abs(x) <= 3900.5:
+                    wall_sides["south"] += 1
+                elif abs(x - 3892.0) <= 1.0 and abs(y) <= 3900.5:
+                    wall_sides["east"] += 1
+                elif abs(x + 3892.0) <= 1.0 and abs(y) <= 3900.5:
+                    wall_sides["west"] += 1
+            if any(count != 40 for count in wall_sides.values()):
+                problems.append("BP_ArenaWallSkin 四面段数不是各 40：%s" % wall_sides)
+    wall_proxies = 0
+    for actor in actors:
+        try:
+            lab = str(unwrap(mcp.call(TS_ACTOR, "get_label", {"actor": actor}, 30)) or "").strip()
+        except Exception:
+            lab = ""
+        if lab.startswith("Wall_"):
+            wall_proxies += 1
+    if wall_proxies < 4:
+        problems.append("四面碰撞代理 Wall_East/West/North/South 读取数=%d，应 4" % wall_proxies)
+
+    cam = {"refPath": "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:CameraBoom_GEN_VARIABLE"}
+    cp = get_props(mcp, cam, ["relativeRotation", "targetArmLength", "bEnableCameraLag", "CameraLagSpeed", "CameraLagMaxDistance"])
+    pitch = float((cp.get("relativeRotation") or {}).get("pitch", 0.0))
+    if not (-76.0 <= pitch <= -74.0):
+        problems.append("CameraBoom pitch=%.1f 不在 -75±1" % pitch)
+    if abs(float(cp.get("targetArmLength", 0.0)) - 800.0) > 1.0:
+        problems.append("CameraBoom targetArmLength=%s 应为 800" % cp.get("targetArmLength"))
+    if cp.get("bEnableCameraLag") is not True:
+        problems.append("CameraBoom bEnableCameraLag 应为 true（现为 %s）" % cp.get("bEnableCameraLag"))
+    if not (7.5 <= float(cp.get("CameraLagSpeed", 0.0)) <= 8.5):
+        problems.append("CameraBoom CameraLagSpeed=%s 应约 8" % cp.get("CameraLagSpeed"))
+    if not (140.0 <= float(cp.get("CameraLagMaxDistance", 0.0)) <= 160.0):
+        problems.append("CameraBoom CameraLagMaxDistance=%s 应约 150" % cp.get("CameraLagMaxDistance"))
+
+    fp = {}
+    if not feedback:
+        problems.append("L_Arena 缺 BP_ArenaFeedback")
+    else:
+        fp = get_props(mcp, feedback, ["LookaheadMax", "LookaheadRampSpeed", "MaxLeanDegrees", "DustInterval", "DustLifetime", "MoveThreshold"])
+        try:
+            if abs(float(fp.get("LookaheadMax", 0.0)) - 100.0) > 0.1:
+                problems.append("反馈 LookaheadMax=%s 应为 100" % fp.get("LookaheadMax"))
+            if not (2.0 <= float(fp.get("MaxLeanDegrees", 0.0)) <= 4.0):
+                problems.append("反馈 MaxLeanDegrees=%s 应在 2–4（给既有摆动留出余量，实测总前倾≤8）" % fp.get("MaxLeanDegrees"))
+            if abs(float(fp.get("DustInterval", 0.0)) - 0.25) > 0.01:
+                problems.append("反馈 DustInterval=%s 应为 0.25" % fp.get("DustInterval"))
+            if abs(float(fp.get("DustLifetime", 0.0)) - 0.4) > 0.01:
+                problems.append("反馈 DustLifetime=%s 应为 0.4" % fp.get("DustLifetime"))
+            if float(fp.get("LookaheadRampSpeed", 0.0)) <= 0.0:
+                problems.append("反馈 LookaheadRampSpeed 应为正")
+        except Exception as exc:
+            problems.append("反馈参数读取异常：%s" % str(exc)[:100])
+        tags = unwrap(mcp.call(TS_ACTOR, "get_tags", {"actor": feedback}, 60)) or []
+        if any("enemy" in str(t).lower() for t in tags):
+            problems.append("BP_ArenaFeedback actor 带 Enemy 标签：%s" % tags)
+        rings = [c for c in (unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": feedback}, 60)) or []) if ".DustRing" in _decor_ref(c)]
+        if len(rings) != 4:
+            problems.append("BP_ArenaFeedback 尘圈池组件=%d 应为 4" % len(rings))
+        for ring in rings:
+            rp = get_props(mcp, ring, ["castShadow", "bodyInstance", "componentTags"])
+            short = _decor_ref(ring).rsplit(".", 1)[-1]
+            if rp.get("castShadow") is not False:
+                problems.append("%s CastShadow 应为 false" % short)
+            if ((rp.get("bodyInstance") or {}).get("collisionEnabled")) != "NoCollision":
+                problems.append("%s CollisionEnabled 应为 NoCollision" % short)
+            if any("enemy" in str(t).lower() for t in (rp.get("componentTags") or [])):
+                problems.append("%s 带 Enemy 标签" % short)
+
+    dust_mat = "/Game/Game/Art/Env/M_DustRing.M_DustRing"
+    dmp = get_props(mcp, {"refPath": dust_mat}, ["blendMode", "shadingModel", "twoSided", "materialDomain"])
+    if dmp.get("blendMode") != "BLEND_Translucent" or dmp.get("shadingModel") != "MSM_Unlit":
+        problems.append("M_DustRing 应为 Translucent/Unlit：%s" % dmp)
+    if dmp.get("twoSided") is not True:
+        problems.append("M_DustRing twoSided 应为 true")
+    try:
+        mts = "editor_toolset.toolsets.material.MaterialTools"
+        for prop in ("MP_EmissiveColor", "MP_Opacity"):
+            src = unwrap(mcp.call(mts, "get_property_input", {"material": {"refPath": dust_mat}, "material_property": prop}, 60)) or {}
+            if not _decor_ref((src or {}).get("expression")):
+                problems.append("M_DustRing %s 未连接" % prop)
+        exprs = unwrap(mcp.call(mts, "get_expressions", {"material_or_function": {"refPath": dust_mat}}, 60)) or []
+        opacity_param = None
+        for expr in exprs:
+            if "ScalarParameter" in _decor_ref(expr):
+                ep = get_props(mcp, expr, ["parameterName", "defaultValue"])
+                if ep.get("parameterName") == "Opacity":
+                    opacity_param = ep
+        if not opacity_param:
+            problems.append("M_DustRing 缺名为 Opacity 的 ScalarParameter")
+        elif not (0.2 <= float(opacity_param.get("defaultValue", 0.0)) <= 0.8):
+            problems.append("M_DustRing Opacity 默认值=%s 不在 0.2–0.8" % opacity_param.get("defaultValue"))
+    except Exception as exc:
+        problems.append("M_DustRing 材质图读取异常：%s" % str(exc)[:120])
+    try:
+        tris = unwrap(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": {"refPath": "/Game/Game/Art/Env/SM_DustRing.SM_DustRing"}}, 60))
+        if not isinstance(tris, (int, float)) or tris <= 0:
+            problems.append("SM_DustRing 网格三角面读取异常：%s" % tris)
+    except Exception as exc:
+        problems.append("SM_DustRing 网格读取异常：%s" % str(exc)[:120])
+
+    print("DECOR instances=%d meshes=%d counts=%s min_radius=%.1f big_min=%.1f big_nn=%.1f-%.1f wall_segments=%d wall_sides=%s wall_proxies=%d camera_pitch=%.1f arm=%.0f lag=%s speed=%s maxlag=%s lookahead=%s lean=%s dust=%s/%s 问题=%d" % (
+        len(all_positions), len(set(mesh_paths)), json.dumps(counts, ensure_ascii=False), min((math.hypot(x, y) for x, y, _ in all_positions), default=-1.0),
+        big_min, big_nn_min, big_nn_max, wall_instances, json.dumps(wall_sides, ensure_ascii=False), wall_proxies, pitch, float(cp.get("targetArmLength", 0.0)),
+        cp.get("bEnableCameraLag"), cp.get("CameraLagSpeed"), cp.get("CameraLagMaxDistance"), fp.get("LookaheadMax"), fp.get("MaxLeanDegrees"),
+        fp.get("DustInterval"), fp.get("DustLifetime"), len(problems)), flush=True)
+    return problems
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
