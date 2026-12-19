@@ -1,0 +1,170 @@
+{
+  "ticket": "125",
+  "title": "R5-N GPT 白龙娘 Boss 模型生成",
+  "platform": "腾讯混元3D AI创作引擎 3D Studio 网页端",
+  "page_url": "https://3d.hunyuan.tencent.com/studio/creation/model/high",
+  "date_local": "2026-12-20",
+  "worksId": "9821777055134a579eaa9ee5fbe9b079-0-469a4991-05b4-47f8-8a82-7cb58af8",
+  "status": 2,
+  "pipelineStatus": 2,
+  "errorMsg": "",
+  "errorCode": 0,
+  "modelVersion": "v3.6",
+  "model": "hy-3d-image2geometry-v3.6;hy-3d-image2texture-v3.6",
+  "workFlow": "hy-3d-image2texture-v3.6",
+  "createdAt": "2026-12-19T19:29:50.452Z",
+  "submittedAt": "2026-12-19T19:29:50.452Z",
+  "startedAt": "2026-12-19T19:29:52.572Z",
+  "updatedAt": "2026-12-19T19:36:10.063Z",
+  "durationSeconds": 379.611,
+  "geometryTaskId": "9029b2f2-fbe2-11f1-89a5-fe38f52ee3d5",
+  "textureTaskId": "e84c79c1-fbe2-11f1-89a5-fe38f52ee3d5",
+  "requestId": "vZWqrEexnczTYXIDwCMaT",
+  "input": {
+    "mode": "高模生成 / 图生3D / 单图 / 上传图片",
+    "referencePath": "设计/美术/Q版AI娘/3D/ref_gpt_q_bailong_front_r5.png",
+    "referenceBytes": 1456175,
+    "referenceSha256": "204dd35620f0d8719856fc26b05d9d49d9bd80510b78e9c8847a250157d648a6",
+    "referenceDimensions": [
+      1024,
+      1600
+    ],
+    "referenceCrop": {
+      "sourcePath": "C:\\Users\\baiiii\\Desktop\\ai娘\\ai-chan-sheets\\设定图\\02_GPT娘_白龙娘\\原图切片\\横版完整设定图_01_三视图_原图.png",
+      "sourceBytes": 4570036,
+      "sourceDimensions": [
+        3294,
+        2306
+      ],
+      "sourceSha256": "f798193c74f2ab613b9f1bb62aba52deb07152edd28add5b8dd29fb552462385",
+      "boxXyxy": [
+        45,
+        408,
+        1069,
+        2008
+      ],
+      "note": "裁出三视图板的正面单角色；内容包围盒 x=68..1046、y=432..1985，四边留 23px 近白底。未上传整张三视图板。"
+    },
+    "uploadedSingleImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220032458_8ddda30a99d5462384402a745bd151c6.png",
+    "uploadedCopySha256": "204dd35620f0d8719856fc26b05d9d49d9bd80510b78e9c8847a250157d648a6",
+    "promptSubmitted": "",
+    "promptNote": "网页该模式没有提示词输入框；inputInfo.prompt 与 workItem.prompt 都是空串，网页端实际未收到文本提示词。",
+    "promptReference": {
+      "path": "C:\\Users\\baiiii\\Desktop\\ai娘\\ai-chan-sheets\\设定图\\02_GPT娘_白龙娘\\提示词\\A01_三视图_正面.json",
+      "bytes": 4784,
+      "sha256": "ca1432268ab70f719b58dd79468730d32987d22fadd8382534c665065094cccf",
+      "use": "只用于确认正面设定和裁图对象；未作为网页提示词提交。"
+    }
+  },
+  "options": {
+    "faceCount": 2000000,
+    "enableTexture": true,
+    "textureOptions": {
+      "texRes": "4k",
+      "texFmt": "jpeg",
+      "removeLighting": true,
+      "seamLess": false
+    },
+    "modelVersion": "v3.6",
+    "worksType": 0,
+    "nodeList": [
+      2
+    ]
+  },
+  "results": {
+    "finalGlbUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033558_1ff52c31.glb",
+    "finalPreviewUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033608_d0dfa485.png",
+    "finalFbxUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033600_77d0d3e9.fbx",
+    "finalObjUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033603_494b49e9.obj",
+    "finalObjZipUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033605_90767439.zip",
+    "pbrImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033608_e9963343.jpeg",
+    "pbrNormalImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033609_ae13c1cf.jpeg",
+    "pbrRoughnessImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033608_e237cbeb.jpeg",
+    "pbrMetallicImageUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033608_59d5beef.jpeg",
+    "geometryOnlyGlbUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033210_0ba129fa.glb",
+    "geometryPreviewUrl": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261220033219_e83fa57a.png"
+  },
+  "artifacts": {
+    "glb": {
+      "path": "设计/美术/Q版AI娘/3D/hunyuan_gpt_q_bailong_r5.glb",
+      "bytes": 70330788,
+      "sha256": "947f22db7877d22cf2cec48846b8b94346cc76075a9cffefb06feb473c3a2bc0"
+    },
+    "preview": {
+      "path": "设计/美术/Q版AI娘/3D/hunyuan_gpt_q_bailong_r5_preview.png",
+      "bytes": 1181488,
+      "sha256": "3323bd92b0d42dfe7026677c56f2bcf211375323a7a35775a405e742c6ea4bc9",
+      "dimensions": [
+        2048,
+        2048
+      ],
+      "mode": "RGBA"
+    }
+  },
+  "glb": {
+    "container": "GLB / glTF 2.0",
+    "generator": "pygltflib@v1.16.5",
+    "scenes": 1,
+    "nodes": 1,
+    "meshes": 1,
+    "primitives": 1,
+    "materials": 1,
+    "textures": 3,
+    "images": 3,
+    "skins": 0,
+    "animations": 0,
+    "vertices": 1242911,
+    "indices": 5988330,
+    "triangles": 1996110,
+    "attributes": [
+      "POSITION",
+      "NORMAL",
+      "TEXCOORD_0"
+    ],
+    "boundsMin": [
+      -0.34389105439186096,
+      1.1102230246251565e-16,
+      -0.28744882345199585
+    ],
+    "boundsMax": [
+      0.34657227993011475,
+      1.0387017726898193,
+      0.17392943799495697
+    ],
+    "materialMaps": {
+      "baseColorTexture": {
+        "index": 0,
+        "size": [
+          4096,
+          4096
+        ],
+        "mime": "image/jpeg",
+        "bytes": 3544445
+      },
+      "metallicRoughnessTexture": {
+        "index": 1,
+        "size": [
+          4096,
+          4096
+        ],
+        "mime": "image/jpeg",
+        "bytes": 1442512
+      },
+      "normalTexture": {
+        "index": 2,
+        "size": [
+          4096,
+          4096
+        ],
+        "mime": "image/jpeg",
+        "bytes": 1615267
+      }
+    },
+    "alphaMode": "OPAQUE",
+    "doubleSided": false
+  },
+  "manualReview": {
+    "status": "pending_user_visual_confirmation",
+    "reason": "执行代理当前模型不能读取图片；未做正侧背旋转目视，也未判定造型相似度与审美。"
+  }
+}
