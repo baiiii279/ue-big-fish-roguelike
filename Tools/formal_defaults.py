@@ -172,14 +172,16 @@ GM_SAMPLE_PROPS = [
 
 # Official defaults (do not leave overrides)
 FORMAL_CFG: dict[str, Any] = {
-    "OpeningProjectileDamage": 20.0,
-    "OpeningProjectileSpeed": 1800.0,
+    "OpeningProjectileDamage": 2.0,
+    "OpeningProjectileSpeed": 1100.0,
+    "OpeningProjectileRange": 1000.0,
+    "PlayerFireInterval": 0.5,
     "EnemyMaxHealth": 100.0,
     "EnemyMoveSpeed": 200.0,
-    "EnemyContactDamage": 5.0,
+    "EnemyContactDamage": 1.0,
     "EnemyContactInterval": 0.5,
     "EnemyContactRadius": 100.0,
-    "PlayerMaxHealth": 100.0,
+    "PlayerMaxHealth": 20.0,
     "BaseXPToLevel": 5,
     "EnemyXP": 1,
     # 升级价与上限：用户定稿值 15/30/50/20、MaxUpgradeLevel=3
@@ -197,12 +199,12 @@ FORMAL_CFG: dict[str, Any] = {
     "MidBossGold": 20,
     "BossGold": 40,
     # 三种杂兵的基础生命与移动速度（ADR-0016 授权自定，见 docs/adr/0016）
-    "EnemyNormalHealth": 100.0,
-    "EnemyNormalMoveSpeed": 200.0,
-    "EnemyFastHealth": 60.0,
-    "EnemyFastMoveSpeed": 320.0,
-    "EnemyHeavyHealth": 260.0,
-    "EnemyHeavyMoveSpeed": 130.0,
+    "EnemyNormalHealth": 6.0,
+    "EnemyNormalMoveSpeed": 190.0,
+    "EnemyFastHealth": 4.0,
+    "EnemyFastMoveSpeed": 300.0,
+    "EnemyHeavyHealth": 16.0,
+    "EnemyHeavyMoveSpeed": 125.0,
     # 敌人通用玩法数值：从 BP_EnemyBase CDO 外置（#31），全种类共用一个值
     "PlayerStopDistance": 120.0,
     "PlayerApproachBand": 16.0,
@@ -255,7 +257,7 @@ FORMAL_CFG: dict[str, Any] = {
     "GptMoveSpeed": 130.0,
     "FinalBossSpawnTime": 900.0,
     # 受击无敌与出生保护（ADR-0016 追加裁定）
-    "PlayerHurtInvuln": 0.6,
+    "PlayerHurtInvuln": 0.35,
     "SpawnProtectSeconds": 3.0,
     # 玩家基础移速（#5 剩余：移速升级的基准值，取代玩家 CDO 里的 600）
     "PlayerMoveSpeed": 500.0,
