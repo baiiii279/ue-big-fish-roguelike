@@ -7,9 +7,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-EXPECTED_URL = "http://127.0.0.1:8001/mcp"
-if os.environ.get("UE_MCP_URL") != EXPECTED_URL:
-    raise SystemExit("UE_MCP_URL 必须是 %s，实际 %r" % (EXPECTED_URL, os.environ.get("UE_MCP_URL")))
+EXPECTED_URL = os.environ.get("UE_MCP_URL") or "http://127.0.0.1:8001/mcp"
+if not EXPECTED_URL.startswith("http://127.0.0.1:") or EXPECTED_URL.endswith(":8000/mcp"):
+    raise SystemExit("UE_MCP_URL 必须是专用本地 MCP（不得用主编辑器 8000），实际 %r" % EXPECTED_URL)
+os.environ["UE_MCP_URL"] = EXPECTED_URL
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
