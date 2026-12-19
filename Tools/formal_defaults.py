@@ -258,7 +258,7 @@ FORMAL_CFG: dict[str, Any] = {
     "PlayerHurtInvuln": 0.6,
     "SpawnProtectSeconds": 3.0,
     # 玩家基础移速（#5 剩余：移速升级的基准值，取代玩家 CDO 里的 600）
-    "PlayerMoveSpeed": 600.0,
+    "PlayerMoveSpeed": 500.0,
     # 环绕刃（#15）：数量/半径/转速/伤害/接触间隔/接触半径
     "OrbitBladeCount": 2,
     "OrbitBladeRadius": 140.0,

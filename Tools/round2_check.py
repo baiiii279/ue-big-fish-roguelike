@@ -397,6 +397,10 @@ def phase_hud(run, m):
         pawn = find_pawn(m)
         cam_pitch = None
         cam_arm = None
+        cfg_speed = None
+        spd_ref = None
+        max_walk = None
+        hud_val = None
         if pawn:
             comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 120)) or []
             for c in comps:
@@ -405,8 +409,39 @@ def phase_hud(run, m):
                     cp = get_props(m, {"refPath": rp}, ["relativeRotation", "targetArmLength"])
                     cam_pitch = (cp.get("relativeRotation") or {}).get("pitch")
                     cam_arm = cp.get("targetArmLength")
-                    break
+                if rp and ("CharMoveComp" in rp or "CharacterMovement" in rp):
+                    max_walk = get_props(m, {"refPath": rp}, ["MaxWalkSpeed"]).get("MaxWalkSpeed")
+            spd_ref = get_props(m, pawn, ["MoveSpeedRef"]).get("MoveSpeedRef")
+        cfg_speed = get_props(m, {"refPath": CFG_CDO}, ["PlayerMoveSpeed"]).get("PlayerMoveSpeed")
+        try:
+            label = next((n for n in texts if n["text"] == "移速"), None)
+            cand = []
+            if label:
+                for n in texts:
+                    txt = str(n["text"]).strip().replace(",", "")
+                    if n is label or not re.fullmatch(r"[+-]?\d+(?:\.\d+)?", txt):
+                        continue
+                    if abs(ry(n) - ry(label)) > max(8.0, label["h"] * umg_scale * 0.6):
+                        continue
+                    if rx(n) + n["w"] * umg_scale <= rx(label) + 3:
+                        cand.append(n)
+            if cand:
+                hud_val = max(cand, key=lambda n: rx(n))["text"]
+        except Exception:
+            hud_val = None
         run.record(cam_pitch is not None and -80.0 <= float(cam_pitch) <= -70.0, "相机俯角（PIE 运行期 CameraBoom）：pitch=%s 度 arm=%s（要求 70-80 度）" % (cam_pitch, cam_arm))
+        try:
+            hud_num = float(str(hud_val).replace(",", "")) if hud_val is not None else None
+        except Exception:
+            hud_num = None
+        speed_ok = (
+            cfg_speed is not None and abs(float(cfg_speed) - 500.0) <= 0.01
+            and spd_ref is not None and max_walk is not None
+            and abs(float(spd_ref) - float(max_walk)) <= 0.05
+            and hud_num is not None and abs(hud_num - float(spd_ref)) <= 0.05
+        )
+        run.record(speed_ok, "移速读数：配置基础 PlayerMoveSpeed=%s（应为 500），PIE 角色 MoveSpeedRef=%s，CharacterMovement.MaxWalkSpeed=%s，Slate HUD 移速文本=%s（HUD=角色=MaxWalkSpeed；PIE 总移速按存档加成读取，不写死 500）" % (cfg_speed, spd_ref, max_walk, hud_val))
+        run.notes.append("移速四读数：配置=%s MoveSpeedRef=%s MaxWalkSpeed=%s HUD=%s" % (cfg_speed, spd_ref, max_walk, hud_val))
     finally:
         stop_and_settle(m)
         lease.exit()

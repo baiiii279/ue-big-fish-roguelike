@@ -1345,6 +1345,26 @@ def spawn_safety_check(mcp):
     return problems
 
 
+def speed_check(mcp):
+    problems = []
+    from formal_defaults import FORMAL_CFG, CFG_CDO
+    table = float(FORMAL_CFG.get("PlayerMoveSpeed", 0.0))
+    upgrade = float(FORMAL_CFG.get("UpgradeMoveSpeedAdd", 0.0))
+    got = get_props(mcp, {"refPath": CFG_CDO}, ["PlayerMoveSpeed", "UpgradeMoveSpeedAdd"])
+    cdo = float(got.get("PlayerMoveSpeed", 0.0))
+    up = float(got.get("UpgradeMoveSpeedAdd", 0.0))
+    if abs(table - 500.0) > 0.01:
+        problems.append("formal_defaults.PlayerMoveSpeed=%.1f 应为 500" % table)
+    if abs(cdo - 500.0) > 0.01:
+        problems.append("BP_GameConfig CDO PlayerMoveSpeed=%.1f 应为 500" % cdo)
+    if abs(cdo - table) > 0.01:
+        problems.append("配置 %.1f 与校验表 %.1f 不一致" % (cdo, table))
+    if abs(upgrade - 40.0) > 0.01 or abs(up - 40.0) > 0.01:
+        problems.append("升级移速增量应保持 40（表=%.1f 配置=%.1f）" % (upgrade, up))
+    print("SPEED 配置=%.0f 校验表=%.0f 升级增量=%.0f 问题=%d" % (cdo, table, up, len(problems)), flush=True)
+    return problems
+
+
 def _decor_ref(value):
     if isinstance(value, dict):
         return str(value.get("refPath") or "")
@@ -1656,7 +1676,7 @@ def decor_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
