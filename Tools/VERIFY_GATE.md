@@ -504,6 +504,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 行为造红：`Tools/out/neg116_pie_run3.txt` 中「暂停冻结在飞投射物」失败（基数=1、消失=2），原因是 lifespan 未随暂停冻结；补 `UpdatePauseLife` 后 run4 只因基线无在飞弹失败，run5 通过。`neg116_pie_run1.txt` 还留下继续按钮不恢复输入/HUD 的失败记录（继续后 bManualPaused 仍 True、HUD 文本为空）。`neg116_pie_run2.txt` 中继续/退出/键盘开关项已通过，只剩投射物基线为 0。
 - 真实 Esc 键与真实鼠标在当前 PIE 注入通道不可靠（Slate 的 Esc 触发编辑器 Stop PIE），人工待验：正常对局按 Esc 打开、再按 Esc 关闭，鼠标点继续、点退出，以及带速度移动/射击时暂停无滑步；PIE 输入用 P 键和 Slate 点击覆盖了同一 UIFlow 逻辑。
 - `python Tools/playcheck.py`（合入 ac615b6 后、`UE_MCP_URL=http://127.0.0.1:8116/mcp`）：check_cleanup 23 PASS / 0 FAIL，test_session_log 14/14 PASS，总 PASS，日志 `Tools/out/playcheck_116_merged.log`。
+- 合入 ac615b6 后全量静态 `python Tools/round2_gate.py` 同环境 PASS（`ROUND2_STATIC PASS problems=0`，含 `PAUSE_MENU ... 问题=0` 与 `INPUT_FACING_STATIC ... problems=0`），日志 `Tools/out/round2_gate_116_merged.log`。
 
 ### 改版 5 · #113 输入与朝向分离
 
