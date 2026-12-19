@@ -495,6 +495,17 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 资产字节基线：正式改值后 `check_asset_hash.py record --force` → `backup` → `verify`，`BP_GameConfig` sha256 `6A2FF0B65AD89F92C33E2A678F1629D8373B7E24B9DAE5E4A3E4A2F625E409E7`、139435 字节，manifest `E8918487671DF0EE1BCB177ADE84758117A650F2E11A0A76A1AE009657622C62`，备份 manifest `48F4954F61E71BAE5C5A5EA959D286DC849FBD0EE89915D9C11F4EBE833F73AB`，verify PASS；旧 1C42… 基线来自 #85，本次因 #103 间隔改动重录。
 - 仍待用户：#106/#107 混元模型等用户提供贴图；#104 暂停隐藏、#105 真实 WASD 移动输入为人工试玩项。脚本通过不等于用户验收；#101–#105/#109 已实现验证，#108 保留外部依赖说明。
 
+### 改版 5 · #116 暂停菜单与手动退出
+
+- 交互修复：`WBP_Pause` 三处占位文本改为「游戏暂停」「继续游戏」「退出本局返回主菜单」，`BtnContinue.colorAndOpacity` 从坏值（alpha 0、含 NaN）改为不透明白色；`ShowPause` 用 UIOnly 并把键盘焦点放到 `BtnContinue`；`BtnContinue` 的鼠标点击走 `RequestTogglePause`，`BtnMenu` 走 `RequestOpenMenu`；`HidePause` 恢复 GameOnly、清掉残留按键并重新显示 HUD；`OnKeyDown` 用 C++ `UBigFishRunLibrary::IsPauseToggleKey` 判 Escape/P，命中后走同一个 `UIFlow.RequestTogglePause` 并返回 Handled。
+- 冻结：`bManualPaused` 仍只由 `BP_GameMode.ToggleManualPause` 写（与 `GateMode` 1/0 成对，升级/结算分支互斥）；敌人和刷怪走现有 GameMode 门控，时钟走 `GetRunDelta`；玩家暂停分支新增 `StopMovementImmediately`；`BP_OpeningProjectile.EventTick` 暂停时停掉 `ProjectileMovement` 的 tick，并通过 `UpdatePauseLife` 保存剩余 lifespan、置 0、恢复时写回，避免 2 秒 lifespan 计时在暂停中烧掉。
+- 静态：`round2_gate.pause_menu_check()` 注册进 `round2_static_check`，输出 `PAUSE_MENU texts=3/3 btn=True esc=True resume=True freeze=True openmenu=True 问题=0`。造红（改资产前）输出 `PAUSE_MENU texts=0/3 btn=False esc=True resume=False freeze=False openmenu=True 问题=12`，日志 `Tools/out/neg116_red_static.txt`。
+- 行为：合入 #113（ac615b6）后 `python Tools/round2_check.py --tag 116pause_merged2 --phases pause` 20/20 PASS，报告 `Tools/out/round2_check_116pause_merged2_20261220-052859_report.txt`。PIE 用 P 键（与 Esc 共用 `IsPauseToggleKey`→同一 UIFlow 入口；PIE 的 Esc 会被编辑器 Stop 快捷键截走）：P 打开后 Slate 出现标题与两颗按钮；2.2 秒内 `Elapsed`、刷怪计时/`TotalSpawned`、73 只敌人位置、2 发在飞投射物位置全部不变；Slate 点击「继续游戏」后 bManualPaused/GateMode 回 0，菜单隐藏、HUD 恢复、bShowMouseCursor=False，Elapsed 从 23.31 续到 31.19，刷怪 +26、新投射物 5；再次 P 打开、P 关闭均成功；暂停中点「退出本局返回主菜单」后 PIE 仍在、L_MainMenu 主菜单控件出现、GameMode 已销毁、无结算控件残留，此前 RunGold=36 且 GoldBanked=False。PIE 蓝图运行时错误/Accessed None/PIE 错误均 0。合并冲突中 `BP_PlayerCharacter.uasset` 取集成分支 #113 版本后，用编辑器 MCP 重新把 `StopMovementImmediately` 接回暂停分支并保存；`pause_menu_check`、`input_facing_static_check`、`combat_gate_check`、`aim_check`、`blade_formation_static_check` 均 problems=0。
+- 行为造红：`Tools/out/neg116_pie_run3.txt` 中「暂停冻结在飞投射物」失败（基数=1、消失=2），原因是 lifespan 未随暂停冻结；补 `UpdatePauseLife` 后 run4 只因基线无在飞弹失败，run5 通过。`neg116_pie_run1.txt` 还留下继续按钮不恢复输入/HUD 的失败记录（继续后 bManualPaused 仍 True、HUD 文本为空）。`neg116_pie_run2.txt` 中继续/退出/键盘开关项已通过，只剩投射物基线为 0。
+- 真实 Esc 键与真实鼠标在当前 PIE 注入通道不可靠（Slate 的 Esc 触发编辑器 Stop PIE），人工待验：正常对局按 Esc 打开、再按 Esc 关闭，鼠标点继续、点退出，以及带速度移动/射击时暂停无滑步；PIE 输入用 P 键和 Slate 点击覆盖了同一 UIFlow 逻辑。
+- `python Tools/playcheck.py`（合入 ac615b6 后、`UE_MCP_URL=http://127.0.0.1:8116/mcp`）：check_cleanup 23 PASS / 0 FAIL，test_session_log 14/14 PASS，总 PASS，日志 `Tools/out/playcheck_116_merged.log`。
+- 合入 ac615b6 后全量静态 `python Tools/round2_gate.py` 同环境 PASS（`ROUND2_STATIC PASS problems=0`，含 `PAUSE_MENU ... 问题=0` 与 `INPUT_FACING_STATIC ... problems=0`），日志 `Tools/out/round2_gate_116_merged.log`。
+
 ### 改版 5 · #113 输入与朝向分离
 
 - 行为：WASD 只移动并决定镰刀朝向，方向键只更新 `AimDirection`/`bAimHasBeenSet`，不改写镰刀朝向。`GetWeaponFacingDirection` 导弹分支在未设置瞄准时改为保持 `CurrentYawRot`（不再回退水平速度），镰刀分支继续只取水平速度、停步保持。`FireOpeningShot` 的发射位置偏移与旋转基准方向统一复用 `GetWeaponFacingDirection`，删掉旧的 SelectVector/GetVelocity 速度后备。ADR-0024 记录并取代 ADR-0021/0023 相应速度回退条款。
