@@ -3119,7 +3119,7 @@ def main() -> int:
             print("FAIL " + text)
         worst = 1
     else:
-        print("PASS 改版2 静态核对：三选一卡面文本写入与选项组件数据源")
+        print("PASS 改版2/4 静态与接线核对：旧反馈项、战斗门控、刷怪档位、小地图和镰刀朝向")
     if worst == 3:
         print("门禁未运行：编辑器被占用（IsPIERunning），不是判据失败", flush=True)
     print("verify_gate", labels.get(worst, "FAIL"), now())

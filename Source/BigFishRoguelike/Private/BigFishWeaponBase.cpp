@@ -1,5 +1,6 @@
 #include "BigFishWeaponBase.h"
 
+#include "BigFishRunLibrary.h"
 #include "BigFishWeaponLibrary.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -30,6 +31,11 @@ void AWeaponBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (UBigFishRunLibrary::IsCombatBlocked(this))
+	{
+		return;
+	}
+
 	AActor* Center = GetOwner();
 	if (!bOrbit || !Center)
 	{
@@ -53,7 +59,7 @@ void AWeaponBase::Tick(float DeltaSeconds)
 void AWeaponBase::ApplyContact()
 {
 	UWorld* World = GetWorld();
-	if (!World || WeaponDamage <= 0.0f || HitInterval <= 0.0f)
+	if (!World || WeaponDamage <= 0.0f || HitInterval <= 0.0f || UBigFishRunLibrary::IsCombatBlocked(this))
 	{
 		return;
 	}

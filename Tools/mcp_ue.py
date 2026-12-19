@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-MCP_URL = "http://127.0.0.1:8000/mcp"
+MCP_URL = os.environ.get("UE_MCP_URL", "http://127.0.0.1:8000/mcp")
 
 GATE_LOCK = Path(__file__).resolve().parent / "out" / ".gate.lock"
 

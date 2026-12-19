@@ -79,6 +79,8 @@ from session_log import (  # noqa: E402
 )
 
 EVIDENCE_DIR = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie" / "verify-gate"
+VERIFY_SHORT_CFG = dict(SHORT_CFG)
+VERIFY_SHORT_CFG.update({"BaseXPToLevel": 100000, "EnemyXP": 0})
 
 SHARED_STAT_KEYS = [
     ("PlayerStopDistance", "PlayerStopDistance"),
@@ -760,10 +762,10 @@ def main() -> int:
 
     restore_done = False
     restore_ok = True
-    lease = PropsLease(mcp, {CFG_CDO: SHORT_CFG}, GATE_SAVE_ASSETS) if args.short else None
+    lease = PropsLease(mcp, {CFG_CDO: VERIFY_SHORT_CFG}, GATE_SAVE_ASSETS) if args.short else None
     expect = dict(FORMAL_CFG)
     if args.short:
-        expect.update(SHORT_CFG)
+        expect.update(VERIFY_SHORT_CFG)
 
     def do_restore() -> bool:
         nonlocal restore_done, restore_ok
