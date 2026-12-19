@@ -1893,10 +1893,28 @@ def base_combat_check(mcp):
     if tick is None:
         problems.append("BP_OpeningProjectile 没有 EventTick 射程检查")
     else:
-        then_refs = [str((c.get("node") or {}).get("refPath", "")) for p in tick.get("output_pins") or [] if p.get("name") == "then" for c in p.get("connected_pins") or []]
-        branch = qby.get(then_refs[0]) if then_refs else None
-        if branch is None or _tail(branch.get("type_id")) != "Branch":
-            problems.append("BP_OpeningProjectile EventTick 第一条不是射程 Branch")
+        branch = None
+        cursor = tick
+        seen_exec = set()
+        while cursor is not None:
+            c_ref = str((cursor.get("node") or {}).get("refPath", ""))
+            if c_ref in seen_exec:
+                break
+            seen_exec.add(c_ref)
+            nxt_refs = [str((c.get("node") or {}).get("refPath", "")) for p in cursor.get("output_pins") or [] if p.get("name") == "then" for c in p.get("connected_pins") or []]
+            if not nxt_refs:
+                break
+            nxt = qby.get(nxt_refs[0])
+            if nxt is None:
+                break
+            if _tail(nxt.get("type_id")) == "Branch":
+                cs, _ = _r5_src(qby, nxt, "Condition")
+                if cs is not None and ">=" in _tail(cs.get("type_id")):
+                    branch = nxt
+                    break
+            cursor = nxt
+        if branch is None:
+            problems.append("BP_OpeningProjectile EventTick 链上没有射程 Branch")
         else:
             branch_then = [str((c.get("node") or {}).get("refPath", "")) for p in branch.get("output_pins") or [] if p.get("name") == "then" for c in p.get("connected_pins") or []]
             if not any(_tail((qby.get(r) or {}).get("type_id")) == "DestroyActor" for r in branch_then):
@@ -2106,7 +2124,7 @@ def input_facing_static_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check))):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

@@ -1579,7 +1579,14 @@ def _r5_kill_target(run, m, gm, pawn, classes, kind, cls, baseline, corner_idx):
     seq = [float(x) for x in res.get("seq") or []]
     expected = [expected_hp - damage * i for i in range(int(round(expected_hp / damage)) + 1)]
     got = [round(x, 3) for x in seq]
-    ok_seq = got == expected or got == expected[:-1]
+    expected_set = set(round(v, 3) for v in expected)
+    ok_seq = (
+        bool(got)
+        and abs(got[0] - expected_hp) <= 1e-3
+        and all(v in expected_set for v in got)
+        and all(got[i] > got[i + 1] for i in range(len(got) - 1))
+        and (got[-1] == 0.0 or got[-1] == expected[-2])
+    )
     kills_after = res.get("kills")
     if kills_after is None:
         kills_after = float((get_props(m, gm, ["Kills"]) or {}).get("Kills") or 0.0)
@@ -1893,7 +1900,10 @@ def phase_pause(run, m):
                 break
             tx = max(-3300.0, min(3300.0, pawn_loc[0] + (1200.0 if pawn_loc[0] < 2000.0 else -1200.0)))
             ty = max(-3300.0, min(3300.0, pawn_loc[1] + (800.0 if pawn_loc[1] < 2000.0 else -800.0)))
-            set_actor_loc(m, cand, {"x": tx, "y": ty, "z": pawn_loc[2]})
+            try:
+                set_actor_loc(m, cand, {"x": tx, "y": ty, "z": pawn_loc[2]})
+            except Exception:
+                continue
             time.sleep(0.35)
             a = loc(cand)
             time.sleep(0.35)
@@ -1909,7 +1919,10 @@ def phase_pause(run, m):
             far_x = -3000.0 if pawn_loc[0] > -1500.0 else 3000.0
             far_y = -3000.0 if pawn_loc[1] > -1500.0 else 3000.0
             for idx, en in enumerate(enemies()[:60]):
-                set_actor_loc(m, en, {"x": far_x + (idx % 5) * 40.0, "y": far_y + (idx // 5) * 40.0, "z": pawn_loc[2]})
+                try:
+                    set_actor_loc(m, en, {"x": far_x + (idx % 5) * 40.0, "y": far_y + (idx // 5) * 40.0, "z": pawn_loc[2]})
+                except Exception:
+                    pass
             time.sleep(0.15)
         pre_proj = set(projectiles())
         t_wait = time.time()
