@@ -174,7 +174,7 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 
 不依赖编辑器的离线模型，作为塔、Boss、基础战斗和升级曲线的统一校准依据。
 
-- `balance_r5.json`：改版 5 初版参数基线（与 `BP_GameConfig` 字段同名）、统一操作模型、升级路线、塔 Buff 优先级和自检目标。数值尚未写回正式配置时，模型用 `FORMAL_CFG` 叠加本文件的 `config`；末尾“与正式配置的差异”列出待同步字段。
+- `balance_r5.json`：改版 5 初版参数基线（与 `BP_GameConfig` 字段同名）、统一操作模型、升级路线、塔 Buff 优先级和自检目标。数值尚未写回正式配置时，模型用 `FORMAL_CFG` 叠加本文件的 `config`；末尾“与正式配置的差异”列出待同步字段。#114 已同步基础战斗 13 项（玩家/接触/无敌/射击间隔/子弹/三种杂兵）到 `BP_GameConfig` 与 `FORMAL_CFG`，其余字段仍待 #117/#118/#119 等票同步。
 - `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`load_config()` 供后续票直接引用。
 - `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算。
 - `balance_r5_report.md`：样例报告，无运行时间，可重算。

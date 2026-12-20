@@ -6,6 +6,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 AWeaponBase::AWeaponBase()
@@ -108,6 +110,11 @@ void AWeaponBase::ApplyContact()
 		FTakeHitParams Params;
 		Params.Damage = WeaponDamage;
 		Target->ProcessEvent(TakeHit, &Params);
+		if (USoundBase* BladeSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit")))
+		{
+			UGameplayStatics::PlaySound2D(this, BladeSound, 1.0f, FMath::FRandRange(0.96f, 1.04f));
+		}
+		UBigFishRunLibrary::LogHitFxOnce(World, TEXT("sound kind=blade"));
 		LastContactTime = Now;
 		return;
 	}

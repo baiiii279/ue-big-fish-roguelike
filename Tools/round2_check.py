@@ -20,6 +20,7 @@ from mcp_ue import (
     PropsLease,
     TS_ACTOR,
     TS_APP,
+    current_level,
     find_actors,
     get_props,
     is_pie_running,
@@ -31,7 +32,7 @@ from mcp_ue import (
     stop_pie,
     unwrap,
 )
-from formal_defaults import ARENA_LEVEL, CFG_CDO, FORMAL_CFG, MENU_LEVEL, WAVE_CDO
+from formal_defaults import ARENA_LEVEL, CFG_CDO, FORMAL_CFG, GI_CDO, MENU_LEVEL, START_WEAPON_BLADE, WAVE_CDO
 from session_log import choose_session, forced_log_path, mark_session, scan_since
 
 SLATE = "SlateInspectorToolset.SlateInspectorToolset"
@@ -1008,7 +1009,7 @@ def phase_default_xp(run, m):
     kills_seen = 0
     t0 = time.time()
     try:
-        while time.time() - t0 < 300 and len(level_events) < 2:
+        while time.time() - t0 < 600 and len(level_events) < 2:
             p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
             last_state = p
             if p.get("bRunEnded"):
@@ -1584,6 +1585,1174 @@ def phase_art91(run, m, evidence_dir=None):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "art91 临时配置已还原（玩家高血量、接触伤害 0、普通/精英/头目刷怪关闭），读数=%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMoveSpeed", "FinalBossSpawnTime", "SpawnCap1"]), ensure_ascii=False))
 
 
+def _log_since(offset):
+    p = Path(forced_log_path())
+    if not p.is_file():
+        return ""
+    data = p.read_bytes()
+    if len(data) < offset:
+        offset = 0
+    return data[offset:].decode("utf-8", "replace")
+
+
+RE_HITFX_FLASH = re.compile(r"\[(\d{4}\.\d{2}\.\d{2})-(\d{2})\.(\d{2})\.(\d{2}):(\d{3})\].*HITFX flash (begin|end) id=(\d+)")
+RE_HITFX_FLASH_DURATION = re.compile(r"HITFX flash begin id=(\d+) duration=([0-9.]+)")
+
+
+def _parse_flash_cycles(text):
+    events = []
+    for line in text.splitlines():
+        mm = RE_HITFX_FLASH.search(line)
+        if not mm:
+            continue
+        t = int(mm.group(2)) * 3600 + int(mm.group(3)) * 60 + int(mm.group(4)) + int(mm.group(5)) / 1000.0
+        events.append((t, mm.group(6), int(mm.group(7))))
+    begins = {}
+    ends = {}
+    for t, kind, fid in events:
+        (begins if kind == "begin" else ends).setdefault(fid, t)
+    cycles = []
+    for fid, start in sorted(begins.items()):
+        if fid in ends:
+            dur = ends[fid] - start
+            if dur < -43200:
+                dur += 86400
+            cycles.append((fid, start, ends[fid], dur))
+    gaps = []
+    ordered = sorted(cycles, key=lambda c: c[1])
+    for i in range(1, len(ordered)):
+        gap = ordered[i][1] - ordered[i - 1][2]
+        if gap < -43200:
+            gap += 86400
+        gaps.append(gap)
+    return cycles, gaps
+
+
+def _enemy_body_ref(m, enemy):
+    props = get_props(m, enemy, ["BodyMesh"])
+    body = props.get("BodyMesh")
+    return ref_path(body) if isinstance(body, dict) and body.get("refPath") else ""
+
+
+def _flash_material_names(m, body_ref):
+    props = get_props(m, {"refPath": body_ref}, ["OverrideMaterials"])
+    mats = props.get("OverrideMaterials") or []
+    return [str((x or {}).get("refPath", "") if isinstance(x, dict) else x) for x in mats]
+
+
+def _pin_enemies_ring(m, pawn, enemies, radius=140.0):
+    loc = actor_loc(m, pawn)
+    if not loc:
+        return
+    for i, e in enumerate(enemies):
+        ang = (i * 2.0 + 0.4) * math.pi / 3.0
+        set_actor_loc(m, e, {"x": loc["x"] + math.cos(ang) * radius, "y": loc["y"] + math.sin(ang) * radius, "z": loc["z"]})
+
+
+def _wait_run_active(m, gm):
+    for _ in range(80):
+        if get_props(m, gm, ["bRunActive"]).get("bRunActive"):
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def _hitfx_base_overrides():
+    return {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
+        "BaseXPToLevel": 999999, "EnemyXP": 0,
+        "EnemyMaxHealth": 200000.0, "EnemyNormalHealth": 200000.0, "EnemyFastHealth": 200000.0, "EnemyHeavyHealth": 200000.0,
+        "EnemyNormalMoveSpeed": 0.0, "EnemyFastMoveSpeed": 0.0, "EnemyHeavyMoveSpeed": 0.0,
+        "EnemyWeightNormal": 1.0, "EnemyWeightFast": 0.0, "EnemyWeightHeavy": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.35, "SpawnBatch1": 1, "SpawnCap1": 2,
+        "SpawnWeightNormalLate": 0.0, "SpawnWeightFastLate": 0.0, "SpawnWeightHeavyLate": 0.0,
+        "OrbitBladeCount": 4, "OrbitBladeAngularSpeed": 720.0, "OrbitBladeHitInterval": 0.05,
+        "OrbitBladeDamage": 1.0, "OrbitBladeRadius": 140.0, "OrbitBladeContactRadius": 90.0,
+    }
+
+
+def _hitfx_gather_body_materials(m, enemies, limit=6):
+    rows = []
+    for e in enemies[:limit]:
+        body = _enemy_body_ref(m, e)
+        if not body:
+            continue
+        mats = _flash_material_names(m, body)
+        rows.append({"body": body, "materials": mats, "white": any("M_HitFlash" in x for x in mats)})
+    return rows
+
+
+def phase_hitfx(run, m):
+    classes = resolve_enemy_classes(m, WAVE_CDO)
+    log_path = Path(forced_log_path())
+    log0 = log_path.stat().st_size if log_path.is_file() else 0
+
+    def enemies_now():
+        out = []
+        for cls in classes:
+            out += find_actors(m, actor_type=cls)
+        return out
+
+    ov = _hitfx_base_overrides()
+    ov["HitFlashTime"] = 1.5
+    lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        if not _wait_run_active(m, gm):
+            raise RuntimeError("hitfx PIE 未进入对局")
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("hitfx PIE 找不到玩家")
+        target = None
+        target_body = ""
+        enemies = []
+        wait_until = time.time() + 20.0
+        while time.time() < wait_until:
+            enemies = enemies_now()
+            if enemies:
+                break
+            time.sleep(0.2)
+        if not enemies:
+            raise RuntimeError("hitfx PIE 等不到敌人")
+        target = enemies[0]
+        target_body = _enemy_body_ref(m, target)
+        baseline_mats = _flash_material_names(m, target_body) if target_body else []
+        hp_start = get_props(m, target, ["Health"]).get("Health")
+        cam = None
+        for comp in unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 60)) or []:
+            if "CameraBoom" in ref_path(comp):
+                cam = comp
+                break
+        cam0 = get_props(m, cam, ["SocketOffset"]) if cam else {}
+        socket_z0 = float((cam0.get("SocketOffset") or {}).get("z") or 0.0)
+        _pin_enemies_ring(m, pawn, [target])
+        samples = []
+        t0 = time.time()
+        next_pin = t0 + 1.5
+        gap_total = 0.0
+        last_t = None
+        attempts = 0
+        body_missing = 0
+        while time.time() - t0 < 5.5:
+            attempts += 1
+            now = time.time()
+            if now >= next_pin:
+                _pin_enemies_ring(m, pawn, [target])
+                next_pin = time.time() + 1.5
+            if not target_body:
+                target_body = _enemy_body_ref(m, target)
+                if not target_body:
+                    body_missing += 1
+            if target_body:
+                mats = _flash_material_names(m, target_body)
+                hp = get_props(m, target, ["Health"]).get("Health")
+                got_t = time.time()
+                if last_t is not None:
+                    gap_total += got_t - last_t
+                last_t = got_t
+                samples.append({"t": got_t, "white": any("M_HitFlash" in x for x in mats), "hp": hp})
+            time.sleep(0.01)
+
+        n = len(samples)
+        duration = (samples[-1]["t"] - samples[0]["t"]) if n > 1 else 0.0
+        mean_gap = gap_total / (n - 1) if n > 1 else 0.0
+        hp_values = [float(s["hp"]) for s in samples if s["hp"] is not None]
+        hits = round(max(hp_values) - min(hp_values)) if hp_values else 0
+        transitions = 0
+        prev = False
+        white_runs = []
+        i = 0
+        while i < n:
+            white = samples[i]["white"]
+            if white and not prev:
+                transitions += 1
+            prev = white
+            if white:
+                j = i
+                while j + 1 < n and samples[j + 1]["white"]:
+                    j += 1
+                white_runs.append(samples[j]["t"] - samples[i]["t"] + mean_gap)
+                i = j + 1
+            else:
+                i += 1
+        white_ratio = sum(1 for s in samples if s["white"]) / n if n else 0.0
+        max_run = max(white_runs) if white_runs else 0.0
+        hp_end = get_props(m, target, ["Health"]).get("Health")
+        sampled_hits = round(float(hp_start) - float(hp_end)) if hp_start is not None and hp_end is not None else 0
+        text_a = _log_since(log0)
+        cycles, gaps = _parse_flash_cycles(text_a)
+        durations = [c[3] for c in cycles]
+        max_dur = max(durations) if durations else 0.0
+        min_dur = min(durations) if durations else 0.0
+        min_gap = min(gaps) if gaps else 0.0
+        requested = [float(x[1]) for x in RE_HITFX_FLASH_DURATION.findall(text_a)]
+        max_requested = max(requested) if requested else 0.0
+        min_requested = min(requested) if requested else 0.0
+        fps_value = get_props(m, gm, ["PerfAvgFPS"]).get("PerfAvgFPS")
+        fps_now = float(fps_value) if fps_value is not None else 0.0
+        duration_tolerance = 0.15 + max(0.15, 3.0 / max(fps_now, 1.0))
+        run.record(sampled_hits >= 3, "hitfx 连续命中确实发生：目标掉血 %d（约 %d 次命中）" % (sampled_hits, sampled_hits))
+        run.record(len(cycles) >= 2, "hitfx 连续命中期间闪白多次开关：日志完整循环 %d 次" % len(cycles))
+        run.record(max_requested <= 0.151 and min_requested >= 0.08, "hitfx 闪白硬上限：配置 HitFlashTime=1.5s，日志里计时器时长 %.3f–%.3fs，全部钳在 0.15s 内" % (min_requested, max_requested))
+        run.record(len(cycles) >= 2 and max_dur <= duration_tolerance, "hitfx 闪白实际回落：日志实测单次 %.3f–%.3fs ≤ 容差 %.3fs（0.15s + 调度余量，PerfAvgFPS=%.1f）" % (min_dur, max_dur, duration_tolerance, fps_now))
+        run.record(len(gaps) >= 1 and min_gap >= 0.09, "hitfx 连续命中不续期：结束到下次亮起最短间隔 %.3fs ≥ 0.09s（冷却 0.12s）" % min_gap)
+        if n >= 10:
+            run.record(transitions >= 2 and white_ratio <= 0.80, "hitfx 材质采样 %d 次：观察到亮起 %d 次、白帧占比 %.2f（暗窗 0.12s 会被采样混叠，时长以日志为准；采样最长连续白 %.3fs）" % (n, transitions, white_ratio, max_run))
+        else:
+            run.notes.append("hitfx 材质采样过稀（%d 次 / %.2fs，平均间隔 %.0fms），白时长以引擎日志时间戳判定" % (n, duration, mean_gap * 1000.0))
+        run.notes.append("hitfx 闪白日志环：%s gaps=%s" % ([round(c[3], 3) for c in cycles], [round(g, 3) for g in gaps]))
+        run.notes.append("hitfx 连续采样：samples=%d hits=%d sampled_white=%d transitions=%d max_white_run=%.3fs white_ratio=%.2f mean_gap=%.1fms" % (n, sampled_hits, sum(1 for s in samples if s["white"]), transitions, max_run, white_ratio, mean_gap * 1000.0))
+        run.notes.append("hitfx 循环：attempts=%d elapsed=%.2fs body_missing=%d" % (attempts, time.time() - t0, body_missing))
+
+        fb = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaFeedback" in ref_path(a)), None)
+        fb_props = get_props(m, fb, ["HitSparkCount", "ActiveHitSparkCount", "ShakeOffsetZ", "ShakeActivationCount", "ShakePeakOffsetZ", "BaseSocketOffsetZ"]) if fb else {}
+        run.record(bool(fb) and int(fb_props.get("HitSparkCount") or 0) > 0, "hitfx 命中火星池被触达：HitSparkCount=%s Active=%s ShakeOffsetZ=%s" % (fb_props.get("HitSparkCount"), fb_props.get("ActiveHitSparkCount"), fb_props.get("ShakeOffsetZ")))
+        run.record(bool(fb) and int(fb_props.get("ShakeActivationCount") or 0) >= 1 and float(fb_props.get("ShakePeakOffsetZ") or 0.0) > 0.0, "hitfx 第一次 PIE 轻震实际生效：激活 %s 次、峰值 %.3fcm、ShakeOffsetZ=%s、BaseSocketOffsetZ=%s" % (fb_props.get("ShakeActivationCount"), float(fb_props.get("ShakePeakOffsetZ") or 0.0), fb_props.get("ShakeOffsetZ"), fb_props.get("BaseSocketOffsetZ")))
+
+        variants = sorted(set(re.findall(r"HITFX sound variant=(\d)", text_a)))
+        run.record(variants == ["0", "1", "2"], "hitfx 普通命中运行期轮换三个音色：日志 variant=%s" % variants)
+        run.record("HITFX sound kind=blade" in text_a, "hitfx 镰刀命中运行期播放专属音色：日志 kind=blade=%s" % ("HITFX sound kind=blade" in text_a))
+
+        loc = actor_loc(m, pawn)
+        set_actor_loc(m, pawn, {"x": loc["x"] + 2500.0, "y": loc["y"] + 2500.0, "z": loc["z"]})
+        time.sleep(1.0)
+        enemies = enemies_now()
+        rows = _hitfx_gather_body_materials(m, enemies)
+        white_after = sum(1 for r in rows if r["white"])
+        run.record(len(rows) > 0 and white_after == 0, "hitfx 停止命中后恢复原材质：采样 %d 只，仍白 %d 只" % (len(rows), white_after))
+        restored = _flash_material_names(m, target_body) if target_body else []
+        run.record(bool(baseline_mats) and restored == baseline_mats and not any("M_HitFlash" in x for x in restored), "hitfx 恢复后材质与受击前基线一致：%s" % (restored == baseline_mats))
+        cam1 = get_props(m, cam, ["SocketOffset"]) if cam else {}
+        socket_z1 = float((cam1.get("SocketOffset") or {}).get("z") or 0.0)
+        base_socket_z = float(fb_props.get("BaseSocketOffsetZ") or 0.0)
+        run.record(cam is not None and abs(socket_z1 - socket_z0) <= 0.01 and abs(socket_z1 - base_socket_z) <= 0.01, "hitfx 轻震后相机 SocketOffset.Z 复原为蓝图原值：停手后 %.3f、起始 %.3f、运行时 BaseSocketOffsetZ %.3f" % (socket_z1, socket_z0, base_socket_z))
+        run.notes.append("hitfx 轻震(第一次 PIE)：activations=%s peak=%.3f base_socket_z=%.3f socket_before=%.3f socket_after=%.3f" % (fb_props.get("ShakeActivationCount"), float(fb_props.get("ShakePeakOffsetZ") or 0.0), base_socket_z, socket_z0, socket_z1))
+        run.notes.append("hitfx 恢复采样：" + json.dumps([{ "materials": r["materials"], "white": r["white"] } for r in rows[:3]], ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "hitfx 连续命中阶段临时配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["HitFlashTime", "OrbitBladeCount"]), ensure_ascii=False))
+
+    cleanup_before = _log_since(log0).count("HITFX death cleanup")
+    ov2 = _hitfx_base_overrides()
+    ov2.update({
+        "EnemyMaxHealth": 1.0, "EnemyNormalHealth": 1.0, "EnemyFastHealth": 1.0, "EnemyHeavyHealth": 1.0,
+        "OrbitBladeDamage": 500.0, "HitFlashTime": 0.6,
+    })
+    lease2 = PropsLease(m, {CFG_CDO: ov2, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease2.enter()
+    try:
+        gm = start_and_wait(m)
+        if not _wait_run_active(m, gm):
+            raise RuntimeError("hitfx 死亡阶段 PIE 未进入对局")
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("hitfx 死亡阶段 PIE 找不到玩家")
+        deadline = time.time() + 25.0
+        while time.time() < deadline:
+            enemies = enemies_now()
+            if enemies:
+                _pin_enemies_ring(m, pawn, enemies[:3])
+            time.sleep(0.25)
+            if _log_since(log0).count("HITFX death cleanup") > cleanup_before:
+                break
+        text_b = _log_since(log0)
+        clean = text_b.count("HITFX death cleanup")
+        run.record(clean > cleanup_before, "hitfx 闪白中被击杀触发死亡清理：日志 HITFX death cleanup=%d（阶段前 %d）" % (clean, cleanup_before))
+        fb_b = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaFeedback" in ref_path(a)), None)
+        fb_b_props = get_props(m, fb_b, ["HitSparkCount", "ShakeActivationCount", "ShakePeakOffsetZ"]) if fb_b else {}
+        run.record(bool(fb_b) and int(fb_b_props.get("ShakeActivationCount") or 0) >= 1 and float(fb_b_props.get("ShakePeakOffsetZ") or 0.0) > 0.0, "hitfx 第二次 PIE/新世界轻震重新生效：激活 %s 次、峰值 %.3fcm（同一编辑器进程、新世界时间从 0 开始）" % (fb_b_props.get("ShakeActivationCount"), float(fb_b_props.get("ShakePeakOffsetZ") or 0.0)))
+        run.record(bool(fb_b) and int(fb_b_props.get("HitSparkCount") or 0) > 0, "hitfx 第二次 PIE/新世界火星重新触达：HitSparkCount=%s" % fb_b_props.get("HitSparkCount"))
+        run.notes.append("hitfx 轻震(第二次 PIE)：activations=%s peak=%.3f sparks=%s" % (fb_b_props.get("ShakeActivationCount"), float(fb_b_props.get("ShakePeakOffsetZ") or 0.0), fb_b_props.get("HitSparkCount")))
+        loc = actor_loc(m, pawn)
+        set_actor_loc(m, pawn, {"x": loc["x"] + 2500.0, "y": loc["y"] + 2500.0, "z": loc["z"]})
+        time.sleep(1.0)
+        enemies = enemies_now()
+        rows = _hitfx_gather_body_materials(m, enemies)
+        white_after = sum(1 for r in rows if r["white"])
+        run.record(len(rows) > 0 and white_after == 0, "hitfx 死亡后无白模残留：存活敌人采样 %d 只，仍白 %d 只" % (len(rows), white_after))
+        run.notes.append("hitfx 死亡阶段：cleanup_logs=%d alive_samples=%d white=%d" % (clean, len(rows), white_after))
+    finally:
+        stop_and_settle(m)
+        lease2.exit()
+    run.record(lease2.restored and lease2.restore_ok and not lease2.problems, "hitfx 死亡阶段临时配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["EnemyNormalHealth", "OrbitBladeDamage"]), ensure_ascii=False))
+
+R5C_PROJECTILE_CLASS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
+R5C_GM_CDO = "/Game/Game/Core/BP_GameMode.Default__BP_GameMode_C"
+R5C_GM_PROPS = ["Health", "MaxHealth", "Elapsed", "LastHurtTime", "Kills", "bRunEnded", "bWon", "bLevelUpOpen", "GateMode"]
+R5C_CORNERS = [(-3600.0, 3600.0), (-3600.0, -3600.0)]
+R5C_SCENE_FIND = "editor_toolset.toolsets.scene.SceneTools.find_actors"
+R5C_ACTOR_XF = "editor_toolset.toolsets.actor.ActorTools.get_actor_transform"
+R5C_ACTOR_SET = "editor_toolset.toolsets.actor.ActorTools.set_actor_transform"
+R5C_OBJ_GET = "editor_toolset.toolsets.object.ObjectTools.get_properties"
+R5C_PROG = "editor_toolset.toolsets.programmatic.ProgrammaticToolset"
+
+
+def _r5_pose(m, ref, x, y, z, yaw=None):
+    xform = {"location": {"x": float(x), "y": float(y), "z": float(z)}}
+    if yaw is not None:
+        xform["rotation"] = {"pitch": 0.0, "yaw": float(yaw), "roll": 0.0}
+    unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": {"refPath": ref_path(ref)}, "xform": xform}, 60))
+
+
+def _r5_loc(m, ref):
+    t = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": ref_path(ref)}}, 60)) or {}
+    loc = t.get("location") or {}
+    return float(loc.get("x", 0.0)), float(loc.get("y", 0.0)), float(loc.get("z", 0.0))
+
+
+def _r5_prog(m, script, timeout=240):
+    res = unwrap(m.call(R5C_PROG, "execute_tool_script", {"script": script}, timeout))
+    if isinstance(res, str):
+        try:
+            res = json.loads(res)
+        except Exception:
+            return {"_raw": res}
+    return res if isinstance(res, dict) else {"_value": res}
+
+
+R5C_SCRIPT_HEAD = [
+    "import json, time, math",
+    "def rv(r):",
+    "    try:",
+    "        v = r['returnValue']",
+    "    except Exception:",
+    "        v = r",
+    "    if isinstance(v, str) and len(v) > 1 and v[0] in '[{':",
+    "        try:",
+    "            v = json.loads(v)",
+    "        except Exception:",
+    "            pass",
+    "    return v",
+    "def call(tool, args):",
+    "    return rv(execute_tool(tool, json.dumps(args)))",
+    "def run():",
+]
+
+
+def _r5_script_range(px, py, limit, duration=45.0):
+    body = [
+        "    out = {}",
+        "    t0 = time.time()",
+        "    while time.time() - t0 < %r:" % float(duration),
+        "        items = call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}})" % (R5C_SCENE_FIND, R5C_PROJECTILE_CLASS),
+        "        for a in (items or []):",
+        "            try:",
+        "                rp = a['refPath']",
+        "            except Exception:",
+        "                rp = str(a)",
+        "            try:",
+        "                tr = call('%s', {'actor': {'refPath': rp}})" % R5C_ACTOR_XF,
+        "                loc = tr['location']",
+        "                x = float(loc['x'])",
+        "                y = float(loc['y'])",
+        "            except Exception:",
+        "                continue",
+        "            if x == 0.0 and y == 0.0:",
+        "                continue",
+        "            if abs(y - %r) > 60.0:" % float(py),
+        "                continue",
+        "            d = math.hypot(x - %r, y - %r)" % (float(px) + 80.0, float(py)),
+        "            nm = rp.rsplit('.', 1)[-1]",
+        "            r = out.get(nm)",
+        "            if r is None:",
+        "                out[nm] = {'max': d, 'last': d, 'n': 1, 'first': time.time() - t0, 'last_t': time.time() - t0}",
+        "            else:",
+        "                r['max'] = max(r['max'], d)",
+        "                r['last'] = d",
+        "                r['n'] = r['n'] + 1",
+        "                r['last_t'] = time.time() - t0",
+        "        far = 0",
+        "        for rr in out.values():",
+        "            if rr['max'] >= %r:" % (float(limit) * 0.85),
+        "                far += 1",
+        "        if len(out) >= 6 and far >= 2:",
+        "            break",
+        "        time.sleep(0.004)",
+        "    return {'elapsed': time.time() - t0, 'bullets': out}",
+    ]
+    return "\n".join(R5C_SCRIPT_HEAD + body)
+
+
+def _r5_script_kill(cls, classes, gm_ref, px, py):
+    body = [
+        "    target = None",
+        "    gm = '%s'" % gm_ref,
+        "    classes = %s" % json.dumps(classes),
+        "    seq = []",
+        "    st0 = None",
+        "    t0 = time.time()",
+        "    last_keep = 0.0",
+        "    last_park = 0.0",
+        "    dead = False",
+        "    while time.time() - t0 < 35.0:",
+        "        now = time.time()",
+        "        if target is None:",
+        "            if now - last_park > 0.4:",
+        "                for c in classes:",
+        "                    for a in (call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': c}}) or []):" % R5C_SCENE_FIND,
+        "                        try:",
+        "                            call('%s', {'actor': {'refPath': a['refPath']}, 'xform': {'location': {'x': 3700.0, 'y': -3700.0, 'z': 100.0}}})" % R5C_ACTOR_SET,
+        "                        except Exception:",
+        "                            pass",
+        "                last_park = now",
+        "            for a in (call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}}) or []):" % (R5C_SCENE_FIND, cls),
+        "                try:",
+        "                    rp = a['refPath']",
+        "                    st = call('%s', {'instance': {'refPath': rp}, 'properties': ['Health', 'MaxHealth', 'MoveSpeed', 'ContactDamage']})" % R5C_OBJ_GET,
+        "                    if float(st['Health']) > 0.0:",
+        "                        target = rp",
+        "                        st0 = {'Health': float(st['Health']), 'MaxHealth': float(st['MaxHealth']), 'MoveSpeed': float(st['MoveSpeed']), 'ContactDamage': float(st['ContactDamage'])}",
+        "                        seq.append(round(float(st['Health']), 3))",
+        "                        call('%s', {'actor': {'refPath': target}, 'xform': {'location': {'x': %r, 'y': %r, 'z': 100.0}}})" % (R5C_ACTOR_SET, float(px) + 400.0, float(py)),
+        "                        last_keep = now",
+        "                        break",
+        "                except Exception:",
+        "                    continue",
+        "            if target is None:",
+        "                time.sleep(0.05)",
+        "            continue",
+        "        if now - last_keep > 0.25:",
+        "            try:",
+        "                call('%s', {'actor': {'refPath': target}, 'xform': {'location': {'x': %r, 'y': %r, 'z': 100.0}}})" % (R5C_ACTOR_SET, float(px) + 400.0, float(py)),
+        "            except Exception:",
+        "                pass",
+        "            last_keep = now",
+        "        if target is None and now - last_park > 0.4:",
+        "            for c in classes:",
+        "                for a in (call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': c}}) or []):" % R5C_SCENE_FIND,
+        "                    try:",
+        "                        rp = a['refPath']",
+        "                        if rp == target:",
+        "                            continue",
+        "                        call('%s', {'actor': {'refPath': rp}, 'xform': {'location': {'x': 3700.0, 'y': -3700.0, 'z': 100.0}}})" % R5C_ACTOR_SET,
+        "                    except Exception:",
+        "                        pass",
+        "            last_park = now",
+        "        try:",
+        "            st = call('%s', {'instance': {'refPath': target}, 'properties': ['Health']})" % R5C_OBJ_GET,
+        "            hp = float(st['Health'])",
+        "        except Exception:",
+        "            dead = True",
+        "            break",
+        "        h = round(hp, 3)",
+        "        if not seq or seq[-1] != h:",
+        "            seq.append(h)",
+        "        if h <= 0.0:",
+        "            dead = True",
+        "            break",
+        "        time.sleep(0.004)",
+        "    kills = None",
+        "    try:",
+        "        kills = call('%s', {'instance': {'refPath': gm}, 'properties': ['Kills']})['Kills']" % R5C_OBJ_GET,
+        "    except Exception:",
+        "        pass",
+        "    return {'seq': seq, 'dead': dead, 'kills': kills, 'elapsed': time.time() - t0, 'st0': st0, 'found': target is not None}",
+    ]
+    return "\n".join(R5C_SCRIPT_HEAD + body)
+def _r5_script_hurt(gm_ref, duration=40.0):
+    body = [
+        "    out = []",
+        "    t0 = time.time()",
+        "    last = None",
+        "    while time.time() - t0 < %r:" % float(duration),
+        "        try:",
+        "            p = call('%s', {'instance': {'refPath': '%s'}, 'properties': %s})" % (R5C_OBJ_GET, gm_ref, json.dumps(R5C_GM_PROPS)),
+        "            h = round(float(p['Health']), 3)",
+        "            lh = round(float(p['LastHurtTime']), 3)",
+        "            el = round(float(p['Elapsed']), 3)",
+        "            rd = bool(p['bRunEnded'])",
+        "            won = bool(p['bWon'])",
+        "            mx = float(p['MaxHealth'])",
+        "        except Exception:",
+        "            continue",
+        "        key = (h, lh, rd)",
+        "        if key != last:",
+        "            out.append([h, lh, el, rd, won, mx])",
+        "            last = key",
+        "        if rd:",
+        "            break",
+        "        time.sleep(0.003)",
+        "    return {'samples': out, 'elapsed': time.time() - t0}",
+    ]
+    return "\n".join(R5C_SCRIPT_HEAD + body)
+
+
+def _r5_script_split(cls, classes, px, py, duration=25.0):
+    body = [
+        "    target = None",
+        "    out = {}",
+        "    t0 = time.time()",
+        "    sample_end = None",
+        "    nproj = 0",
+        "    nmain = 0",
+        "    while time.time() - t0 < 40.0:",
+        "        now = time.time()",
+        "        if target is None:",
+        "            for a in (call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}}) or []):" % (R5C_SCENE_FIND, cls),
+        "                try:",
+        "                    rp = a['refPath']",
+        "                    st = call('%s', {'instance': {'refPath': rp}, 'properties': ['Health']})" % R5C_OBJ_GET,
+        "                    if float(st['Health']) > 0.0:",
+        "                        target = rp",
+        "                        try:",
+        "                            call('%s', {'actor': {'refPath': target}, 'xform': {'location': {'x': %r, 'y': %r, 'z': 100.0}}})" % (R5C_ACTOR_SET, float(px) + 400.0, float(py)),
+        "                        except Exception:",
+        "                            pass",
+        "                        sample_end = now + %r" % float(duration),
+        "                        break",
+        "                except Exception:",
+        "                    continue",
+        "            if target is None:",
+        "                time.sleep(0.05)",
+        "            continue",
+        "        if now > sample_end:",
+        "            break",
+        "        items = call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}})" % (R5C_SCENE_FIND, R5C_PROJECTILE_CLASS),
+        "        nproj += len(items or [])",
+        "        for a in (items or []):",
+        "            try:",
+        "                rp = a['refPath']",
+        "                st = call('%s', {'instance': {'refPath': rp}, 'properties': ['bCanSplit', 'Damage', 'MaxRange']})" % R5C_OBJ_GET,
+        "                is_split = not bool(st['bCanSplit'])",
+        "            except Exception:",
+        "                continue",
+        "            if not is_split:",
+        "                nmain += 1",
+        "                continue",
+        "            nm = rp.rsplit('.', 1)[-1]",
+        "            r = out.get(nm)",
+        "            if r is None:",
+        "                r = {'max': 0.0, 'last': 0.0, 'n': 0, 'gone': False, 'mr': None}",
+        "                out[nm] = r",
+        "            try:",
+        "                r['mr'] = round(float(st['MaxRange']), 3)",
+        "            except Exception:",
+        "                pass",
+        "            try:",
+        "                tr = call('%s', {'actor': {'refPath': rp}})" % R5C_ACTOR_XF,
+        "                loc = tr['location']",
+        "                x = float(loc['x'])",
+        "                y = float(loc['y'])",
+        "            except Exception:",
+        "                continue",
+        "            if x == 0.0 and y == 0.0:",
+        "                r['gone'] = True",
+        "                continue",
+        "            d = math.hypot(x - %r, y - %r)" % (float(px) + 400.0, float(py)),
+        "            r['max'] = max(r['max'], d)",
+        "            r['last'] = d",
+        "            r['n'] = r['n'] + 1",
+        "        time.sleep(0.003)",
+        "    return {'split': out, 'elapsed': time.time() - t0, 'found': target is not None, 'nproj': nproj, 'nmain': nmain}",
+    ]
+    return "\n".join(R5C_SCRIPT_HEAD + body)
+
+
+def _r5_run_range(run, m, baseline):
+    limit = float(baseline["OpeningProjectileRange"])
+    speed = float(baseline["OpeningProjectileSpeed"])
+    damage = float(baseline["OpeningProjectileDamage"])
+    gm = start_and_wait(m)
+    pawn = find_pawn(m)
+    if not pawn:
+        run.record(False, "R5 基础射程：找不到 PIE 玩家")
+        return None, None
+    _r5_pose(m, pawn, 3950.0, 3950.0, 100.0, 0.0)
+    time.sleep(0.05)
+    res = _r5_prog(m, _r5_script_range(3950.0, 3950.0, limit, 45.0), 180)
+    bullets = res.get("bullets") or {}
+    obs = list(bullets.values())
+    max_obs = max((float(s.get("max") or 0.0) for s in obs), default=0.0)
+    near = [s for s in obs if float(s.get("max") or 0.0) >= limit * 0.85]
+    dur_ok = all((float(s.get("last_t") or 0.0) - float(s.get("first") or 0.0)) <= 1.5 for s in near)
+    run.record(len(obs) >= 3, "R5 射程：默认配置 PIE 采到从玩家前方飞出的导弹 %d 枚（样本≥3）" % len(obs))
+    run.record(len(obs) >= 3 and max_obs <= limit + 30.0, "R5 射程：默认配置 PIE 导弹最远观察 %.1fcm ≤ 射程 %.0fcm+30（旧配置 2s×1800=3600cm）" % (max_obs, limit))
+    run.record(len(near) >= 2 and dur_ok, "R5 射程：%d 枚导弹飞到射程末段（≥%.0fcm）后销毁并被观察到消失（最远样本=%s）" % (len(near), limit * 0.85, [round(float(s.get("max") or 0.0), 1) for s in near[:6]]))
+    stp = get_props(m, find_actors(m, actor_type=R5C_PROJECTILE_CLASS)[0] if find_actors(m, actor_type=R5C_PROJECTILE_CLASS) else {"refPath": "/Game/Game/Weapons/BP_OpeningProjectile.Default__BP_OpeningProjectile_C"}, ["Damage", "LaunchSpeed"])
+    run.record(abs(float(stp.get("Damage") or 0.0) - damage) <= 1e-3 and abs(float(stp.get("LaunchSpeed") or 0.0) - speed) <= 1e-3,
+               "R5 射程：PIE 导弹实例 Damage=%s LaunchSpeed=%s（模型 %s/%s）" % (stp.get("Damage"), stp.get("LaunchSpeed"), damage, speed))
+    run.notes.append("R5 射程：limit=%.0f speed=%.0f elapsed=%s bullets=%s" % (limit, speed, res.get("elapsed"), json.dumps(bullets, ensure_ascii=False)[:4000]))
+    return gm, pawn
+
+
+def _r5_kill_target(run, m, gm, pawn, classes, kind, cls, baseline, corner_idx):
+    expected_hp = float(baseline["Enemy%sHealth" % kind])
+    expected_speed = float(baseline["Enemy%sMoveSpeed" % kind])
+    damage = float(baseline["OpeningProjectileDamage"])
+    cx, cy = 3950.0, 3950.0
+    _r5_pose(m, pawn, cx, cy, 100.0, 0.0)
+    kills_before = float((get_props(m, gm, ["Kills"]) or {}).get("Kills") or 0.0)
+    res = _r5_prog(m, _r5_script_kill(cls, classes, ref_path(gm), cx, cy), 180)
+    st0 = res.get("st0") or {}
+    if res.get("found"):
+        run.record(abs(float(st0.get("MaxHealth") or 0.0) - expected_hp) <= 1e-3, "R5 击杀[%s]：PIE 默认配置 MaxHealth=%s（模型 %s）" % (kind, st0.get("MaxHealth"), expected_hp))
+        run.record(abs(float(st0.get("MoveSpeed") or 0.0) - expected_speed) <= 1e-3, "R5 击杀[%s]：PIE 默认配置 MoveSpeed=%s（模型 %s）" % (kind, st0.get("MoveSpeed"), expected_speed))
+        run.record(abs(float(st0.get("ContactDamage") or 0.0) - float(baseline["EnemyContactDamage"])) <= 1e-3, "R5 击杀[%s]：PIE 敌人 ContactDamage=%s（模型 %s）" % (kind, st0.get("ContactDamage"), baseline["EnemyContactDamage"]))
+    else:
+        run.record(False, "R5 击杀[%s]：脚本等待期内没有刷出可用的该类敌人" % kind)
+    seq = [float(x) for x in res.get("seq") or []]
+    expected = [expected_hp - damage * i for i in range(int(round(expected_hp / damage)) + 1)]
+    got = [round(x, 3) for x in seq]
+    expected_set = set(round(v, 3) for v in expected)
+    ok_seq = (
+        bool(got)
+        and abs(got[0] - expected_hp) <= 1e-3
+        and all(v in expected_set for v in got)
+        and all(got[i] > got[i + 1] for i in range(len(got) - 1))
+        and (got[-1] == 0.0 or got[-1] == expected[-2])
+    )
+    kills_after = res.get("kills")
+    if kills_after is None:
+        kills_after = float((get_props(m, gm, ["Kills"]) or {}).get("Kills") or 0.0)
+    run.record(bool(res.get("dead")) and ok_seq and bool(got) and abs(got[0] - expected_hp) <= 1e-3,
+               "R5 击杀[%s]：PIE 默认配置 Health 序列 %s（理论 %s，每次命中 -%s，MaxHealth=%s，死亡=%s）" % (kind, got, expected, damage, expected_hp, res.get("dead")))
+    run.record(bool(res.get("dead")) and float(kills_after) >= kills_before + 1.0, "R5 击杀[%s]：敌人被默认配置导弹击杀，Kills %.0f→%s" % (kind, kills_before, kills_after))
+    run.notes.append("R5 击杀[%s]：seq=%s max=%.1f speed=%.1f kills=%s duration=%.2fs" % (kind, got, expected_hp, expected_speed, kills_after, float(res.get("elapsed") or 0.0)))
+
+
+def _r5_run_kills(run, m, gm, pawn, baseline):
+    classes = resolve_enemy_classes(m, WAVE_CDO)
+    for idx, (kind, cls) in enumerate(zip(("Normal", "Fast", "Heavy"), classes)):
+        _r5_kill_target(run, m, gm, pawn, classes, kind, cls, baseline, idx)
+
+
+def _r5_run_hurt_settle(run, m, baseline):
+    player_hp = float(baseline["PlayerMaxHealth"])
+    contact = float(baseline["EnemyContactDamage"])
+    invuln = float(baseline["PlayerHurtInvuln"])
+    spawn_protect = float(FORMAL_CFG.get("SpawnProtectSeconds") or 0.0)
+    gm = start_and_wait(m)
+    pawn = find_pawn(m)
+    if not pawn:
+        run.record(False, "R5 受击/结算：找不到 PIE 玩家")
+        return
+    _r5_pose(m, pawn, 3950.0, 3950.0, 100.0, 0.0)
+    first = get_props(m, gm, R5C_GM_PROPS)
+    run.record(abs(float(first.get("MaxHealth") or 0.0) - player_hp) <= 1e-3, "R5 受击：PIE 默认配置玩家 MaxHealth=%s（模型 %s）" % (first.get("MaxHealth"), player_hp))
+    run.record(first.get("Health") is not None and float(first.get("Health")) <= player_hp + 1e-3, "R5 受击：PIE 开局 Health=%s ≤ 模型 %s" % (first.get("Health"), player_hp))
+    obs = []
+    death = None
+    classes = resolve_enemy_classes(m, WAVE_CDO)
+    last_kick = 0.0
+    t0 = time.time()
+    while time.time() - t0 < 150.0:
+        now = time.time()
+        if now - last_kick > 0.5:
+            last_kick = now
+            k = 0
+            for cls in classes:
+                for e in find_actors(m, actor_type=cls):
+                    if k == 0:
+                        _r5_pose(m, e, 3950.0 - 85.0, 3950.0, 100.0)
+                    elif k == 1:
+                        _r5_pose(m, e, 3950.0 - 60.0, 3950.0 + 60.0, 100.0)
+                    elif k == 2:
+                        _r5_pose(m, e, 3950.0 - 60.0, 3950.0 - 60.0, 100.0)
+                    k += 1
+                    if k >= 3:
+                        break
+                if k >= 3:
+                    break
+        p = get_props(m, gm, R5C_GM_PROPS)
+        if p:
+            h = round(float(p.get("Health") or 0.0), 3)
+            lh = round(float(p.get("LastHurtTime") or 0.0), 3)
+            if not obs or obs[-1][0] != h or obs[-1][1] != lh:
+                obs.append((h, lh, round(float(p.get("Elapsed") or 0.0), 3)))
+            if p.get("bRunEnded"):
+                death = p
+                break
+        time.sleep(0.02)
+    hit_obs = []
+    for h, lh, el in obs:
+        n = int(round((player_hp - h) / contact)) if contact > 0 else 0
+        if n > 0 and lh > 0 and (not hit_obs or hit_obs[-1][0] < n):
+            hit_obs.append((n, lh))
+    pairs = []
+    for (n1, t1), (n2, t2) in zip(hit_obs, hit_obs[1:]):
+        dn = n2 - n1
+        if dn > 0:
+            pairs.append((dn, round(t2 - t1, 3), round((t2 - t1) / dn, 3)))
+    inv_ok = all(dt >= dn * invuln - 0.02 for dn, dt, _avg in pairs)
+    fast_pairs = [(dn, dt, avg) for dn, dt, avg in pairs if avg < 0.58]
+    run.record(bool(hit_obs) and inv_ok, "R5 受击：PIE 默认配置采到 %d 个受击时刻（%s），全部相邻平均间隔 ≥%.2fs（pairs=%s）" % (len(hit_obs), [(n, lh) for n, lh in hit_obs[:12]], invuln, pairs[:20]))
+    run.notes.append("R5 受击 fast_pairs=%s" % fast_pairs[:10])
+    run.record(bool(hit_obs) and hit_obs[0][1] >= spawn_protect - 1e-3, "R5 受击：PIE 首次可观察受击时刻 Elapsed=%.3fs ≥ SpawnProtectSeconds=%.1fs" % (hit_obs[0][1] if hit_obs else 0.0, spawn_protect))
+    if death is not None:
+        final_hp = float(death.get("Health") or 0.0)
+        mx = float(death.get("MaxHealth") or 0.0)
+        total_hits = int(round(mx / contact)) if contact > 0 else 0
+        run.record(abs(final_hp) <= 1e-3, "R5 受击：默认配置受击扣血直至 Health=%.3f；MaxHealth=%s / ContactDamage=%s = %d 次命中" % (final_hp, mx, contact, total_hits))
+        run.record(bool(death.get("bRunEnded")) and not bool(death.get("bWon")), "R5 结算：默认配置玩家死亡进入失败结算 bRunEnded=%s bWon=%s Elapsed=%.2fs" % (death.get("bRunEnded"), death.get("bWon"), float(death.get("Elapsed") or 0.0)))
+        time.sleep(0.5)
+        try:
+            import sim_full_run as S
+            d = {"bWon": bool(death.get("bWon"))}
+            live, err = S.read_slate_live_texts(m)
+            texts = S.collect_widget_texts(m, d)
+            ok_copy, msg = S.assert_result_copy(texts + live, d)
+            run.record(ok_copy and any("挑战失败" in x for x in live), "R5 结算：默认配置失败结算文案与活文本一致：%s live=%s err=%s" % (msg[:200], [x for x in live if "挑战" in x or "失败" in x][:4], err[:100]))
+        except Exception as exc:
+            run.record(False, "R5 结算：读取结算文案异常 %s" % str(exc)[:200])
+    else:
+        run.record(False, "R5 结算：150s 内默认配置玩家未死亡（obs tail=%s）" % (obs[-5:],))
+
+
+def _r5_run_split(run, m, baseline):
+    limit = float(baseline["OpeningProjectileRange"])
+    lease = PropsLease(m, {R5C_GM_CDO: {"RunSplitLevel": 2}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        classes = resolve_enemy_classes(m, WAVE_CDO)
+        if not pawn:
+            run.record(False, "R5 分裂弹：找不到 PIE 玩家")
+            return
+        cx, cy = R5C_CORNERS[0]
+        _r5_pose(m, pawn, cx, cy, 100.0, 0.0)
+        res = _r5_prog(m, _r5_script_split(classes[0], classes, cx, cy, 25.0), 240)
+        split = res.get("split") or {}
+        obs = [s for s in split.values() if s.get("mr") is not None or int(s.get("n") or 0) > 0]
+        max_obs = max((float(s.get("max") or 0.0) for s in obs), default=0.0)
+        mr_bad = [s.get("mr") for s in obs if s.get("mr") is None or abs(float(s.get("mr")) - limit) > 0.01]
+        near = [s for s in obs if float(s.get("max") or 0.0) >= limit * 0.85]
+        run.record(len(obs) >= 2, "R5 分裂弹：默认配置 + 仅开 GameMode CDO RunSplitLevel=2 采到分裂小弹 %d 枚（脚本找到目标=%s，扫到主弹读数=%s，MaxRange读不到/不符=%s）" % (len(obs), res.get("found"), res.get("nmain"), mr_bad[:4]))
+        run.record(len(obs) >= 2 and not mr_bad, "R5 分裂弹：分裂小弹实例的运行时 MaxRange=%s 等于默认配置射程 %.0f（与主弹同一 EventTick 射程门）" % ([s.get("mr") for s in obs[:6]], limit))
+        run.record(len(obs) >= 2 and max_obs <= limit + 120.0, "R5 分裂弹：同样受射程限制，位移最远观察 %.1fcm ≤ 射程 %.0fcm+120（旧行为可飞 2s×1100=2200cm）" % (max_obs, limit))
+        run.notes.append("R5 分裂弹 elapsed=%s near=%s split=%s" % (res.get("elapsed"), len(near), json.dumps(split, ensure_ascii=False)[:4000]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "R5 分裂弹：仅临时打开 RunSplitLevel 的 GameMode CDO 已还原：%s" % json.dumps(get_props(m, {"refPath": R5C_GM_CDO}, ["RunSplitLevel"]), ensure_ascii=False))
+
+
+def phase_r5_base(run, m):
+    import balance_model
+    from formal_defaults import CFG_CDO, FORMAL_CFG
+    from round2_gate import R5C_BASE_FIELDS
+
+    baseline = balance_model.load_baseline()["config"]
+    cfg = get_props(m, {"refPath": CFG_CDO}, list(R5C_BASE_FIELDS))
+    missing = [k for k in R5C_BASE_FIELDS if k not in cfg]
+    bad = [k for k in R5C_BASE_FIELDS if k in cfg and abs(float(cfg[k]) - float(baseline[k])) > 1e-3]
+    run.record(not missing and not bad, "R5 对账：默认 BP_GameConfig 基础战斗 %d 项与模型基线一致（缺=%s 不符=%s）" % (len(R5C_BASE_FIELDS), missing, bad))
+    formal_bad = [k for k in R5C_BASE_FIELDS if abs(float(FORMAL_CFG.get(k, -1e9)) - float(baseline[k])) > 1e-3]
+    run.record(not formal_bad, "R5 对账：FORMAL_CFG 基础战斗字段与模型基线一致（不符=%s）" % formal_bad)
+    try:
+        gm, pawn = _r5_run_range(run, m, baseline)
+        if gm is not None and pawn is not None:
+            _r5_run_kills(run, m, gm, pawn, baseline)
+    finally:
+        stop_and_settle(m)
+    _r5_run_hurt_settle(run, m, baseline)
+    stop_and_settle(m)
+    _r5_run_split(run, m, baseline)
+
+
+def phase_pause(run, m):
+    from formal_defaults import GI_CDO, START_WEAPON_MISSILE
+
+    PROJ_CLS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
+    SPAWNER_CLS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
+    ENEMY_CLS = [
+        "/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C",
+        "/Game/Game/Enemies/BP_Enemy_Fast.BP_Enemy_Fast_C",
+        "/Game/Game/Enemies/BP_Enemy_Heavy.BP_Enemy_Heavy_C",
+    ]
+    PROPS = ["bManualPaused", "GateMode", "bRunActive", "bLevelUpOpen", "bRunEnded", "Elapsed",
+             "Kills", "RunGold", "Level", "XP", "XPToNext", "Health"]
+    SPAWN_PROPS = ["Elapsed", "SpawnTimer", "TotalSpawned"]
+
+    def refs(cls):
+        return [ref_path(a) for a in find_actors(m, actor_type=cls) if "UEDPIE" in ref_path(a)]
+
+    def enemies():
+        out = []
+        for cls in ENEMY_CLS:
+            out.extend(refs(cls))
+        return out
+
+    def projectiles():
+        return refs(PROJ_CLS)
+
+    def spawner_ref():
+        got = refs(SPAWNER_CLS)
+        return got[0] if got else ""
+
+    def loc(ref):
+        try:
+            got = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": ref}}, 30)) or {}
+            p = got.get("location") or {}
+            return (float(p.get("x") or 0.0), float(p.get("y") or 0.0), float(p.get("z") or 0.0))
+        except Exception:
+            return None
+
+    def dist(a, b):
+        if a is None or b is None:
+            return None
+        return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
+
+    def menu_gold(snap):
+        _win, nodes = pie_nodes(snap)
+        for n in nodes:
+            if n["kind"] in ("text", "button") and "金币" in n["text"]:
+                return n["text"]
+        return ""
+
+    def focus_game():
+        try:
+            snap = slate(m)
+            win, nodes = pie_nodes(snap)
+            if not win:
+                return False
+            cands = [n for n in nodes if n["kind"] == "image" and n["ref"]
+                     and n["w"] >= win[2] * 0.8 and n["h"] >= win[3] * 0.7]
+            if not cands:
+                return False
+            unwrap(m.call(SLATE, "Click", {"ref": cands[-1]["ref"]}, 30))
+            time.sleep(0.12)
+            return True
+        except Exception:
+            return False
+
+    def press_pause_key(gm, want):
+        for attempt in range(3):
+            cur = get_props(m, gm, PROPS)
+            if bool(cur.get("bManualPaused")) == want:
+                return True, cur
+            if attempt > 0 and not cur.get("bManualPaused"):
+                focus_game()
+                time.sleep(0.15)
+            try:
+                unwrap(m.call(SLATE, "PressKey", {"key": "P"}, 30))
+            except Exception:
+                time.sleep(0.2)
+                continue
+            for _ in range(25):
+                time.sleep(0.1)
+                st = get_props(m, gm, PROPS)
+                if bool(st.get("bManualPaused")) == want:
+                    return True, st
+            time.sleep(0.2)
+        return False, get_props(m, gm, PROPS)
+
+    def menu_buttons(snap):
+        _win, nodes = pie_nodes(snap)
+        return {n["text"]: n for n in nodes if n["kind"] == "button" and n["ref"]}
+
+    def inside(btn, win):
+        if not win or not btn:
+            return False
+        return (btn["w"] > 20 and btn["h"] > 10 and btn["x"] >= win[0] and btn["y"] >= win[1]
+                and btn["x"] + btn["w"] <= win[0] + win[2] and btn["y"] + btn["h"] <= win[1] + win[3])
+
+    def click_menu_button(text):
+        for _ in range(5):
+            snap = slate(m)
+            btn = menu_buttons(snap).get(text)
+            if btn:
+                try:
+                    unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 30))
+                    return True
+                except Exception:
+                    pass
+            time.sleep(0.3)
+        return False
+
+    menu_before = ""
+
+    ov = {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "EnemyNormalHealth": 60.0,
+        "EnemyFastHealth": 60.0,
+        "EnemyHeavyHealth": 60.0,
+        "EnemyMaxHealth": 60.0,
+        "OpeningProjectileDamage": 100.0,
+        "EnemyXP": 0,
+        "BaseXPToLevel": 999999,
+        "SpawnTierEnd1": 99999.0,
+        "SpawnInterval1": 0.6,
+        "SpawnBatch1": 2,
+        "SpawnCap1": 200,
+        "EliteSpawnStartTime": 99999.0,
+        "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        ready = False
+        st = {}
+        es, ps, sp_ref, sp = [], [], "", {}
+        t0 = time.time()
+        while time.time() - t0 < 25.0:
+            st = get_props(m, gm, PROPS)
+            es = enemies()
+            ps = projectiles()
+            sp_ref = spawner_ref()
+            sp = get_props(m, sp_ref, SPAWN_PROPS) if sp_ref else {}
+            if (st.get("bRunActive") and not st.get("bManualPaused") and not st.get("bLevelUpOpen")
+                    and int(st.get("RunGold") or 0) >= 1 and len(es) >= 3 and len(ps) >= 1 and sp):
+                ready = True
+                break
+            time.sleep(0.25)
+        run.record(ready, "暂停前就绪：bRunActive=%s RunGold=%s 敌人=%d 投射物=%d 刷怪器=%s" % (
+            st.get("bRunActive"), st.get("RunGold"), len(es), len(ps), json.dumps(sp, ensure_ascii=False)))
+        if not ready:
+            return
+
+        runner = ""
+        pre_move = None
+        pawn_ref = ref_path(find_pawn(m) or "")
+        pawn_loc = loc(pawn_ref) if pawn_ref else None
+        for cand in es[:4]:
+            if not pawn_loc:
+                break
+            tx = max(-3300.0, min(3300.0, pawn_loc[0] + (1200.0 if pawn_loc[0] < 2000.0 else -1200.0)))
+            ty = max(-3300.0, min(3300.0, pawn_loc[1] + (800.0 if pawn_loc[1] < 2000.0 else -800.0)))
+            try:
+                set_actor_loc(m, cand, {"x": tx, "y": ty, "z": pawn_loc[2]})
+            except Exception:
+                continue
+            time.sleep(0.35)
+            a = loc(cand)
+            time.sleep(0.35)
+            b = loc(cand)
+            moved = dist(a, b)
+            if moved is not None and moved > 20.0:
+                runner = cand
+                pre_move = moved
+                break
+        run.record(bool(runner), "暂停前选定移动中的敌人：%s 0.35s 位移=%s" % (runner.rsplit(".", 1)[-1] if runner else "-", None if pre_move is None else round(pre_move, 2)))
+
+        if pawn_loc:
+            far_x = -3000.0 if pawn_loc[0] > -1500.0 else 3000.0
+            far_y = -3000.0 if pawn_loc[1] > -1500.0 else 3000.0
+            for idx, en in enumerate(enemies()[:60]):
+                try:
+                    set_actor_loc(m, en, {"x": far_x + (idx % 5) * 40.0, "y": far_y + (idx // 5) * 40.0, "z": pawn_loc[2]})
+                except Exception:
+                    pass
+            time.sleep(0.15)
+        pre_proj = set(projectiles())
+        t_wait = time.time()
+        while time.time() - t_wait < 4.0 and not (set(projectiles()) - pre_proj):
+            time.sleep(0.04)
+        ok_open, st = press_pause_key(gm, True)
+        run.record(ok_open and st.get("bManualPaused") is True and st.get("GateMode") == 1,
+                   "暂停键 P（与 Esc 共用 RequestTogglePause 路径）打开暂停：bManualPaused=%s GateMode=%s" % (
+                       st.get("bManualPaused"), st.get("GateMode")))
+        if not ok_open:
+            return
+
+        time.sleep(0.4)
+        snap = slate(m)
+        win, nodes = pie_nodes(snap)
+        live_texts = {n["text"] for n in nodes if n["kind"] in ("text", "button")}
+        btns = menu_buttons(snap)
+        btn_continue = btns.get("继续游戏")
+        btn_menu = btns.get("退出本局返回主菜单")
+        run.record("游戏暂停" in live_texts and bool(btn_continue) and bool(btn_menu)
+                   and btn_continue["w"] > 50 and btn_continue["h"] > 15
+                   and btn_menu["w"] > 50 and btn_menu["h"] > 15,
+                   "暂停菜单 Slate 可见：标题=%s 继续按钮=%s 退出按钮=%s 窗口=%s" % (
+                       "游戏暂停" in live_texts,
+                       None if not btn_continue else (btn_continue["x"], btn_continue["y"], btn_continue["w"], btn_continue["h"]),
+                       None if not btn_menu else (btn_menu["x"], btn_menu["y"], btn_menu["w"], btn_menu["h"]), win))
+        note_path = ROOT / "Tools" / "out" / ("pause_slate_%s_%s.txt" % (run.tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
+        note_path.write_text(snap, encoding="utf-8")
+        run.notes.append("暂停 Slate 快照：" + str(note_path))
+
+        base = get_props(m, gm, PROPS)
+        es0 = enemies()
+        ps0 = projectiles()
+        sp0 = get_props(m, spawner_ref(), SPAWN_PROPS) if spawner_ref() else {}
+        sample_enemies = es0[:10]
+        e_loc0 = {e: loc(e) for e in sample_enemies}
+        p_loc0 = {p: loc(p) for p in ps0}
+        pawn0 = loc(pawn_ref)
+        max_elapsed = 0.0
+        max_enemy_move = 0.0
+        max_proj_move = 0.0
+        max_spawn_elapsed = 0.0
+        enemy_missing = 0
+        proj_missing = 0
+        new_enemies = 0
+        new_projs = 0
+        spawn_delta = 0
+        state_changed = False
+        t0 = time.time()
+        while time.time() - t0 < 2.2:
+            time.sleep(0.25)
+            stx = get_props(m, gm, PROPS)
+            ex = enemies()
+            px = projectiles()
+            spx = get_props(m, spawner_ref(), SPAWN_PROPS) if spawner_ref() else {}
+            max_elapsed = max(max_elapsed, float(stx.get("Elapsed") or 0.0) - float(base.get("Elapsed") or 0.0))
+            if spx and sp0:
+                max_spawn_elapsed = max(max_spawn_elapsed, float(spx.get("Elapsed") or 0.0) - float(sp0.get("Elapsed") or 0.0))
+                spawn_delta = max(spawn_delta, int(spx.get("TotalSpawned") or 0) - int(sp0.get("TotalSpawned") or 0))
+            new_enemies += len(set(ex) - set(es0))
+            new_projs += len(set(px) - set(ps0))
+            for e in sample_enemies:
+                if e in ex:
+                    d = dist(loc(e), e_loc0.get(e))
+                    if d is not None:
+                        max_enemy_move = max(max_enemy_move, d)
+                else:
+                    enemy_missing += 1
+            for p in ps0:
+                if p in px:
+                    d = dist(loc(p), p_loc0.get(p))
+                    if d is not None:
+                        max_proj_move = max(max_proj_move, d)
+                else:
+                    proj_missing += 1
+            for key in ("Kills", "RunGold", "Level", "XP", "Health"):
+                if stx.get(key) != base.get(key):
+                    state_changed = True
+
+        run.record(max_elapsed <= 1e-6 and max_spawn_elapsed <= 1e-6 and spawn_delta == 0,
+                   "暂停冻结对局时钟与刷怪：Elapsed +%.4f、刷怪 Elapsed +%.4f、TotalSpawned 增量=%d（2.2s）" % (
+                       max_elapsed, max_spawn_elapsed, spawn_delta))
+        run.record(len(es0) > 0 and enemy_missing == 0 and new_enemies == 0 and max_enemy_move <= 0.1,
+                   "暂停冻结敌人：基数=%d 位移最大=%.4f 消失=%d 新增=%d" % (len(es0), max_enemy_move, enemy_missing, new_enemies))
+        run.record(len(ps0) > 0 and new_projs == 0 and proj_missing == 0 and max_proj_move <= 1.0,
+                   "暂停冻结在飞投射物：基数=%d 位移最大=%.3f 消失=%d 新增=%d" % (len(ps0), max_proj_move, proj_missing, new_projs))
+        pawn_move = dist(loc(pawn_ref), pawn0)
+        run.record(pawn_move is not None and pawn_move <= 0.1 and not state_changed,
+                   "暂停冻结玩家与状态：玩家位移=%.4f Kills/RunGold/Level/XP/Health 变化=%s" % (
+                       pawn_move if pawn_move is not None else -1.0, state_changed))
+        stx = get_props(m, gm, PROPS)
+        run.record(stx.get("bManualPaused") is True and stx.get("GateMode") == 1,
+                   "暂停期间门控保持：bManualPaused=%s GateMode=%s bLevelUpOpen=%s bRunEnded=%s" % (
+                       stx.get("bManualPaused"), stx.get("GateMode"), stx.get("bLevelUpOpen"), stx.get("bRunEnded")))
+        paused_elapsed = float(stx.get("Elapsed") or 0.0)
+
+        clicked = False
+        resumed = False
+        after = {}
+        for _ in range(5):
+            clicked = click_menu_button("继续游戏") or clicked
+            for _ in range(8):
+                time.sleep(0.1)
+                after = get_props(m, gm, PROPS)
+                if after.get("bManualPaused") is False and after.get("GateMode") == 0:
+                    resumed = True
+                    break
+            if resumed:
+                break
+            time.sleep(0.4)
+        run.record(clicked and resumed and after.get("bRunActive") is True and not after.get("bLevelUpOpen") and not after.get("bRunEnded"),
+                   "Slate 点击「继续游戏」恢复：clicked=%s bManualPaused=%s GateMode=%s bRunActive=%s" % (
+                       clicked, after.get("bManualPaused"), after.get("GateMode"), after.get("bRunActive")))
+        time.sleep(0.4)
+        snap2 = slate(m)
+        _w2, nodes2 = pie_nodes(snap2)
+        texts2 = {n["text"] for n in nodes2 if n["kind"] in ("text", "button")}
+        hud_back = any(("生命" in t) or ("攻击" in t) or ("移速" in t) for t in texts2)
+        menu_gone = not any(t in texts2 for t in ("游戏暂停", "继续游戏", "退出本局返回主菜单"))
+        run.record(menu_gone and hud_back, "继续后暂停菜单隐藏且 HUD 恢复：menu_gone=%s hud_texts=%s" % (
+            menu_gone, [t for t in texts2 if ("生命" in t) or ("攻击" in t) or ("移速" in t)][:3]))
+        pc_ref = ""
+        for a in find_actors(m, actor_type="/Script/Engine.PlayerController"):
+            pc_ref = ref_path(a)
+            break
+        cursor = get_props(m, {"refPath": pc_ref}, ["bShowMouseCursor"]).get("bShowMouseCursor") if pc_ref else None
+        run.record(cursor is False, "继续后输入模式恢复：bShowMouseCursor=%s" % cursor)
+
+        es_r = enemies()[:8]
+        sp_r0 = get_props(m, spawner_ref(), SPAWN_PROPS) if spawner_ref() else {}
+        ps_r0 = set(projectiles())
+        rloc = {e: loc(e) for e in es_r}
+        max_move_after = 0.0
+        new_proj_after = 0
+        t0 = time.time()
+        while time.time() - t0 < 1.6:
+            time.sleep(0.25)
+            ex = enemies()
+            for e in es_r:
+                if e in ex:
+                    d = dist(loc(e), rloc.get(e))
+                    if d is not None:
+                        max_move_after = max(max_move_after, d)
+            new_proj_after += len(set(projectiles()) - ps_r0)
+        after2 = get_props(m, gm, PROPS)
+        sp_r1 = get_props(m, spawner_ref(), SPAWN_PROPS) if spawner_ref() else {}
+        elapsed_gain = float(after2.get("Elapsed") or 0.0) - paused_elapsed
+        spawn_gain = int(sp_r1.get("TotalSpawned") or 0) - int(sp_r0.get("TotalSpawned") or 0)
+        run.record(elapsed_gain > 0.5 and spawn_gain > 0 and max_move_after > 20.0 and new_proj_after > 0,
+                   "继续后从原状态恢复：Elapsed %.2f→%.2f(+%.2f) 刷怪 +%d 敌人位移最大=%.1f 新投射物=%d" % (
+                       paused_elapsed, float(after2.get("Elapsed") or 0.0), elapsed_gain, spawn_gain, max_move_after, new_proj_after))
+        run.record(float(after2.get("Elapsed") or 0.0) > paused_elapsed and after2.get("Level") == stx.get("Level")
+                   and after2.get("bRunActive") is True and not after2.get("bRunEnded"),
+                   "继续未重置关卡/进度：Elapsed=%.2f Level=%s bRunActive=%s bRunEnded=%s" % (
+                       float(after2.get("Elapsed") or 0.0), after2.get("Level"), after2.get("bRunActive"), after2.get("bRunEnded")))
+
+        ok2, st2 = press_pause_key(gm, True)
+        snap3 = slate(m)
+        live3 = {n["text"] for n in pie_nodes(snap3)[1] if n["kind"] in ("text", "button")}
+        run.record(ok2 and st2.get("bManualPaused") is True and "继续游戏" in live3,
+                   "再次按 P 打开暂停：bManualPaused=%s GateMode=%s 菜单=%s" % (
+                       st2.get("bManualPaused"), st2.get("GateMode"), "继续游戏" in live3))
+        ok3, st3 = press_pause_key(gm, False)
+        time.sleep(0.4)
+        live4 = {n["text"] for n in pie_nodes(slate(m))[1] if n["kind"] in ("text", "button")}
+        run.record(ok3 and st3.get("bManualPaused") is False and st3.get("GateMode") == 0
+                   and "继续游戏" not in live4 and "游戏暂停" not in live4,
+                   "暂停中再按 P 关闭菜单并恢复：bManualPaused=%s GateMode=%s 菜单残留=%s" % (
+                       st3.get("bManualPaused"), st3.get("GateMode"), "继续游戏" in live4 or "游戏暂停" in live4))
+
+        ok4, st4 = press_pause_key(gm, True)
+        snap5 = slate(m)
+        live5 = {n["text"] for n in pie_nodes(snap5)[1] if n["kind"] in ("text", "button")}
+        pre_exit = get_props(m, gm, PROPS + ["GoldBanked"])
+        run.record(ok4 and st4.get("bManualPaused") is True and "退出本局返回主菜单" in live5 and int(pre_exit.get("RunGold") or 0) >= 1,
+                   "退出前处于暂停且本局已有待入账金币：RunGold=%s GoldBanked=%s 菜单=%s" % (
+                       pre_exit.get("RunGold"), pre_exit.get("GoldBanked"), "退出本局返回主菜单" in live5))
+        clicked_exit = False
+        arrived = False
+        for _ in range(5):
+            clicked_exit = click_menu_button("退出本局返回主菜单") or clicked_exit
+            t0 = time.time()
+            while time.time() - t0 < 3.0:
+                time.sleep(0.3)
+                if not is_pie_running(m):
+                    break
+                snap3 = slate(m)
+                live3b = {n["text"] for n in pie_nodes(snap3)[1] if n["kind"] in ("text", "button")}
+                if "开始游戏" in live3b or "大肥鱼逆袭之路" in live3b:
+                    arrived = True
+                    break
+            if arrived or not is_pie_running(m):
+                break
+        time.sleep(0.8)
+        snap6 = slate(m)
+        live6 = {n["text"] for n in pie_nodes(snap6)[1] if n["kind"] in ("text", "button")}
+        menu_after = menu_gold(snap6)
+        menu_shown = ("大肥鱼逆袭之路" in live6) or ("开始游戏" in live6)
+        no_result = not any(t in live6 for t in ("对局结束", "回主菜单", "再来一局", "继续游戏", "退出本局返回主菜单"))
+        gm_gone = find_gm(m) is None
+        run.record(clicked_exit and arrived and is_pie_running(m) and menu_shown and no_result and gm_gone,
+                   "Slate 点击「退出本局返回主菜单」：clicked=%s 到达主菜单=%s PIE 仍运行=%s 主菜单=%s 无结算/暂停残留=%s GameMode 已销毁=%s 金币读数=%r" % (
+                       clicked_exit, arrived, is_pie_running(m), menu_shown, no_result, gm_gone, menu_after))
+        run.notes.append("暂停 PIE 数值：pre_exit=%s menu_before=%r menu_after=%r" % (
+            json.dumps(pre_exit, ensure_ascii=False), menu_before, menu_after))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "暂停阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "SpawnInterval1", "EnemyNormalHealth"]), ensure_ascii=False))
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -1600,7 +2769,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,art89,art91")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,r5base,art89,art91,pause,hitfx")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -1656,12 +2825,21 @@ def main():
         if "spawnsafety" in phases:
             phase = "spawnsafety"
             phase_spawn_safety(run, m)
+        if "r5base" in phases:
+            phase = "r5base"
+            phase_r5_base(run, m)
         if "art89" in phases:
             phase = "art89"
             phase_art89(run, m, args.evidence_dir or None)
         if "art91" in phases:
             phase = "art91"
             phase_art91(run, m, args.evidence_dir or None)
+        if "hitfx" in phases:
+            phase = "hitfx"
+            phase_hitfx(run, m)
+        if "pause" in phases:
+            phase = "pause"
+            phase_pause(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

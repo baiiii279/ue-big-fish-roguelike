@@ -75,11 +75,37 @@ public:
 	int32 ActiveDustCount = 0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 HitSparkCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 ActiveHitSparkCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float ShakeOffsetZ = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 ShakeActivationCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float ShakePeakOffsetZ = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float BaseSocketOffsetZ = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float HitSparkLifetime = 0.16f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float HitShakeMaxOffset = 2.5f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
 	TArray<TObjectPtr<UStaticMeshComponent>> DustRings;
 
 private:
 	void SpawnDust(const FVector& Location, float TimeNow);
 	void UpdateDust(float DeltaSeconds, float TimeNow);
+	void SpawnHitSpark(const FVector& Location, float TimeNow);
+	void UpdateHitSparks(float DeltaSeconds, float TimeNow);
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> Root;
@@ -88,6 +114,16 @@ private:
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> DustMaterials;
 
 	TArray<float> DustStartTimes;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> HitSparks;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> HitSparkMaterials;
+
+	TArray<float> HitSparkStartTimes;
+	uint64 HitSparkCursor = 0;
+	bool bShakeActive = false;
+	bool bSocketOffsetCaptured = false;
 	bool bHasLastLocation = false;
 	FVector LastPlayerLocation = FVector::ZeroVector;
 	FVector CurrentDirection = FVector::ZeroVector;

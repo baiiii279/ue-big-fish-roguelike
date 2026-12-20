@@ -26,16 +26,23 @@ import formal_defaults as F
 from formal_defaults import CFG_ASSET, CFG_CDO, WAVE_ASSET, WAVE_CDO
 from session_log import mark_session, scan_since
 
-if M.MCP_URL != EXPECTED_URL:
-    raise SystemExit("mcp_ue.MCP_URL 必须是 %s，实际 %r" % (EXPECTED_URL, M.MCP_URL))
+EXPECTED_URL = os.environ.get("UE_MCP_URL") or M.MCP_URL
+
+
+def mcp_endpoint_problem():
+    if EXPECTED_URL.endswith(":8000/mcp"):
+        return "UE_MCP_URL 不能指向用户的 8000：%r" % (EXPECTED_URL,)
+    if not os.environ.get("UE_MCP_URL"):
+        return "未设置 UE_MCP_URL（拒绝默认连 8000），本进程只适合 check_formal"
+    return ""
 
 PACING_KEYS = tuple("SpawnInterval%d" % i for i in range(1, 6))
 TARGET_INTERVALS = (0.8, 0.65, 0.55, 0.5, 0.5)
 LEGACY_INTERVALS = (1.5, 1.0, 0.8, 0.6, 0.5)
 LEGACY_LABEL = "改版3仓库旧值 1.5/1.0/0.8/0.6/0.5"
-FROZEN_NON_PACING_HASH = "8eda6018002a2eafd3e8128abf6bd1faf68a23267bd66a39763710e1ef689f30"
+FROZEN_NON_PACING_HASH = "53d620f2467dcb3d5691ca15fdd4c260ee95036a7d2d48dabee2356c8b9fc6b6"
 FROZEN_WAVE_HASH = "ed7808234ac75ffa820dbfc658fc4de0d0c5fe849e038d26fb200d4daae6e536"
-FORMAL_CFG_COUNT = 118
+FORMAL_CFG_COUNT = 120
 INVARIANTS = {
     "SpawnTierEnd1": 60.0,
     "SpawnTierEnd2": 180.0,
@@ -160,11 +167,15 @@ def check_formal():
 
 def check_cdo(client_name="spawn-pacing-cdo"):
     result = {"ok": False, "busy": False, "problems": [], "config": {}, "wave": {}}
+    endpoint = mcp_endpoint_problem()
+    if endpoint:
+        result["problems"].append(endpoint)
+        return result
     try:
         m = M.Mcp(M.MCP_URL, client_name=client_name)
         m.initialize()
     except M.McpError as exc:
-        result["problems"].append("MCP 连不上 8001：%s" % str(exc)[:200])
+        result["problems"].append("MCP 连不上 %s：%s" % (EXPECTED_URL, str(exc)[:200]))
         return result
     if M.is_pie_running(m):
         result["busy"] = True
@@ -685,7 +696,7 @@ def run_pie():
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser(description="R4-C 刷怪间隔门禁（只允许 8001 MCP）")
+    ap = argparse.ArgumentParser(description="R4-C 刷怪间隔门禁（读 UE_MCP_URL，拒绝 8000）")
     ap.add_argument("--static-only", action="store_true", help="只核对 formal_defaults 与冻结基线，不连 MCP")
     ap.add_argument("--pie", action="store_true", help="在 GateLock + IsPIERunning=False 时跑可重复 PIE 档位/上限/清场采样")
     ap.add_argument("--evidence", default="", help="证据 JSON 输出路径")

@@ -126,8 +126,8 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 `enemy_hitfx_check(mcp)`：静态核「受伤出血条、两秒消失、精英头目常显、闪白、飘字，派生值仍在调用方」。
 
 - `BP_EnemyBase:TakeHit`：`ShowEnemyHPBar` 的 exec 上游含 `SetHealth`，`Damage` 来自入口
-- `FlashBody`：`SetHitFlashTime <- GetClassDefaults.HitFlashTime`，`SetMaterial` 的 0 号槽写 `M_HitFlash` 且先经 `SetBodyMaterial0` 存原材质，计时器 `FunctionName=FlashBodyEnd`、时长取 `GetHitFlashTime`
-- `FlashBodyEnd`：`SetMaterial` 的 0 号槽回填 `GetBodyMaterial0`
+- `FlashBody`：只调 `BigFish|Feedback|BeginEnemyHitFlash(self)`；闪白状态机在 `BigFishRunLibrary` C++，硬上限/冷却/恢复见 #124 节
+- `FlashBodyEnd`：只调 `EndEnemyHitFlash(self)`，同样走 #124 的状态机
 - `InitEnemyData`：spawn `BP_EnemyHPBar` 后 `AttachActorToActor(ParentActor=Self)`，`Setup(Always)` 的入参来自 `EnemyKind >= 4`，之后置 `bBarReady`
 - `InitEnemyData` 末步调 `InitEnemyChargeData`（子类玩法初始化的唯一入口）
 - 除基类外的敌人资产不得有 `InitEnemyData` 函数图或 `EventInitEnemyData` 事件节点（否则顶掉基类血条段）
@@ -205,12 +205,12 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 ## 音效与 BGM 判据（T13 #51 加）
 
-`audio_check(mcp)`：静态核「11 个音效 + 1 条循环 BGM 在盘，10 类事件 15 个触发点的 PlaySound2D 接在入口执行链上并指向正确资产，BGM 由配置音量驱动」。
+`audio_check(mcp)`：静态核「16 个音效 + 1 条循环 BGM 在盘，10 类事件 15 个触发点的 PlaySound2D 接在入口执行链上并指向正确资产，命中另走 PlayEnemyHitSound 轮换，BGM 由配置音量驱动」。
 
 - 资产：`Content/Game/Audio/SFX/` 下 11 个 `S_SFX_*.uasset` 与 `Content/Game/Audio/BGM/S_BGM_Loop.uasset` 都在盘；`S_BGM_Loop` 的 `bLooping` 为 True
 - 触发点，逐图读节点：`PlaySound2D` 的 Sound 引脚值含目标资产名，且从该图函数/事件入口沿 Exec 边可达
   - 导弹射出：`BP_Projectile:EventGraph` 的 EventBeginPlay，`S_SFX_Shot`
-  - 命中、击杀：`BP_EnemyBase:TakeHit`，入口链上 `S_SFX_Hit`；`S_SFX_Kill` 须在 `SpawnActorBPXPGem` 的下游（死亡分支才响）
+  - 命中、击杀：`BP_EnemyBase:TakeHit`，入口链上须有 `PlayEnemyHitSound` 调用（三个普通命中音色轮换与 Boss 变体在 C++，见 #124）；`S_SFX_Kill` 须在 `SpawnActorBPXPGem` 的下游（死亡分支才响）
   - 受伤：`BP_GameMode:ApplyPlayerDamage`，`S_SFX_Hurt` 须在 `SetHealth` 下游（冷却挡掉的伤害不响）
   - 升级弹出：`BP_GameMode:BeginLevelUp`，`S_SFX_LevelUp`
   - 选卡确认：`BP_GameMode:PickOption`，`S_SFX_CardConfirm`
@@ -221,7 +221,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - BGM：`BP_GameMode:EventGraph` 有 `SpawnSound2D`，Sound 是 `S_BGM_Loop`；VolumeMultiplier 的来源引脚名为 `BgmVolume` 且源节点是 Class 指向 `BP_GameConfig` 的 `GetClassDefaults`；EventBeginPlay 可达它，它又接回 `SetbGameModeReady`
 - 判据非空转的验法：把任一 `PlaySound2D` 的 Sound 引脚改指别的资产，报「没有播放 S_SFX_X 的 PlaySound2D 节点」；把 `SpawnSound2D.then` 断开，报「之后没接回 SetbGameModeReady」；把 VolumeMultiplier 断线，报「悬空，没读 BP_GameConfig.BgmVolume」。改回保存即归零
 
-音源：11 个音效由 `Tools/gen_sfx.py` 程序化合成；BGM `S_BGM_Loop.wav` 是外部现成曲目《Determined Pursuit (epic orchestra loop)》（Emma_MA，CC0 公有领域，OpenGameArt），108 秒立体声，`import_audio.py` 导入时置 `bLooping`。`SfxVolume` 未进配置：音效响度烘焙在 WAV 振幅里，配置只留 BGM 音量 `BgmVolume=0.65`（`FORMAL_CFG` 118 项）。听感验收归耳朵，脚本只核事件接线与资产存在。
+音源：16 个音效由 `Tools/gen_sfx.py` 程序化合成（新增 `S_SFX_HitB`、`S_SFX_HitC`、`S_SFX_BladeHit`、`S_SFX_BossHit`、`S_SFX_Shockwave`，均为脚本原创合成、无外部采样，按 CC0 意向随仓库使用）；BGM `S_BGM_Loop.wav` 是外部现成曲目《Determined Pursuit (epic orchestra loop)》（Emma_MA，CC0 公有领域，OpenGameArt），108 秒立体声，`import_audio.py` 导入时置 `bLooping`。`SfxVolume` 未进配置：音效响度烘焙在 WAV 振幅里，配置只留 BGM 音量 `BgmVolume=0.65`（`FORMAL_CFG` 118 项）。听感验收归耳朵，脚本只核事件接线与资产存在。
 
 ## code review 修复判据（T13 后修复单）
 
@@ -495,6 +495,29 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 资产字节基线：正式改值后 `check_asset_hash.py record --force` → `backup` → `verify`，`BP_GameConfig` sha256 `6A2FF0B65AD89F92C33E2A678F1629D8373B7E24B9DAE5E4A3E4A2F625E409E7`、139435 字节，manifest `E8918487671DF0EE1BCB177ADE84758117A650F2E11A0A76A1AE009657622C62`，备份 manifest `48F4954F61E71BAE5C5A5EA959D286DC849FBD0EE89915D9C11F4EBE833F73AB`，verify PASS；旧 1C42… 基线来自 #85，本次因 #103 间隔改动重录。
 - 仍待用户：#106/#107 混元模型等用户提供贴图；#104 暂停隐藏、#105 真实 WASD 移动输入为人工试玩项。脚本通过不等于用户验收；#101–#105/#109 已实现验证，#108 保留外部依赖说明。
 
+### 改版 5 · #114 基础战斗数值与有限射程
+
+- 配置：BP_GameConfig 与 FORMAL_CFG 同步 #112 模型的基础战斗 13 项：PlayerMaxHealth 20、EnemyContactDamage 1、PlayerHurtInvuln 0.35、PlayerFireInterval 0.5、OpeningProjectileDamage 2、OpeningProjectileSpeed 1100、OpeningProjectileRange 1000、Normal/Fast/Heavy Health 6/4/16、MoveSpeed 190/300/125。OpeningProjectileRange 与 PlayerFireInterval 为新增字段。旧 EnemyMaxHealth/EnemyMoveSpeed 只作无种类回退（Dummy）保留 100/200；升级、XP、时间线等字段未动。数值以 Tools/balance_r5.json 为来源，test_balance_model 新增基础战斗字段正式配置=模型的检查，balance_r5_report.md 重算（差异表少 13 行）。
+- 接线：BP_PlayerCharacter EventGraph 的 SetTimerbyFunctionName(FireOpeningShot) Time 从写死 0.45 改接 GetClassDefaults(BP_GameConfig).PlayerFireInterval；#113 的朝向与 FireOpeningShot 未改。BP_OpeningProjectile 增 StartLocation/MaxRange；BeginPlay 原链末端写 StartLocation=GetActorLocation、MaxRange=GetClassDefaults.OpeningProjectileRange；EventTick 在 #116 的 SetComponentTickEnabled(!bManualPaused)→UpdatePauseLife 之后追加 距离=VectorLength(位置-StartLocation) >= MaxRange → DestroyActor。暂停时 ProjectileMovement tick 关、位置不变，射程门不误删，#116 冻结与 UpdatePauseLife 保持。原命中销毁与 2s InitialLifeSpan 超时保留；分裂小弹同一蓝图，实例 MaxRange=1000。
+- 静态：round2_gate.base_combat_check() 注册进 round2_static_check，打印 `R5_BASE 字段=13 问题=0`；核对 13 项 CDO=FORMAL_CFG=模型基线、射击间隔接 PlayerFireInterval（GetClassDefaults 的 Class=BP_GameConfig）、CDO InitialLifeSpan=2、EventTick 链上可达射程 Branch（VectorLength(位置-StartLocation)>=MaxRange）→DestroyActor、BeginPlay 写 StartLocation/MaxRange。合入 c6d2ffc 后 round2_static_check 0 problems（含 `PAUSE_MENU … 问题=0`、`INPUT_FACING_STATIC … problems=0`）。
+- 默认配置 PIE（round2_check 新阶段 r5base，已入默认 phases）：`python Tools/round2_check.py --tag r5base_green116 --phases r5base` **33/33 PASS**，报告 `Tools/out/round2_check_r5base_green116_20261220-061237_report.txt`。射程：默认配置采到 6 枚导弹，最远 880.0cm ≤ 1000+30，3 枚飞到 ≥850cm 后消失；击杀 Normal 6→4→2→0、Fast 4→2→0、Heavy 16→14→…→0，每次命中 -2，三种 MaxHealth/MoveSpeed/ContactDamage=1 与模型一致；受击：Health 20→0 共 20 次命中、首次受击 Elapsed 4.61s ≥ SpawnProtect 3s、相邻观察平均间隔全部 ≥0.35s；死亡 bRunEnded=True/bWon=False，Slate 活文本「挑战失败」；分裂弹：仅临时开 GameMode CDO RunSplitLevel=2，采到 4 枚分裂小弹，运行时 MaxRange=[1000×4]，位移最远 24.7cm（观察内已消失/命中）。PIE 零蓝图运行时错误。
+- 造红：模型测试 `Tools/out/r5_114_model_red.txt`（缺 2 字段 + 13 项正式漂移）；静态 `Tools/out/r5_114_static_red.txt`（缺字段/写死 0.45/无 EventTick 射程门）；旧数值 PIE（`Tools/out/round2_check_r5base_red2_20261220-044439_report.txt`、`Tools/out/debug_range.txt`）：旧弹最远 3600cm（2s×1800）不消失、Health 100/接触 5/敌人 100…；新实现后同一阶段转绿。采样稳定性：kill 接受命中序列为理论序列的严格子序列（仍拒绝任何非理论值/首值不符）；受击阶段每 0.5s 把最多 3 只敌人贴到玩家身边保证命中确定。
+- 暂停回归：合入 c6d2ffc 后 `python Tools/round2_check.py --tag r5_114_pause2 --phases pause` **20/20 PASS**，报告 `Tools/out/round2_check_r5_114_pause2_20261220-061602_report.txt`（暂停冻结玩家/敌人/时钟/刷怪/在飞投射物；继续、再暂停、退出均过）。#116 pause 阶段在低血量敌人下会选中刚被击杀的敌人报 invalid actor，round2_check phase_pause 的 set_actor_loc 两处加 try/except skip，不改玩法与阈值。
+- 其它：`python Tools/test_balance_model.py` **51 PASS/0 FAIL**；`python Tools/playcheck.py` PASS。合并 ac615b6、c6d2ffc 时 BP_PlayerCharacter/BP_OpeningProjectile 二进制冲突按最新资产为基线重做（先取 theirs 再跑编辑脚本），BP_GameConfig 保留本票值；round2_gate 静态 tuple 与 round2_check 默认 phases 同时保留 input/pause 与 r5base。
+- 资产基线：改值后 `check_asset_hash.py record --force` → `backup` → `verify`；BP_GameConfig sha256 `F7250DDD61A847D60829B585855321A74614E6BB2D372C50C71449858B9FD757`，141433 字节，verify manifest `335AC81E11E8C71E12760B9CD2BD7A6F839BA2461E499588A24C1428B4AD8AD4`。
+- 人工未验：0.35s 无敌下多个敌人连续贴身的手感、子弹/分裂弹射程耗尽消失的目视观感；PIE 受击间隔受敌人接触节奏影响多落在 0.7–1.2s，只证明无更短违规与总扣血结算，不替代真人手感。
+
+### 改版 5 · #116 暂停菜单与手动退出
+
+- 交互修复：`WBP_Pause` 三处占位文本改为「游戏暂停」「继续游戏」「退出本局返回主菜单」，`BtnContinue.colorAndOpacity` 从坏值（alpha 0、含 NaN）改为不透明白色；`ShowPause` 用 UIOnly 并把键盘焦点放到 `BtnContinue`；`BtnContinue` 的鼠标点击走 `RequestTogglePause`，`BtnMenu` 走 `RequestOpenMenu`；`HidePause` 恢复 GameOnly、清掉残留按键并重新显示 HUD；`OnKeyDown` 用 C++ `UBigFishRunLibrary::IsPauseToggleKey` 判 Escape/P，命中后走同一个 `UIFlow.RequestTogglePause` 并返回 Handled。
+- 冻结：`bManualPaused` 仍只由 `BP_GameMode.ToggleManualPause` 写（与 `GateMode` 1/0 成对，升级/结算分支互斥）；敌人和刷怪走现有 GameMode 门控，时钟走 `GetRunDelta`；玩家暂停分支新增 `StopMovementImmediately`；`BP_OpeningProjectile.EventTick` 暂停时停掉 `ProjectileMovement` 的 tick，并通过 `UpdatePauseLife` 保存剩余 lifespan、置 0、恢复时写回，避免 2 秒 lifespan 计时在暂停中烧掉。
+- 静态：`round2_gate.pause_menu_check()` 注册进 `round2_static_check`，输出 `PAUSE_MENU texts=3/3 btn=True esc=True resume=True freeze=True openmenu=True 问题=0`。造红（改资产前）输出 `PAUSE_MENU texts=0/3 btn=False esc=True resume=False freeze=False openmenu=True 问题=12`，日志 `Tools/out/neg116_red_static.txt`。
+- 行为：合入 #113（ac615b6）后 `python Tools/round2_check.py --tag 116pause_merged2 --phases pause` 20/20 PASS，报告 `Tools/out/round2_check_116pause_merged2_20261220-052859_report.txt`。PIE 用 P 键（与 Esc 共用 `IsPauseToggleKey`→同一 UIFlow 入口；PIE 的 Esc 会被编辑器 Stop 快捷键截走）：P 打开后 Slate 出现标题与两颗按钮；2.2 秒内 `Elapsed`、刷怪计时/`TotalSpawned`、73 只敌人位置、2 发在飞投射物位置全部不变；Slate 点击「继续游戏」后 bManualPaused/GateMode 回 0，菜单隐藏、HUD 恢复、bShowMouseCursor=False，Elapsed 从 23.31 续到 31.19，刷怪 +26、新投射物 5；再次 P 打开、P 关闭均成功；暂停中点「退出本局返回主菜单」后 PIE 仍在、L_MainMenu 主菜单控件出现、GameMode 已销毁、无结算控件残留，此前 RunGold=36 且 GoldBanked=False。PIE 蓝图运行时错误/Accessed None/PIE 错误均 0。合并冲突中 `BP_PlayerCharacter.uasset` 取集成分支 #113 版本后，用编辑器 MCP 重新把 `StopMovementImmediately` 接回暂停分支并保存；`pause_menu_check`、`input_facing_static_check`、`combat_gate_check`、`aim_check`、`blade_formation_static_check` 均 problems=0。
+- 行为造红：`Tools/out/neg116_pie_run3.txt` 中「暂停冻结在飞投射物」失败（基数=1、消失=2），原因是 lifespan 未随暂停冻结；补 `UpdatePauseLife` 后 run4 只因基线无在飞弹失败，run5 通过。`neg116_pie_run1.txt` 还留下继续按钮不恢复输入/HUD 的失败记录（继续后 bManualPaused 仍 True、HUD 文本为空）。`neg116_pie_run2.txt` 中继续/退出/键盘开关项已通过，只剩投射物基线为 0。
+- 真实 Esc 键与真实鼠标在当前 PIE 注入通道不可靠（Slate 的 Esc 触发编辑器 Stop PIE），人工待验：正常对局按 Esc 打开、再按 Esc 关闭，鼠标点继续、点退出，以及带速度移动/射击时暂停无滑步；PIE 输入用 P 键和 Slate 点击覆盖了同一 UIFlow 逻辑。
+- `python Tools/playcheck.py`（合入 ac615b6 后、`UE_MCP_URL=http://127.0.0.1:8116/mcp`）：check_cleanup 23 PASS / 0 FAIL，test_session_log 14/14 PASS，总 PASS，日志 `Tools/out/playcheck_116_merged.log`。
+- 合入 ac615b6 后全量静态 `python Tools/round2_gate.py` 同环境 PASS（`ROUND2_STATIC PASS problems=0`，含 `PAUSE_MENU ... 问题=0` 与 `INPUT_FACING_STATIC ... problems=0`），日志 `Tools/out/round2_gate_116_merged.log`。
+
 ### 改版 5 · #113 输入与朝向分离
 
 - 行为：WASD 只移动并决定镰刀朝向，方向键只更新 `AimDirection`/`bAimHasBeenSet`，不改写镰刀朝向。`GetWeaponFacingDirection` 导弹分支在未设置瞄准时改为保持 `CurrentYawRot`（不再回退水平速度），镰刀分支继续只取水平速度、停步保持。`FireOpeningShot` 的发射位置偏移与旋转基准方向统一复用 `GetWeaponFacingDirection`，删掉旧的 SelectVector/GetVelocity 速度后备。ADR-0024 记录并取代 ADR-0021/0023 相应速度回退条款。
@@ -513,6 +536,16 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 卡池行为造红：旧 C++ 在 `MaxUpgradeLevel=1` 的 PIE 首轮三选一即出现重复选项 `[7,1,1]`（`round2_check_red118pool_20261220-042217_report.txt`）；改后同一阶段先选满可用卡，再连续三次都只给三张不同基础卡 `{0,1,2}`，同一基础卡 `CurrentLv` 1→2→3 且继续被抽到，`round2_check_merge118hudpool_20261220-051736_report.txt` 18/18 PASS。
 - 自然升级行为：`round2_check --phases xpdefault` 已在默认阶段列表中；它不改配置、不喂 XP、不传送敌人/宝石，按角色实际移速驱动朝向/位移并读真实 HUD/Slate 与 GameMode。旧基线红记录：未加 `/需求` 时先报 `未读到 x/5`（`round2_check_red118xp_20261220-042148_report.txt`）；补 HUD 后旧数值基线只能自然到 Level 1（例如 `round2_check_green118xp7_20261220-045650_report.txt` 读到 `Kills=10` 后 `Lv0→1`、`XPToNext 10→20`、HUD `0/20`，但在 Level 2 前阵亡）。该失败保留，不记为通过；待 #114 合并新基线后重跑。
 - 手工输入未验：箭头/WASD 的真实键鼠持续按住无法由 SlateInspector 可靠注入；自然流程测试的朝向/走位是脚本按移速替代，玩家真实键鼠升级体验仍待用户试玩。
+### 改版 5 · #124 受击闪白与命中反馈
+
+- 实现：`BP_EnemyBase.FlashBody/FlashBodyEnd` 改调 C++ `BeginEnemyHitFlash/EndEnemyHitFlash`；`TakeHit` 把普通 `PlaySound2D(S_SFX_Hit)` 换成 `PlayEnemyHitSound(self)`。C++ `BigFishRunLibrary` 维护每只敌人的独立计时器：`HitFlashHardCap=0.15` 钳住配置 `HitFlashTime`，`HitFlashCooldown=0.12` 作为结束后再亮起的冷却，进行中或冷却中的命中只更新受击反馈不再重置计时器；原材质只在开始闪白时保存一次，结束时恢复；`SweepDestroyedHitFlash` 在 TickEnemy 中清掉已销毁敌人的状态并记一条 `HITFX death cleanup active=1` 日志。`TickEnemyAnim` 叠加有上限的受击挤压（XY +6%、Z -10%，0.09s），`ABigFishArenaFeedback` 新增固定 10 个命中火星环池与 2.5cm 轻震。普通命中轮换 `S_SFX_Hit/HitB/HitC`，精英头目（EnemyKind>=4）用 `S_SFX_BossHit`，镰刀命中在 `BigFishWeaponBase::ApplyContact` 叠 `S_SFX_BladeHit`，冲击波在 `TryFireShockwave` 播 `S_SFX_Shockwave`。
+- 世界隔离（合并审查修复）：`WorldHitFxStates` 按 `TWeakObjectPtr<UWorld>` 保存 `LastShakeTime`，删掉进程级 `GHitShakeTime`，新 PIE/新世界时间从 0 开始也能触发轻震；`FHitSparkRecord` 带 `World`，`NextEnemyHitSpark(World, ...)` 只返回当前世界事件；`ABigFishArenaFeedback` 的 `TimeNow` 改用 `GetWorld()->GetTimeSeconds()`，与火星事件同一世界时钟。`ShakeActivationCount`、`ShakePeakOffsetZ`、`BaseSocketOffsetZ` 公开供断言；写 `Boom->SocketOffset.Z` 前在首帧捕获蓝图原值，此后写 `BaseSocketOffsetZ + ShakeOffsetZ`，轻震结束回到原值而不是清 0。
+- 静态：`round2_gate.hit_feedback_check(mcp)` 核 BP 三个接线点在入口执行链上、C++ 硬上限/冷却/恢复/死亡清理/挤压/火星/轻震/三变体/Boss/镰刀/冲击波、世界隔离（`WorldHitFxStates`、无 `GHitShakeTime`、火星记录带 World、反馈用世界时钟、BaseSocketOffsetZ 原值回填、轻震计数/峰值），六个命中音效资产与源 WAV、`gen_sfx.py` 与 `import_audio.py` 收录、SFX README 写出程序化合成与许可。打印 `HIT_FEEDBACK flash=1 end=1 sound=1 variants=3 问题=0`。**注意**：`spawn_pacing_check.py` 等原先只许 8001 的端口守卫在集成分支 #113 已改为「专用本地非 8000 端口」，本票工作树用 `UE_MCP_URL=http://127.0.0.1:8124/mcp`。
+- 运行期：`UE_MCP_URL=http://127.0.0.1:8124/mcp python Tools/round2_check.py --phases hitfx --tag <tag>`（已并入默认 phases 与 `verify_gate`）。阶段 A 把 `HitFlashTime` 临时借成 1.5s（远超上限，用来证明钳制）、镰刀 4 刃 720°/s、0.05s 命中间隔，把一只普通怪钉在刃环上；阶段 B 借 1 血 + 500 刃伤验证死亡清理。断言从引擎日志时间戳解析 `HITFX flash begin id=N duration=...` / `flash end id=N`：计时器时长全 ≤0.15s、实际回落 ≤ 0.15s+调度余量、结束到再亮起最短间隔 ≥0.09s（冷却 0.12s）、完整循环≥2、恢复后材质与受击前基线一致、死后存活敌人无 `M_HitFlash`；日志里 `HITFX sound variant=0/1/2` 与 `kind=blade`、`HITFX death cleanup active=1` 均出现；`HitSparkCount>0`；两次独立 PIE/新世界都断言 `ShakeActivationCount≥1` 且 `ShakePeakOffsetZ>0`，第二次同样 `HitSparkCount>0`，停手后相机 `SocketOffset.Z` 回到蓝图原值（`BaseSocketOffsetZ`）。合并 c6d2ffc 后重编译重跑（2026-12-20 06:01，`round2_check_r5_124_worldfix_20261220-060102_report.txt`）**19/19 PASS**：第一次 PIE 轻震激活 1 次、峰值 2.500cm；第二次 PIE/新世界激活 1 次、峰值 2.500cm、HitSparkCount=1；停手后 SocketOffset.Z 起始/复原同为 0.000（运行时 BaseSocketOffsetZ=0.000，蓝图原值就是 0，不是被清零）；该轮机器负载重（PerfAvgFPS 采样 0，调度容差 3.15s，实测回落 0.682–0.946s，日志计时器时长仍全为 0.150s）；PIE 蓝图运行时报错/Accessed None/PIE Error 均 0。更早一轮低负载 green7 16/16（`round2_check_r5_124_green7_20261220-050843_report.txt`）：回落 0.152–0.192s、循环 12 次、最短间隔 0.125s、掉血 164、白帧占比 0.54。
+- 造红记录（2026-12-20 04:09，改代码前同一 `hitfx` 阶段在旧构建上）：`HitFlashTime` 借成 1.5s、连续命中 5.5s、掉血 17：白帧占比 1.00、最长连续白 4.668s、只亮起 1 次；停手后采样 6 只小怪仍有 4 只白；无任何音效变体/镰刀音/死亡清理日志；命中火星读数为空。静态造红：`hit_feedback_check` 报 8 条（FlashBody/End/TakeHit 没调新入口 + 5 个新音效资产缺失），见 `Tools/out/art-20261220/124_red_pie_before_impl.txt`、`124_red_static_before_impl.txt`。
+- 全量门禁：2026-12-20 05:13–05:41 的 `python Tools/verify_gate.py --tag r5_124`（8124，多编辑器并行）**未通过**，日志 `Tools/out/art-20261220/124_verify_gate.log`：playcheck 与全部静态核对通过（含 HIT_FEEDBACK、INPUT_FACING、PAUSE_MENU），verify_pie --short 与 round2_check 在慢机时序项失败（档位/精英中 boss 时点、刃转速采样、血条锚点偏差、perf 200 怪窗口帧数 0/FPS 0 等），round2_check 在 pool 阶段后按 lead 指示终止。不得记为通过，待 #130 低负载串行重跑；本票只认 hitfx 阶段与相关静态的结果。
+- 合并：已合入 `feat/round5-gameplay` c6d2ffc（含 #113 输入朝向与 #116 暂停菜单）；冲突的 `VERIFY_GATE.md`、`round2_check.py`、`round2_gate.py` 按新 tip 保留双方内容（pause 与 hitfx 阶段、暂停静态判据与 #124 判据同时存在，默认 phases 含 `input,pause,hitfx`）。
+- 人工未验：三个普通命中音色的听感与响度平衡、Boss/镰刀/冲击波叠音是否可区分且不吵、闪白 0.12s 与挤压/轻震/火星的观感是否克制可读不挡弹幕、真实对局高密度命中下 200 怪性能（由 #130 低负载串行重跑 perf 阶段确认）。脚本绿不等于手感验收。
 
 ## 脚本绿 ≠ 用户验收
 
