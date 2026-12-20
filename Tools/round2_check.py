@@ -2119,6 +2119,245 @@ def phase_r5_base(run, m):
     _r5_run_split(run, m, baseline)
 
 
+def _r5w_ang(a):
+    while a > 180.0:
+        a -= 360.0
+    while a < -180.0:
+        a += 360.0
+    return a
+
+
+def _r5w_preview_shot(m, out_dir, stem):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    snap = slate(m)
+    _win, wref, _nodes = art89_lighting._preview(snap)
+    if not wref:
+        return ""
+    shot = m.call(SLATE, "Screenshot", {"ref": wref}, 180)
+    if not (isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data")):
+        return ""
+    path = out_dir / ("%s_%s.png" % (stem, datetime.now().strftime("%Y%m%d-%H%M%S")))
+    path.write_bytes(base64.b64decode(shot["data"]))
+    return str(path)
+
+
+def phase_weapon_models(run, m, evidence_dir=None):
+    from formal_defaults import FORMAL_CFG
+
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "r5-129"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    blade_cls = "/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade_C"
+    proj_cls = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
+    scythe_mesh = "/Game/Game/Weapons/SM_Scythe.SM_Scythe"
+    bullet_mesh = "/Game/Game/Weapons/SM_Bullet.SM_Bullet"
+    base_ov = _art91_overrides()
+
+    lease = PropsLease(m, {CFG_CDO: base_ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 10.0
+        blades = []
+        while time.time() < deadline:
+            blades = [b for b in find_actors(m, actor_type=blade_cls) if "UEDPIE" in ref_path(b)]
+            if blades:
+                break
+            time.sleep(0.2)
+        run.record(bool(blades), "武器模型 PIE 镰刀：对局内找到 %d 把环绕刃" % len(blades))
+        expected_props = {
+            "OrbitRadius": float(FORMAL_CFG["OrbitBladeRadius"]),
+            "OrbitAngularSpeed": float(FORMAL_CFG["OrbitBladeAngularSpeed"]),
+            "WeaponDamage": float(FORMAL_CFG["OrbitBladeDamage"]),
+            "ContactRadius": float(FORMAL_CFG["OrbitBladeContactRadius"]),
+            "HitInterval": float(FORMAL_CFG["OrbitBladeHitInterval"]),
+        }
+        mesh_hits = 0
+        mesh_total = 0
+        mesh_bad = []
+        vis_bad = []
+        num_bad = []
+        max_yaw_err = 0.0
+        orient_n = 0
+        chord_n = 0
+        chord_bad = []
+        prev = {}
+        comp_seen = {}
+        props_seen = {}
+        if blades:
+            pawn = find_pawn(m)
+            ploc = actor_loc(m, pawn) if pawn else None
+            px = float((ploc or {}).get("x") or 0.0)
+            py = float((ploc or {}).get("y") or 0.0)
+            t0 = time.time()
+            while time.time() - t0 < 12.0:
+                live = [b for b in find_actors(m, actor_type=blade_cls) if "UEDPIE" in ref_path(b)]
+                for b in live:
+                    rp = ref_path(b)
+                    tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 30)) or {}
+                    loc = tx.get("location") or {}
+                    lx, ly = float(loc.get("x") or 0.0), float(loc.get("y") or 0.0)
+                    yaw = float((tx.get("rotation") or {}).get("yaw") or 0.0)
+                    if rp not in props_seen:
+                        pr = get_props(m, {"refPath": rp}, ["OrbitRadius", "OrbitAngularSpeed", "WeaponDamage", "ContactRadius", "HitInterval", "OrbitAngle", "SlotAngle", "bOrbit"])
+                        if not pr:
+                            continue
+                        for key, want in expected_props.items():
+                            got = pr.get(key)
+                            if not isinstance(got, (int, float)) or abs(float(got) - want) > 1e-3:
+                                num_bad.append("%s %s=%s≠%s" % (rp.rsplit(".", 1)[-1], key, got, want))
+                        if not bool(pr.get("bOrbit")):
+                            num_bad.append("%s bOrbit=False" % rp.rsplit(".", 1)[-1])
+                        cp = get_props(m, {"refPath": rp + ".BladeMesh"}, ["StaticMesh", "RelativeRotation", "RelativeScale3D", "OverrideMaterials", "bVisible", "bHiddenInGame"])
+                        comp_seen[rp] = cp
+                        props_seen[rp] = 1.0 if float(pr.get("OrbitAngularSpeed") or 0.0) >= 0.0 else -1.0
+                        mesh_total += 1
+                        got_mesh = ref_path(cp.get("StaticMesh"))
+                        if got_mesh == scythe_mesh:
+                            mesh_hits += 1
+                        elif len(mesh_bad) < 4:
+                            mesh_bad.append(got_mesh or "空")
+                        if cp.get("OverrideMaterials"):
+                            vis_bad.append("覆盖材质异常")
+                        if not bool(cp.get("bVisible")) or bool(cp.get("bHiddenInGame")):
+                            vis_bad.append("bVisible=%s bHiddenInGame=%s" % (cp.get("bVisible"), cp.get("bHiddenInGame")))
+                    sign = props_seen[rp]
+                    relx = lx - px
+                    rely = ly - py
+                    a0 = math.atan2(rely, relx)
+                    expected_yaw = math.degrees(a0) + 90.0 * sign
+                    err = abs(_r5w_ang(yaw - expected_yaw))
+                    max_yaw_err = max(max_yaw_err, err)
+                    orient_n += 1
+                    pv = prev.get(rp)
+                    if pv is not None:
+                        dx = lx - pv["x"]
+                        dy = ly - pv["y"]
+                        dist = math.hypot(dx, dy)
+                        delta = _r5w_ang(math.degrees(a0 - pv["a"]))
+                        if dist > 15.0 and abs(delta) < 170.0:
+                            chord = math.degrees(math.atan2(dy, dx))
+                            want_chord = math.degrees(pv["a"]) + 0.5 * delta + 90.0 * sign
+                            c_err = abs(_r5w_ang(chord - want_chord))
+                            chord_n += 1
+                            if c_err > 8.0 and len(chord_bad) < 4:
+                                chord_bad.append("位移=%.1f 弦=%s 预期=%s" % (dist, round(chord, 1), round(want_chord, 1)))
+                    prev[rp] = {"x": lx, "y": ly, "a": a0}
+                time.sleep(0.05)
+            shot_a = ""
+            try:
+                shot_a = _r5w_preview_shot(m, out_dir, "129_scythe")
+            except Exception as exc:
+                run.notes.append("镰刀截图失败：%s" % str(exc)[:160])
+            run.record(mesh_total >= 2 and mesh_hits == mesh_total, "武器模型 PIE 镰刀：运行期 %d/%d 把刃的 BladeMesh.StaticMesh 为 SM_Scythe（旧占位 Cone=%s）" % (mesh_hits, mesh_total, mesh_bad))
+            run.record(orient_n >= 4 and max_yaw_err <= 5.0, "武器模型 PIE 镰刀朝向：%d 个样本刃尖朝环绕切线，最大偏角 %.2f°（≤5°，旧锥体/朝向固定时约 90°）" % (orient_n, max_yaw_err))
+            run.record(chord_n >= 2 and not chord_bad, "武器模型 PIE 镰刀实际位移：%d 段弦方向与切线朝向一致（误差≤8°或超限=%s）" % (chord_n, chord_bad))
+            run.record(not vis_bad, "武器模型 PIE 镰刀可见：组件可见、不隐藏、无材料覆盖（根组件相对旋转随 actor 切线朝向变化，模板旋转已由静态判据核为 0；异常=%s）" % vis_bad[:3])
+            run.record(not num_bad, "武器模型 PIE 镰刀数值不回归：OrbitRadius=%.1f AngularSpeed=%.1f WeaponDamage=%.1f ContactRadius=%.1f HitInterval=%.2f（异常=%s）" % (
+                expected_props["OrbitRadius"], expected_props["OrbitAngularSpeed"], expected_props["WeaponDamage"], expected_props["ContactRadius"], expected_props["HitInterval"], num_bad[:5]))
+            run.record(bool(shot_a) and Path(shot_a).stat().st_size > 5000, "武器模型 PIE 镰刀截图已落盘：%s" % (shot_a or "空"))
+            run.notes.append("武器模型镰刀截图=%s" % shot_a)
+        if not blades:
+            run.record(False, "武器模型 PIE 镰刀：找不到环绕刃，无法核对模型与朝向")
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "武器模型 PIE 镰刀：临时配置/武器选择已还原%s" % ("" if lease.restore_ok else " problems=%s" % lease.problems))
+
+    pcd = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
+    lease = PropsLease(m, {
+        CFG_CDO: base_ov,
+        GI_CDO: {"StartWeaponId": 0},
+        pcd: {"bAimHasBeenSet": True, "AimDirection": {"x": 0.0, "y": 1.0, "z": 0.0}},
+    })
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 12.0
+        while time.time() < deadline:
+            if get_props(m, gm, ["bRunActive"]).get("bRunActive"):
+                break
+            time.sleep(0.2)
+        state = {"mesh_hits": 0, "mesh_total": 0, "mesh_bad": [], "vis_bad": [], "num_bad": [], "yaw_aim_bad": [], "vel_bad": [], "yaw_n": 0, "shot": ""}
+        processed = set()
+        t0 = time.time()
+        while time.time() - t0 < 12.0 and state["yaw_n"] < 6:
+            projs = [p for p in find_actors(m, actor_type=proj_cls) if "UEDPIE" in ref_path(p)]
+            for p in projs:
+                rp = ref_path(p)
+                if rp in processed:
+                    continue
+                tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 30)) or {}
+                loc = tx.get("location") or {}
+                lx, ly, lz = float(loc.get("x") or 0.0), float(loc.get("y") or 0.0), float(loc.get("z") or 0.0)
+                if abs(lx) < 1e-6 and abs(ly) < 1e-6 and abs(lz) < 1e-6:
+                    continue
+                yaw = float((tx.get("rotation") or {}).get("yaw") or 0.0)
+                aprops = get_props(m, {"refPath": rp}, ["Body", "ProjectileMovement", "Damage", "LaunchSpeed", "MaxRange"])
+                body_ref = ref_path(aprops.get("Body"))
+                move_ref = ref_path(aprops.get("ProjectileMovement"))
+                if not body_ref or not move_ref:
+                    continue
+                bp = get_props(m, {"refPath": body_ref}, ["StaticMesh", "RelativeRotation", "RelativeScale3D", "OverrideMaterials", "bVisible", "bHiddenInGame"])
+                if not bp:
+                    continue
+                vel = get_props(m, {"refPath": move_ref}, ["Velocity"]).get("Velocity") or {}
+                if not isinstance(vel, dict):
+                    continue
+                tx2 = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 30)) or {}
+                loc2 = tx2.get("location") or {}
+                if abs(float(loc2.get("x") or 0.0)) < 1e-6 and abs(float(loc2.get("y") or 0.0)) < 1e-6 and abs(float(loc2.get("z") or 0.0)) < 1e-6:
+                    continue
+                processed.add(rp)
+                state["yaw_n"] += 1
+                vx, vy = float(vel.get("x") or 0.0), float(vel.get("y") or 0.0)
+                if math.hypot(vx, vy) > 1e-3:
+                    v_yaw = math.degrees(math.atan2(vy, vx))
+                    if abs(_r5w_ang(yaw - v_yaw)) > 3.0 and len(state["vel_bad"]) < 4:
+                        state["vel_bad"].append("actor=%s 速度=%s" % (round(yaw, 2), round(v_yaw, 2)))
+                    if abs(_r5w_ang(v_yaw - 90.0)) > 3.0 and len(state["vel_bad"]) < 4:
+                        state["vel_bad"].append("速度=%s 瞄准=90" % round(v_yaw, 2))
+                elif len(state["vel_bad"]) < 4:
+                    state["vel_bad"].append("速度为零 %s" % vel)
+                if abs(_r5w_ang(yaw - 90.0)) > 3.0 and len(state["yaw_aim_bad"]) < 4:
+                    state["yaw_aim_bad"].append(round(yaw, 2))
+                state["mesh_total"] += 1
+                mesh = ref_path(bp.get("StaticMesh"))
+                if mesh == bullet_mesh:
+                    state["mesh_hits"] += 1
+                elif len(state["mesh_bad"]) < 4:
+                    state["mesh_bad"].append(mesh or "空")
+                rot = bp.get("RelativeRotation") or {}
+                if any(abs(float(rot.get(k, 0.0))) > 0.01 for k in ("pitch", "yaw", "roll")) or bp.get("OverrideMaterials"):
+                    state["vis_bad"].append("相对旋转/覆盖材质异常")
+                if not bool(bp.get("bVisible")) or bool(bp.get("bHiddenInGame")):
+                    state["vis_bad"].append("bVisible=%s bHiddenInGame=%s" % (bp.get("bVisible"), bp.get("bHiddenInGame")))
+                sc = bp.get("RelativeScale3D") or {}
+                if not (float(sc.get("x", 0.0)) > 0 and abs(float(sc.get("x", 0.0)) - float(sc.get("y", 0.0))) <= 1e-3 and abs(float(sc.get("x", 0.0)) - float(sc.get("z", 0.0))) <= 1e-3):
+                    state["vis_bad"].append("缩放异常 %s" % sc)
+                want_props = {"Damage": float(FORMAL_CFG["OpeningProjectileDamage"]), "LaunchSpeed": float(FORMAL_CFG["OpeningProjectileSpeed"]), "MaxRange": float(FORMAL_CFG["OpeningProjectileRange"])}
+                for k, want in want_props.items():
+                    got = aprops.get(k)
+                    if not isinstance(got, (int, float)) or abs(float(got) - want) > 1e-3:
+                        state["num_bad"].append("%s %s=%s≠%s" % (rp.rsplit(".", 1)[-1], k, got, want))
+                if not state["shot"]:
+                    try:
+                        state["shot"] = _r5w_preview_shot(m, out_dir, "129_bullet")
+                    except Exception as exc:
+                        run.notes.append("子弹截图失败：%s" % str(exc)[:160])
+            time.sleep(0.05)
+        run.record(state["mesh_total"] >= 2 and state["mesh_hits"] == state["mesh_total"], "武器模型 PIE 子弹：运行期 Body.StaticMesh 为 SM_Bullet 的投射物 %d/%d（旧占位 Sphere=%s）" % (state["mesh_hits"], state["mesh_total"], state["mesh_bad"]))
+        run.record(state["yaw_n"] >= 2 and not state["yaw_aim_bad"], "武器模型 PIE 子弹朝向瞄准：%d 个样本 actor yaw 朝 AimDirection=(0,1,0)（90°），异常=%s" % (state["yaw_n"], state["yaw_aim_bad"]))
+        run.record(state["yaw_n"] >= 2 and not state["vel_bad"], "武器模型 PIE 子弹朝前：%d 个样本 ProjectileMovement.Velocity 与 actor 前向、AimDirection=(0,1,0) 的角度差都 ≤3°（异常=%s）" % (state["yaw_n"], state["vel_bad"]))
+        run.record(not state["vis_bad"], "武器模型 PIE 子弹可见：组件可见、不隐藏、无材料覆盖或相对旋转、缩放统一（异常=%s）" % state["vis_bad"][:3])
+        run.record(not state["num_bad"], "武器模型 PIE 子弹数值不回归：Damage=%.0f Speed=%.0f MaxRange=%.0f（异常=%s）" % (float(FORMAL_CFG["OpeningProjectileDamage"]), float(FORMAL_CFG["OpeningProjectileSpeed"]), float(FORMAL_CFG["OpeningProjectileRange"]), state["num_bad"][:5]))
+        run.record(bool(state["shot"]) and Path(state["shot"]).stat().st_size > 5000, "武器模型 PIE 子弹截图已落盘：%s" % (state["shot"] or "空"))
+        run.notes.append("武器模型子弹截图=%s 采样=%d" % (state["shot"], state["yaw_n"]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "武器模型 PIE 子弹：临时配置/瞄准注入已还原%s" % ("" if lease.restore_ok else " problems=%s" % lease.problems))
+
+
 def phase_pause(run, m):
     from formal_defaults import GI_CDO, START_WEAPON_MISSILE
 
@@ -2908,7 +3147,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,input,walls,spawnsafety,r5base,art89,art91,pause,hitfx,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -2964,6 +3203,9 @@ def main():
         if "r5base" in phases:
             phase = "r5base"
             phase_r5_base(run, m)
+        if "weaponmodels" in phases:
+            phase = "weaponmodels"
+            phase_weapon_models(run, m, args.evidence_dir or None)
         if "art89" in phases:
             phase = "art89"
             phase_art89(run, m, args.evidence_dir or None)
