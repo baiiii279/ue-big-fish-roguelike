@@ -89,7 +89,7 @@ python Tools/test_gate_guard.py
 python Tools/playcheck.py
 ```
 
-`playcheck.py` 会调用 `Tools/check_cleanup.py`。没有 PIE 时不做运行时抽样，不算失败。
+`playcheck.py` 会调用 `Tools/check_cleanup.py`、`test_base_growth_cards.py`、`shockwave_fx_check.py`、`upgrade_audit_check.py` 与两者自测。没有 PIE 时不做运行时抽样，不算失败。
 
 窗口和键鼠交互只用本地 computer-use 插件。禁止在仓库脚本里自写 Win32 窗口、鼠标或键盘注入（ShowWindow、PostMessage、SendInput 等）；`playcheck.py` 的第 2、3 步会拦截这类代码。
 
@@ -148,12 +148,18 @@ python Tools/check_asset_hash.py verify           # 只读比对
 python Tools/verify_pie.py --short
 python Tools/sim_full_run.py --tag gate --wall 90
 python Tools/check_upgrade_wiring.py
+python Tools/shockwave_fx_check.py
+python Tools/test_shockwave_fx_check.py
+python Tools/upgrade_audit_check.py
+python Tools/test_upgrade_audit_check.py
 python Tools/probe_levelup_cap.py 3 capformal
 python Tools/art89_lighting.py --tag after --evidence-dir Tools/out/art-20261219
 python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/out/art-20261219
 ```
 
 `check_upgrade_wiring.py` 只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 的接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。`probe_levelup_cap.py CAP TAG` 要 MCP 在线，借 `MaxUpgradeLevel=CAP`（CAP 给 0 用正式值）跑一局 PIE，逐级点升级、记 `OPT`/`ALL` 组件数、封顶后 post-cap 8 秒，快照写 `Tools/out/_tmp_probe_cap_%s_*.txt`（临时件，已 ignore）。
+
+`round2_check.py --phases upgradeaudit,shockwavefx,basecards` 承接 #120：真实三选一验证 0–12 号逐卡、扩散门槛、攻速与吸血饱和退出、吸血上限，以及冲击波四槽环池的寿命/峰值/暂停冻结/范围伤害。需要按工作树专用端口设置 `UE_MCP_URL`，不要连用户编辑器。
 
 `glb_to_obj.py` 把外部 GLB 转成 UE 能导的 OBJ：
 

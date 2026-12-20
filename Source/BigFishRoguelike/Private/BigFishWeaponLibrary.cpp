@@ -3,6 +3,7 @@
 #include "BigFishRunLibrary.h"
 #include "BigFishRunUpgradeState.h"
 #include "BigFishWeaponBase.h"
+#include "PlayerFeedbackActor.h"
 #include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -398,6 +399,164 @@ namespace
 		double Weight = 0.0;
 		ReadDoubleField(ConfigCDO, Fields[CardId], Weight);
 		return FMath::Max(0.0, Weight);
+	}
+
+	double LifestealPerSecondForFraction(UWorld* World, AGameModeBase* GameMode, const UObject* ConfigCDO, double Fraction)
+	{
+		double PerHitCap = 0.0;
+		double PerSecondCap = 0.0;
+		if (!World || !GameMode || !ConfigCDO || Fraction <= 0.0
+			|| !ReadDoubleField(ConfigCDO, TEXT("LifestealPerHitCap"), PerHitCap)
+			|| !ReadDoubleField(ConfigCDO, TEXT("LifestealPerSecondCap"), PerSecondCap)
+			|| PerHitCap <= 0.0 || PerSecondCap <= 0.0)
+		{
+			return 0.0;
+		}
+
+		double Total = 0.0;
+		if (ReadWeaponChoice(World) == 1)
+		{
+			TArray<AWeaponBase*> Blades;
+			CollectOwnedBlades(World, UGameplayStatics::GetPlayerPawn(World, 0), Blades);
+			if (Blades.Num() > 0)
+			{
+				for (const AWeaponBase* Blade : Blades)
+				{
+					const double Damage = Blade ? FMath::Max(0.0, static_cast<double>(Blade->WeaponDamage)) : 0.0;
+					const double Interval = Blade ? static_cast<double>(Blade->HitInterval) : 0.0;
+					if (Damage > 0.0 && Interval > 0.0)
+					{
+						Total += FMath::Min(PerHitCap, Damage * Fraction) / Interval;
+					}
+				}
+			}
+			else
+			{
+				double BaseDamage = 0.0;
+				double HitInterval = 0.0;
+				int32 Count = 0;
+				if (ReadDoubleField(ConfigCDO, TEXT("OrbitBladeDamage"), BaseDamage)
+					&& ReadDoubleField(ConfigCDO, TEXT("OrbitBladeHitInterval"), HitInterval)
+					&& ReadIntField(ConfigCDO, TEXT("OrbitBladeCount"), Count)
+					&& HitInterval > 0.0 && Count > 0)
+				{
+					const double Damage = BaseDamage + ReadBladeDamageBonus(GameMode);
+					if (Damage > 0.0)
+					{
+						Total = FMath::Max(0, Count) * FMath::Min(PerHitCap, Damage * Fraction) / HitInterval;
+					}
+				}
+			}
+		}
+		else
+		{
+			double BaseDamage = 0.0;
+			double SplitScale = 0.0;
+			int32 MultiShot = 0;
+			int32 SplitCount = 0;
+			int32 SplitLevel = 0;
+			if (ReadDoubleField(ConfigCDO, TEXT("OpeningProjectileDamage"), BaseDamage)
+				&& ReadDoubleField(ConfigCDO, TEXT("UpgradeSplitDamageScale"), SplitScale)
+				&& ReadIntField(GameMode, TEXT("RunMultiShotCount"), MultiShot)
+				&& ReadIntField(ConfigCDO, TEXT("UpgradeSplitCount"), SplitCount)
+				&& ReadIntField(GameMode, TEXT("RunSplitLevel"), SplitLevel))
+			{
+				const double Damage = BaseDamage + ReadWeaponDamageBonus(GameMode, 0);
+				const double Interval = UBigFishWeaponLibrary::GetRunFireInterval(World);
+				if (Damage > 0.0 && Interval > 0.0)
+				{
+					const double ChildCount = static_cast<double>(FMath::Max(0, SplitCount) * FMath::Max(0, SplitLevel));
+					const double MainHeal = FMath::Min(PerHitCap, Damage * Fraction);
+					const double ChildHeal = FMath::Min(PerHitCap, Damage * FMath::Max(0.0, SplitScale) * Fraction);
+					Total = (1.0 + FMath::Max(0, MultiShot)) * (MainHeal + ChildCount * ChildHeal) / Interval;
+				}
+			}
+		}
+
+		return FMath::Min(PerSecondCap, Total);
+	}
+
+	bool CardStillProvidesBenefit(UWorld* World, AGameModeBase* GameMode, const UObject* ConfigCDO, int32 CardId)
+	{
+		if (!World || !GameMode || !ConfigCDO)
+		{
+			return false;
+		}
+
+		double Value = 0.0;
+		int32 Count = 0;
+		switch (CardId)
+		{
+		case 0:
+			return ReadWeaponDamageUpgradeStep(GameMode, ReadWeaponChoice(World)) > 0.0;
+		case 1:
+			return ReadDoubleField(ConfigCDO, TEXT("UpgradeMaxHealthAdd"), Value) && Value > 0.0;
+		case 2:
+			return ReadDoubleField(ConfigCDO, TEXT("UpgradeMoveSpeedAdd"), Value) && Value > 0.0;
+		case 3:
+			return ReadIntField(ConfigCDO, TEXT("UpgradeMultiShotAdd"), Count) && Count > 0;
+		case 4:
+			return ReadIntField(ConfigCDO, TEXT("UpgradeBladeAdd"), Count) && Count > 0;
+		case 5:
+		{
+			int32 MultiShot = 0;
+			return ReadIntField(GameMode, TEXT("RunMultiShotCount"), MultiShot) && MultiShot > 0
+				&& ReadDoubleField(ConfigCDO, TEXT("UpgradeSpreadAdd"), Value) && Value > 0.0;
+		}
+		case 6:
+		{
+			double Radius = 0.0;
+			double Cooldown = 0.0;
+			return ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveDamage"), Value)
+				&& ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveRadius"), Radius)
+				&& ReadDoubleField(ConfigCDO, TEXT("UpgradeShockwaveCooldown"), Cooldown)
+				&& Value > 0.0 && Radius > 0.0 && Cooldown > 0.0;
+		}
+		case 7:
+		{
+			double Scale = 0.0;
+			return ReadIntField(ConfigCDO, TEXT("UpgradeSplitCount"), Count) && Count > 0
+				&& ReadDoubleField(ConfigCDO, TEXT("UpgradeSplitDamageScale"), Scale) && Scale > 0.0;
+		}
+		case 8:
+			return ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeSpeedAdd"), Value) && Value > 0.0;
+		case 9:
+			return ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeRadiusAdd"), Value) && Value > 0.0;
+		case 10:
+		{
+			double BaseInterval = 0.0;
+			double FireRateAdd = 0.0;
+			double MinInterval = 0.0;
+			if (!ReadDoubleField(ConfigCDO, TEXT("PlayerFireInterval"), BaseInterval)
+				|| !ReadDoubleField(ConfigCDO, TEXT("UpgradeFireRateAdd"), FireRateAdd)
+				|| !ReadDoubleField(ConfigCDO, TEXT("PlayerFireIntervalMin"), MinInterval)
+				|| BaseInterval <= 0.0 || FireRateAdd <= 0.0 || MinInterval <= 0.0)
+			{
+				return false;
+			}
+			const int32 Level = ReadCardLevel(World, GameMode, 10);
+			const double Current = FMath::Max(MinInterval, BaseInterval / (1.0 + FireRateAdd * Level));
+			const double Next = FMath::Max(MinInterval, BaseInterval / (1.0 + FireRateAdd * (Level + 1)));
+			return Next < Current - 1e-9;
+		}
+		case 11:
+			return ReadDoubleField(ConfigCDO, TEXT("OpeningProjectileSpeed"), Value) && Value > 0.0
+				&& ReadDoubleField(ConfigCDO, TEXT("UpgradeProjectileSpeedAdd"), Value) && Value > 0.0;
+		case 12:
+		{
+			double LifestealAdd = 0.0;
+			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeLifestealAdd"), LifestealAdd) || LifestealAdd <= 0.0)
+			{
+				return false;
+			}
+			const int32 Level = ReadCardLevel(World, GameMode, 12);
+			const double Current = LifestealPerSecondForFraction(World, GameMode, ConfigCDO, LifestealAdd * Level);
+			const double Next = LifestealPerSecondForFraction(World, GameMode, ConfigCDO, LifestealAdd * (Level + 1));
+			return Next > Current + 1e-9;
+		}
+		default:
+			return false;
+		}
 	}
 
 	bool IsCardAvailable(int32 Choice, int32 CardId)
@@ -1208,6 +1367,11 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 			continue;
 		}
 
+		if (!CardStillProvidesBenefit(World, GameMode, ConfigCDO, CardId))
+		{
+			continue;
+		}
+
 		Pool.Add(CardId);
 	}
 
@@ -1611,6 +1775,10 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 		UGameplayStatics::PlaySound2D(World, ShockwaveSound);
 	}
 	UBigFishRunLibrary::LogHitFxOnce(World, TEXT("sound kind=shockwave"));
+	for (TActorIterator<ABigFishArenaFeedback> It(World); It; ++It)
+	{
+		It->PlayShockwave(Pawn->GetActorLocation(), static_cast<float>(Radius));
+	}
 
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
@@ -1625,7 +1793,6 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 	World->OverlapMultiByObjectType(Overlaps, Pawn->GetActorLocation(), FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(static_cast<float>(Radius)), QueryParams);
 
 	const double FinalDamage = Damage * Level;
-	int32 Hits = 0;
 	TSet<AActor*> Seen;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
@@ -1643,10 +1810,9 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 
 		Seen.Add(Target);
 		DealPlayerDamage(World, Target, FinalDamage);
-		++Hits;
 	}
 
-	return Hits > 0;
+	return true;
 }
 
 int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AActor* Source, TSubclassOf<AActor> MissileClass)

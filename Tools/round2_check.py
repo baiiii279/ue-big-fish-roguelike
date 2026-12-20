@@ -2352,16 +2352,16 @@ def _bc_median(values):
     return (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
-def _bc_weight_overrides(target, dummies=(0, 1)):
+def _bc_weight_overrides(target, dummies=(0, 1), target_weight=1.0):
     values = {field: 0.0 for field in BC_WEIGHT_FIELDS}
-    values[BC_WEIGHT_BY_ID[target]] = 1.0
+    values[BC_WEIGHT_BY_ID[target]] = float(target_weight)
     for card_id in dummies:
         values[BC_WEIGHT_BY_ID[card_id]] = 1.0
     return values
 
 
-def _bc_set_weights(m, target, dummies=(0, 1)):
-    return set_props(m, {"refPath": CFG_CDO}, _bc_weight_overrides(target, dummies))
+def _bc_set_weights(m, target, dummies=(0, 1), target_weight=1.0):
+    return set_props(m, {"refPath": CFG_CDO}, _bc_weight_overrides(target, dummies, target_weight))
 
 
 def _bc_set_spawn(m, interval, batch):
@@ -2881,13 +2881,12 @@ def phase_base_growth_cards(run, m):
                    "弹速基线 0 级实测中位 %.1f cm/s，LaunchSpeed=%s，MaxRange=%s" % (
                        flight0["median_speed"] or 0.0, flight0["launch"], flight0["ranges"]))
 
-        _bc_set_weights(m, 10, (0, 1))
+        _bc_set_weights(m, 10, (0, 1, 2), target_weight=1000000.0)
         _bc_drain_open(run, m, gm, 0, titles)
         attack_levels = []
         fire10 = None
-        fire20 = None
-        fire21 = None
-        while len(attack_levels) < 21:
+        fire19 = None
+        while len(attack_levels) < 19:
             got = _bc_pick(run, m, gm, 10, "攻速卡第%d次" % (len(attack_levels) + 1), titles)
             if not got:
                 return
@@ -2898,30 +2897,31 @@ def phase_base_growth_cards(run, m):
             if before + 1 == 10:
                 _bc_drain_open(run, m, gm, 0, titles)
                 fire10 = _bc_measure_fire(m, 6.0, prepare_measure)
-            if before + 1 == 20:
+            if before + 1 == 19:
                 _bc_drain_open(run, m, gm, 0, titles)
-                fire20 = _bc_measure_fire(m, 6.0, prepare_measure)
-            if before + 1 == 21:
-                _bc_drain_open(run, m, gm, 0, titles)
-                fire21 = _bc_measure_fire(m, 6.0, prepare_measure)
-        run.record(attack_levels == list(range(21)), "攻速卡连续 21 次 CurrentLv 逐次 0→20：%s" % attack_levels)
+                fire19 = _bc_measure_fire(m, 6.0, prepare_measure)
+        run.record(attack_levels == list(range(19)), "攻速卡连续 19 次 CurrentLv 逐次 0→18：%s" % attack_levels)
         run.record("攻速强化" in titles, "攻速卡标题=%s 文案=%s" % ("攻速强化" in titles, titles.get("攻速强化")))
         desc10 = titles.get("攻速强化", "")
         run.record("0.08" in desc10 and "0.2" in desc10, "攻速卡文案数值来自正式配置：%s" % desc10)
         run.notes.append("基础卡 PIE：攻速 10 级 %s" % json.dumps(fire10, ensure_ascii=False))
-        run.notes.append("基础卡 PIE：攻速 20 级 %s" % json.dumps(fire20, ensure_ascii=False))
-        run.notes.append("基础卡 PIE：攻速 21 级 %s" % json.dumps(fire21, ensure_ascii=False))
-        if fire10 and fire20 and fire21:
+        run.notes.append("基础卡 PIE：攻速 19 级 %s" % json.dumps(fire19, ensure_ascii=False))
+        if fire10 and fire19:
             run.record(fire10["count"] > fire0["count"] * 1.4 and (fire10["median"] or 9.0) < 0.36,
                        "攻速 10 级实发弹 %d 发 > 基线 %d 发的 1.4 倍；中位间隔 %s→%s 秒" % (
                            fire10["count"], fire0["count"], fire0["median"], fire10["median"]))
-            run.record(fire20["count"] > fire10["count"] * 1.2 and (fire20["median"] or 9.0) < 0.25,
-                       "攻速 20 级实发弹 %d 发 > 10 级 %d 发的 1.2 倍；中位间隔 %s→%s 秒" % (
-                           fire20["count"], fire10["count"], fire10["median"], fire20["median"]))
-            run.record(abs(fire21["count"] - fire20["count"]) <= max(2, int(fire20["count"] * 0.2))
-                       and abs((fire21["median"] or 0.0) - (fire20["median"] or 0.0)) <= 0.035,
-                       "攻速 21 级仍出现且间隔触底：20 级 %d 发/%s 秒，21 级 %d 发/%s 秒" % (
-                           fire20["count"], fire20["median"], fire21["count"], fire21["median"]))
+            run.record(fire19["count"] > fire10["count"] * 1.2 and (fire19["median"] or 9.0) < 0.24,
+                       "攻速 19 级实发弹 %d 发 > 10 级 %d 发的 1.2 倍；中位间隔 %s→%s 秒" % (
+                           fire19["count"], fire10["count"], fire10["median"], fire19["median"]))
+        saturated_panel = _bc_wait_panel(m, gm)
+        saturated_opts = options_of(m, gm) if saturated_panel.get("bLevelUpOpen") else []
+        saturated_ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in saturated_opts]
+        run.record(
+            saturated_panel.get("bLevelUpOpen") and len(saturated_ids) == 3 and len(set(saturated_ids)) == 3
+            and 10 not in saturated_ids and set(saturated_ids) == {0, 1, 2},
+            "攻速 19 级触底后退出候选，面板仍有三张不同有效选项：ids=%s Level=%s" % (
+                saturated_ids, saturated_panel.get("Level")),
+        )
 
         _bc_set_weights(m, 11, (0, 1))
         _bc_drain_open(run, m, gm, 0, titles)
@@ -3138,6 +3138,753 @@ def _bc_run_lifesteal_session(run, m):
                "吸血 PIE 临时配置与 GameMode CDO 已还原读回一致：%s" % json.dumps(
                    get_props(m, {"refPath": CFG_CDO}, ["UpgradeLifestealAdd", "UpgradeShockwaveCooldown", "EnemyNormalHealth"]),
                    ensure_ascii=False))
+
+
+AUDIT_BLADE_CLASS = "/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade_C"
+AUDIT_PLAYER_CDO = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
+
+
+def _audit_base_config():
+    return {
+        "BaseXPToLevel": 1,
+        "EnemyXP": 10,
+        "EnemyMaxHealth": 1.0,
+        "EnemyNormalHealth": 1.0,
+        "EnemyFastHealth": 1.0,
+        "EnemyHeavyHealth": 1.0,
+        "EnemyMoveSpeed": 0.0,
+        "EnemyNormalMoveSpeed": 0.0,
+        "EnemyFastMoveSpeed": 0.0,
+        "EnemyHeavyMoveSpeed": 0.0,
+        "EnemyContactDamage": 0.0,
+        "EnemyWeightNormal": 1.0,
+        "EnemyWeightFast": 0.0,
+        "EnemyWeightHeavy": 0.0,
+        "SpawnWeightNormalLate": 1.0,
+        "SpawnWeightFastLate": 0.0,
+        "SpawnWeightHeavyLate": 0.0,
+        "PlayerMaxHealth": 99999.0,
+        "SpawnProtectSeconds": 0.0,
+        "SpawnTierEnd1": 9999.0,
+        "SpawnInterval1": 0.25,
+        "SpawnBatch1": 2,
+        "SpawnCap1": 60,
+        "EliteSpawnStartTime": 99999.0,
+        "EliteSpawnIntervalTime": 99999.0,
+        "EliteSpawnTotal": 0,
+        "MidBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
+        "UpgradeShockwaveCooldown": 10.0,
+    }
+
+
+def _audit_overrides(target_id, weapon_id=0):
+    values = _audit_base_config()
+    values.update({field: 0.0 for field in BC_WEIGHT_FIELDS})
+    values.update(_bc_weight_overrides(target_id, (0, 1, 2), target_weight=1000000.0))
+    return {CFG_CDO: values, GI_CDO: {"StartWeaponId": weapon_id}, AUDIT_PLAYER_CDO: {
+        "bAimHasBeenSet": True,
+        "AimDirection": {"x": 1.0, "y": 0.0, "z": 0.0},
+    }}
+
+
+def _audit_feedback(m):
+    return next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaFeedback" in ref_path(a)), None)
+
+
+def _audit_blade_rows(m):
+    rows = []
+    for blade in find_actors(m, actor_type=AUDIT_BLADE_CLASS):
+        if "UEDPIE" not in ref_path(blade):
+            continue
+        props = get_props(m, blade, ["OrbitRadius", "OrbitAngularSpeed", "WeaponDamage", "OrbitAngle", "HitInterval"])
+        rows.append({"ref": ref_path(blade), **props})
+    return rows
+
+
+def _audit_script_volleys(duration):
+    body = [
+        "    seen = {}",
+        "    t0 = time.time()",
+        "    while time.time() - t0 < %r:" % float(duration),
+        "        items = call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}})" % (R5C_SCENE_FIND, R5C_PROJECTILE_CLASS),
+        "        now = time.time() - t0",
+        "        for a in (items or []):",
+        "            try:",
+        "                rp = a['refPath']",
+        "            except Exception:",
+        "                continue",
+        "            if rp in seen:",
+        "                continue",
+        "            try:",
+        "                tr = call('%s', {'actor': {'refPath': rp}})" % R5C_ACTOR_XF,
+        "                yaw = float((tr.get('rotation') or {}).get('yaw') or 0.0)",
+        "            except Exception:",
+        "                continue",
+        "            seen[rp] = {'t': round(now, 4), 'yaw': yaw, 'name': rp.rsplit('.', 1)[-1]}",
+        "        time.sleep(0.004)",
+        "    rows = sorted(seen.values(), key=lambda r: r['t'])",
+        "    groups = []",
+        "    for row in rows:",
+        "        if not groups or row['t'] - groups[-1][-1]['t'] > 0.06:",
+        "            groups.append([row])",
+        "        else:",
+        "            groups[-1].append(row)",
+        "    return {'elapsed': round(time.time() - t0, 3), 'rows': rows, 'groups': groups}",
+    ]
+    return "\n".join(R5C_SCRIPT_HEAD + body)
+
+
+def _audit_measure_spread(m, duration=2.4):
+    _bc_pause_for_measure(m)
+    time.sleep(0.6)
+    _bc_park_enemies(m)
+    _bc_park_gems(m)
+    time.sleep(1.1)
+    res = _r5_prog(m, _audit_script_volleys(duration), duration + 90.0)
+    _bc_resume_after_measure(m)
+    groups = [g for g in (res.get("groups") or []) if len(g) == 2]
+    diffs = []
+    for group in groups:
+        base_yaw = float(group[0]["yaw"])
+        diff = abs(((float(group[1]["yaw"]) - base_yaw + 180.0) % 360.0) - 180.0)
+        diffs.append(round(diff, 3))
+    return {"groups": len(groups), "diffs": diffs, "rows": res.get("rows") or []}
+
+
+def _audit_measure_projectiles(m, target=None, duration=2.4):
+    _bc_set_spawn(m, 9999.0, 0)
+    time.sleep(0.8)
+    pawn = find_pawn(m)
+    if target:
+        _bc_park_enemies(m, [ref_path(target)])
+        _bc_park_gems(m)
+        loc = _r5_loc(m, pawn)
+        _r5_pose(m, target, loc[0] + 400.0, loc[1], loc[2])
+        set_props(m, target, {"Health": 100.0, "MaxHealth": 100.0, "MoveSpeed": 0.0, "ContactDamage": 0.0})
+    else:
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+    time.sleep(1.1)
+    if target:
+        loc = _r5_loc(m, pawn)
+        _r5_pose(m, target, loc[0] + 400.0, loc[1], loc[2])
+        set_props(m, target, {"Health": 100.0, "MaxHealth": 100.0, "MoveSpeed": 0.0, "ContactDamage": 0.0})
+    res = _r5_prog(m, _bc_script_fire(duration), duration + 90.0)
+    _bc_set_spawn(m, 0.25, 2)
+    return {"count": len(res.get("times") or []), "elapsed": res.get("elapsed"), "gaps": res.get("gaps")}
+
+
+def _audit_missile_cards(run, m):
+    lease = PropsLease(m, _audit_overrides(5, 0))
+    lease.enter()
+    titles = {}
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        if not gm or not pawn:
+            run.record(False, "升级审计导弹：找不到 GameMode 或玩家")
+            return
+        _r5_pose(m, pawn, -3500.0, 0.0, 100.0, 0.0)
+        _bc_set_spawn(m, 9999.0, 0)
+        time.sleep(0.6)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        _bc_drain_open(run, m, gm, 0, titles)
+        baseline = _audit_measure_projectiles(m, None, 2.4)
+        _bc_set_weights(m, 5, (0, 1, 2), target_weight=1000000.0)
+        panel = _bc_wait_panel(m, gm)
+        opts = options_of(m, gm) if panel.get("bLevelUpOpen") else []
+        ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+        run.record(
+            panel.get("bLevelUpOpen") and ids == [0, 1, 2],
+            "扩散在 MultiShot=0 时退出候选，面板仅剩三张有效基础卡：ids=%s" % ids,
+        )
+        if panel.get("bLevelUpOpen") and ids:
+            _bc_pick(run, m, gm, ids[0], "扩散门槛面板关闭", titles)
+        _bc_drain_open(run, m, gm, 0, titles)
+
+        _bc_set_weights(m, 3, (0, 1, 2), target_weight=1000000.0)
+        before_multi = int(get_props(m, gm, ["RunMultiShotCount"]).get("RunMultiShotCount") or 0)
+        got_multi = _bc_pick(run, m, gm, 3, "多重射击真实选卡", titles)
+        if not got_multi:
+            return
+        after_multi = int(get_props(m, gm, ["RunMultiShotCount"]).get("RunMultiShotCount") or 0)
+        run.record(after_multi == before_multi + int(FORMAL_CFG["UpgradeMultiShotAdd"]),
+                   "多重射击真实生效：RunMultiShotCount %d→%d，标题=%s" % (
+                       before_multi, after_multi, got_multi["chosen"].get("Title")))
+        _bc_drain_open(run, m, gm, 0, titles)
+        doubled = _audit_measure_projectiles(m, None, 2.4)
+        run.record(baseline["count"] > 0 and doubled["count"] >= baseline["count"] * 1.6,
+                   "多重射击后 2.4 秒实发项目 %d→%d（≥1.6 倍）" % (baseline["count"], doubled["count"]))
+
+        spread_base = _audit_measure_spread(m, 2.4)
+        base_median = _bc_median(spread_base["diffs"])
+        run.record(
+            spread_base["groups"] >= 2 and base_median is not None and abs(base_median - float(FORMAL_CFG["UpgradeMultiShotFanStep"])) <= 3.0,
+            "扩散升级前双发实测夹角中位 %s°，样本=%s，期望约 %s°" % (
+                base_median, spread_base["diffs"][:8], FORMAL_CFG["UpgradeMultiShotFanStep"]),
+        )
+        _bc_set_weights(m, 5, (0, 1, 2), target_weight=1000000.0)
+        before_spread = int(get_props(m, gm, ["RunSpreadLevel"]).get("RunSpreadLevel") or 0)
+        got_spread = _bc_pick(run, m, gm, 5, "扩散真实选卡", titles)
+        if not got_spread:
+            return
+        after_spread = int(get_props(m, gm, ["RunSpreadLevel"]).get("RunSpreadLevel") or 0)
+        run.record(after_spread == before_spread + 1, "扩散真实生效：RunSpreadLevel %d→%d 标题=%s" % (
+            before_spread, after_spread, got_spread["chosen"].get("Title")))
+        _bc_drain_open(run, m, gm, 0, titles)
+        spread_after = _audit_measure_spread(m, 2.4)
+        after_median = _bc_median(spread_after["diffs"])
+        expected_angle = float(FORMAL_CFG["UpgradeMultiShotFanStep"]) + float(FORMAL_CFG["UpgradeSpreadAdd"])
+        run.record(
+            spread_after["groups"] >= 2 and after_median is not None and abs(after_median - expected_angle) <= 3.0
+            and base_median is not None and after_median > base_median + 5.0,
+            "扩散后双发实测夹角中位 %s°→%s°（期望约 %s°），样本=%s" % (
+                base_median, after_median, expected_angle, spread_after["diffs"][:8]),
+        )
+
+        _bc_set_weights(m, 6, (0, 1, 2), target_weight=1000000.0)
+        fb = _audit_feedback(m)
+        before_fx = int(get_props(m, fb, ["ShockwaveFxCount"]).get("ShockwaveFxCount") or 0) if fb else -1
+        set_props(m, gm, {"RunShockwaveReadyTime": 99999.0})
+        got_shock = _bc_pick(run, m, gm, 6, "冲击波真实选卡", titles)
+        if not got_shock:
+            return
+        after_level = int(get_props(m, gm, ["RunShockwaveLevel"]).get("RunShockwaveLevel") or 0)
+        run.record(after_level >= 1, "冲击波卡真实生效：RunShockwaveLevel→%d 标题=%s" % (
+            after_level, got_shock["chosen"].get("Title")))
+        set_props(m, gm, {"RunShockwaveReadyTime": 0.0})
+        after_fx = before_fx
+        active = 0
+        props = {}
+        deadline = time.time() + 2.0
+        while time.time() < deadline:
+            props = get_props(m, fb, ["ShockwaveFxCount", "ActiveShockwaveCount", "ShockwaveFxScales"]) if fb else {}
+            after_fx = int(props.get("ShockwaveFxCount") or 0)
+            active = int(props.get("ActiveShockwaveCount") or 0)
+            if after_fx > before_fx and active > 0:
+                break
+            time.sleep(0.03)
+        run.record(fb is not None and after_fx > before_fx and active > 0,
+                   "冲击波卡触发真实环池：ShockwaveFxCount %d→%d，ActiveShockwaveCount=%d，scales=%s" % (
+                       before_fx, after_fx, active, props.get("ShockwaveFxScales") if fb else None))
+        set_props(m, gm, {"RunShockwaveLevel": 0})
+        _bc_drain_open(run, m, gm, 0, titles)
+        time.sleep(0.5)
+
+        enemy_candidates = _bc_enemy_refs(m, 1)
+        target = enemy_candidates[0] if enemy_candidates else None
+        if not target:
+            run.record(False, "分裂弹卡审计找不到靶怪")
+            return
+        before_split = _audit_measure_projectiles(m, target, 2.2)
+        _bc_set_weights(m, 7, (0, 1, 2), target_weight=1000000.0)
+        before_split_level = int(get_props(m, gm, ["RunSplitLevel"]).get("RunSplitLevel") or 0)
+        got_split = _bc_pick(run, m, gm, 7, "裂变飞弹真实选卡", titles)
+        if not got_split:
+            return
+        after_split_level = int(get_props(m, gm, ["RunSplitLevel"]).get("RunSplitLevel") or 0)
+        run.record(after_split_level == before_split_level + 1,
+                   "裂变飞弹卡真实生效：RunSplitLevel %d→%d 标题=%s" % (
+                       before_split_level, after_split_level, got_split["chosen"].get("Title")))
+        _bc_drain_open(run, m, gm, 0, titles)
+        after_split = _audit_measure_projectiles(m, target, 2.2)
+        run.record(before_split["count"] > 0 and after_split["count"] > before_split["count"] * 1.8,
+                   "裂变飞弹实际命中后新增小弹：2.2 秒项目计数 %d→%d（>1.8 倍）" % (
+                       before_split["count"], after_split["count"]))
+        run.notes.append("升级审计导弹：多重射击 baseline=%s doubled=%s spread=%s→%s split=%d→%d" % (
+            json.dumps(baseline, ensure_ascii=False), json.dumps(doubled, ensure_ascii=False),
+            base_median, after_median, before_split["count"], after_split["count"]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "升级审计导弹临时配置与角色 CDO 已还原读回一致")
+
+
+def _audit_blade_cards(run, m):
+    lease = PropsLease(m, _audit_overrides(4, 1))
+    lease.enter()
+    titles = {}
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        if not gm or not pawn:
+            run.record(False, "升级审计镰刀：找不到 GameMode 或玩家")
+            return
+        _r5_pose(m, pawn, -3500.0, 0.0, 100.0, 0.0)
+        _bc_set_spawn(m, 9999.0, 0)
+        time.sleep(0.8)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        _bc_drain_open(run, m, gm, 0, titles)
+        rows0 = _audit_blade_rows(m)
+        run.record(len(rows0) == int(FORMAL_CFG["OrbitBladeCount"]),
+                   "镰刀审计初始实有环绕刃=%d（配置 %s）" % (len(rows0), FORMAL_CFG["OrbitBladeCount"]))
+        base_radius = float(FORMAL_CFG["OrbitBladeRadius"])
+        base_speed = float(FORMAL_CFG["OrbitBladeAngularSpeed"])
+        _bc_set_weights(m, 4, (0, 1, 2), target_weight=1000000.0)
+        got4 = _bc_pick(run, m, gm, 4, "环绕刃 +1 真实选卡", titles)
+        if not got4:
+            return
+        rows1 = _audit_blade_rows(m)
+        run.record(len(rows1) == len(rows0) + int(FORMAL_CFG["UpgradeBladeAdd"]),
+                   "环绕刃 +1 实际新增：实有刃数 %d→%d 标题=%s" % (
+                       len(rows0), len(rows1), got4["chosen"].get("Title")))
+        _bc_drain_open(run, m, gm, 0, titles)
+
+        _bc_set_weights(m, 8, (0, 1, 2), target_weight=1000000.0)
+        got8 = _bc_pick(run, m, gm, 8, "刃转速真实选卡", titles)
+        if not got8:
+            return
+        _bc_drain_open(run, m, gm, 0, titles)
+        _bc_set_spawn(m, 9999.0, 0)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        time.sleep(0.25)
+        rows_speed = _audit_blade_rows(m)
+        speeds = [float(r.get("OrbitAngularSpeed") or 0.0) for r in rows_speed]
+        want_speed = base_speed + float(FORMAL_CFG["UpgradeBladeSpeedAdd"])
+        run.record(len(speeds) == len(rows1) and all(abs(s - want_speed) <= 1e-3 for s in speeds),
+                   "刃转速真实生效：全部 %d 刃 OrbitAngularSpeed=%s（期望 %s）标题=%s" % (
+                       len(speeds), speeds, want_speed, got8["chosen"].get("Title")))
+        angle0 = {r["ref"]: float(r.get("OrbitAngle") or 0.0) for r in rows_speed}
+        t0 = time.time()
+        time.sleep(0.8)
+        rows_rate = _audit_blade_rows(m)
+        dt = time.time() - t0
+        rates = []
+        for row in rows_rate:
+            if row["ref"] in angle0:
+                rates.append((float(row.get("OrbitAngle") or 0.0) - angle0[row["ref"]]) / max(dt, 1e-6))
+        rate_median = _bc_median(rates)
+        run.record(rate_median is not None and abs(rate_median - want_speed) <= max(15.0, want_speed * 0.1),
+                   "刃转速实测中位角速度 %.1f°/s（期望 %.1f），样本=%s" % (
+                       rate_median or 0.0, want_speed, [round(r, 1) for r in rates]))
+
+        _bc_set_weights(m, 9, (0, 1, 2), target_weight=1000000.0)
+        got9 = _bc_pick(run, m, gm, 9, "刃范围真实选卡", titles)
+        if not got9:
+            return
+        rows_radius = _audit_blade_rows(m)
+        radii = [float(r.get("OrbitRadius") or 0.0) for r in rows_radius]
+        want_radius = base_radius + float(FORMAL_CFG["UpgradeBladeRadiusAdd"])
+        run.record(len(radii) == len(rows1) and all(abs(r - want_radius) <= 1e-3 for r in radii),
+                   "刃范围真实生效：全部 %d 刃 OrbitRadius=%s（期望 %s）标题=%s" % (
+                       len(radii), radii, want_radius, got9["chosen"].get("Title")))
+        _bc_drain_open(run, m, gm, 0, titles)
+        _bc_set_spawn(m, 9999.0, 0)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        time.sleep(0.25)
+        loc = _r5_loc(m, pawn)
+        distances = []
+        for row in rows_radius:
+            bl = _r5_loc(m, row["ref"])
+            distances.append(math.hypot(bl[0] - loc[0], bl[1] - loc[1]))
+        dist_median = _bc_median(distances)
+        run.record(dist_median is not None and abs(dist_median - want_radius) <= 5.0,
+                   "刃范围实际位置中位半径 %.1f（期望 %.1f），样本=%s" % (
+                       dist_median or 0.0, want_radius, [round(d, 1) for d in distances]))
+        _bc_drain_open(run, m, gm, 0, titles)
+
+        _bc_set_weights(m, 0, (1, 2), target_weight=1000000.0)
+        before_damage = float(get_props(m, gm, ["BladeDamageBonus"]).get("BladeDamageBonus") or 0.0)
+        got0 = _bc_pick(run, m, gm, 0, "镰刀伤害卡真实选卡", titles)
+        if not got0:
+            return
+        after_damage = float(get_props(m, gm, ["BladeDamageBonus"]).get("BladeDamageBonus") or 0.0)
+        rows_damage = _audit_blade_rows(m)
+        want_blade_damage = float(FORMAL_CFG["OrbitBladeDamage"]) + after_damage + float(get_props(m, gm, ["RunDamageBonus"]).get("RunDamageBonus") or 0.0)
+        damages = [float(r.get("WeaponDamage") or 0.0) for r in rows_damage]
+        run.record(abs(after_damage - before_damage - float(FORMAL_CFG["UpgradeBladeDamageBonus"])) <= 1e-6
+                   and all(abs(d - want_blade_damage) <= 1e-3 for d in damages),
+                   "镰刀伤害卡真实生效：BladeDamageBonus %.2f→%.2f，全部刃 WeaponDamage=%s（期望 %.2f）" % (
+                       before_damage, after_damage, damages, want_blade_damage))
+        run.notes.append("升级审计镰刀：blades=%d speeds=%s radii=%s rate_med=%s damage=%s" % (
+            len(rows1), [round(s, 1) for s in speeds], [round(r, 1) for r in radii],
+            rate_median, [round(d, 2) for d in damages]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "升级审计镰刀临时配置与角色 CDO 已还原读回一致")
+
+
+def _audit_effective_lifesteal(cfg, fraction, hits):
+    per_hit = float(cfg["LifestealPerHitCap"])
+    per_second = float(cfg["LifestealPerSecondCap"])
+    total = 0.0
+    for hit in hits:
+        total += hit["rate"] * min(per_hit, float(hit["damage"]) * fraction)
+    return min(per_second, total)
+
+
+def _audit_lifesteal_saturation_level(cfg, hits):
+    add = float(cfg["UpgradeLifestealAdd"])
+    for level in range(0, 1000):
+        current = _audit_effective_lifesteal(cfg, add * level, hits)
+        nxt = _audit_effective_lifesteal(cfg, add * (level + 1), hits)
+        if nxt <= current + 1e-9:
+            return level
+    return None
+
+
+def _audit_saturation_session(run, m, weapon_id, label):
+    target_id = 12
+    lease = PropsLease(m, _audit_overrides(target_id, weapon_id))
+    lease.enter()
+    titles = {}
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        if not gm or not pawn:
+            run.record(False, "%s：找不到 GameMode 或玩家" % label)
+            return
+        _r5_pose(m, pawn, -3500.0, 0.0, 100.0, 0.0)
+        _bc_set_spawn(m, 9999.0, 0)
+        time.sleep(0.8)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        if weapon_id == 1:
+            rows = _audit_blade_rows(m)
+            hits = [{"damage": float(r.get("WeaponDamage") or 0.0),
+                     "rate": 1.0 / float(r.get("HitInterval") or 1.0)} for r in rows]
+            run.notes.append("%s 初始刃读数=%s" % (label, json.dumps(rows, ensure_ascii=False)))
+        else:
+            state = get_props(m, gm, ["RunDamageBonus", "RunMultiShotCount", "RunSplitLevel", "RunFireInterval"])
+            interval = float(FORMAL_CFG["PlayerFireInterval"])
+            hits = [{
+                "damage": float(FORMAL_CFG["OpeningProjectileDamage"]) + float(state.get("RunDamageBonus") or 0.0),
+                "rate": (1.0 + float(state.get("RunMultiShotCount") or 0.0)) / max(interval, 1e-6),
+            }]
+            run.notes.append("%s 初始武器读数=%s" % (label, json.dumps(state, ensure_ascii=False)))
+        expected_level = _audit_lifesteal_saturation_level(FORMAL_CFG, hits)
+        run.record(expected_level is not None and expected_level >= 1,
+                   "%s 计算吸血不再增益的起始等级=%s（hits=%s）" % (label, expected_level, json.dumps(hits)))
+        levels = []
+        for index in range(int(expected_level or 0)):
+            got = _bc_pick(run, m, gm, target_id, "%s第%d次" % (label, index + 1), titles)
+            if not got:
+                return
+            levels.append(int(got["chosen"].get("CurrentLv") or 0))
+        run.record(levels == list(range(len(levels))),
+                   "%s 连续选到 %d 次且 CurrentLv 逐次递增：%s" % (label, len(levels), levels))
+        panel = _bc_wait_panel(m, gm)
+        opts = options_of(m, gm) if panel.get("bLevelUpOpen") else []
+        ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+        run.record(panel.get("bLevelUpOpen") and len(ids) == 3 and len(set(ids)) == 3
+                   and target_id not in ids and set(ids) == {0, 1, 2},
+                   "%s 吸血到上限后退出候选，仍稳定给出三张不同有效选项：ids=%s Level=%s" % (
+                       label, ids, panel.get("Level")))
+        run.notes.append("%s 吸血饱和：expected_level=%s levels=%s next_ids=%s" % (
+            label, expected_level, levels, ids))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "%s 临时配置与角色 CDO 已还原读回一致" % label)
+
+
+def phase_upgrade_audit(run, m):
+    _audit_missile_cards(run, m)
+    _audit_blade_cards(run, m)
+    _audit_saturation_session(run, m, 0, "导弹吸血饱和")
+    _audit_saturation_session(run, m, 1, "镰刀吸血饱和")
+
+
+def _audit_focus_game(m):
+    try:
+        snap = slate(m)
+        win, nodes = pie_nodes(snap)
+        if not win:
+            return False
+        candidates = [n for n in nodes if n["kind"] == "image" and n["ref"]
+                      and n["w"] >= win[2] * 0.8 and n["h"] >= win[3] * 0.7]
+        if not candidates:
+            return False
+        unwrap(m.call(SLATE, "Click", {"ref": candidates[-1]["ref"]}, 30))
+        time.sleep(0.1)
+        return True
+    except Exception:
+        return False
+
+
+def _audit_press_pause_key(m, gm, want):
+    props = ["bManualPaused", "GateMode"]
+    for attempt in range(6):
+        cur = get_props(m, gm, props)
+        if bool(cur.get("bManualPaused")) == want:
+            return True, cur
+        if attempt == 1:
+            _audit_focus_game(m)
+        try:
+            unwrap(m.call(SLATE, "PressKey", {"key": "P"}, 30))
+        except Exception:
+            time.sleep(0.1)
+        for _ in range(25):
+            time.sleep(0.05)
+            st = get_props(m, gm, props)
+            if bool(st.get("bManualPaused")) == want:
+                return True, st
+    return False, get_props(m, gm, props)
+
+
+def _audit_ring_visibility(m, components):
+    values = []
+    for comp in components:
+        values.append(get_props(m, comp, ["bVisible"]).get("bVisible"))
+    return values
+
+
+def phase_shockwave_fx(run, m, evidence_dir=None):
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "r5-120"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    overrides = _audit_base_config()
+    overrides.update({
+        "BaseXPToLevel": 999999,
+        "EnemyXP": 0,
+        "PlayerFireInterval": 9999.0,
+        "UpgradeShockwaveCooldown": 10.0,
+    })
+    overrides.update({field: 0.0 for field in BC_WEIGHT_FIELDS})
+    lease = PropsLease(m, {
+        CFG_CDO: overrides,
+        GI_CDO: {"StartWeaponId": 0},
+        AUDIT_PLAYER_CDO: {"bAimHasBeenSet": True, "AimDirection": {"x": 1.0, "y": 0.0, "z": 0.0}},
+    })
+    lease.enter()
+    fb_props = ["ShockwaveFxCount", "ActiveShockwaveCount", "ShockwaveFxLifetime", "ShockwaveFxScales", "ShockwaveFxOpacities"]
+    screenshot = ""
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        fb = _audit_feedback(m)
+        if not gm or not pawn or not fb:
+            run.record(False, "冲击波环 PIE：找不到 GameMode、玩家或 BP_ArenaFeedback")
+            return
+        _r5_pose(m, pawn, -3500.0, 0.0, 100.0, 0.0)
+        _bc_set_spawn(m, 9999.0, 0)
+        time.sleep(0.7)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        comps = [c for c in (unwrap(m.call(TS_ACTOR, "get_components", {"actor": {"refPath": ref_path(fb)}}, 120)) or [])
+                 if "ShockwaveRing" in ref_path(c)]
+        initial = get_props(m, fb, fb_props)
+        run.record(len(comps) == 4, "冲击波环 PIE：BP_ArenaFeedback 实例化独立 ShockwaveRing 组件=%d（应为 4）" % len(comps))
+        initial_visible = _audit_ring_visibility(m, comps)
+        run.record(all(v is False for v in initial_visible) and int(initial.get("ActiveShockwaveCount") or 0) == 0,
+                   "冲击波环 PIE 初始隐藏：visible=%s active=%s lifetime=%s" % (
+                       initial_visible, initial.get("ActiveShockwaveCount"), initial.get("ShockwaveFxLifetime")))
+        before_count = int(initial.get("ShockwaveFxCount") or 0)
+        set_props(m, gm, {"RunShockwaveLevel": 1, "RunShockwaveReadyTime": 0.0})
+        samples = []
+        component_sample = []
+        started = time.time()
+        while time.time() - started < 1.35:
+            fp = get_props(m, fb, fb_props)
+            row = {
+                "t": round(time.time() - started, 4),
+                "count": int(fp.get("ShockwaveFxCount") or 0),
+                "active": int(fp.get("ActiveShockwaveCount") or 0),
+                "scales": [float(v) for v in (fp.get("ShockwaveFxScales") or [])],
+                "opacities": [float(v) for v in (fp.get("ShockwaveFxOpacities") or [])],
+            }
+            samples.append(row)
+            if not component_sample and row["active"] > 0 and row["count"] > before_count:
+                component_sample = [get_props(m, c, ["bVisible", "relativeLocation", "relativeScale3D"]) for c in comps]
+            time.sleep(0.025)
+        active_rows = [s for s in samples if s["active"] > 0 and s["count"] == before_count + 1]
+        final_count = int(get_props(m, fb, ["ShockwaveFxCount"]).get("ShockwaveFxCount") or 0)
+        final = get_props(m, fb, fb_props)
+        final_visible = _audit_ring_visibility(m, comps)
+        run.record(final_count == before_count + 1 and len(active_rows) >= 3,
+                   "冲击波零命中仍出环：ShockwaveFxCount %d→%d，活动采样=%d 个" % (
+                       before_count, final_count, len(active_rows)))
+        visible_any = any(bool(c.get("bVisible")) for c in component_sample)
+        location_ok = None
+        if component_sample:
+            for c in component_sample:
+                loc = c.get("relativeLocation")
+                if isinstance(loc, dict) and c.get("bVisible"):
+                    ploc = _r5_loc(m, pawn)
+                    location_ok = (abs(float(loc.get("z") or 0.0) - 2.0) <= 0.2
+                                   and math.hypot(float(loc.get("x") or 0.0) - ploc[0],
+                                                  float(loc.get("y") or 0.0) - ploc[1]) <= 5.0)
+                    break
+        run.record(visible_any, "冲击波环活动时组件可见：%s" % json.dumps(component_sample, ensure_ascii=False))
+        if location_ok is not None:
+            run.record(location_ok, "冲击波环贴在地面并跟随玩家中心：%s" % json.dumps(component_sample, ensure_ascii=False))
+        scale_ok = False
+        opacity_ok = False
+        if active_rows:
+            slot = max(range(len(active_rows[0]["scales"])), key=lambda i: active_rows[0]["scales"][i]) if active_rows[0]["scales"] else -1
+            if slot >= 0:
+                scales = [row["scales"][slot] for row in active_rows if len(row["scales"]) > slot]
+                opacities = [row["opacities"][slot] for row in active_rows if len(row["opacities"]) > slot]
+                scale_ok = len(scales) >= 3 and all(b >= a - 1e-4 for a, b in zip(scales, scales[1:])) and scales[-1] > scales[0] + 0.5
+                opacity_ok = len(opacities) >= 3 and all(b <= a + 1e-4 for a, b in zip(opacities, opacities[1:])) and opacities[-1] < opacities[0] - 0.05
+                run.record(scale_ok, "冲击波环缩放递增：槽=%d 缩放=%s" % (slot, [round(v, 3) for v in scales]))
+                run.record(opacity_ok, "冲击波环透明度递减：槽=%d 透明度=%s" % (slot, [round(v, 3) for v in opacities]))
+        run.record(int(final.get("ActiveShockwaveCount") or 0) == 0
+                   and all(abs(float(v)) <= 1e-6 for v in (final.get("ShockwaveFxScales") or []))
+                   and all(abs(float(v)) <= 1e-6 for v in (final.get("ShockwaveFxOpacities") or []))
+                   and all(v is False for v in final_visible),
+                   "冲击波寿命结束回收：active=%s scales=%s opacities=%s visible=%s" % (
+                       final.get("ActiveShockwaveCount"), final.get("ShockwaveFxScales"),
+                       final.get("ShockwaveFxOpacities"), final_visible))
+        run.notes.append("冲击波单环采样：%s" % json.dumps(samples[:30], ensure_ascii=False))
+        set_props(m, gm, {"RunShockwaveLevel": 0})
+
+        set_props(m, CFG_CDO, {"UpgradeShockwaveCooldown": 0.06})
+        before_peak = int(get_props(m, fb, ["ShockwaveFxCount"]).get("ShockwaveFxCount") or 0)
+        set_props(m, gm, {"RunShockwaveLevel": 1, "RunShockwaveReadyTime": 0.0})
+        peak = 0
+        peak_count = 0
+        shot_attempted = False
+        peak_started = time.time()
+        while time.time() - peak_started < 0.58:
+            fp = get_props(m, fb, fb_props)
+            peak = max(peak, int(fp.get("ActiveShockwaveCount") or 0))
+            peak_count = int(fp.get("ShockwaveFxCount") or 0)
+            if peak == 4 and not shot_attempted:
+                shot_attempted = True
+                screenshot = _r5w_preview_shot(m, out_dir, "shockwave_fx")
+            time.sleep(0.02)
+        set_props(m, CFG_CDO, {"UpgradeShockwaveCooldown": 9999.0})
+        set_props(m, gm, {"RunShockwaveLevel": 0})
+        settle_deadline = time.time() + 1.4
+        settle = {}
+        while time.time() < settle_deadline:
+            settle = get_props(m, fb, fb_props)
+            if int(settle.get("ActiveShockwaveCount") or 0) == 0:
+                break
+            time.sleep(0.04)
+        settle_visible = _audit_ring_visibility(m, comps)
+        run.record(peak == 4 and peak_count - before_peak >= 5,
+                   "冲击波连续释放峰值=4 且不超池：峰值活动=%d，释放增量=%d" % (peak, peak_count - before_peak))
+        run.record(int(settle.get("ActiveShockwaveCount") or 0) == 0
+                   and all(abs(float(v)) <= 1e-6 for v in (settle.get("ShockwaveFxScales") or []))
+                   and all(abs(float(v)) <= 1e-6 for v in (settle.get("ShockwaveFxOpacities") or []))
+                   and all(v is False for v in settle_visible),
+                   "冲击波连续释放结束后无残留：active=%s scales=%s opacities=%s visible=%s" % (
+                       settle.get("ActiveShockwaveCount"), settle.get("ShockwaveFxScales"),
+                       settle.get("ShockwaveFxOpacities"), settle_visible))
+        if screenshot:
+            run.notes.append("冲击波截图：" + screenshot)
+
+        original_lifetime = float(initial.get("ShockwaveFxLifetime") or 0.4)
+        set_props(m, fb, {"ShockwaveFxLifetime": 1.2})
+        set_props(m, CFG_CDO, {"UpgradeShockwaveCooldown": 10.0})
+        before_pause_count = int(get_props(m, fb, ["ShockwaveFxCount"]).get("ShockwaveFxCount") or 0)
+        set_props(m, gm, {"RunShockwaveLevel": 1, "RunShockwaveReadyTime": 0.0})
+        trigger_deadline = time.time() + 1.0
+        paused_before = {}
+        while time.time() < trigger_deadline:
+            fp = get_props(m, fb, fb_props)
+            if int(fp.get("ShockwaveFxCount") or 0) > before_pause_count and int(fp.get("ActiveShockwaveCount") or 0) > 0:
+                paused_before = fp
+                break
+            time.sleep(0.02)
+        paused_ok, paused_state = _audit_press_pause_key(m, gm, True)
+        run.record(paused_ok and paused_state.get("bManualPaused") is True and paused_state.get("GateMode") == 1,
+                   "冲击波暂停：真实 P 键暂停成功 bManualPaused=%s GateMode=%s" % (
+                       paused_state.get("bManualPaused"), paused_state.get("GateMode")))
+        if paused_ok:
+            time.sleep(0.2)
+            p1 = get_props(m, fb, fb_props)
+            time.sleep(0.7)
+            p2 = get_props(m, fb, fb_props)
+            frozen = (int(p2.get("ActiveShockwaveCount") or 0) > 0
+                      and int(p2.get("ShockwaveFxCount") or 0) == int(p1.get("ShockwaveFxCount") or 0)
+                      and all(abs(float(a) - float(b)) <= 1e-5
+                              for a, b in zip(p1.get("ShockwaveFxScales") or [], p2.get("ShockwaveFxScales") or []))
+                      and all(abs(float(a) - float(b)) <= 1e-5
+                              for a, b in zip(p1.get("ShockwaveFxOpacities") or [], p2.get("ShockwaveFxOpacities") or [])))
+            run.record(frozen, "冲击波暂停冻结 0.7 秒：active=%s→%s scales=%s→%s opacities=%s→%s count=%s→%s" % (
+                p1.get("ActiveShockwaveCount"), p2.get("ActiveShockwaveCount"),
+                p1.get("ShockwaveFxScales"), p2.get("ShockwaveFxScales"),
+                p1.get("ShockwaveFxOpacities"), p2.get("ShockwaveFxOpacities"),
+                p1.get("ShockwaveFxCount"), p2.get("ShockwaveFxCount")))
+            resumed_ok, resumed_state = _audit_press_pause_key(m, gm, False)
+            progress = False
+            settled_after_resume = {}
+            resume_deadline = time.time() + 1.6
+            scales_paused = [float(v) for v in (p2.get("ShockwaveFxScales") or [])]
+            opacity_paused = [float(v) for v in (p2.get("ShockwaveFxOpacities") or [])]
+            while time.time() < resume_deadline:
+                fp = get_props(m, fb, fb_props)
+                settled_after_resume = fp
+                active_scales = [float(v) for v in (fp.get("ShockwaveFxScales") or [])]
+                active_opacities = [float(v) for v in (fp.get("ShockwaveFxOpacities") or [])]
+                if scales_paused and opacity_paused and any(
+                    a > b + 1e-4 for a, b in zip(active_scales, scales_paused)
+                ) and any(c < d - 1e-4 for c, d in zip(active_opacities, opacity_paused)):
+                    progress = True
+                if int(fp.get("ActiveShockwaveCount") or 0) == 0:
+                    break
+                time.sleep(0.025)
+            hidden_after = all(v is False for v in _audit_ring_visibility(m, comps))
+            run.record(resumed_ok and resumed_state.get("bManualPaused") is False and progress
+                       and int(settled_after_resume.get("ActiveShockwaveCount") or 0) == 0 and hidden_after,
+                       "冲击波恢复后续算并到期回收：恢复=%s 缩放/透明度继续推进=%s active=%s visible=%s" % (
+                           resumed_ok, progress, settled_after_resume.get("ActiveShockwaveCount"), hidden_after))
+        set_props(m, gm, {"RunShockwaveLevel": 0})
+        set_props(m, fb, {"ShockwaveFxLifetime": original_lifetime})
+        time.sleep(0.5)
+
+        set_props(m, CFG_CDO, {"UpgradeShockwaveCooldown": 10.0})
+        targets = _bc_enemy_refs(m, 4)
+        if len(targets) < 4:
+            run.record(False, "冲击波范围伤害 PIE：可用的敌人不足 4 只：%d" % len(targets))
+            return
+        inside = targets[:3]
+        outside = targets[3]
+        _bc_park_enemies(m, [ref_path(t) for t in targets])
+        _bc_park_gems(m)
+        ploc = _r5_loc(m, pawn)
+        placements = [(120.0, 0.0), (-120.0, 0.0), (0.0, 120.0)]
+        for target, (ox, oy) in zip(inside, placements):
+            _r5_pose(m, target, ploc[0] + ox, ploc[1] + oy, ploc[2])
+            set_props(m, target, {"Health": 100.0, "MaxHealth": 100.0, "MoveSpeed": 0.0, "ContactDamage": 0.0})
+        _r5_pose(m, outside, ploc[0] + 500.0, ploc[1], ploc[2])
+        set_props(m, outside, {"Health": 100.0, "MaxHealth": 100.0, "MoveSpeed": 0.0, "ContactDamage": 0.0})
+        time.sleep(0.12)
+        before_health = {ref_path(t): float(get_props(m, t, ["Health"]).get("Health")) for t in targets}
+        before_range_count = int(get_props(m, fb, ["ShockwaveFxCount"]).get("ShockwaveFxCount") or 0)
+        set_props(m, gm, {"RunShockwaveLevel": 1, "RunShockwaveReadyTime": 0.0})
+        deadline = time.time() + 2.2
+        after_health = dict(before_health)
+        while time.time() < deadline:
+            after_health = {ref_path(t): get_props(m, t, ["Health"]).get("Health") for t in targets}
+            if any(after_health[ref_path(t)] is None or float(after_health[ref_path(t)]) < before_health[ref_path(t)] - 1e-6 for t in targets):
+                break
+            time.sleep(0.025)
+        drops = {}
+        for t in targets:
+            key = ref_path(t)
+            value = after_health.get(key)
+            drops[key] = None if value is None else round(float(value) - before_health[key], 3)
+        inside_drops = [drops[ref_path(t)] for t in inside]
+        outside_drop = drops[ref_path(outside)]
+        expected_damage = float(FORMAL_CFG["UpgradeShockwaveDamage"])
+        run.record(
+            all(d is not None and abs(float(d) + expected_damage) <= 0.01 for d in inside_drops)
+            and outside_drop is not None and abs(float(outside_drop)) <= 0.01,
+            "冲击波范围伤害：半径内 3 只 Health 增量=%s（期望 -%s），半径外 500cm 增量=%s（期望 0）" % (
+                inside_drops, expected_damage, outside_drop),
+        )
+        after_range_count = int(get_props(m, fb, ["ShockwaveFxCount"]).get("ShockwaveFxCount") or 0)
+        run.record(after_range_count > before_range_count, "冲击波有命中时仍只触发一次环：ShockwaveFxCount %d→%d" % (
+            before_range_count, after_range_count))
+        set_props(m, gm, {"RunShockwaveLevel": 0})
+        time.sleep(0.6)
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "冲击波环 PIE 临时配置与角色 CDO 已还原读回一致")
 
 
 def phase_weapon_models(run, m, evidence_dir=None):
@@ -4146,7 +4893,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,weaponmodels,art89,art91,pause,hitfx,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -4201,6 +4948,12 @@ def main():
         if "basecards" in phases:
             phase = "basecards"
             phase_base_growth_cards(run, m)
+        if "upgradeaudit" in phases:
+            phase = "upgradeaudit"
+            phase_upgrade_audit(run, m)
+        if "shockwavefx" in phases:
+            phase = "shockwavefx"
+            phase_shockwave_fx(run, m, args.evidence_dir or None)
         if "weaponmodels" in phases:
             phase = "weaponmodels"
             phase_weapon_models(run, m, args.evidence_dir or None)
