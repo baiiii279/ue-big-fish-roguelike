@@ -564,3 +564,10 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 | `python Tools/sim_full_run.py --tag gate` | 单独短整局 |
 
 证据默认写到 `%TEMP%/dsh-ue-pie/verify-gate/`，汇总可看 `%TEMP%/dsh-ue-pie/verify-gate-run-20261208.txt`。
+
+## 改版 5 · #127 玩家大肥鱼新模型（进行中，未通过）
+
+- 静态：`round2_gate.player_model_check(mcp)`（已注册进 `round2_static_check`）核 `/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q`、`dafeiyu_q_mat`、`dafeiyu_q_basecolor` 在盘；网格材质槽指向 `dafeiyu_q_mat`、LOD0 ≤200000 面且 ≥3 级 LOD、材质 Param 指向 4096² basecolor；`BP_PlayerCharacter.BodyMesh` 使用新网格、缩放 1.2100715、世界高 140±2、静止脚底 Z≈0；不含 PlayerShadow；Grok/GLM 的 M_Q_Char 实例贴图不变；旧 `SM_Player_Dafeiyu_Hunyuan`/`M_Player_Dafeiyu_Hunyuan` 不再被 BP 引用。打印 `PLAYER_MODEL ... 问题=N`。
+- 运行期：`round2_check.py --phases playermodel`（已并入默认 phases）在 8127 的 PIE 读 BodyMesh 新网格/材质/可见/缩放/世界高、待机脚底 Z 采样、真实按键 W 移动与停步、按键 P 暂停截图、敌人接触掉血受击截图、BaseXPToLevel=1 升级面板与选卡后截图；每态落盘截图到 `--evidence-dir`。
+- 造红（2026-12-20 14:28，编辑器停机前）：`round2_check --phases playermodel --tag r5_127_red` 只读不到新网格包围盒，记 1 FAIL（其余日志门禁通过）；`round2_gate` 跑到 `player_model_check` 时因 `ref_path` 未导入异常（已修），随后 8127 被关闭。日志 `Tools/out/art-20261220/127_red_playermodel.log` 与 `127_red_static.log`（后者含编辑器中途退出的连带失败）。
+- 阻塞：用户要求关闭全部编辑器（仅保留一个 UE），本工作树编辑器 PID 31496 已由外部关闭；尚未执行引擎导入、uasset 保存、BP 接入、PIE、绿检查。不要将本票记为完成或把上述红当绿。
