@@ -211,22 +211,6 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | GrokChargeDamage | 2 | 25 |
 | GrokMaxHealth | 40 | 240 |
 | MidBossMaxHealth | 140 | 1200 |
-| TowerBuffAttackSpeedPct | 0.4 | — |
-| TowerBuffDamagePct | 0.4 | — |
-| TowerBuffExtraProjectiles | 1 | — |
-| TowerBuffHealthAdd | 6 | — |
-| TowerBuffLifestealPct | 0.03 | — |
-| TowerBuffMoveSpeedPct | 0.15 | — |
-| TowerBuffWeightAttackSpeed | 6 | — |
-| TowerBuffWeightDamage | 6 | — |
-| TowerBuffWeightEvolution | 6 | — |
-| TowerBuffWeightHealth | 1 | — |
-| TowerBuffWeightLifesteal | 1 | — |
-| TowerBuffWeightMoveSpeed | 1 | — |
-| TowerCount | 8 | — |
-| TowerFirstSpawnTime | 45 | — |
-| TowerMaxHealth | 60 | — |
-| TowerSpawnInterval | 75 | — |
 
 ## 使用方式
 

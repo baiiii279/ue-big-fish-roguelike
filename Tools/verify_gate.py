@@ -2688,10 +2688,12 @@ def review_fix_check(mcp) -> list[str]:
         offsets_sec = _cpp_section(
             lib_text, "TArray<float> UBigFishWeaponLibrary::GetOpeningShotOffsets", "FVector UBigFishWeaponLibrary::GetOpeningShotDirection"
         )
-        if "const int32 Count = 1 + MultiShot;" not in offsets_sec:
-            problems.append("C++ GetOpeningShotOffsets 的弹数不是 1 + MultiShot（扩散不能再贡献弹数）")
+        if "const int32 Count = 1 + MultiShot + ExtraProjectiles;" not in offsets_sec:
+            problems.append("C++ GetOpeningShotOffsets 的弹数不是 1 + MultiShot + 塔进化弹数（扩散不能再贡献弹数）")
         if "MultiShot + SpreadLevel" in offsets_sec:
             problems.append("C++ GetOpeningShotOffsets 仍把 SpreadLevel 计入弹数（扩散偷偷加弹）")
+        if "TowerBuffExtraProjectiles" not in offsets_sec:
+            problems.append("C++ GetOpeningShotOffsets 没读 TowerBuffExtraProjectiles（塔进化不生效）")
         if "SpreadLevel * SpreadAdd" not in offsets_sec:
             problems.append("C++ GetOpeningShotOffsets 的扇形角没含 SpreadLevel * SpreadAdd（扩散不是纯角度）")
         blade_sec = _cpp_section(lib_text, "double ReadBladeDamageBonus(", "double ReadWeaponDamageBonus(")

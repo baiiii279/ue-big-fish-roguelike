@@ -39,6 +39,9 @@ public:
 	static bool IsCombatBlocked(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static bool TickTowerTimeline(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static void TickRunTimeline(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
