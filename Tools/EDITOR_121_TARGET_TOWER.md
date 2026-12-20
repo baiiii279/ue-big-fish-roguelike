@@ -2,6 +2,18 @@
 
 `Tools/editor_121_target_tower.py` 给独占编辑器时段使用。默认只做纯离线 dry-run，不导入 `mcp_ue`、不连接任何端口、不写文件。只有显式传 `--execute` 才连接 `UE_MCP_URL` 指向的编辑器。
 
+> 2026-12-20 收口：脚本已按实机差异修正并执行。本文件后半的“入口插分支 / ABigFishTargetTower 引用 / 公共尾”是旧草案，以本节为准。
+>
+> - config 补 21 个字段：#121 的 20 个，加合并后 #122 时间线必读的 `TowerSpacingMin=400`。
+> - tower 装饰网格碰撞写 `BodyInstance.collisionEnabled/collisionProfileName=NoCollision`（`CollisionEnabled` 不是可直接读写的顶层属性）。
+> - `TowerClassTemplate` 用 UObject 对象引用，默认值仍是 `BP_TargetTower` CDO；Actor 类型蓝图变量会被写 `CPF_DisableEditOnTemplate`，CDO 默认值不能经 set_properties 设置。
+> - `PickOption` 在 `HideLevelUp` 之后、`SetXP` 之前分支：then 调 `PickTowerRewardOption(Slot)` 后接一个新建的 `TryConsumePendingLevelUps` 调用；else 回原 `SetXP→SetLevel→RefreshXPToNext` 链。
+> - `--graphs` 还修 `BP_OpeningProjectile`：`CastToBP_EnemyBase.CastFailed → CastToBigFishTargetTower → 原 bHitDone Branch`，`DealPlayerDamage.Target` 改接 `OtherActor`；非敌非塔仍不处理。备份也含 `BP_OpeningProjectile.uasset`。
+>
+> 实跑：dry-run OK；`--execute`（config 20→后 `--only config` 补 TowerSpacingMin，共 21）；`--only tower,gmvar` 的 tower OK / gmvar OK；`--only graphs` 的 PickOption OK / BeginTowerReward OK / BP_OpeningProjectile OK。`round2_gate.py` ROUND2_STATIC PASS problems=0；`round2_check.py --phases tower` PASS results=39（报告 `Tools/out/round2_check_tower121f_20261220-231948_report.txt`）。已有塔节点时 PickOption/BeginTowerReward 会幂等跳过。
+
+## 命令与阶段说明（旧草案，仍可读）
+
 ## 命令
 
 ```text

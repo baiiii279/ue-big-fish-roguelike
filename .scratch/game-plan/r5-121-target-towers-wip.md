@@ -1,5 +1,16 @@
 # #121 R5-J 首座目标塔离线 WIP
 
+## 收口（2026-12-20）
+
+已合入 `feat/round5-gameplay` 并提交。最终 Editor 接线与实机结果见下；后面的“源码实现/待办”是离线阶段记录，已被本节覆盖。
+
+- 资产：`BP_GameConfig` 21 个塔字段（#121 的 20 个 + 合并后 #122 时间线必读的 `TowerSpacingMin=400`）；`BP_TargetTower`（父类 `ABigFishTargetTower`，`TowerBaseMesh=SM_Rock_SmallA`、`TowerHighlightMesh=Cone`，两个组件 BodyInstance CollisionEnabled=NoCollision）；`BP_GameMode.TowerClassTemplate` 是 UObject 对象引用，默认 `BP_TargetTower` CDO（C++ 仍 `Cast<ABigFishTargetTower>`；Actor 类型蓝图变量会被引擎写 `CPF_DisableEditOnTemplate`，CDO 默认值改不了）。
+- 图：`PickOption` 在 `HideLevelUp` 后、`SetXP` 前插 `IsTowerRewardOpen` 分支，先沿用原面板关闭/清 GateMode/HideLevelUp；then 调 `PickTowerRewardOption(Slot)` 后直接 `TryConsumePendingLevelUps`，else 接回 `SetXP→SetLevel→RefreshXPToNext→`原三条 `ApplyUpgradeOption` 链。`BeginTowerReward` 为 `TryBeginTowerReward→Branch→then BeginLevelUp，else 返回`。
+- `BP_OpeningProjectile`：原 `CastToBP_EnemyBase` 失败链不能伤塔；现新增 `CastToBigFishTargetTower`（CastFailed→塔 Cast.then→原 bHitDone Branch），`DealPlayerDamage.Target` 改接 `OtherActor`，非敌非塔仍不处理；主弹/分裂弹共用这条。
+- 实机：`python Tools/round2_check.py --phases tower --tag tower121f` → PASS results=39（`Tools/out/round2_check_tower121f_20261220-231948_report.txt`）。覆盖默认 45.23s 首塔、距离/边距/仅 Tower tag、生成前后计数不变、导弹首击 4.4=OpeningProjectileDamage 2+存档 RunDamageBonus 2.4、塔死一次三选一 ids=[0,3,5]、选强攻后下一击 6.16=4.4×1.4、XP/Level/XPToNext 不变、环绕刃每击 10.4=8+2.4、暂停/普通升级面板/塔奖励面板/结算冻结塔血与 Elapsed、塔奖励 Slate 选卡关闭并继续、选攻速后 HitInterval 0.4→0.286、普通升级面板链式点选后继续。配置租约均 restored 读回一致，PIE 零蓝图运行时错误。
+- 未单独重放 `bRunActive=false` 的未开局态：该蓝图变量不能经 set_properties 从 CDO/实例写；静态 `COMBAT_GATE` 已覆盖 `!bRunActive`，其余门控是真实状态。
+- 仍未完成：环绕刃塔进化 `TowerBuffExtraBlades` 无模型值（镰刀池仍只有 0..4）；`balance_model` 只模拟默认导弹；全量 verify_gate、其他票阶段和人工试玩未由本票执行。
+
 分支 `r5/121-target-towers`。已合入 `feat/round5-gameplay` 的 `7ad4329`（含 #119 最终实现、#127、#118、#117、#129 等）。本票只改 C++、Python 工具和文档，没有新增或编辑 uasset；合并只带入 feat 分支既有资产。改动全程只跑离线命令和 UBT，没有启动或连接编辑器、PIE、浏览器。运行时、画面和数值验收都尚无证据。
 
 ## 合并处理
@@ -42,7 +53,7 @@
 - UBT：`Build.bat BigFishRoguelikeEditor Win64 Development -Project=... -WaitMutex -NoHotReloadFromIDE`，最终 Result: Succeeded；本步加入 `FillUpgradeOptions` 短路和 `TowerClassTemplate` 回退后再次增量编译成功。未启动 UE。
 - `round2_gate.py` 本次未运行：它需要连接编辑器 MCP，超出纯离线授权。没有 PIE、编辑器、截图或手感证据，不能写成验收通过。
 
-## Editor 接线待办
+## Editor 接线待办（离线阶段记录，已被收口替代）
 
 #119 最终已落地、无需重复：`BP_GameConfig` 的 `PlayerFireIntervalMin`、`UpgradeFireRateAdd`、`UpgradeProjectileSpeedAdd`、`UpgradeLifestealAdd`、`LifestealPerHitCap`、`LifestealPerSecondCap`、三个权重及 0-2 步长；`BP_PlayerCharacter` 开火计时 `GetRunFireInterval` 与 `TimerHandle`；`BP_OpeningProjectile` 命中链 `DealPlayerDamage`（`TakeHit` 已移除）与 `ApplyRunProjectileSpeed`。
 
@@ -66,10 +77,10 @@
 
 ## 未完成与待裁定
 
-- 环绕刃塔进化 `TowerBuffExtraBlades` 没有模型值。本 WIP 不发明数值；镰刀池当前只有伤害、攻速、吸血、移速、生命 5 类，`evolution` 被安全排除。要满足“至少覆盖当前武器质变效果”的镰刀线，需 lead/模型给出数值并同步 `FORMAL_CFG`、`BP_GameConfig`、静态测试。
-- `balance_model.py` 只模拟默认导弹，没有环绕刃塔攻速有效接触间隔与塔进化刃数模型。导弹线数值已有离线模型对账；镰刀线不能声称已校准。
-- 本票没有新增塔的蓝图/uasset；塔类资产、配置字段、GameMode 函数和分支都没有 Editor 接线完成。PIE、视觉、手感和实机数值结果均未验证。
-- 未做 #122 的八塔时间线、清场、HUD 进度、小地图标记与投影修正；`ClearWithoutReward`、`TowerSpawned/TowerDefeated` 和每世界状态留给 #122 复用。
+- 环绕刃塔进化 `TowerBuffExtraBlades` 仍没有模型值；镰刀池只有 0..4，`evolution` 被安全排除。镰刀线“至少覆盖当前武器质变效果”仍缺数值裁定。
+- `balance_model.py` 只模拟默认导弹；环绕刃塔攻速和进化的数值模型未做。
+- 已由 2026-12-20 收口完成：塔资产、21 个配置字段、TowerClassTemplate、BeginTowerReward、PickOption 塔分支、导弹/环绕刃伤塔、塔奖励和四类门控 PIE。旧的“无资产/无 PIE”结论作废，见上。
+- #122 的八塔 HUD 进度、小地图、清场等不在本票验收；合并后的 C++ 已含相关实现。未单独重放 bRunActive=false 的未开局态。
 
 ## 关键设计与风险
 

@@ -625,3 +625,10 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - Python：`Tools/rt_perf.py` 从本次会话日志偏移后解析分块，按帧耗时计算 `frames`、`duration_s`、`avg_fps`、`p50_ms`、`p95_ms`、`p99_ms`、`max_ms`；百分位用线性插值，缺少连续帧、数量不符或非法浮点直接报错。`Tools/test_rt_perf.py` 用固定样本覆盖统计、分块拼接、半行丢弃、错误与 120 秒门槛，已接入 `playcheck.py` 第 4 步。
 - 阶段：`round2_check.py --phases rtperf` 调用 `phase_realtime_perf`，复用默认配置自然游玩驱动：真实 Preview 窗口 WASD/方向键消息、正常杀怪拾取和 Slate 选卡，不喂 XP、不传送、不覆盖任何配置，也不使用 `perf` 的 200 怪场景。启动前核对全部 `FORMAL_CFG` 字段；持续到 C++ 采集的有效对局时长不少于 120 秒且自然升到至少两级，再记录统计。`rtperf` 已加入默认 phases。
 - 当前状态：只完成源码、离线自检和 UBT 编译，编辑器验证待跑；尚无实测帧时间、p50/p95/p99、最大尖峰、平均 FPS 或有效时长读数，不判为通过。放行后单独跑 `python Tools/round2_check.py --phases rtperf --tag r5_130_rtperf`，再按低负载分阶段计划进入全量门禁。
+
+## 改版 5 · #121 首座目标塔完整闭环（2026-12-20）
+
+- 静态：`round2_gate.py` 的 R5_BASE 29 字段全绿；另在 `base_combat_check` 加 `BP_GameConfig.TowerSpacingMin` 与 FORMAL_CFG=400 的对账（合并后 #122 时间线必读，模型基线不含它）。
+- 资产/图：`BP_GameConfig` 补齐 #121 20 字段与 `TowerSpacingMin=400`；`BP_TargetTower`、`BP_GameMode.TowerClassTemplate`（UObject 引用→BP_TargetTower CDO）、`BeginTowerReward`、`PickOption` 塔分支已接线。`BP_OpeningProjectile` 补 CastToBigFishTargetTower 分支且 DealPlayerDamage.Target 改接 OtherActor，主弹/分裂弹伤塔。`Tools/editor_121_target_tower.py` 输出 dry-run HEADS、`--execute` config/tower/gmvar、`--only graphs` PickOption/BeginTowerReward/BP_OpeningProjectile OK。详见 `Tools/EDITOR_121_TARGET_TOWER.md`。
+- 运行期：`python Tools/round2_check.py --phases tower --tag tower121f` → PASS results=39（`Tools/out/round2_check_tower121f_20261220-231948_report.txt`）。覆盖默认 45.23s 首塔、距玩家/距边、仅 Tower tag 与生成前后 Kills/RunGold/Level/XP/XPToNext/Health/TotalSpawned 不变；导弹首击 4.4（2+存档 RunDamageBonus 2.4）；塔死一次三选一 ids=[0,3,5]、选强攻后下一击 6.16=4.4×1.4、XP/Level/XPToNext 不变；环绕刃首击 10.4=8+2.4、选攻速后 HitInterval 0.4→0.286；暂停/普通升级面板/塔奖励面板/结算中塔血与 Elapsed 冻结；塔奖励与普通升级面板可 Slate 点选后继续；所有制租约 restored 读回一致、PIE 零蓝图运行时错误。
+- 未单测：`bRunActive=false` 的未开局态（该蓝图变量 set_properties 写不进；静态 COMBAT_GATE 已含 !bRunActive）。待裁定：环绕刃塔进化 `TowerBuffExtraBlades` 无模型值；`balance_model` 只模拟默认导弹；人工试玩与全量 verify_gate 未由本票执行。

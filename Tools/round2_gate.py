@@ -2154,6 +2154,14 @@ def base_combat_check(mcp):
         elif abs(float(formal) - want) > 1e-3:
             problems.append("FORMAL_CFG.%s=%s，模型基线 %s" % (field, formal, want))
 
+    spacing = FORMAL_CFG.get("TowerSpacingMin")
+    if spacing is not None:
+        spacing_got = get_props(mcp, {"refPath": CFG_CDO}, ["TowerSpacingMin"])
+        if "TowerSpacingMin" not in spacing_got:
+            problems.append("BP_GameConfig 缺字段 TowerSpacingMin（合并后 #122 塔时间线读取）")
+        elif abs(float(spacing_got["TowerSpacingMin"]) - float(spacing)) > 1e-3:
+            problems.append("BP_GameConfig.TowerSpacingMin=%s，FORMAL_CFG %s" % (spacing_got.get("TowerSpacingMin"), spacing))
+
     proj_cdo = unwrap(mcp.call(TS_BP, "get_default_object", {"blueprint": {"refPath": R5C_PROJECTILE_BP}}, 120))
     proj_cdo_ref = proj_cdo.get("refPath") if isinstance(proj_cdo, dict) else str(proj_cdo or "")
     timeout = get_props(mcp, {"refPath": proj_cdo_ref}, ["InitialLifeSpan"]) if proj_cdo_ref else {}

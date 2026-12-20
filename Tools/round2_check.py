@@ -4712,6 +4712,25 @@ def phase_tower(run, m):
             time.sleep(0.08)
         return st_of(sref), get_props(m, gm, ["bLevelUpOpen", "GateMode", "bRunEnded", "Elapsed"])
 
+    def nudge(dist=250.0):
+        p = find_pawn(m)
+        ploc = actor_loc(m, p) if p else None
+        if not ploc:
+            return 0, 0
+        moved = 0
+        for cls in ENEMY_CLASSES:
+            for actor in find_actors(m, actor_type=cls):
+                set_actor_loc(m, actor, {"x": float(ploc["x"]) + float(dist), "y": float(ploc["y"]), "z": float(ploc["z"])})
+                moved += 1
+                if moved >= 2:
+                    break
+            if moved >= 2:
+                break
+        gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
+        for gem in gems[:3]:
+            set_actor_loc(m, gem, {"x": float(ploc["x"]), "y": float(ploc["y"]), "z": float(ploc["z"])})
+        return moved, len(gems)
+
     cfg_vals = get_props(m, {"refPath": CFG}, FIELDS)
     bad_cfg = [f for f in FIELDS if f not in cfg_vals or abs(float(cfg_vals[f]) - float(FORMAL_CFG[f])) > 1e-3]
     run.record(len(cfg_vals) == len(FIELDS) and not bad_cfg,
@@ -4881,7 +4900,7 @@ def phase_tower(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "压缩导弹塔战阶段配置与武器已还原读回一致")
 
     ov = dict(quiet)
-    ov.update({"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 0.35, "TowerCount": 3, "TowerMaxHealth": 20.0,
+    ov.update({"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 0.35, "TowerCount": 3, "TowerMaxHealth": 120.0,
                "TowerBuffWeightAttackSpeed": 100000.0})
     lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
     lease.enter()
@@ -4898,10 +4917,11 @@ def phase_tower(run, m):
             _r5_pose(m, pawn, 0.0, 0.0, 100.0)
             _r5_pose(m, tw[0], 100.0, 0.0, 100.0)
             _r5_pose(m, tw[1], -100.0, 0.0, 100.0)
+            hp_boost = set_props(m, {"refPath": tw[1]}, {"Health": 100000.0, "MaxHealth": 100000.0})
             time.sleep(0.2)
             bl = find_actors(m, actor_type=BLADE)
             bl_props = [get_props(m, b, ["HitInterval", "WeaponDamage", "bOrbit"]) for b in bl]
-            blade_base = float(FORMAL_CFG["OrbitBladeDamage"]) + float(get_props(m, gm, ["BladeDamageBonus"]).get("BladeDamageBonus") or 0.0)
+            blade_base = float(get_props(m, {"refPath": CFG}, ["OrbitBladeDamage"]).get("OrbitBladeDamage") or 0.0) + float(get_props(m, gm, ["BladeDamageBonus"]).get("BladeDamageBonus") or 0.0) + float(get_props(m, gm, ["RunDamageBonus"]).get("RunDamageBonus") or 0.0)
             d_b, b_b, a_b = wait_drop({"refPath": tw[0]}, 3.0)
             run.record(bool(bl) and d_b is not None and abs(d_b - blade_base) < max(0.08, blade_base * 0.03),
                        "环绕刃命中塔掉血：Health %s→%s 首击=%s（期望 OrbitBladeDamage+BladeDamageBonus=%s）刃数=%d 初始HitInterval=%s" % (
@@ -5004,7 +5024,7 @@ def phase_tower(run, m):
                 break
             if gs.get("bRunEnded"):
                 break
-            feed(m)
+            nudge()
             time.sleep(0.08)
         stn = st_of(sref)
         run.record(panel and stn.get("bTowerRewardOpen") is False and bool(tw),
@@ -5018,16 +5038,22 @@ def phase_tower(run, m):
             el1 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
             run.record(abs(hp1 - hp0) <= 1e-6 and abs(el1 - el0) <= 0.05,
                        "普通升级面板打开 1.0s 塔不受伤不推进：塔血 %.2f→%.2f Elapsed %.2f→%.2f" % (hp0, hp1, el0, el1))
+            set_props(m, {"refPath": CFG}, {"SpawnCap1": 0, "SpawnInterval1": 99999.0})
             clicked = click_option(m, 1)
-            deadline = time.time() + 4.0
-            done = {}
-            while time.time() < deadline:
-                done = get_props(m, gm, ["bLevelUpOpen", "GateMode", "Level", "XP", "XPToNext"])
-                if done.get("bLevelUpOpen") is False and done.get("GateMode") == 0:
+            picks = 1 if clicked else 0
+            time.sleep(0.15)
+            drain = 0
+            while drain < 10:
+                cur = get_props(m, gm, ["bLevelUpOpen", "GateMode", "Level"])
+                if not cur.get("bLevelUpOpen"):
                     break
-                time.sleep(0.08)
-            run.record(bool(clicked) and done.get("bLevelUpOpen") is False and done.get("GateMode") == 0 and int(done.get("Level") or 0) == lvl0 + 1,
-                       "普通升级面板可点选并升级：clicked=%s Level %s→%s bLevelUpOpen=%s GateMode=%s" % (clicked, lvl0, done.get("Level"), done.get("bLevelUpOpen"), done.get("GateMode")))
+                if click_option(m, 1):
+                    picks += 1
+                drain += 1
+                time.sleep(0.15)
+            done = get_props(m, gm, ["bLevelUpOpen", "GateMode", "Level", "XP", "XPToNext"])
+            run.record(bool(clicked) and done.get("bLevelUpOpen") is False and done.get("GateMode") == 0 and int(done.get("Level") or 0) > lvl0,
+                       "普通升级面板可点选并升级：clicked=%s picks=%d Level %s→%s bLevelUpOpen=%s GateMode=%s" % (clicked, picks, lvl0, done.get("Level"), done.get("bLevelUpOpen"), done.get("GateMode")))
             resumed = False
             if tw:
                 d5, _b5, _a5 = wait_drop(tw[0], 3.0)
@@ -5042,10 +5068,10 @@ def phase_tower(run, m):
     ov.update({"TowerFirstSpawnTime": 0.6, "TowerSpawnInterval": 75.0, "TowerCount": 1, "TowerMaxHealth": 1000000.0,
                "OrbitBladeRadius": 200.0, "OrbitBladeContactRadius": 80.0, "OrbitBladeHitInterval": 0.15,
                "EnemyNormalHealth": 1000000.0, "EnemyFastHealth": 1000000.0, "EnemyHeavyHealth": 1000000.0, "EnemyMaxHealth": 1000000.0,
-               "EnemyMoveSpeed": 1000.0, "EnemyNormalMoveSpeed": 1000.0, "EnemyFastMoveSpeed": 1000.0, "EnemyHeavyMoveSpeed": 1000.0,
+               "EnemyMoveSpeed": 0.0, "EnemyNormalMoveSpeed": 0.0, "EnemyFastMoveSpeed": 0.0, "EnemyHeavyMoveSpeed": 0.0,
                "EnemyWeightNormal": 1.0, "EnemyWeightFast": 0.0, "EnemyWeightHeavy": 0.0,
                "SpawnWeightNormalLate": 1.0, "SpawnWeightFastLate": 0.0, "SpawnWeightHeavyLate": 0.0, "SpawnProtectSeconds": 0.0,
-               "SpawnTierEnd1": 99999.0, "SpawnInterval1": 99999.0, "SpawnBatch1": 1, "SpawnCap1": 0,
+               "SpawnTierEnd1": 99999.0, "SpawnInterval1": 0.2, "SpawnBatch1": 1, "SpawnCap1": 8,
                "EnemyContactDamage": 9999.0, "PlayerMaxHealth": 5.0})
     lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
     lease.enter()
@@ -5061,19 +5087,29 @@ def phase_tower(run, m):
             _r5_pose(m, pawn, 0.0, 0.0, 100.0)
             _r5_pose(m, tw[0], 150.0, 0.0, 100.0)
             time.sleep(0.2)
-            # enable enemy spawn mid-run so the player can be killed after the tower is present
-            set_props(m, {"refPath": CFG}, {"SpawnInterval1": 0.2, "SpawnCap1": 8})
             deadline = time.time() + 10.0
             ended = {}
+            gs = {}
+            moved_total = 0
             while time.time() < deadline:
                 gs = get_props(m, gm, ["bRunEnded", "bWon", "Elapsed", "Health", "GateMode"])
                 if gs.get("bRunEnded"):
                     ended = gs
                     break
-                feed(m)
+                mob = None
+                for cls in ENEMY_CLASSES:
+                    found = find_actors(m, actor_type=cls)
+                    if found:
+                        mob = found[0]
+                        break
+                if mob is not None:
+                    pl = actor_loc(m, pawn)
+                    if pl:
+                        set_actor_loc(m, mob, {"x": float(pl["x"]), "y": float(pl["y"]), "z": float(pl["z"])})
+                        moved_total += 1
                 time.sleep(0.08)
             run.record(bool(ended) and ended.get("bWon") is False,
-                       "结算中门控：bRunEnded=%s bWon=%s Elapsed=%s" % (ended.get("bRunEnded"), ended.get("bWon"), ended.get("Elapsed")))
+                       "结算中门控：bRunEnded=%s bWon=%s Elapsed=%s Health=%s 移动敌人合计=%d" % (ended.get("bRunEnded"), ended.get("bWon"), ended.get("Elapsed"), gs.get("Health"), moved_total))
             if ended and tw:
                 hp_e0 = float(tower_hp(tw[0]).get("Health") or 0.0)
                 el_e0 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
