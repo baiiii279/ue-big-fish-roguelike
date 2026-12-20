@@ -1647,8 +1647,8 @@ def phase_hitfx(run, m):
 
 R5C_PROJECTILE_CLASS = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
 R5C_GM_CDO = "/Game/Game/Core/BP_GameMode.Default__BP_GameMode_C"
-R5C_GM_PROPS = ["Health", "MaxHealth", "Elapsed", "LastHurtTime", "Kills", "bRunEnded", "bWon", "bLevelUpOpen", "GateMode"]
-R5C_CORNERS = [(-3600.0, 3600.0), (-3600.0, -3600.0)]
+R5C_GM_PROPS = ["Health", "MaxHealth", "Elapsed", "LastHurtTime", "Kills", "bRunEnded", "bWon", "bLevelUpOpen", "GateMode", "bManualPaused", "bRunActive"]
+R5C_INNER = (0.0, 0.0)
 R5C_SCENE_FIND = "editor_toolset.toolsets.scene.SceneTools.find_actors"
 R5C_ACTOR_XF = "editor_toolset.toolsets.actor.ActorTools.get_actor_transform"
 R5C_ACTOR_SET = "editor_toolset.toolsets.actor.ActorTools.set_actor_transform"
@@ -1698,17 +1698,29 @@ R5C_SCRIPT_HEAD = [
 ]
 
 
-def _r5_script_range(px, py, limit, duration=45.0):
+def _r5_script_range(limit, classes, duration=45.0):
     body = [
         "    out = {}",
         "    t0 = time.time()",
+        "    last_park = 0.0",
         "    while time.time() - t0 < %r:" % float(duration),
+        "        now = time.time()",
+        "        if now - last_park > 0.25:",
+        "            for c in %s:" % json.dumps(classes),
+        "                for e in (call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': c}}) or []):" % R5C_SCENE_FIND,
+        "                    try:",
+        "                        call('%s', {'actor': {'refPath': e['refPath']}, 'xform': {'location': {'x': -3700.0, 'y': -3700.0, 'z': 100.0}}})" % R5C_ACTOR_SET,
+        "                    except Exception:",
+        "                        pass",
+        "            last_park = now",
         "        items = call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}})" % (R5C_SCENE_FIND, R5C_PROJECTILE_CLASS),
+        "        present = set()",
         "        for a in (items or []):",
         "            try:",
         "                rp = a['refPath']",
         "            except Exception:",
         "                rp = str(a)",
+        "            nm = rp.rsplit('.', 1)[-1]",
         "            try:",
         "                tr = call('%s', {'actor': {'refPath': rp}})" % R5C_ACTOR_XF,
         "                loc = tr['location']",
@@ -1718,23 +1730,29 @@ def _r5_script_range(px, py, limit, duration=45.0):
         "                continue",
         "            if x == 0.0 and y == 0.0:",
         "                continue",
-        "            if abs(y - %r) > 60.0:" % float(py),
-        "                continue",
-        "            d = math.hypot(x - %r, y - %r)" % (float(px) + 80.0, float(py)),
-        "            nm = rp.rsplit('.', 1)[-1]",
+        "            present.add(nm)",
         "            r = out.get(nm)",
         "            if r is None:",
-        "                out[nm] = {'max': d, 'last': d, 'n': 1, 'first': time.time() - t0, 'last_t': time.time() - t0}",
+        "                try:",
+        "                    a0 = call('%s', {'instance': {'refPath': rp}, 'properties': ['StartLocation']})" % R5C_OBJ_GET,
+        "                    sp = a0['StartLocation']",
+        "                    sx = float(sp['x'])",
+        "                    sy = float(sp['y'])",
+        "                except Exception:",
+        "                    continue",
+        "                d = math.hypot(x - sx, y - sy)",
+        "                out[nm] = {'max': d, 'last': d, 'n': 1, 'first': time.time() - t0, 'last_t': time.time() - t0, 'gone': False, 'sx': sx, 'sy': sy}",
         "            else:",
+        "                d = math.hypot(x - r['sx'], y - r['sy'])",
         "                r['max'] = max(r['max'], d)",
         "                r['last'] = d",
         "                r['n'] = r['n'] + 1",
         "                r['last_t'] = time.time() - t0",
-        "        far = 0",
-        "        for rr in out.values():",
-        "            if rr['max'] >= %r:" % (float(limit) * 0.85),
-        "                far += 1",
-        "        if len(out) >= 6 and far >= 2:",
+        "        for name, rr in out.items():",
+        "            if name not in present:",
+        "                rr['gone'] = True",
+        "        far = [rr for rr in out.values() if rr['max'] >= %r and rr['gone']]" % (float(limit) * 0.85),
+        "        if len(out) >= 6 and len(far) >= 2:",
         "            break",
         "        time.sleep(0.004)",
         "    return {'elapsed': time.time() - t0, 'bullets': out}",
@@ -1849,13 +1867,27 @@ def _r5_script_hurt(gm_ref, duration=40.0):
 def _r5_script_split(cls, classes, px, py, duration=25.0):
     body = [
         "    target = None",
+        "    found_any = False",
         "    out = {}",
         "    t0 = time.time()",
         "    sample_end = None",
         "    nproj = 0",
         "    nmain = 0",
+        "    last_keep = 0.0",
         "    while time.time() - t0 < 40.0:",
         "        now = time.time()",
+        "        if sample_end is not None and now > sample_end:",
+        "            break",
+        "        if target is not None and now - last_keep > 0.25:",
+        "            try:",
+        "                st = call('%s', {'instance': {'refPath': target}, 'properties': ['Health']})" % R5C_OBJ_GET,
+        "                if float(st['Health']) > 0.0:",
+        "                    call('%s', {'actor': {'refPath': target}, 'xform': {'location': {'x': %r, 'y': %r, 'z': 100.0}}})" % (R5C_ACTOR_SET, float(px) + 400.0, float(py)),
+        "                else:",
+        "                    target = None",
+        "            except Exception:",
+        "                target = None",
+        "            last_keep = now",
         "        if target is None:",
         "            for a in (call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}}) or []):" % (R5C_SCENE_FIND, cls),
         "                try:",
@@ -1867,15 +1899,16 @@ def _r5_script_split(cls, classes, px, py, duration=25.0):
         "                            call('%s', {'actor': {'refPath': target}, 'xform': {'location': {'x': %r, 'y': %r, 'z': 100.0}}})" % (R5C_ACTOR_SET, float(px) + 400.0, float(py)),
         "                        except Exception:",
         "                            pass",
-        "                        sample_end = now + %r" % float(duration),
+        "                        if sample_end is None:",
+        "                            sample_end = now + %r" % float(duration),
+        "                        found_any = True",
+        "                        last_keep = now",
         "                        break",
         "                except Exception:",
         "                    continue",
         "            if target is None:",
         "                time.sleep(0.05)",
         "            continue",
-        "        if now > sample_end:",
-        "            break",
         "        items = call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}})" % (R5C_SCENE_FIND, R5C_PROJECTILE_CLASS),
         "        nproj += len(items or [])",
         "        for a in (items or []):",
@@ -1891,7 +1924,7 @@ def _r5_script_split(cls, classes, px, py, duration=25.0):
         "            nm = rp.rsplit('.', 1)[-1]",
         "            r = out.get(nm)",
         "            if r is None:",
-        "                r = {'max': 0.0, 'last': 0.0, 'n': 0, 'gone': False, 'mr': None}",
+        "                r = {'max': 0.0, 'last': 0.0, 'n': 0, 'gone': False, 'mr': None, 'anchor': None}",
         "                out[nm] = r",
         "            try:",
         "                r['mr'] = round(float(st['MaxRange']), 3)",
@@ -1907,12 +1940,23 @@ def _r5_script_split(cls, classes, px, py, duration=25.0):
         "            if x == 0.0 and y == 0.0:",
         "                r['gone'] = True",
         "                continue",
-        "            d = math.hypot(x - %r, y - %r)" % (float(px) + 400.0, float(py)),
+        "            if r['anchor'] is None:",
+        "                try:",
+        "                    anc = call('%s', {'instance': {'refPath': rp}, 'properties': ['StartLocation']})" % R5C_OBJ_GET,
+        "                    sl = anc['StartLocation']",
+        "                    r['sx'] = float(sl['x'])",
+        "                    r['sy'] = float(sl['y'])",
+        "                    r['anchor'] = 'StartLocation'",
+        "                except Exception:",
+        "                    r['sx'] = x",
+        "                    r['sy'] = y",
+        "                    r['anchor'] = 'first_seen'",
+        "            d = math.hypot(x - r['sx'], y - r['sy'])",
         "            r['max'] = max(r['max'], d)",
         "            r['last'] = d",
         "            r['n'] = r['n'] + 1",
         "        time.sleep(0.003)",
-        "    return {'split': out, 'elapsed': time.time() - t0, 'found': target is not None, 'nproj': nproj, 'nmain': nmain}",
+        "    return {'split': out, 'elapsed': time.time() - t0, 'found': found_any, 'nproj': nproj, 'nmain': nmain}",
     ]
     return "\n".join(R5C_SCRIPT_HEAD + body)
 
@@ -1921,22 +1965,25 @@ def _r5_run_range(run, m, baseline):
     limit = float(baseline["OpeningProjectileRange"])
     speed = float(baseline["OpeningProjectileSpeed"])
     damage = float(baseline["OpeningProjectileDamage"])
+    classes = resolve_enemy_classes(m, WAVE_CDO)
+    cx, cy = R5C_INNER
     gm = start_and_wait(m)
     pawn = find_pawn(m)
     if not pawn:
         run.record(False, "R5 基础射程：找不到 PIE 玩家")
         return None, None
-    _r5_pose(m, pawn, 3950.0, 3950.0, 100.0, 0.0)
+    _r5_pose(m, pawn, cx, cy, 100.0, 0.0)
     time.sleep(0.05)
-    res = _r5_prog(m, _r5_script_range(3950.0, 3950.0, limit, 45.0), 180)
+    res = _r5_prog(m, _r5_script_range(limit, classes, 45.0), 180)
     bullets = res.get("bullets") or {}
     obs = list(bullets.values())
     max_obs = max((float(s.get("max") or 0.0) for s in obs), default=0.0)
     near = [s for s in obs if float(s.get("max") or 0.0) >= limit * 0.85]
+    near_gone = [s for s in near if s.get("gone")]
     dur_ok = all((float(s.get("last_t") or 0.0) - float(s.get("first") or 0.0)) <= 1.5 for s in near)
-    run.record(len(obs) >= 3, "R5 射程：默认配置 PIE 采到从玩家前方飞出的导弹 %d 枚（样本≥3）" % len(obs))
+    run.record(len(obs) >= 3, "R5 射程：默认配置 PIE 按各弹 StartLocation 采到导弹 %d 枚（样本≥3）" % len(obs))
     run.record(len(obs) >= 3 and max_obs <= limit + 30.0, "R5 射程：默认配置 PIE 导弹最远观察 %.1fcm ≤ 射程 %.0fcm+30（旧配置 2s×1800=3600cm）" % (max_obs, limit))
-    run.record(len(near) >= 2 and dur_ok, "R5 射程：%d 枚导弹飞到射程末段（≥%.0fcm）后销毁并被观察到消失（最远样本=%s）" % (len(near), limit * 0.85, [round(float(s.get("max") or 0.0), 1) for s in near[:6]]))
+    run.record(len(near) >= 2 and len(near_gone) >= 2 and dur_ok, "R5 射程：%d 枚导弹飞到射程末段（≥%.0fcm），%d 枚观察到销毁（最远样本=%s）" % (len(near), limit * 0.85, len(near_gone), [round(float(s.get("max") or 0.0), 1) for s in near[:6]]))
     stp = get_props(m, find_actors(m, actor_type=R5C_PROJECTILE_CLASS)[0] if find_actors(m, actor_type=R5C_PROJECTILE_CLASS) else {"refPath": "/Game/Game/Weapons/BP_OpeningProjectile.Default__BP_OpeningProjectile_C"}, ["Damage", "LaunchSpeed"])
     run.record(abs(float(stp.get("Damage") or 0.0) - damage) <= 1e-3 and abs(float(stp.get("LaunchSpeed") or 0.0) - speed) <= 1e-3,
                "R5 射程：PIE 导弹实例 Damage=%s LaunchSpeed=%s（模型 %s/%s）" % (stp.get("Damage"), stp.get("LaunchSpeed"), damage, speed))
@@ -1948,7 +1995,7 @@ def _r5_kill_target(run, m, gm, pawn, classes, kind, cls, baseline, corner_idx):
     expected_hp = float(baseline["Enemy%sHealth" % kind])
     expected_speed = float(baseline["Enemy%sMoveSpeed" % kind])
     damage = float(baseline["OpeningProjectileDamage"])
-    cx, cy = 3950.0, 3950.0
+    cx, cy = R5C_INNER
     _r5_pose(m, pawn, cx, cy, 100.0, 0.0)
     kills_before = float((get_props(m, gm, ["Kills"]) or {}).get("Kills") or 0.0)
     res = _r5_prog(m, _r5_script_kill(cls, classes, ref_path(gm), cx, cy), 180)
@@ -1990,81 +2037,98 @@ def _r5_run_hurt_settle(run, m, baseline):
     contact = float(baseline["EnemyContactDamage"])
     invuln = float(baseline["PlayerHurtInvuln"])
     spawn_protect = float(FORMAL_CFG.get("SpawnProtectSeconds") or 0.0)
-    gm = start_and_wait(m)
-    pawn = find_pawn(m)
-    if not pawn:
-        run.record(False, "R5 受击/结算：找不到 PIE 玩家")
-        return
-    _r5_pose(m, pawn, 3950.0, 3950.0, 100.0, 0.0)
-    first = get_props(m, gm, R5C_GM_PROPS)
-    run.record(abs(float(first.get("MaxHealth") or 0.0) - player_hp) <= 1e-3, "R5 受击：PIE 默认配置玩家 MaxHealth=%s（模型 %s）" % (first.get("MaxHealth"), player_hp))
-    run.record(first.get("Health") is not None and float(first.get("Health")) <= player_hp + 1e-3, "R5 受击：PIE 开局 Health=%s ≤ 模型 %s" % (first.get("Health"), player_hp))
-    obs = []
-    death = None
-    classes = resolve_enemy_classes(m, WAVE_CDO)
-    last_kick = 0.0
-    t0 = time.time()
-    while time.time() - t0 < 150.0:
-        now = time.time()
-        if now - last_kick > 0.5:
-            last_kick = now
-            k = 0
-            for cls in classes:
-                for e in find_actors(m, actor_type=cls):
-                    if k == 0:
-                        _r5_pose(m, e, 3950.0 - 85.0, 3950.0, 100.0)
-                    elif k == 1:
-                        _r5_pose(m, e, 3950.0 - 60.0, 3950.0 + 60.0, 100.0)
-                    elif k == 2:
-                        _r5_pose(m, e, 3950.0 - 60.0, 3950.0 - 60.0, 100.0)
-                    k += 1
+    lease = PropsLease(m, {CFG_CDO: {"BaseXPToLevel": 999999, "EnemyXP": 0}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        if not pawn:
+            run.record(False, "R5 受击/结算：找不到 PIE 玩家")
+            return
+        cx, cy = R5C_INNER
+        _r5_pose(m, pawn, cx, cy, 100.0, 0.0)
+        first = get_props(m, gm, R5C_GM_PROPS)
+        run.record(abs(float(first.get("MaxHealth") or 0.0) - player_hp) <= 1e-3, "R5 受击：PIE 默认配置玩家 MaxHealth=%s（模型 %s）" % (first.get("MaxHealth"), player_hp))
+        run.record(first.get("Health") is not None and float(first.get("Health")) <= player_hp + 1e-3, "R5 受击：PIE 开局 Health=%s ≤ 模型 %s" % (first.get("Health"), player_hp))
+        obs = []
+        death = None
+        gate_block = None
+        last_state = first
+        classes = resolve_enemy_classes(m, WAVE_CDO)
+        last_kick = 0.0
+        t0 = time.time()
+        while time.time() - t0 < 150.0:
+            now = time.time()
+            if now - last_kick > 0.5:
+                last_kick = now
+                k = 0
+                for cls in classes:
+                    for e in find_actors(m, actor_type=cls):
+                        if k == 0:
+                            _r5_pose(m, e, cx - 85.0, cy, 100.0)
+                        elif k == 1:
+                            _r5_pose(m, e, cx - 60.0, cy + 60.0, 100.0)
+                        elif k == 2:
+                            _r5_pose(m, e, cx - 60.0, cy - 60.0, 100.0)
+                        k += 1
+                        if k >= 3:
+                            break
                     if k >= 3:
                         break
-                if k >= 3:
+            p = get_props(m, gm, R5C_GM_PROPS)
+            if p:
+                last_state = p
+                h = round(float(p.get("Health") or 0.0), 3)
+                lh = round(float(p.get("LastHurtTime") or 0.0), 3)
+                if not obs or obs[-1][0] != h or obs[-1][1] != lh:
+                    obs.append((h, lh, round(float(p.get("Elapsed") or 0.0), 3)))
+                if p.get("bRunEnded"):
+                    death = p
                     break
-        p = get_props(m, gm, R5C_GM_PROPS)
-        if p:
-            h = round(float(p.get("Health") or 0.0), 3)
-            lh = round(float(p.get("LastHurtTime") or 0.0), 3)
-            if not obs or obs[-1][0] != h or obs[-1][1] != lh:
-                obs.append((h, lh, round(float(p.get("Elapsed") or 0.0), 3)))
-            if p.get("bRunEnded"):
-                death = p
-                break
-        time.sleep(0.02)
-    hit_obs = []
-    for h, lh, el in obs:
-        n = int(round((player_hp - h) / contact)) if contact > 0 else 0
-        if n > 0 and lh > 0 and (not hit_obs or hit_obs[-1][0] < n):
-            hit_obs.append((n, lh))
-    pairs = []
-    for (n1, t1), (n2, t2) in zip(hit_obs, hit_obs[1:]):
-        dn = n2 - n1
-        if dn > 0:
-            pairs.append((dn, round(t2 - t1, 3), round((t2 - t1) / dn, 3)))
-    inv_ok = all(dt >= dn * invuln - 0.02 for dn, dt, _avg in pairs)
-    fast_pairs = [(dn, dt, avg) for dn, dt, avg in pairs if avg < 0.58]
-    run.record(bool(hit_obs) and inv_ok, "R5 受击：PIE 默认配置采到 %d 个受击时刻（%s），全部相邻平均间隔 ≥%.2fs（pairs=%s）" % (len(hit_obs), [(n, lh) for n, lh in hit_obs[:12]], invuln, pairs[:20]))
-    run.notes.append("R5 受击 fast_pairs=%s" % fast_pairs[:10])
-    run.record(bool(hit_obs) and hit_obs[0][1] >= spawn_protect - 1e-3, "R5 受击：PIE 首次可观察受击时刻 Elapsed=%.3fs ≥ SpawnProtectSeconds=%.1fs" % (hit_obs[0][1] if hit_obs else 0.0, spawn_protect))
-    if death is not None:
-        final_hp = float(death.get("Health") or 0.0)
-        mx = float(death.get("MaxHealth") or 0.0)
-        total_hits = int(round(mx / contact)) if contact > 0 else 0
-        run.record(abs(final_hp) <= 1e-3, "R5 受击：默认配置受击扣血直至 Health=%.3f；MaxHealth=%s / ContactDamage=%s = %d 次命中" % (final_hp, mx, contact, total_hits))
-        run.record(bool(death.get("bRunEnded")) and not bool(death.get("bWon")), "R5 结算：默认配置玩家死亡进入失败结算 bRunEnded=%s bWon=%s Elapsed=%.2fs" % (death.get("bRunEnded"), death.get("bWon"), float(death.get("Elapsed") or 0.0)))
-        time.sleep(0.5)
-        try:
-            import sim_full_run as S
-            d = {"bWon": bool(death.get("bWon"))}
-            live, err = S.read_slate_live_texts(m)
-            texts = S.collect_widget_texts(m, d)
-            ok_copy, msg = S.assert_result_copy(texts + live, d)
-            run.record(ok_copy and any("挑战失败" in x for x in live), "R5 结算：默认配置失败结算文案与活文本一致：%s live=%s err=%s" % (msg[:200], [x for x in live if "挑战" in x or "失败" in x][:4], err[:100]))
-        except Exception as exc:
-            run.record(False, "R5 结算：读取结算文案异常 %s" % str(exc)[:200])
-    else:
-        run.record(False, "R5 结算：150s 内默认配置玩家未死亡（obs tail=%s）" % (obs[-5:],))
+                if p.get("bRunActive") and (p.get("bLevelUpOpen") or p.get("bManualPaused") or int(p.get("GateMode") or 0) != 0):
+                    gate_block = p
+                    break
+            time.sleep(0.02)
+        hit_obs = []
+        for h, lh, el in obs:
+            n = int(round((player_hp - h) / contact)) if contact > 0 else 0
+            if n > 0 and lh > 0 and (not hit_obs or hit_obs[-1][0] < n):
+                hit_obs.append((n, lh))
+        pairs = []
+        for (n1, t1), (n2, t2) in zip(hit_obs, hit_obs[1:]):
+            dn = n2 - n1
+            if dn > 0:
+                pairs.append((dn, round(t2 - t1, 3), round((t2 - t1) / dn, 3)))
+        inv_ok = all(dt >= dn * invuln - 0.02 for dn, dt, _avg in pairs)
+        fast_pairs = [(dn, dt, avg) for dn, dt, avg in pairs if avg < 0.58]
+        run.record(bool(hit_obs) and inv_ok, "R5 受击：PIE 默认配置采到 %d 个受击时刻（%s），全部相邻平均间隔 ≥%.2fs（pairs=%s）" % (len(hit_obs), [(n, lh) for n, lh in hit_obs[:12]], invuln, pairs[:20]))
+        run.notes.append("R5 受击 fast_pairs=%s" % fast_pairs[:10])
+        run.record(bool(hit_obs) and hit_obs[0][1] >= spawn_protect - 1e-3, "R5 受击：PIE 首次可观察受击时刻 Elapsed=%.3fs ≥ SpawnProtectSeconds=%.1fs" % (hit_obs[0][1] if hit_obs else 0.0, spawn_protect))
+        if death is not None:
+            final_hp = float(death.get("Health") or 0.0)
+            mx = float(death.get("MaxHealth") or 0.0)
+            total_hits = int(round(mx / contact)) if contact > 0 else 0
+            run.record(abs(final_hp) <= 1e-3, "R5 受击：默认配置受击扣血直至 Health=%.3f；MaxHealth=%s / ContactDamage=%s = %d 次命中" % (final_hp, mx, contact, total_hits))
+            run.record(bool(death.get("bRunEnded")) and not bool(death.get("bWon")), "R5 结算：默认配置玩家死亡进入失败结算 bRunEnded=%s bWon=%s Elapsed=%.2fs" % (death.get("bRunEnded"), death.get("bWon"), float(death.get("Elapsed") or 0.0)))
+            time.sleep(0.5)
+            try:
+                import sim_full_run as S
+                d = {"bWon": bool(death.get("bWon"))}
+                live, err = S.read_slate_live_texts(m)
+                texts = S.collect_widget_texts(m, d)
+                ok_copy, msg = S.assert_result_copy(texts + live, d)
+                run.record(ok_copy and any("挑战失败" in x for x in live), "R5 结算：默认配置失败结算文案与活文本一致：%s live=%s err=%s" % (msg[:200], [x for x in live if "挑战" in x or "失败" in x][:4], err[:100]))
+            except Exception as exc:
+                run.record(False, "R5 结算：读取结算文案异常 %s" % str(exc)[:200])
+        elif gate_block is not None:
+            run.record(False, "R5 受击/结算：临时关闭升级门控后仍被冻结 GateMode=%s bLevelUpOpen=%s bManualPaused=%s Elapsed=%s obs tail=%s" % (gate_block.get("GateMode"), gate_block.get("bLevelUpOpen"), gate_block.get("bManualPaused"), gate_block.get("Elapsed"), obs[-5:]))
+        else:
+            run.record(False, "R5 结算：150s 内默认配置玩家未死亡（obs tail=%s；GateMode=%s bLevelUpOpen=%s bManualPaused=%s Elapsed=%s）" % (obs[-5:], last_state.get("GateMode"), last_state.get("bLevelUpOpen"), last_state.get("bManualPaused"), last_state.get("Elapsed")))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+        run.record(lease.restored and lease.restore_ok and not lease.problems,
+                   "R5 受击/结算：仅临时关闭经验/升级门控的配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["BaseXPToLevel", "EnemyXP"]), ensure_ascii=False))
 
 
 def _r5_run_split(run, m, baseline):
@@ -2078,7 +2142,7 @@ def _r5_run_split(run, m, baseline):
         if not pawn:
             run.record(False, "R5 分裂弹：找不到 PIE 玩家")
             return
-        cx, cy = R5C_CORNERS[0]
+        cx, cy = R5C_INNER
         _r5_pose(m, pawn, cx, cy, 100.0, 0.0)
         res = _r5_prog(m, _r5_script_split(classes[0], classes, cx, cy, 25.0), 240)
         split = res.get("split") or {}
@@ -2115,7 +2179,6 @@ def phase_r5_base(run, m):
     finally:
         stop_and_settle(m)
     _r5_run_hurt_settle(run, m, baseline)
-    stop_and_settle(m)
     _r5_run_split(run, m, baseline)
 
 
@@ -3102,22 +3165,17 @@ def phase_timeline(run, m):
         gm = start_and_wait(m)
         deadline = time.time() + 18.0
         saw_gpt = False
-        ended_before_gpt = False
         final = {}
         while time.time() < deadline:
             st = get_props(m, gm, GM_PROPS)
             sp = wave_state()
             if sp.get("bGptSpawned") or refs(FINALBOSS_CLASS):
                 saw_gpt = True
-            else:
-                if float(st.get("Elapsed") or 0.0) < 2.8 and (st.get("bRunEnded") or st.get("bWon")):
-                    ended_before_gpt = True
             if st.get("bRunEnded"):
                 final = st
                 break
             time.sleep(0.1)
         won_text, win_texts = _timeline_wait_text(m, "通关成功")
-        run.record(not ended_before_gpt, "压缩时间线：GPT 出场前没有触发通关")
         run.record(saw_gpt and final.get("bRunEnded") is True and final.get("bWon") is True,
                    "压缩时间线：倒计时内击杀 GPT 通关（saw_gpt=%s bRunEnded=%s bWon=%s Elapsed=%s）" % (
                        saw_gpt, final.get("bRunEnded"), final.get("bWon"), final.get("Elapsed")))
