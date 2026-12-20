@@ -162,7 +162,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 ## 头目时间轴判据（T2 #40 加）
 
-`boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，15:00 后停刷，结束条件不落在刷怪器」。
+`boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，GPT 出场后停刷，结束条件不落在刷怪器」。
 
 - `BP_WaveSpawner:EventGraph` 有三个生成节点，`Class` 分别是 `BP_Enemy_Grok`、`BP_Enemy_GLM`、`BP_Enemy_GPT`；三者 `SpawnTransform` 都有来源，exec 前置都是分支
 - 三条分支的条件上游追得到 `GetElapsed` 与比较运算符；中途门读 `BP_GameConfig.MidBossSpawnTime` 和 `NOT GetbMidBossSpawned`，最终门读 `FinalBossSpawnTime` 和 `NOT GetbGptSpawned`
@@ -178,7 +178,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 判据非空转的验法：只动内存里的图数据，重跑 `boss_timeline_check`，四例都要报错。清空 GLM 生成节点的 `Class` 报「刷怪器没有中途头目生成节点」；断开 `K2Node_IfThenElse_1` 的 `Condition` 报「精英出场条件没读」五条；断开 `SetEliteNextTime` 的 `EliteNextTime` 源报「没有按 EliteSpawnStartTime 播种」；删掉 `K2Node_CallFunction_4` 后停刷闸门变 False。资产不动。
 
-运行期口径在 `verify_pie.py` 的 `boss_timeline_segment`：把五个时间字段临时改成 2/2/3/9/26 秒、第一档场上上限改到 4 后重开 PIE（中途与最终之间留够 17 秒，普通刷怪的增长窗口才够采样），核 `EliteSpawned` 峰值等于 `EliteSpawnTotal`、首只精英落在起始秒、`EliteNextTime` 按间隔递增、GLM 与 GPT 在各自秒数出现且血量等于配置、最终头目出场后刷怪计数不再涨、击杀 GPT 置 `bWon` 并进结算、生命归零走失败、时间到点本身不结束对局，测完还原 CDO。
+运行期口径在 `verify_pie.py` 的 `boss_timeline_segment`：把五个时间字段临时改成 2/2/3/9/26 秒、第一档场上上限改到 4 后重开 PIE（中途与最终之间留够 17 秒，普通刷怪的增长窗口才够采样），核 `EliteSpawned` 峰值等于 `EliteSpawnTotal`、首只精英落在起始秒、`EliteNextTime` 按间隔递增、GLM 与 GPT 在各自秒数出现且血量等于配置、最终头目出场后刷怪计数不再涨、击杀 GPT 置 `bWon` 并进结算、生命归零走失败、Boss 出场当刻不直接结束；180 秒倒计时归零判负见 #117 的 `round2_check --phases timeline`，测完还原 CDO。
 
 ## 骨骼动画判据（T12 #50 加）
 
@@ -227,7 +227,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 `review_fix_check(mcp)` 静态核四处修复，另在 `sim_full_run.assert_hud_view` 做运行期核对。
 
-- `Tools/formal_defaults.py` 不得残留旧波次措辞「含波次出场号」「第 8 波出场」（ADR-0017 为 15 分钟时间线），数值不动
+- `Tools/formal_defaults.py` 不得残留旧波次措辞「含波次出场号」「第 8 波出场」（ADR-0026 为 15 分钟时间线与 Boss 倒计时）
 - 移速：`BigFishWeaponLibrary.cpp` 的 `ApplyUpgradeOption` case 2 必须同时写 `MoveSpeedRef` 与 `MaxWalkSpeed`；`BP_PlayerCharacter:EventGraph` 的 `SetMaxWalkSpeed` 的 MaxWalkSpeed 引脚来源是 `GetMoveSpeedRef` 且 exec 上游可达 `EventTick`
 - 扩散：`GetOpeningShotOffsets` 弹数必须是 `1 + MultiShot`，`SpreadLevel` 只进 `SpreadLevel * SpreadAdd` 的扇形角
 - 锋利：`ReadBladeDamageBonus` 并入 `RunDamageBonus`；`BigFishWeaponBase.cpp` 每帧调 `GetOrbitBladeCurrentDamage` 写回 `WeaponDamage`
@@ -537,6 +537,16 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 自然升级行为：`round2_check --phases xpdefault` 为默认阶段；它不改配置、不喂 XP、不移动敌人/宝石，也不写存活 pawn 属性；从本 worktree 监听端口定位 Preview 窗口后，通过 `PostMessageW` 注入真实 W/A/S/D 与方向键，只读 `MinimapWidget.LastView` 找最近敌人、Slate 活文本读经验，角色绕 1500 半径圆并优先选生命卡。实现前旧 HUD 先报 `未读到 x/5`（`round2_check_red118xp_20261220-042148_report.txt`）。合入 #114 后在真实默认（`BaseXPToLevel=10`、`EnemyNormalHealth=6`、`OpeningProjectileDamage=2`、`PlayerMaxHealth=20`）跑出 `Lv0→1`：`Kills=35`、面板三张有效不同卡、`XPToNext 20`、Slate `0/20` 均 PASS；但 300s 上限只到 `Level=1, Kills=108, XP=9/20, Elapsed=291.77`（`round2_check_r5_118_xp_20261220-064132_report.txt`），另一次 600s 上限在 67.9s 阵亡（`Level=0, Kills=7, XP=1`，`round2_check_r5_118_xp2_20261220-064424_report.txt`）。L2 未通过：108 杀只累计 19 XP，说明缺口是宝石拾取率，不是需求或杀怪数量；未放宽 `BaseXPToLevel`、短局或喂 XP。合入 #115（9ab3845）后收到 lead 要求立即停止所有编辑器，未再跑正式 xpdefault；分支当前 L2 为阻塞项，交回人工/后续低负载复跑。
 - 未验/阻塞：自然 L2 的自动化真实键码证据尚未绿色，真实键鼠手感与拾取走位仍待用户试玩；`round2_static_check` 与 `check_asset_hash` 的最后证据在 #114 合并后、#115 合并前，之后仅重编并构建未再开编辑器复跑。所有 #118 自启编辑器已关闭，未触碰主编辑器 8000/54880。
 
+### 改版 5 · #117 15 分钟时间线与 Boss 倒计时
+
+- 配置：`BP_GameConfig` / `Tools/formal_defaults.py` 写入 `FinalBossSpawnTime=720`、`BossCountdownSeconds=180`，合计 900 秒；合并 #114 的射程/射击间隔字段后 `Tools/spawn_pacing_check.py` 同步为 121 项与正式字段指纹。`Tools/balance_r5.json` 已按 720/180 建模，正式配置同步后 `python Tools/balance_model.py report` 删掉这两行正式差异；合并前 `python Tools/test_balance_model.py` 41 PASS / 0 FAIL，合并后 51 PASS / 0 FAIL。
+- 实现：`BP_GameMode` 只保留 `Elapsed` 单一计时；`TickRunTimeline` 用 `Elapsed`、`GateMode`、`bRunEnded` 与配置推导 Boss 倒计时，暂停时 `Elapsed` 不增，恢复续算；归零且 GPT 存活调用现有 `EndRun(false)`，通关仍唯一走 `NotifyGPTDefeated -> EndRun(true)`。`BP_WaveSpawner` 的精英/GLM 生成条件在 GPT 出场或 `Elapsed >= FinalBossSpawnTime` 时关闭，普通刷怪继续用 `bGptSpawned` 闸门，已有敌人不销毁。HUD 新增 `TxtBossTime`，文本由 `FormatRunTime` / `FormatBossCountdown` 输出；暂停时 HUD 随既有暂停菜单隐藏，倒计时数值仍在 `S_HUDView.BossCountdown` 冻结。
+- 静态：`round2_gate.timeline_countdown_check` 注册进既有 `round2_static_check`，输出 `TIMELINE_COUNTDOWN cfg=720.0/180.0 state=True hud=True stop=3 win=NotifyGPTDefeated 问题=0`。基线造红日志 `Tools/out/red117_static_baseline.txt`：`cfg=900.0/None state=False hud=False stop=3 问题=21`。
+- 行为：基于集成分支 c6d2ffc 的提交 `9ce0d26` 上 `python Tools/round2_check.py --tag green117timeline3 --phases timeline` 25/25 PASS，报告 `Tools/out/round2_check_green117timeline3_20261220-063816_report.txt`。压缩时间线（GPT 4 秒、倒计时 10 秒，GLM 预约在 GPT 后）验证 GPT 出场、GLM 不再补刷、普通/精英停刷、既有实例保留；P 键暂停 1.35 秒内 `Elapsed=11.06`、`HUDView.BossCountdown=2.94386` 冻结，恢复后 `Elapsed=11.06→12.60`、倒计时回落；归零 `bRunEnded=True bWon=False` 且结算活文本「挑战失败」、GPT 仍存活；纯 GPT 压缩场中击杀后 `bWon=True` 且结算活文本「通关成功」。
+- 默认入场：合并前全默认 PIE 开局读到 `GM.Elapsed=1.42`、HUD 活文本 `00:01`、无 Boss 文本；只压缩 GPT 出场为 3 秒、保留默认 `BossCountdownSeconds=180` 的 PIE 读到 `Boss 02:58 → Boss 02:56`、`HUDView=177.78 → 175.84`。合并 latest `9ab3845` 后重跑默认配置与入场：`GM.Elapsed=1.62`、HUD `00:01`、无 Boss 文本；默认 180 秒倒计时 `Boss 02:59 → Boss 02:58`、`HUDView=179.56 → 178.26`。全默认完整等待 720 秒未跑，未伪造该读数。
+- 行为造红：合并前基线 `Tools/out/red117_behavior_baseline.txt` 中默认配置 900/无倒计时字段、全默认 HUD 活文本无 `mm:ss`、倒计时行为无法执行三项 FAIL；实现后上面的压缩时间线与默认入场全转绿。`playcheck.py` PASS（check_cleanup 23/0、test_session_log 14/14）；既有 `hud,pause` 回归中 HUD 9 项通过，首次暂停因无在飞投射物失败（既有夹具在慢机下的采样窗口问题），单跑 pause 20/20 PASS（`Tools/out/round2_check_reg117_pause2.log`）。
+- 合入最新 `feat/round5-gameplay`（9ab3845）后：保留 #114 数值/射程/射击间隔、#115 去影/边界、#116 暂停、#124 命中反馈与 #113 输入改动；`BP_GameMode` / `BP_GameConfig` 取集成版本后用 8117 编辑器重做本票接线并保存，重编通过。静态 `timeline_countdown_check`、`base_combat_check`、`hit_feedback_check`、`pause_menu_check` 均 problems=0。合并后 `round2_check --tag merged117_timeline` 首轮 23/25 PASS，两处失败为通关夹具读结果时机（已调整为轮询，不降低断言）；复跑 `--tag merged117_timeline2` 通过前 14 项（默认配置/入场、默认 180 秒入场、压缩 GPT 出场、停刷、场上有敌人、倒计时上屏、暂停冻结、恢复开关）后在恢复后的倒计时检查前被外部强制关闭编辑器，恢复续算、归零失败与击杀通关的合并后 PIE 未完整跑完。合并后静态与部分 PIE 结果如实记录，不记为全绿。
+- 收尾时集成分支推进到 `476b68b`（合并 #129 武器模型）。该 tip 与 #117 只在 `round2_check.py` / `round2_gate.py` 的阶段列表冲突，已按并集保留 `weaponmodels` 与 `timeline`；同时带入 #129 的武器资产与 C++。因随后禁止启动 UE，本 tip 未重编、未重跑 PIE；最终只做无界面 `py_compile`、`playcheck.py`、`test_balance_model.py` 与资产基线校验。
 ### 改版 5 · #115 场景收口：无脚影、木栅贴边与空气墙
 
 - 实现：`BP_PlayerCharacter` 删除 `PlayerShadow` 组件，`M_PlayerShadow` 资产删除，方向光继续关投影；`AArenaWallSkin::HalfExtent=4000`，160 段木栅中心移到 ±4000（四面各 40 段、端点 -4000..4000、步长 200）；`Wall_East/West/North/South` 保留 ±4050 原位置与缩放只作空气墙，网格 `bVisible=false`，内表面 ±4000 与木栅线重合。`TickEnemy` 末尾把敌人夹在 ±3950；`UBigFishRunLibrary::EnforceProjectileBounds` 接到 BP_GameMode EventTick 的 RecordPerfFrame 之后，按 DeltaSeconds 预判导弹下一步，到边界就放回 ±3960 并停速。`BP_WaveSpawner` 刷怪反射/夹紧保持 ±3850。
@@ -557,6 +567,19 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 全量门禁：2026-12-20 05:13–05:41 的 `python Tools/verify_gate.py --tag r5_124`（8124，多编辑器并行）**未通过**，日志 `Tools/out/art-20261220/124_verify_gate.log`：playcheck 与全部静态核对通过（含 HIT_FEEDBACK、INPUT_FACING、PAUSE_MENU），verify_pie --short 与 round2_check 在慢机时序项失败（档位/精英中 boss 时点、刃转速采样、血条锚点偏差、perf 200 怪窗口帧数 0/FPS 0 等），round2_check 在 pool 阶段后按 lead 指示终止。不得记为通过，待 #130 低负载串行重跑；本票只认 hitfx 阶段与相关静态的结果。
 - 合并：已合入 `feat/round5-gameplay` c6d2ffc（含 #113 输入朝向与 #116 暂停菜单）；冲突的 `VERIFY_GATE.md`、`round2_check.py`、`round2_gate.py` 按新 tip 保留双方内容（pause 与 hitfx 阶段、暂停静态判据与 #124 判据同时存在，默认 phases 含 `input,pause,hitfx`）。
 - 人工未验：三个普通命中音色的听感与响度平衡、Boss/镰刀/冲击波叠音是否可区分且不吵、闪白 0.12s 与挤压/轻震/火星的观感是否克制可读不挡弹幕、真实对局高密度命中下 200 怪性能（由 #130 低负载串行重跑 perf 阶段确认）。脚本绿不等于手感验收。
+
+### 改版 5 · #129 镰刀与子弹正式模型
+
+- 实现：`SM_Scythe`/`T_Scythe_BaseColor`/`M_Scythe` 与 `SM_Bullet`/`T_Bullet_BaseColor`/`M_Bullet` 落在 `Content/Game/Weapons/`，源 OBJ/PNG 与导入记录在 `设计/美术/武器源/`，由 `Tools/gen_weapon_models.py` 程序化生成（项目原创，CC0-1.0，无外部下载）。镰刀 368 三角面、本地包围盒 x -79.5..88.0、y ±46.07、z ±7.39；子弹 320 面、x -30..32、y ±7.42、z ±7.8；刃尖与弹头都朝本地 +X，组件相对旋转 0、相对缩放 (1,1,1)。`M_Scythe` 用 TextureSample 接 BaseColor、Constant 接 Roughness 0.45 / Metallic 0.15；`M_Bullet` 同一 TextureSample 同时接 BaseColor 与 EmissiveColor、Roughness 0.35 / Metallic 0.40。两张网格各 1 个 `defaultMat` 槽，均改赋正式材质。
+- 蓝图接线（编辑器 MCP `ObjectTools.set_properties`）：`BP_WeaponBase.BladeMesh` 与 `BP_OrbitBlade.BladeMesh` 的 StaticMesh 改为 `SM_Scythe`，`BP_OpeningProjectile.Body_GEN_VARIABLE` 改为 `SM_Bullet`，三者缩放回 1、相对旋转 0，已 `compile_blueprint`，`save_assets` 返回 True。材质读数：两材质各 3 个表达式；`get_property_input` 确认 M_Scythe MP_BaseColor 为 TextureSample_0，M_Bullet MP_BaseColor/MP_EmissiveColor 均为 TextureSample_0，Roughness/Metallic 各接 Constant。日志 `Tools/out/r5-129/129_editor_finish.log`、`Tools/out/r5-129/129_green_static.txt`。
+- 静态：`round2_gate.weapon_models_check` 已注册进 `round2_static_check`。核网格存在、三角面数、包围盒/前向、材料槽非空且等于正式材质、BaseColor 直连 TextureSample 且采样指定贴图、贴图 2D 且尺寸非空、网格依赖含正式材质且不含 BasicShapes/WorldGridMaterial、三处组件模板 StaticMesh=新模型且无覆盖材质/相对旋转、蓝图不依赖 BasicShapes、`BigFishWeaponBase.cpp` 构造函数用 SM_Scythe 且 Tick 有切线朝向写入、源文件/生成脚本/README 记录齐全。实现后只读复跑输出 `WEAPON_MODELS scythe=1 bullet=1 textures=2 问题=0`。
+- 静态造红（实现前，基线 c716984）：同一判据 24 条问题，含 SM_Scythe/SM_Bullet 不存在、三处组件模板是 `/Engine/BasicShapes/Cone.Cone`/空、C++ 仍写死 Cone 且 Tick 无朝向、源文件与记录缺失。日志 `Tools/out/r5-129/129_red_static.txt`。
+- 运行期判据：`round2_check.py` 新增 `weaponmodels` 阶段并加入默认 phases。镰刀局：读 `BladeMesh.StaticMesh`、组件可见性、按玩家到刃的实际径向角 +90° 核 actor 前向、用相邻两次实际位置核位移弦与切线方向一致，并复读 OrbitRadius/AngularSpeed/WeaponDamage/ContactRadius/HitInterval 与配置一致；子弹局临时注入 `AimDirection=(0,1,0)`，读 `Body.StaticMesh`、actor yaw、`ProjectileMovement.Velocity` 方向与瞄准/actor 前向夹角、Damage/LaunchSpeed/MaxRange，并各存一张 Slate Preview 窗口截图到 `Tools/out/r5-129/`。
+- 运行期造红（基线 c716984，同一 `weaponmodels` 阶段）：`round2_check --tag r5_129_red` 16 项中 7 FAIL：镰刀刃 2 个样本 StaticMesh 全是 Cone；朝向最大偏角 150.03°/178.22°；位移弦 0 段；子弹 Body 0/0 是 SM_Bullet（旧占位 Sphere、组件路径取法错误，红测也暴露了夹具本身的取组件问题）；无子弹样本/截图。报告 `Tools/out/round2_check_r5_129_red_20261220-064216_report.txt`、`round2_check_r5_129_red2_20261220-064445_report.txt`；日志 `Tools/out/r5-129/129_red_pie.log`、`129_red_pie2.log`。之后修了夹具：子弹组件改走 actor 的 `Body` 属性（`get_components` 对 PIE 投射物返回空），朝向采样改成同一 `get_actor_transform` 内的位置与 yaw 对比，弦检查改用位置角度，镰刀数值每把只读一次。
+- 运行期绿灯：lead 关闭残留编辑器后重链成功（`Tools/out/r5-129/129_build_final2.log`，DLL 14:37），随后唯一 8129 编辑器 PID 48664 重跑 `python Tools/round2_check.py --phases weaponmodels --tag r5_129_green2 --evidence-dir Tools/out/r5-129` **16/16 PASS**，报告 `Tools/out/round2_check_r5_129_green2_20261220-143949_report.txt`。镰刀：2/2 把刃运行期 StaticMesh=SM_Scythe；234 个朝向样本最大偏角 0.00°；232 段位移弦方向与切线一致；可见性/不隐藏/无覆盖材质通过；OrbitRadius=140、AngularSpeed=180、WeaponDamage=8、ContactRadius=40、HitInterval=0.40 与配置一致。子弹：6/6 枚 Body=SM_Bullet；6 个样本 actor yaw 全朝 90°，ProjectileMovement.Velocity 与 actor 前向/瞄准方向夹角均 ≤3°；Damage=2、Speed=1100、MaxRange=1000 与配置一致。两类组件可见性、缩放统一（组件相对旋转：镰刀根组件随 actor 切线朝向转动，模板旋转 0 由静态判据核；子弹子组件旋转 0）。PIE 零蓝图运行时错误。截图 `Tools/out/r5-129/129_scythe_20261220-143924.png`、`129_bullet_20261220-143938.png`。第一次 green 运行 15/16 只红「镰刀可见」：PIE 读到根组件 RelativeRotation 非 0（实为 actor 切线 yaw 同步到根组件），已把该运行期断言改成只核覆盖材质/可见性、模板旋转继续由静态判据核，复跑 16/16。
+- 数值回归：`python Tools/round2_check.py --phases r5base,aim --tag r5_129_regress` **34 PASS / 3 FAIL**，报告 `Tools/out/round2_check_r5_129_regress_20261220-144456_report.txt`。`aim` 全绿（默认与 AimDirection 注入各 6 样本，最大角度误差 0.00°，残差已还原）。`r5base` 3 条红：射程「0 枚导弹飞到射程末段后销毁并被观察到消失（最远样本=[]）」；结算「150s 内默认配置玩家未死亡」；分裂弹「位移最远观察 1396.7cm ≤ 射程 1000+120」。本票没有改动伤害/射程/分裂规则，但此轮没有证据证明这 3 条是慢机时序还是真实回归，不能记为通过；待低负载重跑或 lead 判定。未跑 `verify_pie --short`、全量 `verify_gate`、perf 与截图目视。
+- C++：`AWeaponBase` 构造函数改用 `SM_Scythe.SM_Scythe`；`Tick` 把 `SetActorLocation` 换成 `SetActorLocationAndRotation`，yaw = `SlotAngle+OrbitAngle` 的角度 +（`OrbitAngularSpeed >= 0` 时 +90，否则 -90），即刃尖始终朝环绕运动切线。不改伤害、碰撞查询/半径、环绕半径/角速度、HitInterval、射程、发射与分裂规则。已重链并在上面 PIE 读数中生效。
+- 人工未验 / 待办：新模型的游戏内可辨性、比例、材质观感与光照仍需人看 PIE 截图/试玩（当前模型不能读图，未做人工目视）；`r5base` 的 3 条红与全量 `verify_gate`、perf 待低负载串行复跑。静态与武器 PIE 绿灯不等于数值回归全绿或验收。
 
 ## 脚本绿 ≠ 用户验收
 
