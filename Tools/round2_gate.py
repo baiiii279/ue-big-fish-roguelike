@@ -1877,6 +1877,22 @@ R5C_BASE_FIELDS = (
     "EnemyFastMoveSpeed",
     "EnemyHeavyHealth",
     "EnemyHeavyMoveSpeed",
+    "TowerCount",
+    "TowerFirstSpawnTime",
+    "TowerSpawnInterval",
+    "TowerMaxHealth",
+    "TowerBuffDamagePct",
+    "TowerBuffAttackSpeedPct",
+    "TowerBuffLifestealPct",
+    "TowerBuffMoveSpeedPct",
+    "TowerBuffHealthAdd",
+    "TowerBuffExtraProjectiles",
+    "TowerBuffWeightDamage",
+    "TowerBuffWeightAttackSpeed",
+    "TowerBuffWeightEvolution",
+    "TowerBuffWeightLifesteal",
+    "TowerBuffWeightHealth",
+    "TowerBuffWeightMoveSpeed",
 )
 R5C_PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 R5C_PROJECTILE_BP = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"

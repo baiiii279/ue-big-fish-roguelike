@@ -1,0 +1,45 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "BigFishTargetTower.generated.h"
+
+class USphereComponent;
+
+UCLASS()
+class BIGFISHROGUELIKE_API ABigFishTargetTower : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABigFishTargetTower();
+
+	virtual void BeginPlay() override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Tower")
+	TObjectPtr<USphereComponent> HitArea;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	double MaxHealth = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	double Health = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	bool bDefeated = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	float HitRadius = 0.0f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BigFish|Tower")
+	int32 TowerIndex = 0;
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower")
+	void InitializeTower(double InMaxHealth, float InHitRadius);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower")
+	void TakeHit(double Damage);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower")
+	void ClearWithoutReward();
+};

@@ -85,4 +85,37 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon")
 	static FVector GetOpeningShotDirection(FVector BaseDirection, float YawDegrees);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static double GetTowerDamageMultiplier(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetTowerBuffStacks(UObject* WorldContextObject, int32 BuffId);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetTowerSpawnedCount(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetTowerDefeatedCount(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool FillTowerBuffOptions(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool ApplyTowerBuffOption(UObject* WorldContextObject, int32 BuffId);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool TryBeginTowerReward(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool IsTowerRewardOpen(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool ClearTowerReward(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool PickTowerRewardOption(UObject* WorldContextObject, int32 SlotIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool NotifyTowerDefeated(UObject* WorldContextObject, AActor* Tower);
 };

@@ -26,6 +26,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool IsCombatBlocked(UObject* WorldContextObject);
 
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static bool TickTowerTimeline(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
 	static bool IsPauseToggleKey(const FKey& Key);
 

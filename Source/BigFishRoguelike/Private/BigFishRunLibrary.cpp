@@ -1,5 +1,7 @@
 #include "BigFishRunLibrary.h"
 #include "ArenaWallSkin.h"
+#include "BigFishRunUpgradeState.h"
+#include "BigFishTargetTower.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
@@ -1173,6 +1175,117 @@ bool UBigFishRunLibrary::IsCombatBlocked(UObject* WorldContextObject)
 	ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded);
 	ReadActorInt(GameMode, TEXT("GateMode"), GateMode);
 	return !bRunActive || bManualPaused || bLevelUpOpen || bRunEnded || GateMode != 0;
+}
+
+bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World || !World->IsGameWorld())
+	{
+		return false;
+	}
+
+	AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
+	UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
+	if (!GameMode || !State || State->TowerSpawned > 0)
+	{
+		return false;
+	}
+
+	if (IsCombatBlocked(World))
+	{
+		return false;
+	}
+
+	const FObjectPropertyBase* ConfigClassProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass"));
+	const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+	const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+	double Elapsed = 0.0;
+	double TowerFirstSpawnTime = 0.0;
+	double FinalBossSpawnTime = 0.0;
+	double TowerMaxHealth = 0.0;
+	double TowerHitRadius = 0.0;
+	double TowerPlayerMinDistance = 0.0;
+	double TowerEdgeMargin = 0.0;
+	int32 TowerCount = 0;
+	int32 TowerRandomSeed = 0;
+	if (!ConfigCDO
+		|| !ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerFirstSpawnTime"), TowerFirstSpawnTime)
+		|| !ReadActorDouble(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerMaxHealth"), TowerMaxHealth)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerHitRadius"), TowerHitRadius)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerPlayerMinDistance"), TowerPlayerMinDistance)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerEdgeMargin"), TowerEdgeMargin)
+		|| !ReadActorInt(ConfigCDO, TEXT("TowerCount"), TowerCount))
+	{
+		return false;
+	}
+
+	if (TowerCount <= 0 || TowerMaxHealth <= 0.0 || TowerHitRadius <= 0.0
+		|| Elapsed < TowerFirstSpawnTime || Elapsed >= FinalBossSpawnTime)
+	{
+		return false;
+	}
+
+	ReadActorInt(ConfigCDO, TEXT("TowerRandomSeed"), TowerRandomSeed);
+	const FClassProperty* TowerClassProperty = FindFProperty<FClassProperty>(GameMode->GetClass(), TEXT("TowerClass"));
+	UClass* TowerClass = TowerClassProperty ? Cast<UClass>(TowerClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+	if (!TowerClass || !TowerClass->IsChildOf(ABigFishTargetTower::StaticClass()))
+	{
+		return false;
+	}
+
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!Pawn)
+	{
+		return false;
+	}
+
+	const double Limit = static_cast<double>(AArenaWallSkin::HalfExtent) - FMath::Max(0.0, TowerEdgeMargin);
+	if (Limit <= 0.0)
+	{
+		return false;
+	}
+
+	const FVector PlayerLocation = Pawn->GetActorLocation();
+	const double MinDistance = FMath::Max(0.0, TowerPlayerMinDistance);
+	FRandomStream Stream(TowerRandomSeed != 0 ? TowerRandomSeed : FMath::Rand());
+	bool bFound = false;
+	FVector Location = FVector::ZeroVector;
+	for (int32 Attempt = 0; Attempt < 64; ++Attempt)
+	{
+		const double X = Stream.FRandRange(-Limit, Limit);
+		const double Y = Stream.FRandRange(-Limit, Limit);
+		const double DX = X - static_cast<double>(PlayerLocation.X);
+		const double DY = Y - static_cast<double>(PlayerLocation.Y);
+		if (DX * DX + DY * DY >= MinDistance * MinDistance)
+		{
+			Location = FVector(X, Y, static_cast<double>(PlayerLocation.Z));
+			bFound = true;
+			break;
+		}
+	}
+	if (!bFound)
+	{
+		return false;
+	}
+
+	const FTransform Transform(FRotator::ZeroRotator, Location);
+	ABigFishTargetTower* Tower = World->SpawnActorDeferred<ABigFishTargetTower>(TowerClass, Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Tower)
+	{
+		return false;
+	}
+	Tower->TowerIndex = 0;
+	UGameplayStatics::FinishSpawningActor(Tower, Transform);
+	if (!IsValid(Tower))
+	{
+		return false;
+	}
+	Tower->InitializeTower(TowerMaxHealth, static_cast<float>(TowerHitRadius));
+	State->TowerSpawned = 1;
+	return true;
 }
 
 bool UBigFishRunLibrary::IsPauseToggleKey(const FKey& Key)
