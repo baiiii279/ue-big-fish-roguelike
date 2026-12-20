@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcp_ue import TS_ACTOR, TS_ASSET, TS_BP, TS_OBJECT, TS_STATICMESH, TS_UMG, McpError, current_level, find_actors, get_props, load_level, set_props, unwrap
+from mcp_ue import TS_ACTOR, TS_ASSET, TS_BP, TS_OBJECT, TS_STATICMESH, TS_UMG, McpError, current_level, find_actors, get_props, load_level, ref_path, set_props, unwrap
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
 HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
@@ -1816,6 +1816,223 @@ R5C_BASE_FIELDS = (
 )
 R5C_PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 R5C_PROJECTILE_BP = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
+R5W_ROOT = "/Game/Game/Weapons"
+R5W_SCYTHE_MESH = R5W_ROOT + "/SM_Scythe.SM_Scythe"
+R5W_BULLET_MESH = R5W_ROOT + "/SM_Bullet.SM_Bullet"
+R5W_SCYTHE_MAT = R5W_ROOT + "/M_Scythe.M_Scythe"
+R5W_BULLET_MAT = R5W_ROOT + "/M_Bullet.M_Bullet"
+R5W_SCYTHE_TEX = R5W_ROOT + "/T_Scythe_BaseColor.T_Scythe_BaseColor"
+R5W_BULLET_TEX = R5W_ROOT + "/T_Bullet_BaseColor.T_Bullet_BaseColor"
+TS_MATERIAL = "editor_toolset.toolsets.material.MaterialTools"
+TS_TEXTURE = "editor_toolset.toolsets.texture.TextureTools"
+
+
+def _r5w_package(ref):
+    return str(ref).split(".", 1)[0]
+
+
+def _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind):
+    pkg = _r5w_package(mesh_ref)
+    if not truthy_asset(mcp, pkg):
+        problems.append("%s 静态网格不存在：%s" % (kind, mesh_ref))
+        return 0
+    slots = unwrap(mcp.call(TS_STATICMESH, "get_material_slots", {"mesh": {"refPath": mesh_ref}}, 60)) or []
+    slots = [str(s) for s in slots]
+    if not slots:
+        problems.append("%s 材料槽为空" % kind)
+        return 0
+    textures = []
+    for slot in slots:
+        got = unwrap(mcp.call(TS_STATICMESH, "get_material", {"mesh": {"refPath": mesh_ref}, "slot_name": slot}, 60)) or {}
+        got_path = ref_path(got)
+        if not got_path or got_path == "None":
+            problems.append("%s 材料槽 %s 未分配材质" % (kind, slot))
+            continue
+        if got_path != mat_ref:
+            problems.append("%s 材料槽 %s 指向 %s，应为 %s" % (kind, slot, got_path, mat_ref))
+        if "WorldGridMaterial" in got_path or "/Engine/BasicShapes/" in got_path:
+            problems.append("%s 材料槽 %s 仍是占位材质 %s" % (kind, slot, got_path))
+        inputs = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": "MP_BaseColor"}, 60)) or {}
+        expr = ref_path(inputs.get("expression"))
+        if not expr or expr == "None" or "TextureSample" not in expr:
+            problems.append("%s 材质 %s 的 BaseColor 未直接接贴图采样（读到 %s）" % (kind, got_path, expr or "空"))
+        exprs = unwrap(mcp.call(TS_MATERIAL, "get_expressions", {"material_or_function": {"refPath": got_path}}, 60)) or []
+        for e in exprs:
+            ep = ref_path(e)
+            if "TextureSample" not in ep:
+                continue
+            tp = get_props(mcp, {"refPath": ep}, ["texture"]).get("texture")
+            tref = ref_path(tp)
+            if tref and tref != "None":
+                textures.append(tref)
+    if tex_ref not in textures:
+        problems.append("%s 材质没有采样贴图 %s（采样到 %s）" % (kind, tex_ref, textures))
+    tex_pkg = _r5w_package(tex_ref)
+    if not truthy_asset(mcp, tex_pkg):
+        problems.append("%s 贴图不存在：%s" % (kind, tex_ref))
+    else:
+        cls = unwrap(mcp.call(TS_ASSET, "get_asset_class", {"asset_path": tex_ref}, 60))
+        size = unwrap(mcp.call(TS_TEXTURE, "get_size", {"texture": {"refPath": tex_ref}}, 60)) or {}
+        if str(cls) != "Texture2D":
+            problems.append("%s 贴图 %s 类型是 %s" % (kind, tex_ref, cls))
+        if int(size.get("x") or 0) <= 0 or int(size.get("y") or 0) <= 0:
+            problems.append("%s 贴图 %s 尺寸为空：%s" % (kind, tex_ref, size))
+    deps = unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": pkg}, 60)) or []
+    deps = [str(d) for d in deps]
+    if any("/Engine/BasicShapes/" in d for d in deps):
+        problems.append("%s 仍依赖 BasicShapes 占位：%s" % (kind, [d for d in deps if "/Engine/BasicShapes/" in d]))
+    if any("WorldGridMaterial" in d for d in deps):
+        problems.append("%s 仍依赖默认占位材质 WorldGridMaterial" % kind)
+    if not any(d == _r5w_package(mat_ref) for d in deps):
+        problems.append("%s 没有依赖正式材质 %s（依赖=%s）" % (kind, _r5w_package(mat_ref), deps))
+    return len(textures)
+
+
+def truthy_asset(mcp, package_path):
+    try:
+        return bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": package_path}, 60)))
+    except McpError:
+        return False
+
+
+def _r5w_mesh_bounds(mcp, mesh_ref):
+    if not truthy_asset(mcp, _r5w_package(mesh_ref)):
+        return None
+    b = unwrap(mcp.call(TS_STATICMESH, "get_bounds", {"mesh": {"refPath": mesh_ref}}, 60)) or {}
+    if not isinstance(b, dict) or not b.get("isValid"):
+        return None
+    return b
+
+
+def weapon_models_check(mcp):
+    problems = []
+    textures = 0
+    slots_ok = 0
+    for kind, mesh_ref, mat_ref, tex_ref in (
+        ("镰刀", R5W_SCYTHE_MESH, R5W_SCYTHE_MAT, R5W_SCYTHE_TEX),
+        ("子弹", R5W_BULLET_MESH, R5W_BULLET_MAT, R5W_BULLET_TEX),
+    ):
+        n = _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind)
+        textures += 1 if n else 0
+        if n:
+            slots_ok += 1
+        if not truthy_asset(mcp, _r5w_package(mesh_ref)):
+            continue
+        tris = unwrap(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": {"refPath": mesh_ref}}, 60))
+        if not isinstance(tris, (int, float)) or float(tris) <= 0:
+            problems.append("%s 静态网格三角面数非正：%s" % (kind, tris))
+        b = _r5w_mesh_bounds(mcp, mesh_ref)
+        if b is None:
+            problems.append("%s 静态网格包围盒无效" % kind)
+            continue
+        lo, hi = b.get("min") or {}, b.get("max") or {}
+        dx = float(hi.get("x", 0.0)) - float(lo.get("x", 0.0))
+        dy = float(hi.get("y", 0.0)) - float(lo.get("y", 0.0))
+        dz = float(hi.get("z", 0.0)) - float(lo.get("z", 0.0))
+        if kind == "镰刀":
+            if not (110.0 <= dx <= 240.0 and 60.0 <= dy <= 140.0 and 0.0 < dz <= 32.0):
+                problems.append("镰刀包围盒 %.1f x %.1f x %.1f 不在预期（长 110–240、宽 60–140、厚 ≤32）" % (dx, dy, dz))
+            if float(hi.get("x", 0.0)) <= abs(float(lo.get("x", 0.0))):
+                problems.append("镰刀刃尖没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
+        else:
+            if not (30.0 <= dx <= 90.0 and dy <= 28.0 and dz <= 28.0):
+                problems.append("子弹包围盒 %.1f x %.1f x %.1f 不在预期（长 30–90、宽高 ≤28）" % (dx, dy, dz))
+            if float(hi.get("x", 0.0)) <= abs(float(lo.get("x", 0.0))):
+                problems.append("子弹弹头没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
+            if dx < dy * 1.8 or dx < dz * 1.8:
+                problems.append("子弹不是沿 +X 的细长弹体（长 %.1f，宽 %.1f，高 %.1f）" % (dx, dy, dz))
+
+    def cdo_ref(bp):
+        cdo = unwrap(mcp.call(TS_BP, "get_default_object", {"blueprint": {"refPath": bp}}, 120))
+        return cdo.get("refPath") if isinstance(cdo, dict) else str(cdo or "")
+
+    def comp_props(bp, comp):
+        cdo = cdo_ref(bp)
+        if not cdo:
+            return {}
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": cdo}}, 60)) or []
+        target = next((c for c in comps if ref_path(c).endswith(":" + comp)), None)
+        if target is None:
+            return {}
+        return get_props(mcp, target, ["StaticMesh", "RelativeScale3D", "RelativeRotation", "OverrideMaterials"])
+
+    def uniform_scale(v):
+        try:
+            return float(v.get("x", 0.0)), float(v.get("y", 0.0)), float(v.get("z", 0.0))
+        except Exception:
+            return 0.0, 0.0, 0.0
+
+    for bp, comp, mesh_ref, kind in (
+        ("/Game/Game/Weapons/BP_WeaponBase.BP_WeaponBase", "BladeMesh", R5W_SCYTHE_MESH, "镰刀"),
+        ("/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade", "BladeMesh", R5W_SCYTHE_MESH, "镰刀"),
+        (R5C_PROJECTILE_BP, "Body_GEN_VARIABLE", R5W_BULLET_MESH, "子弹"),
+    ):
+        p = comp_props(bp, comp)
+        if not p:
+            problems.append("%s 组件模板读不到：%s.%s" % (kind, bp.rsplit("/", 1)[-1], comp))
+            continue
+        got_mesh = ref_path(p.get("StaticMesh"))
+        if got_mesh != mesh_ref:
+            problems.append("%s 组件模板 %s.%s 的 StaticMesh=%s，应为 %s" % (kind, bp.rsplit("/", 1)[-1], comp, got_mesh or "空", mesh_ref))
+        sc = p.get("RelativeScale3D") or {}
+        sx, sy, sz = uniform_scale(sc)
+        if not (sx > 0 and abs(sx - sy) <= 1e-3 and abs(sx - sz) <= 1e-3):
+            problems.append("%s 组件模板 %s.%s 缩放不是统一正比例：%s" % (kind, bp.rsplit("/", 1)[-1], comp, sc))
+        rot = p.get("RelativeRotation") or {}
+        if any(abs(float(rot.get(k, 0.0))) > 0.01 for k in ("pitch", "yaw", "roll")):
+            problems.append("%s 组件模板 %s.%s 仍带相对旋转 %s（网格必须按 +X 前向导入）" % (kind, bp.rsplit("/", 1)[-1], comp, rot))
+        if p.get("OverrideMaterials"):
+            problems.append("%s 组件模板 %s.%s 有材料覆盖：%s" % (kind, bp.rsplit("/", 1)[-1], comp, p.get("OverrideMaterials")))
+        b = _r5w_mesh_bounds(mcp, mesh_ref)
+        if b:
+            dx = float((b.get("max") or {}).get("x", 0.0)) - float((b.get("min") or {}).get("x", 0.0))
+            eff = dx * max(sx, 0.0)
+            if kind == "镰刀" and not (110.0 <= eff <= 250.0):
+                problems.append("镰刀组件模板有效长度 %.1fcm 超出 110–250" % eff)
+            if kind == "子弹" and not (30.0 <= eff <= 90.0):
+                problems.append("子弹组件模板有效长度 %.1fcm 超出 30–90" % eff)
+        deps_bp = unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": _r5w_package(bp)}, 60)) or []
+        if any("/Engine/BasicShapes/" in str(d) for d in deps_bp):
+            problems.append("%s 蓝图 %s 仍引用 BasicShapes 占位" % (kind, bp.rsplit("/", 1)[-1]))
+
+    base_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp").read_text(encoding="utf-8", errors="replace")
+    if "SM_Scythe" not in base_cpp:
+        problems.append("AWeaponBase 构造函数没有默认指向 SM_Scythe")
+    if "/Engine/BasicShapes/Cone" in base_cpp or "ConeMesh" in base_cpp:
+        problems.append("AWeaponBase 仍写死圆锥占位")
+    if "SetActorLocationAndRotation" not in base_cpp:
+        problems.append("AWeaponBase::Tick 没有同步朝向（镰刀刃尖不会朝运动切线）")
+    if "OrbitAngularSpeed >= 0.0f" not in base_cpp or "90.0f" not in base_cpp:
+        problems.append("AWeaponBase::Tick 的朝向没有按角速度符号取切线方向")
+    src_dir = ROOT / "设计" / "美术" / "武器源"
+    for name in ("SM_Scythe.obj", "SM_Bullet.obj", "T_Scythe_BaseColor.png", "T_Bullet_BaseColor.png", "README.md"):
+        if not (src_dir / name).is_file():
+            problems.append("缺武器美术源/记录：设计/美术/武器源/%s" % name)
+    readme = src_dir / "README.md"
+    text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
+    for token in ("CC0", "gen_weapon_models.py", "SM_Scythe", "SM_Bullet", "import_file"):
+        if token not in text:
+            problems.append("武器源 README 缺来源/许可/导入记录：%s" % token)
+    gen = ROOT / "Tools" / "gen_weapon_models.py"
+    if not gen.is_file():
+        problems.append("缺程序化源生成脚本 Tools/gen_weapon_models.py")
+    else:
+        gtext = gen.read_text(encoding="utf-8", errors="replace")
+        for token in ("SM_Scythe", "SM_Bullet", "T_Scythe_BaseColor", "T_Bullet_BaseColor"):
+            if token not in gtext:
+                problems.append("gen_weapon_models.py 缺 %s" % token)
+    weapons_readme = ROOT / "Content" / "Game" / "Weapons" / "README.md"
+    wtext = weapons_readme.read_text(encoding="utf-8", errors="replace") if weapons_readme.is_file() else ""
+    for token in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet"):
+        if token not in wtext:
+            problems.append("Content/Game/Weapons/README.md 缺模型/材质记录：%s" % token)
+
+    print(
+        "WEAPON_MODELS scythe=%d bullet=%d textures=%d 问题=%d"
+        % (1 if truthy_asset(mcp, _r5w_package(R5W_SCYTHE_MESH)) else 0, 1 if truthy_asset(mcp, _r5w_package(R5W_BULLET_MESH)) else 0, textures, len(problems)),
+        flush=True,
+    )
+    return problems
 
 
 def _r5_src(by, info, pin_name):
@@ -2230,7 +2447,7 @@ def input_facing_static_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
