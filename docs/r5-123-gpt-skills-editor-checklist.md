@@ -23,6 +23,7 @@
   - 只提供数据与 `OnGptWarningStarted/Updated/Ended` 三个蓝图实现事件；预警外观留给蓝图资产。
 - `Public/BigFishRunLibrary.h`：新增静态桥 `ApplyPlayerDamageFromWorld`，供敌弹走现有 `BP_GameMode.ApplyPlayerDamage`。
 - `Tools/gpt_skill_check.py`：纯离线源码契约检查，覆盖 25 个配置字段的反射读取、门控顺序、弱引用表、狂暴锁存、冲锋单次命中、召唤上限、敌弹门控与共享伤害桥、预警事件接口。
+- `Tools/setup_123_gpt_skills.py`：编辑器阶段 MCP 自动化草案，默认 dry-run；阶段见下节。
 - `模块记录.md`、`Tools/README.md` 同步新模块与检查入口。
 
 ## 待写入 BP_GameConfig 的字段
@@ -73,6 +74,37 @@
 6. 不要改 `BP_Enemy_GPT` 的 EventGraph 接管技能：它现有的 `TickEnemy` 调用已经足够。不要额外创建第二个每帧入口或给预警/敌弹加蓝图 Tick。不要改 `BP_EnemyBase.TakeHit`、三处 `NotifyGPT*` 或 `TickRunTimeline`。
 7. 重新编译并跑门禁后，`BP_GameConfig` 以外的临时覆盖都要还原。
 
+## MCP 自动化草案
+
+`Tools/setup_123_gpt_skills.py` 默认 dry-run，不导入 MCP 客户端也不连接，只打印字段表、阶段和宿主同步步骤。显式传 `--execute` 且指定 `--mcp-url`（或 `UE_MCP_URL`）才连接。`--execute` 默认拒绝 8000 端口，除非显式加 `--allow-default-port`；连接前会向本工作树 `Saved/` 写项目标记并经 MCP `AssetTools.read_file` 读回，读不到就拒绝，避免连到别的编辑器。PIE 运行中也会拒绝。
+
+```
+python Tools/setup_123_gpt_skills.py
+python Tools/setup_123_gpt_skills.py --self-check
+python Tools/setup_123_gpt_skills.py --emit-defaults
+python Tools/setup_123_gpt_skills.py --execute --mcp-url http://127.0.0.1:<本工作树专用端口>/mcp --stages config,projectile,warning
+python Tools/setup_123_gpt_skills.py --execute --mcp-url http://127.0.0.1:<本工作树专用端口>/mcp --stages class_refs
+```
+
+| 阶段 | 草案行为 | 状态 |
+| --- | --- | --- |
+| config | `BlueprintTools.list_variables/add_variable` 加 22 个数值字段（19 float、3 int），`ObjectTools.set_properties` 写 CDO 初值，回读，`compile_blueprint`，只保存 `BP_GameConfig`，核对 `is_dirty=False` | 工具调用形态来自 UE 5.8 EditorToolset Python 源与 #119 已跑脚本，可现场执行 |
+| projectile | 创建或核对 `BP_EnemyProjectile`，父类 `ABigFishEnemyProjectile`；加 `StaticMeshComponent` `ProjectileMesh`，设 `SM_Bullet` 与 `M_Bullet`，相对缩放和旋转从 `BP_OpeningProjectile` 的 `Body_GEN_VARIABLE` 读取后复制；尝试关投影与碰撞；编译保存 | 可现场执行；敌方弹颜色与尺寸需用户目视，建议换可区分的敌方材质 |
+| warning | 创建或核对 `BP_GptSkillWarning`，父类 `ABigFishGptSkillWarning`；编译保存 | 只建骨架。三种形状外观与 `OnGptWarningStarted/Updated/Ended` 事件图未自动化，标为 PENDING-SCHEMA，需现场确认事件覆盖写法、材质参数与扇形网格 |
+| class_refs | 给 `BP_GameConfig` 的 3 个类引用字段写 CDO 值并回读 | PENDING-SCHEMA：UE 5.8 `BlueprintTools` 只有基础/结构体 `add_variable` 和对象引用 `add_object_variable`，没有 Class Reference 变量类型。先在编辑器手工把 `GptFanProjectileClass` 设为 Class Reference（基类 `BigFishEnemyProjectile`）、`GptSummonEnemyClass`（基类 `Actor`）、`GptWarningActorClass`（基类 `BigFishGptSkillWarning`），再重跑本阶段 |
+| verify | 只读回读数值字段、类字段、两个新蓝图是否存在及父类、脏标记 | 现场验证用 |
+
+任何 `--execute` 结果出现 PENDING 时退出码 4，出现 FAIL 时退出码 1，便于区分“完成自动部分但有现场确认项”和真失败。
+
+宿主同步不在 MCP 脚本里自动改源文件，由 `--emit-defaults` 和运行末尾打印的步骤承接：
+
+1. `Tools/formal_defaults.py`：把 22 个数值字段加入 `FORMAL_CFG`；3 个类引用字段放独立 `FORMAL_CLASS_CFG`，并让 `Tools/verify_gate.py` 的 `config_member_check` 成员集合接受这 3 个名字，避免它们进入数值 `check_map`。
+2. `python Tools/balance_model.py report`，再跑 `python Tools/test_balance_model.py`。
+3. `Tools/check_asset_hash.py` 的 `ASSETS` 增加 `Content/Game/Weapons/BP_EnemyProjectile.uasset` 与 `Content/Game/Enemies/BP_GptSkillWarning.uasset`；关闭编辑器后依次跑 `record --force`、`backup`、`verify`。
+4. 重跑 `python Tools/gpt_skill_check.py`、`python Tools/playcheck.py`，按下一节做 PIE 与人工验证。
+
+本轮未运行 `--execute`，未启动或连接 UE，未改 uasset。草案只用 `py_compile`、`--self-check`、dry-run 与端口守卫路径做了静态自检。
+
 ## 编辑器阶段验证清单（全部未做）
 
 - 压缩时间轴，扇形：起手出现 Shape=Fan 的预警；前摇内玩家血量不因该技能变化且没有弹生成；前摇结束同帧出现 `GptFanVolley` 枚弹，方向覆盖 `GptFanSpreadDeg` 扇面且与预警方向一致；侧移出扇面可躲开；命中按 `GptFanDamage` 只结算一次；超程或出界弹销毁；收招期间不再出弹。
@@ -98,3 +130,11 @@
 - `Build.bat BigFishRoguelikeEditor Win64 Development -Project=... -WaitMutex -NoHotReloadFromIDE`：`Result: Succeeded`
 - `Content/` 相对 `7ad4329` 无差异；Merge 带入的 #118/#119/#127 改动均保留。`模块记录.md` 冲突按上游条目加 #123 GPT 行解决。
 - 未启动 UnrealEditor、PIE 或浏览器；未运行依赖编辑器的门禁阶段；未写任何 uasset。
+
+MCP 草案追加自检：
+
+- `python -m py_compile Tools/setup_123_gpt_skills.py`：通过
+- `python Tools/setup_123_gpt_skills.py --self-check`：`SETUP_123_SELF_CHECK fields=25 numeric=22 int=3 float=19 class=3 problems=0`
+- `python Tools/setup_123_gpt_skills.py`：dry-run 正常退出 0；`--emit-defaults` 正常退出 0
+- `python Tools/setup_123_gpt_skills.py --execute`（未给专用地址）：在探测前被 8000 端口守卫拒绝，退出 2；`--execute --dry-run` 参数冲突退出 2
+- 没有运行 `--execute --mcp-url ...`，没有连接 UE。
