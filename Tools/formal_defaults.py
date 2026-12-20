@@ -245,7 +245,7 @@ FORMAL_CFG: dict[str, Any] = {
     "SpawnWeightNormalLate": 4.0,
     "SpawnWeightFastLate": 3.0,
     "SpawnWeightHeavyLate": 3.0,
-    # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），按 ADR-0017 的 15 分钟时间线出场
+    # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），按 ADR-0026 的 15 分钟时间线出场
     "GrokMaxHealth": 240.0,
     "GrokMoveSpeed": 220.0,
     "GrokChargeSpeed": 900.0,
@@ -258,10 +258,11 @@ FORMAL_CFG: dict[str, Any] = {
     "EliteSpawnIntervalTime": 120.0,
     "EliteSpawnTotal": 7,
     "MidBossSpawnTime": 480.0,
-    # 最终头目 GPT（EnemyKind=6），15:00 时间线出场并决定通关
+    # 最终头目 GPT（EnemyKind=6），12:00 出场并进入 180 秒 Boss 倒计时
     "GptMaxHealth": 2400.0,
     "GptMoveSpeed": 130.0,
-    "FinalBossSpawnTime": 900.0,
+    "FinalBossSpawnTime": 720.0,
+    "BossCountdownSeconds": 180.0,
     # 受击无敌与出生保护（ADR-0016 追加裁定）
     "PlayerHurtInvuln": 0.35,
     "SpawnProtectSeconds": 3.0,

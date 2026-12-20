@@ -1180,7 +1180,9 @@ double UBigFishWeaponLibrary::DealPlayerDamage(UObject* WorldContextObject, AAct
 		return 0.0;
 	}
 
-	const double ActualDamage = FMath::Max(0.0, Before - After);
+	const double RemainingBefore = FMath::Max(0.0, Before);
+	const double RemainingAfter = FMath::Max(0.0, After);
+	const double ActualDamage = FMath::Max(0.0, RemainingBefore - RemainingAfter);
 	if (ActualDamage > 0.0)
 	{
 		ApplyLifestealFromActualDamage(WorldContextObject, ActualDamage);

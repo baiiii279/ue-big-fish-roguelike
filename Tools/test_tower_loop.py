@@ -142,8 +142,11 @@ def main() -> int:
           "统一伤害入口按塔伤害乘区放大后传 TakeHit")
     check("FindFunction(TEXT(\"TakeHit\"))" in damage_body and "ProcessEvent" in damage_body,
           "统一伤害入口反射调用 TakeHit")
-    check("Before - After" in damage_body and "ApplyLifestealFromActualDamage" in damage_body,
-          "统一伤害入口按实际伤害吸血")
+    check(
+        all(token in damage_body for token in ("RemainingBefore", "RemainingAfter", "RemainingBefore - RemainingAfter"))
+        and "ApplyLifestealFromActualDamage" in damage_body,
+        "统一伤害入口按命中前后正生命值差吸血",
+    )
     check("DealPlayerDamage" in WEAPON_CPP and "ProcessEvent" not in WEAPON_CPP, "环绕刃接触伤害走统一入口")
 
     mult_body = cut(CPP, "double ReadTowerDamageMultiplier", "bool IsTowerBuffAvailable")

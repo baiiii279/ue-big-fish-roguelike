@@ -18,14 +18,14 @@ AWeaponBase::AWeaponBase()
 	SetRootComponent(BladeMesh);
 	BladeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
-	if (ConeMesh.Succeeded())
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ScytheMesh(TEXT("/Game/Game/Weapons/SM_Scythe.SM_Scythe"));
+	if (ScytheMesh.Succeeded())
 	{
-		BladeMesh->SetStaticMesh(ConeMesh.Object);
+		BladeMesh->SetStaticMesh(ScytheMesh.Object);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("AWeaponBase: cone mesh not found"));
+		UE_LOG(LogTemp, Error, TEXT("AWeaponBase: scythe mesh not found"));
 	}
 }
 
@@ -53,7 +53,8 @@ void AWeaponBase::Tick(float DeltaSeconds)
 	OrbitAngle += OrbitAngularSpeed * DeltaSeconds;
 	const float Radians = FMath::DegreesToRadians(SlotAngle + OrbitAngle);
 	const FVector Offset(FMath::Cos(Radians) * OrbitRadius, FMath::Sin(Radians) * OrbitRadius, 0.0f);
-	SetActorLocation(Center->GetActorLocation() + Offset, false, nullptr, ETeleportType::TeleportPhysics);
+	const float TangentYaw = FMath::RadiansToDegrees(Radians) + (OrbitAngularSpeed >= 0.0f ? 90.0f : -90.0f);
+	SetActorLocationAndRotation(Center->GetActorLocation() + Offset, FRotator(0.0f, TangentYaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
 
 	ApplyContact();
 }

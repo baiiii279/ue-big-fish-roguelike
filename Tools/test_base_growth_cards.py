@@ -214,7 +214,11 @@ def main() -> int:
 
     damage_body = cut(CPP, "double UBigFishWeaponLibrary::DealPlayerDamage", "double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage")
     check("FindFunction(TEXT(\"TakeHit\"))" in damage_body and "ProcessEvent" in damage_body, "统一伤害入口调用目标 TakeHit")
-    check("Before - After" in damage_body and "ApplyLifestealFromActualDamage" in damage_body, "按命中前后生命差计算实际伤害并转给吸血")
+    check(
+        all(token in damage_body for token in ("RemainingBefore", "RemainingAfter", "RemainingBefore - RemainingAfter"))
+        and "ApplyLifestealFromActualDamage" in damage_body,
+        "按命中前后正生命值差计算实际伤害并转给吸血（目标扣成负数时不把过量伤害算作实际伤害）",
+    )
 
     heal_body = cut(CPP, "double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage", "bool UBigFishWeaponLibrary::ApplyRunProjectileSpeed")
     for token in (

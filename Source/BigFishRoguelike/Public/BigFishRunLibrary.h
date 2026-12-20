@@ -23,11 +23,26 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
 	static double PercentOf(double Value, double Max);
 
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static double GetBossCountdown(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static bool IsBossCountdownExpired(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static FString FormatRunTime(double Seconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static FString FormatBossCountdown(double RemainingSeconds);
+
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool IsCombatBlocked(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool TickTowerTimeline(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static void TickRunTimeline(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
 	static bool IsPauseToggleKey(const FKey& Key);
