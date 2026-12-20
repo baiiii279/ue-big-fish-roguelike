@@ -162,7 +162,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 ## 头目时间轴判据（T2 #40 加）
 
-`boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，15:00 后停刷，结束条件不落在刷怪器」。
+`boss_timeline_check(mcp, wave_infos)`：静态核「精英、中途头目、最终头目按配置时间出场，出场后不重复，GPT 出场后停刷，结束条件不落在刷怪器」。
 
 - `BP_WaveSpawner:EventGraph` 有三个生成节点，`Class` 分别是 `BP_Enemy_Grok`、`BP_Enemy_GLM`、`BP_Enemy_GPT`；三者 `SpawnTransform` 都有来源，exec 前置都是分支
 - 三条分支的条件上游追得到 `GetElapsed` 与比较运算符；中途门读 `BP_GameConfig.MidBossSpawnTime` 和 `NOT GetbMidBossSpawned`，最终门读 `FinalBossSpawnTime` 和 `NOT GetbGptSpawned`
@@ -178,7 +178,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 判据非空转的验法：只动内存里的图数据，重跑 `boss_timeline_check`，四例都要报错。清空 GLM 生成节点的 `Class` 报「刷怪器没有中途头目生成节点」；断开 `K2Node_IfThenElse_1` 的 `Condition` 报「精英出场条件没读」五条；断开 `SetEliteNextTime` 的 `EliteNextTime` 源报「没有按 EliteSpawnStartTime 播种」；删掉 `K2Node_CallFunction_4` 后停刷闸门变 False。资产不动。
 
-运行期口径在 `verify_pie.py` 的 `boss_timeline_segment`：把五个时间字段临时改成 2/2/3/9/26 秒、第一档场上上限改到 4 后重开 PIE（中途与最终之间留够 17 秒，普通刷怪的增长窗口才够采样），核 `EliteSpawned` 峰值等于 `EliteSpawnTotal`、首只精英落在起始秒、`EliteNextTime` 按间隔递增、GLM 与 GPT 在各自秒数出现且血量等于配置、最终头目出场后刷怪计数不再涨、击杀 GPT 置 `bWon` 并进结算、生命归零走失败、时间到点本身不结束对局，测完还原 CDO。
+运行期口径在 `verify_pie.py` 的 `boss_timeline_segment`：把五个时间字段临时改成 2/2/3/9/26 秒、第一档场上上限改到 4 后重开 PIE（中途与最终之间留够 17 秒，普通刷怪的增长窗口才够采样），核 `EliteSpawned` 峰值等于 `EliteSpawnTotal`、首只精英落在起始秒、`EliteNextTime` 按间隔递增、GLM 与 GPT 在各自秒数出现且血量等于配置、最终头目出场后刷怪计数不再涨、击杀 GPT 置 `bWon` 并进结算、生命归零走失败、Boss 出场当刻不直接结束；180 秒倒计时归零判负见 #117 的 `round2_check --phases timeline`，测完还原 CDO。
 
 ## 骨骼动画判据（T12 #50 加）
 
@@ -227,7 +227,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 `review_fix_check(mcp)` 静态核四处修复，另在 `sim_full_run.assert_hud_view` 做运行期核对。
 
-- `Tools/formal_defaults.py` 不得残留旧波次措辞「含波次出场号」「第 8 波出场」（ADR-0017 为 15 分钟时间线），数值不动
+- `Tools/formal_defaults.py` 不得残留旧波次措辞「含波次出场号」「第 8 波出场」（ADR-0026 为 15 分钟时间线与 Boss 倒计时）
 - 移速：`BigFishWeaponLibrary.cpp` 的 `ApplyUpgradeOption` case 2 必须同时写 `MoveSpeedRef` 与 `MaxWalkSpeed`；`BP_PlayerCharacter:EventGraph` 的 `SetMaxWalkSpeed` 的 MaxWalkSpeed 引脚来源是 `GetMoveSpeedRef` 且 exec 上游可达 `EventTick`
 - 扩散：`GetOpeningShotOffsets` 弹数必须是 `1 + MultiShot`，`SpreadLevel` 只进 `SpreadLevel * SpreadAdd` 的扇形角
 - 锋利：`ReadBladeDamageBonus` 并入 `RunDamageBonus`；`BigFishWeaponBase.cpp` 每帧调 `GetOrbitBladeCurrentDamage` 写回 `WeaponDamage`
@@ -515,6 +515,17 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 造红记录：基线上新静态检查 `INPUT_FACING_STATIC … problems=4`：导弹未设置瞄准仍回退速度、FireOpeningShot 没有统一走公共朝向函数、仍读速度作为子弹方向、仍有 SelectVector 旧后备。基线 PIE 造红（`round2_check --phases input --tag red113`，49 项中 5 FAIL）：真实 S 移动时导弹角色/子弹实际 yaw=180，停步仍 180，而验收要求当前朝向 0；另两条镰刀 S/D 是测试首帧采到 RInterp 起转帧的伪红，改为输入生效后采样后通过。修复后上述导弹三条转绿，镰刀保留绿。
 - 回归：`python Tools/playcheck.py` PASS（check_cleanup 23/0、test_session_log 14/14）；`python Tools/round2_gate.py` ROUND2_STATIC PASS problems=0；`python Tools/round2_check.py --phases aim --tag 113aim4` 7/7 PASS（默认 1 样本、注入 Aim +Y 7 样本最大误差 0.00°；为防慢机把已销毁弹体的零变换混入样本，sample_dirs 跳过零变换）。`blade_formation_check` 的旧 C++ 断言已同步到新规则。
 - 人工未验：PIE 注入覆盖了真实键码的按下/松开与全部八个方向键行为，但不是人手物理键盘；仍待用户试玩确认 WASD 与方向键同按、快速切换武器/暂停/升级面板时的手感和信息显示。脚本通过不等于用户验收。
+
+### 改版 5 · #117 15 分钟时间线与 Boss 倒计时
+
+- 配置：`BP_GameConfig` / `Tools/formal_defaults.py` 写入 `FinalBossSpawnTime=720`、`BossCountdownSeconds=180`，合计 900 秒；`Tools/spawn_pacing_check.py` 同步为 119 项与正式字段指纹。`Tools/balance_r5.json` 已按 720/180 建模，正式配置同步后 `python Tools/balance_model.py report` 删掉这两行正式差异；`python Tools/test_balance_model.py` 41 PASS / 0 FAIL。
+- 实现：`BP_GameMode` 只保留 `Elapsed` 单一计时；`TickRunTimeline` 用 `Elapsed`、`GateMode`、`bRunEnded` 与配置推导 Boss 倒计时，暂停时 `Elapsed` 不增，恢复续算；归零且 GPT 存活调用现有 `EndRun(false)`，通关仍唯一走 `NotifyGPTDefeated -> EndRun(true)`。`BP_WaveSpawner` 的精英/GLM 生成条件在 GPT 出场或 `Elapsed >= FinalBossSpawnTime` 时关闭，普通刷怪继续用 `bGptSpawned` 闸门，已有敌人不销毁。HUD 新增 `TxtBossTime`，文本由 `FormatRunTime` / `FormatBossCountdown` 输出；暂停时 HUD 随既有暂停菜单隐藏，倒计时数值仍在 `S_HUDView.BossCountdown` 冻结。
+- 静态：`round2_gate.timeline_countdown_check` 注册进既有 `round2_static_check`，输出 `TIMELINE_COUNTDOWN cfg=720.0/180.0 state=True hud=True stop=3 win=NotifyGPTDefeated 问题=0`。基线造红日志 `Tools/out/red117_static_baseline.txt`：`cfg=900.0/None state=False hud=False stop=3 问题=21`。
+- 行为：`python Tools/round2_check.py --tag green117timeline3 --phases timeline` 25/25 PASS，报告 `Tools/out/round2_check_green117timeline3_20261220-063816_report.txt`。压缩时间线（GPT 4 秒、倒计时 10 秒，GLM 预约在 GPT 后）验证 GPT 出场、GLM 不再补刷、普通/精英停刷、既有实例保留；P 键暂停 1.35 秒内 `Elapsed=11.06`、`HUDView.BossCountdown=2.94386` 冻结，恢复后 `Elapsed=11.06→12.60`、倒计时回落；归零 `bRunEnded=True bWon=False` 且结算活文本「挑战失败」、GPT 仍存活；纯 GPT 压缩场中击杀后 `bWon=True` 且结算活文本「通关成功」。
+- 默认入场：全默认配置 PIE 开局读到 `GM.Elapsed=1.42`、HUD 活文本 `00:01`、无 Boss 文本；另一个只压缩 GPT 出场为 3 秒、保留默认 `BossCountdownSeconds=180` 的 PIE 读到 `Boss 02:58 → Boss 02:56`、`HUDView=177.78 → 175.84`，确认进入真实 3 分钟倒计时。全默认完整等待 720 秒未跑，未伪造该读数。
+- 行为造红：合并前基线 `Tools/out/red117_behavior_baseline.txt` 中默认配置 900/无倒计时字段、全默认 HUD 活文本无 `mm:ss`、倒计时行为无法执行三项 FAIL；实现后上面的压缩时间线与默认入场全转绿。`playcheck.py` PASS（check_cleanup 23/0、test_session_log 14/14）；既有 `hud,pause` 回归中 HUD 9 项通过，首次暂停因无在飞投射物失败（既有夹具在慢机下的采样窗口问题），单跑 pause 20/20 PASS（`Tools/out/round2_check_reg117_pause2.log`）。
+- 限制：本记录验证的是基于集成分支 c6d2ffc 的 #117 提交 `0b31fb2`。合入最新 feat/round5-gameplay（9ab3845）时出现 BP_GameMode / BP_GameConfig / C++ / 门禁文本合并，已按保留双方字段开始处理，但收到立即关闭编辑器、不得再启动的运行约束后中止合并；合并后资产未重导、未重跑验证，不能当作已合入。
+
 ## 脚本绿 ≠ 用户验收
 
 静态检查或门禁脚本通过，**不能**说成用户验收通过。手感、镜头、美术仍归用户看。

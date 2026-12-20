@@ -32,6 +32,7 @@
 | [0022](0022-round3-low-poly-art.md) | 改版 3 美术：低多边形卡通、可读光照、草地贴图与移动参照 |
 | [0023](0023-round4-combat-performance-minimap.md) | 改版 4：战斗门控、敌人模拟缓存、小地图与镰刀朝向 |
 | [0024](0024-round5-input-facing.md) | 改版 5：WASD 移动与方向键瞄准分离，导弹不再回退速度朝向 |
+| [0026](0026-round5-run-timeline-boss-countdown.md) | 改版 5：12:00 出 GPT，180 秒 Boss 倒计时与 12:00 停刷 |
 
 ## 新增一条时
 

@@ -193,7 +193,6 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | 字段 | 基线值 | 当前正式值 |
 |---|---|---|
 | BaseXPToLevel | 10 | 5 |
-| BossCountdownSeconds | 180 | — |
 | EnemyContactDamage | 1 | 5 |
 | EnemyFastHealth | 4 | 60 |
 | EnemyFastMoveSpeed | 300 | 320 |
@@ -201,7 +200,6 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | EnemyHeavyMoveSpeed | 125 | 130 |
 | EnemyNormalHealth | 6 | 100 |
 | EnemyNormalMoveSpeed | 190 | 200 |
-| FinalBossSpawnTime | 720 | 900 |
 | GptChargeCooldown | 9 | — |
 | GptChargeDamage | 3 | — |
 | GptChargeDuration | 0.5 | — |
