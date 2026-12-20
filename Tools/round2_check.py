@@ -20,6 +20,7 @@ from mcp_ue import (
     PropsLease,
     TS_ACTOR,
     TS_APP,
+    TS_STATICMESH,
     current_level,
     find_actors,
     get_props,
@@ -1858,6 +1859,314 @@ def _hitfx_gather_body_materials(m, enemies, limit=6):
     return rows
 
 
+PLAYER_MODEL_MESH_PIE = "/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q"
+PLAYER_MODEL_MIC_PIE = "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"
+PLAYER_MODEL_SCALE_PIE = 1.2100715185976627
+PLAYER_MODEL_HEIGHT_PIE = 140.0
+
+
+def _pm_body_of(m, pawn):
+    for comp in unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 60)) or []:
+        if ref_path(comp).rsplit(".", 1)[-1] == "BodyMesh":
+            return comp
+    return None
+
+
+def _pm_state(m, body, pawn, z_lo, z_hi):
+    props = get_props(m, body, ["StaticMesh", "RelativeLocation", "RelativeRotation", "RelativeScale3D", "overrideMaterials", "bVisible"])
+    loc = actor_loc(m, pawn) or {}
+    scale = props.get("RelativeScale3D") or {}
+    rel = props.get("RelativeLocation") or {}
+    rot = props.get("RelativeRotation") or {}
+    sx = float(scale.get("x") or 0.0)
+    sy = float(scale.get("y") or 0.0)
+    sz = float(scale.get("z") or 0.0)
+    mats = [ref_path(item).split(".")[0] for item in (props.get("overrideMaterials") or [])]
+    return {
+        "mesh": ref_path(props.get("StaticMesh")).split(".")[0],
+        "mats": mats,
+        "visible": props.get("bVisible"),
+        "scale": sx,
+        "scale_eq": max(abs(sx - sy), abs(sy - sz), abs(sx - sz)) <= 1e-3,
+        "height": (z_hi - z_lo) * sx,
+        "rel_z": float(rel.get("z") or 0.0),
+        "pitch": float(rot.get("pitch") or 0.0),
+        "yaw": float(rot.get("yaw") or 0.0),
+        "roll": float(rot.get("roll") or 0.0),
+        "bottom": float(loc.get("z") or 0.0) + float(rel.get("z") or 0.0) + z_lo * sx,
+        "loc": loc,
+    }
+
+
+def _pm_ok(state):
+    return (
+        state["mesh"] == PLAYER_MODEL_MESH_PIE
+        and state["visible"] is True
+        and state["scale_eq"]
+        and abs(state["scale"] - PLAYER_MODEL_SCALE_PIE) < 0.01
+        and any(item == PLAYER_MODEL_MIC_PIE for item in state["mats"])
+        and abs(state["height"] - PLAYER_MODEL_HEIGHT_PIE) <= 2.0
+    )
+
+
+def _pm_shot(m, out_dir, name):
+    snap = slate(m)
+    win, wref, _nodes = art89_lighting._preview(snap)
+    if not win or not wref:
+        raise RuntimeError("Slate 快照找不到 PIE Preview 窗口")
+    shot = m.call(SLATE, "Screenshot", {"ref": wref}, 180)
+    if not (isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data")):
+        raise RuntimeError("SlateInspector.Screenshot 未返回图像")
+    raw = base64.b64decode(shot["data"])
+    path = Path(out_dir) / (name + ".png")
+    path.write_bytes(raw)
+    Path(str(path.with_suffix("")) + "_slate.txt").write_text(snap, encoding="utf-8")
+    return str(path), len(raw)
+
+
+def phase_player_model(run, m, evidence_dir=None):
+    import input_facing_check as I
+    from formal_defaults import START_WEAPON_MISSILE
+
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "art-20261220" / "127_playermodel"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        bounds = unwrap(m.call(TS_STATICMESH, "get_bounds", {"mesh": {"refPath": PLAYER_MODEL_MESH_PIE + ".SM_Player_Dafeiyu_Q"}}, 60)) or {}
+        z_lo = float((bounds.get("min") or {}).get("z"))
+        z_hi = float((bounds.get("max") or {}).get("z"))
+    except Exception as exc:
+        run.record(False, "玩家模型阶段：读不到新网格 SM_Player_Dafeiyu_Q 的包围盒，新模型尚未入库：%s" % str(exc)[:160])
+        return
+
+    pid = I._editor_pid()
+    run.record(bool(pid), "玩家模型阶段：从 MCP 端口找到本编辑器 PID=%s" % pid)
+    phase_a = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 1.0, "BaseXPToLevel": 999999.0, "EnemyXP": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.4, "SpawnBatch1": 2, "SpawnCap1": 30,
+    }
+    lease = PropsLease(m, {CFG_CDO: phase_a, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        time.sleep(1.0)
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("玩家模型阶段找不到 PIE 玩家")
+        body = _pm_body_of(m, pawn)
+        if body is None:
+            raise RuntimeError("玩家模型阶段找不到 BodyMesh 组件")
+        comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 60)) or []
+        shadow = [ref_path(c) for c in comps if "PlayerShadow" in ref_path(c)]
+        run.record(not shadow, "PIE 玩家组件里没有 PlayerShadow（#115 去脚影保持）：%s" % shadow)
+        idle = _pm_state(m, body, pawn, z_lo, z_hi)
+        run.record(_pm_ok(idle), "PIE BodyMesh 默认外观为新模型：mesh=%s 材质=%s 可见=%s 缩放=%.4f 世界高=%.2f" % (
+            idle["mesh"].rsplit("/", 1)[-1], [x.rsplit("/", 1)[-1] for x in idle["mats"]], idle["visible"], idle["scale"], idle["height"]))
+        bottoms = []
+        for _ in range(16):
+            bottoms.append(_pm_state(m, body, pawn, z_lo, z_hi)["bottom"])
+            time.sleep(0.1)
+        run.record(min(bottoms) >= -8.0 and max(bottoms) <= 8.0,
+                   "PIE 待机脚底世界 Z 采样 min=%.2f max=%.2f（地面≈0，±8cm 内为既有机身弹跳；不悬空）" % (min(bottoms), max(bottoms)))
+        run.notes.append("玩家模型 idle bottoms=%s" % json.dumps([round(v, 2) for v in bottoms]))
+        path, size = _pm_shot(m, out_dir, "idle")
+        run.record(Path(path).is_file() and size > 1000, "待机状态截图落盘：%s（%d bytes）" % (path, size))
+
+        hwnd, title = I._preview_window(pid) if pid else (0, "")
+        run.record(bool(hwnd), "找到本编辑器 PIE 预览窗口用于真实按键：%s" % (title or "无"))
+        if hwnd:
+            comp = I._movement_component(m, pawn)
+            x0 = float(I._loc(m, pawn).get("x") or 0.0)
+            I._post_key(hwnd, "W", True)
+            samples = []
+            t0 = time.time()
+            try:
+                while time.time() - t0 < 1.4:
+                    st = _pm_state(m, body, pawn, z_lo, z_hi)
+                    sample = I._sample(m, pawn, comp)
+                    st["vel"] = sample["vel"]
+                    st["cur_yaw"] = sample["yaw"]
+                    st["loc"] = sample["loc"]
+                    samples.append(st)
+                    time.sleep(0.08)
+                path_move, size_move = _pm_shot(m, out_dir, "move")
+            finally:
+                I._post_key(hwnd, "W", False)
+            time.sleep(0.9)
+            stopped_sample = I._sample(m, pawn, comp)
+            stopped = _pm_state(m, body, pawn, z_lo, z_hi)
+            stopped["cur_yaw"] = stopped_sample["yaw"]
+            stopped["vel"] = stopped_sample["vel"]
+            moved = max(float(s["loc"].get("x") or 0.0) for s in samples) - x0 if samples else 0.0
+            max_vx = max(float((s.get("vel") or {}).get("x") or 0.0) for s in samples) if samples else 0.0
+            run.record(len(samples) >= 5 and moved > 60.0 and max_vx > 50.0,
+                       "真实按键 W 移动中：位移 %.1fcm、最大 X 速度 %.1f、采样 %d 帧" % (moved, max_vx, len(samples)))
+            move_ok = bool(samples) and all(_pm_ok(s) for s in samples)
+            run.record(move_ok, "移动中每帧 BodyMesh 仍是新网格/新材质/可见/缩放一致")
+            yaw_err = max(abs((s["yaw"] - s["cur_yaw"] + 180.0) % 360.0 - 180.0) for s in samples) if samples else 999.0
+            run.record(bool(samples) and yaw_err <= 8.0, "移动中 BodyMesh 世界朝向跟随 CurrentYawRot，最大偏差 %.1f°（#113 不作废）" % yaw_err)
+            changed = max(max(abs(s["rel_z"] - idle["rel_z"]), abs(s["pitch"] - idle["pitch"]), abs(s["roll"] - idle["roll"])) for s in samples) if samples else 0.0
+            run.record(changed > 0.2, "移动中既有程序化动画仍在驱动 BodyMesh：相对位移/倾角最大变化 %.2f" % changed)
+            run.record(Path(path_move).is_file() and size_move > 1000, "移动状态截图落盘：%s（%d bytes）" % (path_move, size_move))
+            run.record(abs(float((stopped_sample["vel"] or {}).get("x") or 0.0)) + abs(float((stopped_sample["vel"] or {}).get("y") or 0.0)) < 5.0,
+                       "松开 W 停步：速度归零 %s" % json.dumps(stopped_sample["vel"], ensure_ascii=False))
+            stop_yaw_err = abs((stopped["yaw"] - stopped["cur_yaw"] + 180.0) % 360.0 - 180.0)
+            run.record(_pm_ok(stopped) and stop_yaw_err <= 8.0,
+                       "停步后 BodyMesh 仍是新模型/材质可见且保留朝向 yaw=%.1f（与 CurrentYawRot 偏差 %.1f°）" % (stopped["yaw"], stop_yaw_err))
+            path_stop, size_stop = _pm_shot(m, out_dir, "stop")
+            run.record(Path(path_stop).is_file() and size_stop > 1000, "停步状态截图落盘：%s（%d bytes）" % (path_stop, size_stop))
+
+        def focus_game():
+            try:
+                snap = slate(m)
+                win2, nodes2 = pie_nodes(snap)
+                cands = [n for n in nodes2 if n["kind"] == "image" and n["ref"] and win2
+                         and n["w"] >= win2[2] * 0.8 and n["h"] >= win2[3] * 0.7]
+                if cands:
+                    unwrap(m.call(SLATE, "Click", {"ref": cands[-1]["ref"]}, 30))
+                    time.sleep(0.12)
+                    return True
+            except Exception:
+                pass
+            return False
+
+        def press_p(want):
+            for attempt in range(3):
+                cur = get_props(m, gm, ["bManualPaused"]).get("bManualPaused")
+                if bool(cur) == want:
+                    return True
+                if attempt > 0 and not cur:
+                    focus_game()
+                    time.sleep(0.15)
+                try:
+                    unwrap(m.call(SLATE, "PressKey", {"key": "P"}, 30))
+                except Exception:
+                    time.sleep(0.2)
+                    continue
+                for _ in range(30):
+                    time.sleep(0.1)
+                    if bool(get_props(m, gm, ["bManualPaused"]).get("bManualPaused")) == want:
+                        return True
+            return False
+
+        paused_ok = press_p(True)
+        snap_pause = slate(m)
+        run.record(paused_ok and "游戏暂停" in snap_pause, "PIE 按键 P 打开暂停菜单：bManualPaused=%s，Slate 出现「游戏暂停」" % paused_ok)
+        paused_state = _pm_state(m, body, pawn, z_lo, z_hi)
+        run.record(_pm_ok(paused_state), "暂停时 BodyMesh 仍是新模型/新材质可见：yaw=%.1f rel_z=%.2f" % (paused_state["yaw"], paused_state["rel_z"]))
+        path_pause, size_pause = _pm_shot(m, out_dir, "pause")
+        run.record(Path(path_pause).is_file() and size_pause > 1000, "暂停状态截图落盘：%s（%d bytes）" % (path_pause, size_pause))
+        resumed = press_p(False)
+        run.record(resumed, "PIE 再按 P 关闭暂停菜单：bManualPaused=%s" % get_props(m, gm, ["bManualPaused"]).get("bManualPaused"))
+
+        h0 = get_props(m, gm, ["Health"]).get("Health")
+        hurt = None
+        hurt_classes = resolve_enemy_classes(m, WAVE_CDO)
+        t0 = time.time()
+        next_kick = 0.0
+        while time.time() - t0 < 35.0:
+            now = time.time()
+            if now >= next_kick:
+                next_kick = now + 0.5
+                ploc = actor_loc(m, pawn) or {}
+                k = 0
+                for cls in hurt_classes:
+                    for enemy in find_actors(m, actor_type=cls):
+                        if k == 0 and "UEDPIE" in ref_path(enemy):
+                            set_actor_loc(m, enemy, {"x": float(ploc.get("x") or 0.0) + 70.0, "y": float(ploc.get("y") or 0.0), "z": float(ploc.get("z") or 100.0)})
+                            k += 1
+                        elif k == 1 and "UEDPIE" in ref_path(enemy):
+                            set_actor_loc(m, enemy, {"x": float(ploc.get("x") or 0.0) - 70.0, "y": float(ploc.get("y") or 0.0), "z": float(ploc.get("z") or 100.0)})
+                            k += 1
+                    if k >= 2:
+                        break
+            hp = get_props(m, gm, ["Health", "LastHurtTime", "Elapsed"])
+            if h0 is not None and hp.get("Health") is not None and float(hp["Health"]) < float(h0):
+                hurt = hp
+                break
+            time.sleep(0.05)
+        if hurt is not None:
+            hurt_state = _pm_state(m, body, pawn, z_lo, z_hi)
+            run.record(_pm_ok(hurt_state), "受击掉血瞬间 BodyMesh 仍是新模型/新材质可见：Health %s→%s LastHurtTime=%s" % (h0, hurt.get("Health"), hurt.get("LastHurtTime")))
+            path_hurt, size_hurt = _pm_shot(m, out_dir, "hurt")
+            run.record(Path(path_hurt).is_file() and size_hurt > 1000, "受击状态截图落盘：%s（%d bytes）" % (path_hurt, size_hurt))
+        else:
+            run.record(False, "受击：35s 内玩家没有掉血（未能验证受击状态外观）")
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "玩家模型阶段 A 临时配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage"]), ensure_ascii=False))
+
+    phase_b = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0, "BaseXPToLevel": 1.0, "EnemyXP": 1.0,
+        "EnemyMaxHealth": 1.0, "EnemyNormalHealth": 1.0, "EnemyFastHealth": 1.0, "EnemyHeavyHealth": 1.0,
+        "EnemyMoveSpeed": 0.0, "EnemyNormalMoveSpeed": 0.0, "EnemyFastMoveSpeed": 0.0, "EnemyHeavyMoveSpeed": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.4, "SpawnBatch1": 2, "SpawnCap1": 12,
+    }
+    lease2 = PropsLease(m, {CFG_CDO: phase_b, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease2.enter()
+    try:
+        gm = start_and_wait(m)
+        time.sleep(0.8)
+        pawn = find_pawn(m)
+        body = _pm_body_of(m, pawn) if pawn else None
+        if pawn and body is not None:
+            opened = None
+            t0 = time.time()
+            while time.time() - t0 < 100.0:
+                p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen"])
+                if p.get("bLevelUpOpen"):
+                    opened = p
+                    break
+                feed(m)
+                time.sleep(0.3)
+            if opened is not None:
+                panel_state = _pm_state(m, body, pawn, z_lo, z_hi)
+                run.record(_pm_ok(panel_state), "升级面板打开（Level=%s）时 BodyMesh 仍是新模型/新材质可见" % opened.get("Level"))
+                path_lv, size_lv = _pm_shot(m, out_dir, "levelup")
+                run.record(Path(path_lv).is_file() and size_lv > 1000, "升级状态截图落盘：%s（%d bytes）" % (path_lv, size_lv))
+                before_lv = int(opened.get("Level") or 0)
+                clicked = False
+                q = opened
+                for attempt in range(6):
+                    snap = slate(m)
+                    _win, nodes = pie_nodes(snap)
+                    btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择" and n["ref"]), None)
+                    if not btn:
+                        time.sleep(0.4)
+                        continue
+                    try:
+                        unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60))
+                    except Exception:
+                        time.sleep(0.3)
+                        continue
+                    clicked = True
+                    for _ in range(20):
+                        time.sleep(0.2)
+                        q = get_props(m, gm, ["Level", "bLevelUpOpen"])
+                        if int(q.get("Level") or 0) > before_lv:
+                            break
+                    if int(q.get("Level") or 0) > before_lv:
+                        break
+                run.record(clicked and int(q.get("Level") or 0) > before_lv,
+                           "升级选「按 1 选择」后 Level %s→%s" % (opened.get("Level"), q.get("Level")))
+                after_state = _pm_state(m, body, pawn, z_lo, z_hi)
+                run.record(_pm_ok(after_state), "升级选卡后回到对局，BodyMesh 仍是新模型/新材质可见")
+            else:
+                run.record(False, "升级：100s 内没有打开升级面板，未能验证升级状态外观")
+        else:
+            run.record(False, "升级：PIE 找不到玩家或 BodyMesh")
+    finally:
+        stop_and_settle(m)
+        lease2.exit()
+    run.record(lease2.restored and lease2.restore_ok and not lease2.problems,
+               "玩家模型阶段 B 临时配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["BaseXPToLevel", "PlayerMaxHealth"]), ensure_ascii=False))
+
+
 def phase_hitfx(run, m):
     classes = resolve_enemy_classes(m, WAVE_CDO)
     log_path = Path(forced_log_path())
@@ -3556,7 +3865,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx,playermodel,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -3624,6 +3933,9 @@ def main():
         if "art91" in phases:
             phase = "art91"
             phase_art91(run, m, args.evidence_dir or None)
+        if "playermodel" in phases:
+            phase = "playermodel"
+            phase_player_model(run, m, args.evidence_dir or None)
         if "hitfx" in phases:
             phase = "hitfx"
             phase_hitfx(run, m)
