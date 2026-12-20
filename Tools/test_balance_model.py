@@ -83,6 +83,9 @@ def main() -> int:
         "XP 曲线首两档等于 BaseXPToLevel*(Level+1)",
     )
     check(config["BaseXPToLevel"] > 5, "XP 基数高于旧值 5")
+    formal_xp = [B.xp_to_next(B.FORMAL_CFG, lv) for lv in range(40)]
+    check(B.FORMAL_CFG["BaseXPToLevel"] == config["BaseXPToLevel"], "正式配置经验基数与 #112 模型一致")
+    check(formal_xp == xp, "正式配置经验曲线逐档与 #112 模型一致")
 
     first = B.simulate(config, operation, route, (0, 1, 2, 3), 112, tower_priority)
     again = B.simulate(config, operation, route, (0, 1, 2, 3), 112, tower_priority)

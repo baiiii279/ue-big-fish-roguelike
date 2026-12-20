@@ -155,6 +155,51 @@ def hud_bar_percent(m):
     return None
 
 
+def hud_xp_text(m):
+    _win, nodes = pie_nodes(slate(m))
+    label = next((n for n in nodes if n["kind"] == "text" and n["text"] == "经验"), None)
+    if not label:
+        return None, nodes
+    candidates = []
+    for n in nodes:
+        if n is label or n["kind"] != "text":
+            continue
+        if not re.fullmatch(r"\d+/\d+", str(n.get("text") or "").strip()):
+            continue
+        if abs((n["y"] + n["h"] / 2.0) - (label["y"] + label["h"] / 2.0)) > max(10.0, label["h"] * 0.7):
+            continue
+        if n["x"] > label["x"]:
+            candidates.append(n)
+    if not candidates:
+        return None, nodes
+    return min(candidates, key=lambda n: n["x"])["text"].strip(), nodes
+
+
+def click_option(m, slot):
+    _win, nodes = pie_nodes(slate(m))
+    btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 %d 选择" % slot), None)
+    if not btn or not btn["ref"]:
+        return False
+    return bool(unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60)))
+
+
+def wait_hud_pair(m, gm, timeout=2.0):
+    deadline = time.time() + timeout
+    live = None
+    state = {}
+    while time.time() < deadline:
+        state = get_props(m, gm, ["XP", "XPToNext"])
+        live, _nodes = hud_xp_text(m)
+        try:
+            want = "%d/%d" % (int(state.get("XP") or 0), int(state.get("XPToNext") or 0))
+        except (TypeError, ValueError):
+            want = ""
+        if live == want:
+            return live, state
+        time.sleep(0.12)
+    return live, state
+
+
 def feed(m):
     pawn = find_pawn(m)
     if not pawn:
@@ -767,9 +812,10 @@ def phase_perf(run, m):
         run.record(lease.restored and lease.restore_ok and not lease.problems, "性能[%s] 配置已还原读回一致：%s" % (label, json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnBatch1", "SpawnCap1", "EnemyNormalHealth"]), ensure_ascii=False)))
 
 
-def phase_pool_empty(run, m):
+def phase_unlimited_pool(run, m):
     ov = {
-        "BaseXPToLevel": 1, "MaxUpgradeLevel": 1, "EnemyMaxHealth": 1, "EnemyNormalHealth": 1, "EnemyFastHealth": 1, "EnemyHeavyHealth": 1,
+        "BaseXPToLevel": 1, "EnemyXP": 10, "MaxUpgradeLevel": 1,
+        "EnemyMaxHealth": 1, "EnemyNormalHealth": 1, "EnemyFastHealth": 1, "EnemyHeavyHealth": 1,
         "EnemyMoveSpeed": 0, "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
         "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
     }
@@ -777,41 +823,404 @@ def phase_pool_empty(run, m):
     lease.enter()
     try:
         gm = start_and_wait(m)
-        picks = 0
-        exhausted = False
+        expected = None
+        seen = set()
+        selected = set()
+        base_offers = 0
+        capped_repeat_checks = 0
+        last_base_id = None
+        last_base_want_lv = None
         no_panel = 0
         t0 = time.time()
-        while time.time() - t0 < 150:
+        while time.time() - t0 < 150 and base_offers < 3:
             p = get_props(m, gm, GM_SAMPLE)
+            if p.get("bRunEnded"):
+                run.record(False, "无限池阶段对局提前结束：Level=%s XP=%s XPToNext=%s" % (p.get("Level"), p.get("XP"), p.get("XPToNext")))
+                break
             if p.get("bLevelUpOpen"):
                 no_panel = 0
                 opts = options_of(m, gm)
-                run.record(len(opts) == 3, "池满前选卡面板 lv=%s 选项数=%d" % (p.get("Level"), len(opts)))
-                _win, nodes = pie_nodes(slate(m))
-                btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择"), None)
-                if not btn or not btn["ref"]:
-                    run.record(False, "池满前找不到「按 1 选择」按钮")
+                ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+                valid = len(opts) == 3 and len(set(ids)) == 3 and all(
+                    oid >= 0 and str(o.get("Title") or "").strip() not in ("", "文本块", "Text Block")
+                    for oid, o in zip(ids, opts)
+                )
+                if not valid:
+                    run.record(False, "三选一出现无效或重复选项：%s" % json.dumps(opts, ensure_ascii=False))
                     break
-                unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60))
-                time.sleep(1.0)
-                picks += 1
+                seen.update(ids)
+                if expected is None:
+                    if seen & {3, 5, 6, 7}:
+                        expected = {0, 1, 2, 3, 5, 6, 7}
+                    elif seen & {4, 8, 9}:
+                        expected = {0, 1, 2, 4, 8, 9}
+                if expected is not None and expected <= selected:
+                    base_offers += 1
+                    run.record(set(ids) == {0, 1, 2}, "封顶质变卡退出后第 %d 次候选是三张不同基础卡：ids=%s Level=%s" % (
+                        base_offers, ids, p.get("Level")))
+                    if last_base_id is not None:
+                        slot = ids.index(last_base_id) if last_base_id in ids else -1
+                        got_lv = int(opts[slot].get("CurrentLv") or -1) if slot >= 0 else -1
+                        run.record(slot >= 0 and got_lv == last_base_want_lv and got_lv > 1,
+                                   "基础卡 %d 超过 MaxUpgradeLevel=1 后仍出现且已强化次数递增：%s→%s" % (
+                                       last_base_id, last_base_want_lv - 1, got_lv))
+                        if slot >= 0 and got_lv == last_base_want_lv:
+                            capped_repeat_checks += 1
+                    if base_offers >= 3:
+                        click_option(m, 1)
+                        time.sleep(0.5)
+                        break
+                    target = last_base_id if last_base_id is not None and last_base_id in ids else 0
+                    slot = ids.index(target)
+                    prev_lv = int(opts[slot].get("CurrentLv") or 0)
+                    want_level = int(p.get("Level") or 0) + 1
+                    clicked = click_option(m, slot + 1)
+                    q = p
+                    for _ in range(20):
+                        time.sleep(0.2)
+                        q = get_props(m, gm, GM_SAMPLE)
+                        if q.get("Level") == want_level:
+                            break
+                    if not clicked or q.get("Level") != want_level:
+                        run.record(False, "点选基础卡后等级未递增：Level %s→%s" % (p.get("Level"), q.get("Level")))
+                        break
+                    last_base_id = ids[slot]
+                    last_base_want_lv = prev_lv + 1
+                    continue
+                idx = next((i for i, oid in enumerate(ids) if oid not in selected), 0)
+                chosen = ids[idx]
+                want_level = int(p.get("Level") or 0) + 1
+                clicked = click_option(m, idx + 1)
+                q = p
+                for _ in range(20):
+                    time.sleep(0.2)
+                    q = get_props(m, gm, GM_SAMPLE)
+                    if q.get("Level") == want_level:
+                        break
+                if not clicked or q.get("Level") != want_level:
+                    run.record(False, "点选卡牌后等级未递增：OptionId=%s Level %s→%s" % (chosen, p.get("Level"), q.get("Level")))
+                    break
+                selected.add(chosen)
             else:
-                if picks >= 1 and (p.get("XP") or 0) >= (p.get("XPToNext") or 1) and (p.get("Level") or 0) >= 1:
+                if expected is not None and expected <= selected and (p.get("XP") or 0) >= (p.get("XPToNext") or 1):
                     no_panel += 1
                     if no_panel >= 4:
-                        exhausted = True
+                        run.record(False, "所有可用卡达到 MaxUpgradeLevel=1 后 XP 已够却不再弹三选一（池被抽空）：Level=%s XP=%s XPToNext=%s" % (
+                            p.get("Level"), p.get("XP"), p.get("XPToNext")))
                         break
+                else:
+                    no_panel = 0
                 feed(m)
-        run.record(picks >= 1, "池满前完成升级选卡次数=%d" % picks)
-        run.record(exhausted, "卡池抽空后不再弹窗：连续 4 次 XP>=XPToNext 且 bLevelUpOpen=False")
+        run.record(base_offers >= 3, "封顶质变卡退出后连续三张不同选项的面板数=%d（要求≥3）" % base_offers)
+        run.record(capped_repeat_checks >= 2, "同一基础卡超过单卡上限后继续被选中并仍在候选中的核验次数=%d（要求≥2）" % capped_repeat_checks)
         q = get_props(m, gm, GM_SAMPLE)
-        run.record(exhausted and not q.get("bLevelUpOpen") and q.get("GateMode") == 0,
-                   "卡池抽空后无残留状态：bLevelUpOpen=%s GateMode=%s Level=%s XP=%s XPToNext=%s" % (q.get("bLevelUpOpen"), q.get("GateMode"), q.get("Level"), q.get("XP"), q.get("XPToNext")))
-        run.notes.append("卡池抽空：picks=%d Level=%s XP=%s XPToNext=%s" % (picks, q.get("Level"), q.get("XP"), q.get("XPToNext")))
+        run.notes.append("无限池：seen=%s selected=%s base_offers=%d repeats=%d Level=%s XP=%s XPToNext=%s" % (
+            sorted(seen), sorted(selected), base_offers, capped_repeat_checks,
+            q.get("Level"), q.get("XP"), q.get("XPToNext")))
     finally:
         stop_and_settle(m)
         lease.exit()
-    run.record(lease.restored and lease.restore_ok and not lease.problems, "卡池抽空阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["MaxUpgradeLevel", "BaseXPToLevel"]), ensure_ascii=False))
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "无限池阶段配置已还原读回一致：%s" % json.dumps(
+                   get_props(m, {"refPath": CFG_CDO}, ["MaxUpgradeLevel", "BaseXPToLevel", "EnemyXP"]), ensure_ascii=False))
+
+
+def phase_default_xp(run, m):
+    keys = ["BaseXPToLevel", "EnemyXP", "EnemyNormalHealth", "OpeningProjectileDamage", "PlayerMaxHealth"]
+    cfg = get_props(m, {"refPath": CFG_CDO}, keys)
+    bad = [k for k in keys if abs(float(cfg.get(k) or 0) - float(FORMAL_CFG[k])) > 1e-3]
+    run.record(not bad, "自然升级阶段使用正式默认配置：%s" % json.dumps(cfg, ensure_ascii=False))
+    if bad:
+        return
+
+    base = int(FORMAL_CFG["BaseXPToLevel"])
+    enemy_xp = float(FORMAL_CFG["EnemyXP"])
+    gm = start_and_wait(m)
+    started = False
+    t0 = time.time()
+    while time.time() - t0 < 15:
+        p = get_props(m, gm, ["Level", "XP", "XPToNext", "bRunActive", "bRunEnded"])
+        if p.get("bRunEnded"):
+            break
+        if p.get("bRunActive") and (p.get("Level") or 0) == 0 and int(p.get("XPToNext") or 0) == base:
+            started = True
+            break
+        time.sleep(0.2)
+    run.record(started, "默认对局开始：Level=0 XPToNext=%d" % base)
+    if not started:
+        stop_and_settle(m)
+        return
+
+    initial_text = None
+    t0 = time.time()
+    while time.time() - t0 < 8:
+        live, _nodes = hud_xp_text(m)
+        if live and live.endswith("/%d" % base):
+            initial_text = live
+            break
+        time.sleep(0.2)
+    if not initial_text:
+        run.record(False, "默认 HUD 经验活文本不是 当前/需求：未读到 x/%d（旧版只显示单个数字）" % base)
+        stop_and_settle(m)
+        return
+    run.record(True, "默认 HUD 经验活文本显示 当前/需求：%s" % initial_text)
+
+    import input_facing_check as IF
+    import minimap_pie_check as MP
+
+    pawn = find_pawn(m)
+    pid = IF._editor_pid()
+    hwnd, title = IF._preview_window(pid)
+    run.record(bool(hwnd), "自然升级真实输入：本工作树 Preview 窗口=%s（PID=%s）" % (title or "无", pid))
+    if not pawn or not hwnd:
+        stop_and_settle(m)
+        return
+    minimap_refs = MP.find_minimap_refs(m)
+    if not minimap_refs:
+        run.record(False, "自然升级真实输入：找不到本局 HUD 小地图 LastView，无法读取敌人方位")
+        stop_and_settle(m)
+        return
+    held = set()
+
+    def set_held(want):
+        want = set(want)
+        for key in sorted(held - want):
+            IF._post_key(hwnd, key, False)
+            held.discard(key)
+        for key in sorted(want - held):
+            IF._post_key(hwnd, key, True)
+            held.add(key)
+
+    def sector(dx, dy):
+        if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+            return 0
+        return int(round(math.degrees(math.atan2(dy, dx)) / 45.0)) % 8
+
+    aim_map = {
+        0: {"Up"}, 1: {"Up", "Right"}, 2: {"Right"}, 3: {"Down", "Right"},
+        4: {"Down"}, 5: {"Down", "Left"}, 6: {"Left"}, 7: {"Up", "Left"},
+    }
+    move_map = {
+        0: {"W"}, 1: {"W", "D"}, 2: {"D"}, 3: {"S", "D"},
+        4: {"S"}, 5: {"S", "A"}, 6: {"A"}, 7: {"W", "A"},
+    }
+
+    level_events = []
+    max_gems = 0
+    last_state = {}
+    gem_cache = {}
+    t0 = time.time()
+    try:
+        while time.time() - t0 < 600 and len(level_events) < 2:
+            p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
+            last_state = p
+            if p.get("bRunEnded"):
+                run.record(False, "默认对局在两次自然升级前结束：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s Health=%s bEnded=%s GateMode=%s" % (
+                    max_gems, p.get("Kills"), p.get("XP"), p.get("Level"), p.get("XPToNext"),
+                    p.get("Elapsed"), p.get("Health"), p.get("bRunEnded"), p.get("GateMode")))
+                break
+            if p.get("bLevelUpOpen"):
+                set_held(set())
+                live_before, _before = wait_hud_pair(m, gm, 2.0)
+                opts = options_of(m, gm)
+                ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+                valid = len(opts) == 3 and len(set(ids)) == 3 and all(
+                    oid >= 0 and str(o.get("Title") or "").strip() not in ("", "文本块", "Text Block")
+                    for oid, o in zip(ids, opts)
+                )
+                run.record(valid, "自然升级 Lv%s 面板三张有效不同卡：ids=%s" % (p.get("Level"), ids))
+                prev_level = int(p.get("Level") or 0)
+                prev_xp = int(p.get("XP") or 0)
+                prev_next = int(p.get("XPToNext") or 0)
+
+                def card_rank(o):
+                    title = str(o.get("Title") or "")
+                    if "生命" in title or "吸血" in title:
+                        return 0
+                    if "移速" in title:
+                        return 1
+                    if "伤害" in title or o.get("OptionId") == 0:
+                        return 2
+                    return 3
+
+                slot = min(range(len(opts)), key=lambda i: (card_rank(opts[i]), i))
+                chosen = opts[slot]
+                run.record(True, "自然升级 Lv%d→%d 选卡：选择 %s（OptionId=%s，候选=%s）" % (
+                    prev_level, prev_level + 1, chosen.get("Title"), chosen.get("OptionId"),
+                    [o.get("Title") for o in opts]))
+                clicked = click_option(m, slot + 1)
+                q = p
+                for _ in range(25):
+                    time.sleep(0.2)
+                    q = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
+                    if q.get("Level") == prev_level + 1:
+                        break
+                if not clicked or q.get("Level") != prev_level + 1:
+                    run.record(False, "自然升级点选后 Level 未递增：%s→%s" % (prev_level, q.get("Level")))
+                    break
+                live_after, after = wait_hud_pair(m, gm, 2.0)
+                new_level = int(q.get("Level") or 0)
+                new_next = int(q.get("XPToNext") or 0)
+                want_next = base * (new_level + 1)
+                run.record(new_next == want_next, "自然升级后 Level=%d XPToNext=%d（BaseXPToLevel*(Level+1)=%d）" % (
+                    new_level, new_next, want_next))
+                pair_ok = live_after is not None and live_after == "%d/%d" % (int(after.get("XP") or 0), int(after.get("XPToNext") or 0))
+                run.record(pair_ok and live_after.endswith("/%d" % want_next),
+                           "升级后 Slate 活文本立即刷新为 %s（当前/下一档需求，Level=%d）" % (live_after, new_level))
+                run.record(prev_xp >= prev_next and int(p.get("Kills") or 0) > 0,
+                           "自然升级靠默认杀怪拾取：Lv%d→%d 前 XP=%d>=需求%d Kills=%s" % (
+                               prev_level, new_level, prev_xp, prev_next, p.get("Kills")))
+                level_events.append({
+                    "level": new_level,
+                    "level_before": prev_level,
+                    "xp_before": prev_xp,
+                    "xp_to_next_before": prev_next,
+                    "next": new_next,
+                    "kills": int(p.get("Kills") or 0),
+                    "elapsed": float(p.get("Elapsed") or 0.0),
+                    "hud_before": live_before,
+                    "hud_after": live_after,
+                    "selected": {"title": chosen.get("Title"), "option_id": chosen.get("OptionId")},
+                })
+                if new_level >= 2:
+                    break
+                continue
+
+            sample = MP.sample_minimap(m, minimap_refs)
+            markers = ((sample or {}).get("view") or {}).get("markers") or []
+            player = next((marker for marker in markers if marker.get("kind") == "Player"), None)
+            if player is not None:
+                x = float(player.get("x") or 0.0)
+                y = float(player.get("y") or 0.0)
+            else:
+                loc = actor_loc(m, pawn) or {}
+                x = float(loc.get("x") or 0.0)
+                y = float(loc.get("y") or 0.0)
+            enemies = []
+            for marker in markers:
+                if marker.get("kind") == "Player":
+                    continue
+                dx = float(marker.get("x") or 0.0) - x
+                dy = float(marker.get("y") or 0.0) - y
+                d2 = dx * dx + dy * dy
+                enemies.append((d2, dx, dy))
+            enemies.sort(key=lambda item: item[0])
+            nearest = enemies[0] if enemies else None
+
+            gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
+            max_gems = max(max_gems, len(gems))
+            gem_positions = []
+            live_gems = set()
+            for gem in gems:
+                key = ref_path(gem)
+                live_gems.add(key)
+                if key not in gem_cache:
+                    try:
+                        gt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": gem}, 60))
+                    except Exception:
+                        continue
+                    if not isinstance(gt, dict):
+                        continue
+                    gl = gt.get("location") or {}
+                    gem_cache[key] = (float(gl.get("x") or 0.0), float(gl.get("y") or 0.0))
+            for key in list(gem_cache):
+                if key not in live_gems:
+                    gem_cache.pop(key, None)
+            gem_positions = [(gx - x, gy - y) for gx, gy in gem_cache.values()]
+
+            nearest_gem = None
+            health = float(p.get("Health") or 0.0)
+            for gx, gy in gem_positions:
+                gd2 = gx * gx + gy * gy
+                if gd2 <= 1e-6:
+                    continue
+                if health <= 8.0:
+                    gem_clear = True
+                    for ed2, edx, edy in enemies:
+                        enemy_to_gem = math.sqrt((edx - gx) ** 2 + (edy - gy) ** 2)
+                        if enemy_to_gem < 300.0:
+                            gem_clear = False
+                            break
+                        dot = edx * gx + edy * gy
+                        t = max(0.0, min(1.0, dot / gd2))
+                        px, py = t * gx, t * gy
+                        if (edx - px) ** 2 + (edy - py) ** 2 < 150.0 ** 2:
+                            gem_clear = False
+                            break
+                    if not gem_clear:
+                        continue
+                if nearest_gem is None or gd2 < nearest_gem[0]:
+                    nearest_gem = (gd2, gx, gy)
+
+            if nearest_gem is not None and nearest_gem[0] > 1e-6:
+                glen = math.sqrt(nearest_gem[0])
+                vx, vy = nearest_gem[1] / glen, nearest_gem[2] / glen
+            else:
+                rx, ry = x, y - 1500.0
+                rlen = max(1.0, math.sqrt(rx * rx + ry * ry))
+                tx, ty = -ry / rlen, rx / rlen
+                radial = (rlen - 1500.0) / 1500.0
+                vx = tx - rx / rlen * radial * 1.2
+                vy = ty - ry / rlen * radial * 1.2
+
+            for d2, dx, dy in enemies[:3]:
+                nlen = math.sqrt(d2)
+                if 1e-6 < nlen < 460.0:
+                    push = ((460.0 - nlen) / 460.0) ** 2 * 3.5
+                    vx -= dx / nlen * push
+                    vy -= dy / nlen * push
+
+            wall_margin = 650.0
+            if x > 4000.0 - wall_margin:
+                vx -= (x - (4000.0 - wall_margin)) / wall_margin * 2.4
+            elif x < -4000.0 + wall_margin:
+                vx += ((-4000.0 + wall_margin) - x) / wall_margin * 2.4
+            if y > 4000.0 - wall_margin:
+                vy -= (y - (4000.0 - wall_margin)) / wall_margin * 2.4
+            elif y < -4000.0 + wall_margin:
+                vy += ((-4000.0 + wall_margin) - y) / wall_margin * 2.4
+
+            if vx * vx + vy * vy < 0.04:
+                if enemies and math.sqrt(enemies[0][0]) > 1e-6:
+                    vx, vy = -enemies[0][1], -enemies[0][2]
+                else:
+                    vx, vy = 1.0, 0.0
+            move_keys = move_map[sector(vx, vy)]
+            if nearest is not None:
+                aim_keys = aim_map[sector(nearest[1], nearest[2])]
+            else:
+                aim_keys = aim_map[sector(vx, vy)]
+            set_held(move_keys | aim_keys)
+            time.sleep(0.03)
+    finally:
+        try:
+            set_held(set())
+        except Exception:
+            for key in sorted(held):
+                try:
+                    IF._post_key(hwnd, key, False)
+                except Exception:
+                    pass
+
+    if len(level_events) >= 2:
+        nexts = [base] + [e["next"] for e in level_events]
+        strictly_up = all(nexts[i + 1] > nexts[i] for i in range(len(nexts) - 1))
+        run.record(strictly_up and [e["level"] for e in level_events[:2]] == [1, 2],
+                   "默认配置自然升两级：XPToNext 序列=%s（严格递增）" % nexts)
+        kills_for_two = level_events[1]["kills"]
+        run.record(kills_for_two >= int(math.ceil(base * 3.0 / enemy_xp)),
+                   "两次自然升级前累计击杀=%d（EnemyXP=%g，需求总计 %d XP）" % (
+                       kills_for_two, enemy_xp, base * 3))
+        run.notes.append("默认自然升级读数：%s" % json.dumps(level_events, ensure_ascii=False))
+        run.notes.append("默认自然流程 HUD 采样：起始 %s；升级后 %s；场上经验宝石峰值=%d" % (
+            initial_text, json.dumps([e["hud_after"] for e in level_events], ensure_ascii=False), max_gems))
+    else:
+        run.record(False, "默认配置未在时限内完成两次自然升级：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s Health=%s bEnded=%s GateMode=%s" % (
+            max_gems, last_state.get("Kills"), last_state.get("XP"), last_state.get("Level"),
+            last_state.get("XPToNext"), last_state.get("Elapsed"), last_state.get("Health"),
+            last_state.get("bRunEnded"), last_state.get("GateMode")))
+    run.notes.append("自然升级使用 Preview 窗口真实 WASD/方向键注入；每轮只读全场 BP_XPGem 位置并朝最近宝石移动，沿路对最近三敌叠加背离回避并远离墙与怪堆，低血时只追安全路径上的宝石否则绕圈；不写 XP/敌人/宝石/配置。")
+    stop_and_settle(m)
 
 
 def phase_aim(run, m):
@@ -3456,7 +3865,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx,playermodel,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx,playermodel,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -3495,7 +3904,10 @@ def main():
             phase_perf(run, m)
         if "pool" in phases:
             phase = "pool"
-            phase_pool_empty(run, m)
+            phase_unlimited_pool(run, m)
+        if "xpdefault" in phases:
+            phase = "xpdefault"
+            phase_default_xp(run, m)
         if "aim" in phases:
             phase = "aim"
             phase_aim(run, m)
