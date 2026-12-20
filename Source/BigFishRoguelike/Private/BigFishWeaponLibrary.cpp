@@ -10,6 +10,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -1278,6 +1279,11 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 		UE_LOG(LogTemp, Error, TEXT("TryFireShockwave: game mode has no field RunShockwaveReadyTime"));
 		return false;
 	}
+	if (USoundBase* ShockwaveSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_Shockwave.S_SFX_Shockwave")))
+	{
+		UGameplayStatics::PlaySound2D(World, ShockwaveSound);
+	}
+	UBigFishRunLibrary::LogHitFxOnce(World, TEXT("sound kind=shockwave"));
 
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);

@@ -131,6 +131,49 @@ def sfx_hit():
     return pad(mix(0.8 * nz, thump, click), 0.12)
 
 
+def sfx_hit_b():
+    t = tline(0.11)
+    tick = 0.55 * sine(520.0, t) * decay(t, 62.0)
+    snap = 0.75 * highpass(noise(t), 2800.0) * decay(t, 70.0)
+    metal = 0.35 * sine(1760.0, t) * decay(t, 46.0)
+    return pad(mix(tick, snap, metal), 0.11)
+
+
+def sfx_hit_c():
+    t = tline(0.13)
+    body = 0.9 * sine(118.0, t) * decay(t, 28.0)
+    grit = 0.42 * lowpass(noise(t), 1400.0) * decay(t, 42.0)
+    clack = 0.32 * square(360.0, t, 0.25) * decay(t, 90.0)
+    return pad(mix(body, grit, clack), 0.13)
+
+
+def sfx_blade_hit():
+    s, t = sweep(2400.0, 900.0, 0.18, 0.8)
+    ring = 0.65 * s * decay(t, 22.0)
+    swish = 0.55 * highpass(noise(t), 3400.0) * np.linspace(1.0, 0.0, t.size) ** 1.6
+    slice_tone = 0.30 * sine(1240.0, t) * decay(t, 34.0)
+    return pad(mix(ring, swish, slice_tone), 0.18)
+
+
+def sfx_boss_hit():
+    t = tline(0.24)
+    boom = 0.9 * sine(74.0, t) * decay(t, 17.0)
+    knock = 0.55 * sine(152.0, t) * decay(t, 26.0)
+    crunch = 0.4 * lowpass(noise(t), 1800.0) * decay(t, 30.0)
+    ring = 0.22 * sine(660.0, t) * decay(t, 40.0)
+    return pad(mix(boom, knock, crunch, ring), 0.24)
+
+
+def sfx_shockwave():
+    dur = 0.55
+    s, t = sweep(150.0, 38.0, dur, 1.4)
+    boom = 1.0 * s * decay(t, 6.5)
+    t2 = tline(dur)
+    swell = 0.42 * lowpass(noise(t2), 1100.0) * np.minimum(1.0, t2 * 14.0) * decay(t2, 5.5)
+    crack = 0.30 * highpass(noise(t2), 2200.0) * decay(t2, 36.0)
+    return pad(mix(boom, swell, crack), dur)
+
+
 def sfx_kill():
     s, t = sweep(520.0, 90.0, 0.34, 1.6)
     s *= decay(t, 9.0)
@@ -246,6 +289,11 @@ def main():
         ("S_SFX_GptSpawn", sfx_gpt_spawn()),
         ("S_SFX_ResultWin", sfx_result_win()),
         ("S_SFX_ResultLose", sfx_result_lose()),
+        ("S_SFX_HitB", sfx_hit_b()),
+        ("S_SFX_HitC", sfx_hit_c()),
+        ("S_SFX_BladeHit", sfx_blade_hit()),
+        ("S_SFX_BossHit", sfx_boss_hit()),
+        ("S_SFX_Shockwave", sfx_shockwave()),
     ]
     for name, sig in items:
         path, size = save(name, sig)

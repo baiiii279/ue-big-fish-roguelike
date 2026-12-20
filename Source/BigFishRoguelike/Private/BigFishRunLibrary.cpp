@@ -1,4 +1,6 @@
 #include "BigFishRunLibrary.h"
+#include "ArenaWallSkin.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
@@ -7,7 +9,11 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "Sound/SoundBase.h"
+#include "TimerManager.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
@@ -449,25 +455,6 @@ namespace
 		return false;
 	}
 
-	bool ReadDoubleField(const UObject* Object, const TCHAR* Field, double& OutValue)
-	{
-		if (!Object)
-		{
-			return false;
-		}
-		if (const FDoubleProperty* DoubleProperty = FindFProperty<FDoubleProperty>(Object->GetClass(), Field))
-		{
-			OutValue = DoubleProperty->GetPropertyValue_InContainer(Object);
-			return true;
-		}
-		if (const FFloatProperty* FloatProperty = FindFProperty<FFloatProperty>(Object->GetClass(), Field))
-		{
-			OutValue = static_cast<double>(FloatProperty->GetPropertyValue_InContainer(Object));
-			return true;
-		}
-		return false;
-	}
-
 	void CallEndRun(UObject* GameMode, bool bWon)
 	{
 		UFunction* Func = GameMode ? GameMode->FindFunction(TEXT("EndRun")) : nullptr;
@@ -482,6 +469,25 @@ namespace
 			WonProperty->SetPropertyValue_InContainer(Parms.GetStructMemory(), bWon);
 		}
 		GameMode->ProcessEvent(Func, Parms.GetStructMemory());
+	}
+
+	bool ReadActorDouble(const UObject* Object, const TCHAR* Field, double& OutValue)
+	{
+		if (Object)
+		{
+			if (const FDoubleProperty* DoubleProperty = FindFProperty<FDoubleProperty>(Object->GetClass(), Field))
+			{
+				OutValue = DoubleProperty->GetPropertyValue_InContainer(Object);
+				return true;
+			}
+			if (const FFloatProperty* FloatProperty = FindFProperty<FFloatProperty>(Object->GetClass(), Field))
+			{
+				OutValue = static_cast<double>(FloatProperty->GetPropertyValue_InContainer(Object));
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	void CallApplyPlayerDamage(UObject* GameMode, double Damage)
@@ -502,6 +508,173 @@ namespace
 			}
 		}
 		GameMode->ProcessEvent(Func, Parms.GetStructMemory());
+	}
+
+	constexpr double HitFlashHardCap = 0.15;
+	constexpr double HitFlashCooldown = 0.12;
+	constexpr double HitReactDuration = 0.09;
+	constexpr double HitReactGrowXY = 0.06;
+	constexpr double HitReactSquashZ = 0.10;
+	constexpr double HitShakeWindow = 0.08;
+	constexpr double HitShakeMinInterval = 0.06;
+	constexpr int32 HitSparkRecords = 64;
+
+	struct FHitFlashState
+	{
+		TWeakObjectPtr<UPrimitiveComponent> Body;
+		TWeakObjectPtr<UMaterialInterface> OriginalMaterial;
+		FTimerHandle Timer;
+		double NextAllowedTime = 0.0;
+		double LastHitTime = -1000.0;
+		FVector BaseScale = FVector::OneVector;
+		TWeakObjectPtr<UWorld> World;
+		int32 FlashId = 0;
+		bool bFlashing = false;
+		bool bBaseScaleSet = false;
+	};
+
+	TMap<TWeakObjectPtr<AActor>, FHitFlashState>& HitFlashStates()
+	{
+		static TMap<TWeakObjectPtr<AActor>, FHitFlashState> States;
+		return States;
+	}
+
+	struct FHitSparkRecord
+	{
+		FVector Location = FVector::ZeroVector;
+		TWeakObjectPtr<UWorld> World;
+		double Time = -1.0;
+		uint64 Serial = 0;
+	};
+
+	FHitSparkRecord GHitSparkRecords[HitSparkRecords];
+	uint64 GHitSparkSerial = 0;
+	int32 GFlashSerial = 0;
+
+	struct FWorldHitFxState
+	{
+		double LastShakeTime = -1000.0;
+	};
+
+	TMap<TWeakObjectPtr<UWorld>, FWorldHitFxState>& WorldHitFxStates()
+	{
+		static TMap<TWeakObjectPtr<UWorld>, FWorldHitFxState> States;
+		return States;
+	}
+
+	void SweepWorldHitFxStates()
+	{
+		for (auto It = WorldHitFxStates().CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	void LogFlashEvent(UWorld* World, const FString& Message)
+	{
+		if (!World)
+		{
+			return;
+		}
+		static TMap<TWeakObjectPtr<UWorld>, int32> Counts;
+		int32& Count = Counts.FindOrAdd(World);
+		if (Count >= 24)
+		{
+			return;
+		}
+		++Count;
+		UE_LOG(LogTemp, Display, TEXT("HITFX %s"), *Message);
+	}
+
+	UPrimitiveComponent* FindEnemyHitBody(AActor* Enemy)
+	{
+		if (!IsValid(Enemy))
+		{
+			return nullptr;
+		}
+
+		FObjectProperty* BodyProperty = FindFProperty<FObjectProperty>(Enemy->GetClass(), TEXT("BodyMesh"));
+		if (BodyProperty)
+		{
+			UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(BodyProperty->GetObjectPropertyValue_InContainer(Enemy));
+			if (IsValid(Body))
+			{
+				return Body;
+			}
+		}
+
+		return Enemy->FindComponentByClass<UStaticMeshComponent>();
+	}
+
+	void RestoreHitFlash(AActor* Enemy, FHitFlashState& State, double Now, bool bHasTime)
+	{
+		if (State.bFlashing)
+		{
+			if (UPrimitiveComponent* Body = State.Body.Get())
+			{
+				if (UMaterialInterface* Original = State.OriginalMaterial.Get())
+				{
+					Body->SetMaterial(0, Original);
+				}
+			}
+			State.bFlashing = false;
+			if (bHasTime)
+			{
+				State.NextAllowedTime = Now + HitFlashCooldown;
+			}
+			LogFlashEvent(State.World.Get(), FString::Printf(TEXT("flash end id=%d"), State.FlashId));
+		}
+
+		if (UWorld* World = Enemy ? Enemy->GetWorld() : nullptr)
+		{
+			World->GetTimerManager().ClearTimer(State.Timer);
+		}
+	}
+
+	void PushHitSpark(UWorld* World, const FVector& Location, double Time)
+	{
+		if (!World)
+		{
+			return;
+		}
+		++GHitSparkSerial;
+		FHitSparkRecord& Record = GHitSparkRecords[GHitSparkSerial % HitSparkRecords];
+		Record.Location = Location;
+		Record.World = World;
+		Record.Time = Time;
+		Record.Serial = GHitSparkSerial;
+	}
+
+	void SweepDestroyedHitFlash()
+	{
+		for (auto It = HitFlashStates().CreateIterator(); It; ++It)
+		{
+			if (It.Key().IsValid() && IsValid(It.Key().Get()))
+			{
+				continue;
+			}
+			const bool bWasFlashing = It.Value().bFlashing;
+			UWorld* DeadWorld = It.Value().World.Get();
+			It.Value().bFlashing = false;
+			It.RemoveCurrent();
+			if (bWasFlashing)
+			{
+				UBigFishRunLibrary::LogHitFxOnce(DeadWorld, TEXT("death cleanup active=1"));
+			}
+		}
+	}
+
+	USoundBase* CachedEnemyHitSound(int32 Slot, const TCHAR* Path)
+	{
+		static TWeakObjectPtr<USoundBase> Cache[8];
+		if (!Cache[Slot].IsValid())
+		{
+			Cache[Slot] = LoadObject<USoundBase>(nullptr, Path);
+		}
+		return Cache[Slot].Get();
 	}
 
 	void TickEnemyAnim(AActor* Enemy, const FEnemyClassInfo& Info, double DeltaSeconds)
@@ -567,6 +740,23 @@ namespace
 
 		Body->SetRelativeLocation_Direct(FVector(0.0, 0.0, Bob));
 		Body->SetRelativeRotation_Direct(FRotator(Pitch, Yaw, Roll));
+		if (const FHitFlashState* HitState = HitFlashStates().Find(Enemy))
+		{
+			const UWorld* World = Enemy->GetWorld();
+			const double Now = World ? World->GetTimeSeconds() : 0.0;
+			const double Age = Now - HitState->LastHitTime;
+			if (Age >= 0.0 && Age < HitReactDuration)
+			{
+				const double Alpha = 1.0 - Age / HitReactDuration;
+				const double Grow = HitReactGrowXY * Alpha;
+				const double Squash = HitReactSquashZ * Alpha;
+				Body->SetRelativeScale3D_Direct(HitState->BaseScale * FVector(1.0 + Grow, 1.0 + Grow, 1.0 - Squash));
+			}
+			else
+			{
+				Body->SetRelativeScale3D_Direct(HitState->BaseScale);
+			}
+		}
 		Body->UpdateComponentToWorld();
 	}
 }
@@ -576,6 +766,10 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	if (!IsValid(Enemy) || DeltaSeconds <= 0.0)
 	{
 		return;
+	}
+	if (!HitFlashStates().IsEmpty())
+	{
+		SweepDestroyedHitFlash();
 	}
 
 	const FEnemyClassInfo* Info = GetEnemyClassInfo(Enemy->GetClass());
@@ -839,7 +1033,53 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		Info->ContactCooldown.Set(Enemy, ContactCooldown);
 	}
 
+	const double EnemyLimit = AArenaWallSkin::HalfExtent - 50.0;
+	const FVector FinalLocation = Enemy->GetActorLocation();
+	const FVector Bounded(
+		FMath::Clamp(FinalLocation.X, -EnemyLimit, EnemyLimit),
+		FMath::Clamp(FinalLocation.Y, -EnemyLimit, EnemyLimit),
+		FinalLocation.Z);
+	if (!Bounded.Equals(FinalLocation))
+	{
+		SetEnemyRootTransform(Enemy, Bounded, nullptr);
+	}
+
 	TickEnemyAnim(Enemy, *Info, DeltaSeconds);
+}
+
+int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, double DeltaSeconds)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World)
+	{
+		return 0;
+	}
+	const double Limit = AArenaWallSkin::HalfExtent - 40.0;
+	const double Step = FMath::Max(0.0, DeltaSeconds);
+	int32 ClampedCount = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor) || Actor->GetClass()->GetName() != TEXT("BP_OpeningProjectile_C"))
+		{
+			continue;
+		}
+		UProjectileMovementComponent* Movement = Actor->FindComponentByClass<UProjectileMovementComponent>();
+		const FVector Location = Actor->GetActorLocation();
+		const FVector Velocity = Movement ? Movement->Velocity : FVector::ZeroVector;
+		const FVector Next = Location + Velocity * Step;
+		if (FMath::Abs(Next.X) > Limit || FMath::Abs(Next.Y) > Limit)
+		{
+			const FVector Clamped(FMath::Clamp(Next.X, -Limit, Limit), FMath::Clamp(Next.Y, -Limit, Limit), Location.Z);
+			Actor->SetActorLocation(Clamped, false, nullptr, ETeleportType::TeleportPhysics);
+			if (Movement)
+			{
+				Movement->StopMovementImmediately();
+			}
+			++ClampedCount;
+		}
+	}
+	return ClampedCount;
 }
 
 void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds)
@@ -965,7 +1205,7 @@ void UBigFishRunLibrary::TickRunTimeline(UObject* WorldContextObject)
 	double Elapsed = 0.0;
 	ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded);
 	ReadActorInt(GameMode, TEXT("GateMode"), GateMode);
-	ReadDoubleField(GameMode, TEXT("Elapsed"), Elapsed);
+	ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed);
 	if (bRunEnded || GateMode != 0)
 	{
 		return;
@@ -976,8 +1216,8 @@ void UBigFishRunLibrary::TickRunTimeline(UObject* WorldContextObject)
 	const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
 	double FinalBossSpawnTime = 0.0;
 	double BossCountdownSeconds = 0.0;
-	if (!ReadDoubleField(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime)
-		|| !ReadDoubleField(ConfigCDO, TEXT("BossCountdownSeconds"), BossCountdownSeconds))
+	if (!ReadActorDouble(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime)
+		|| !ReadActorDouble(ConfigCDO, TEXT("BossCountdownSeconds"), BossCountdownSeconds))
 	{
 		return;
 	}
@@ -1073,4 +1313,215 @@ double UBigFishRunLibrary::GetEnemyMoveSpeed(UObject* Enemy)
 	}
 
 	return GetEnemyMoveSpeedFast(Enemy, *Info);
+}
+
+void UBigFishRunLibrary::BeginEnemyHitFlash(AActor* Enemy)
+{
+	if (!IsValid(Enemy))
+	{
+		return;
+	}
+
+	UWorld* World = Enemy->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	SweepDestroyedHitFlash();
+	FHitFlashState& State = HitFlashStates().FindOrAdd(Enemy);
+
+	State.LastHitTime = Now;
+	if (!State.bBaseScaleSet)
+	{
+		if (UPrimitiveComponent* Body = FindEnemyHitBody(Enemy))
+		{
+			State.BaseScale = Body->GetRelativeScale3D();
+			State.bBaseScaleSet = true;
+		}
+	}
+	SweepWorldHitFxStates();
+	FWorldHitFxState& FxState = WorldHitFxStates().FindOrAdd(World);
+	if (Now - FxState.LastShakeTime >= HitShakeMinInterval)
+	{
+		FxState.LastShakeTime = Now;
+	}
+	PushHitSpark(World, Enemy->GetActorLocation() + FVector(0.0, 0.0, 60.0), Now);
+	if (State.bFlashing || Now < State.NextAllowedTime)
+	{
+		return;
+	}
+
+	UPrimitiveComponent* Body = FindEnemyHitBody(Enemy);
+	if (!Body)
+	{
+		return;
+	}
+	UMaterialInterface* Original = Body->GetMaterial(0);
+	UMaterialInterface* Flash = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Art/M_HitFlash.M_HitFlash"));
+	if (!Original || !Flash)
+	{
+		return;
+	}
+
+	AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
+	const FObjectPropertyBase* ConfigClassProperty = GameMode ? FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass")) : nullptr;
+	const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+	const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+	double FlashTime = 0.0;
+	ReadActorDouble(ConfigCDO, TEXT("HitFlashTime"), FlashTime);
+	const double Duration = FMath::Clamp(FlashTime, 0.0, HitFlashHardCap);
+	if (Duration <= 0.0)
+	{
+		return;
+	}
+
+	State.Body = Body;
+	State.OriginalMaterial = Original;
+	State.World = World;
+	State.bFlashing = true;
+	State.FlashId = ++GFlashSerial;
+	Body->SetMaterial(0, Flash);
+	LogFlashEvent(World, FString::Printf(TEXT("flash begin id=%d duration=%.3f"), State.FlashId, Duration));
+	TWeakObjectPtr<AActor> WeakEnemy(Enemy);
+	World->GetTimerManager().SetTimer(State.Timer, FTimerDelegate::CreateWeakLambda(Enemy, [WeakEnemy]()
+	{
+		UBigFishRunLibrary::EndEnemyHitFlash(WeakEnemy.Get());
+	}), Duration, false);
+}
+
+void UBigFishRunLibrary::EndEnemyHitFlash(AActor* Enemy)
+{
+	if (!Enemy)
+	{
+		return;
+	}
+
+	FHitFlashState* State = HitFlashStates().Find(Enemy);
+	if (!State)
+	{
+		return;
+	}
+
+	UWorld* World = Enemy->GetWorld();
+	RestoreHitFlash(Enemy, *State, World ? World->GetTimeSeconds() : 0.0, World != nullptr);
+}
+
+void UBigFishRunLibrary::PlayEnemyHitSound(AActor* Enemy)
+{
+	if (!IsValid(Enemy))
+	{
+		return;
+	}
+
+	UWorld* World = Enemy->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	static int32 NextVariant = 0;
+	static const TCHAR* VariantPaths[3] = {
+		TEXT("/Game/Game/Audio/SFX/S_SFX_Hit.S_SFX_Hit"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_HitB.S_SFX_HitB"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_HitC.S_SFX_HitC")
+	};
+
+	int32 Kind = 0;
+	ReadActorInt(Enemy, TEXT("EnemyKind"), Kind);
+	if (Kind >= 4)
+	{
+		if (USoundBase* Sound = CachedEnemyHitSound(3, TEXT("/Game/Game/Audio/SFX/S_SFX_BossHit.S_SFX_BossHit")))
+		{
+			UGameplayStatics::PlaySound2D(World, Sound);
+		}
+		LogHitFxOnce(World, TEXT("sound kind=boss"));
+		return;
+	}
+
+	const int32 Variant = NextVariant % 3;
+	NextVariant = Variant + 1;
+	if (USoundBase* Sound = CachedEnemyHitSound(Variant, VariantPaths[Variant]))
+	{
+		UGameplayStatics::PlaySound2D(World, Sound, 1.0f, FMath::FRandRange(0.97f, 1.03f));
+	}
+	LogHitFxOnce(World, *FString::Printf(TEXT("sound variant=%d"), Variant));
+}
+
+double UBigFishRunLibrary::GetEnemyHitShake(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World)
+	{
+		return 0.0;
+	}
+
+	const FWorldHitFxState* FxState = WorldHitFxStates().Find(World);
+	if (!FxState)
+	{
+		return 0.0;
+	}
+	const double Age = World->GetTimeSeconds() - FxState->LastShakeTime;
+	if (Age < 0.0 || Age >= HitShakeWindow)
+	{
+		return 0.0;
+	}
+
+	return 1.0 - Age / HitShakeWindow;
+}
+
+bool UBigFishRunLibrary::NextEnemyHitSpark(UWorld* World, uint64 InSerial, FVector& OutLocation, double& OutTime, uint64& OutSerial)
+{
+	if (!World || InSerial >= GHitSparkSerial)
+	{
+		return false;
+	}
+
+	uint64 Candidate = InSerial + 1;
+	if (GHitSparkSerial - Candidate >= HitSparkRecords)
+	{
+		Candidate = GHitSparkSerial - HitSparkRecords + 1;
+	}
+	while (Candidate <= GHitSparkSerial)
+	{
+		const FHitSparkRecord& Record = GHitSparkRecords[Candidate % HitSparkRecords];
+		if (Record.Serial != Candidate)
+		{
+			OutSerial = GHitSparkSerial;
+			return false;
+		}
+		if (Record.World.Get() == World)
+		{
+			OutLocation = Record.Location;
+			OutTime = Record.Time;
+			OutSerial = Candidate;
+			return true;
+		}
+		++Candidate;
+	}
+
+	OutSerial = GHitSparkSerial;
+	return false;
+}
+
+uint64 UBigFishRunLibrary::GetEnemyHitSparkSerial()
+{
+	return GHitSparkSerial;
+}
+
+void UBigFishRunLibrary::LogHitFxOnce(UWorld* World, const TCHAR* Key)
+{
+	if (!World || !Key)
+	{
+		return;
+	}
+	static TMap<TWeakObjectPtr<UWorld>, TSet<FString>> Logged;
+	TSet<FString>& Keys = Logged.FindOrAdd(World);
+	if (Keys.Contains(Key))
+	{
+		return;
+	}
+	Keys.Add(Key);
+	UE_LOG(LogTemp, Display, TEXT("HITFX %s"), Key);
 }
