@@ -210,10 +210,7 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | GptSummonTotal | 6 | — |
 | GrokChargeDamage | 2 | 25 |
 | GrokMaxHealth | 40 | 240 |
-| LifestealPerHitCap | 1 | — |
-| LifestealPerSecondCap | 1 | — |
 | MidBossMaxHealth | 140 | 1200 |
-| PlayerFireIntervalMin | 0.2 | — |
 | TowerBuffAttackSpeedPct | 0.4 | — |
 | TowerBuffDamagePct | 0.4 | — |
 | TowerBuffExtraProjectiles | 1 | — |
@@ -230,12 +227,6 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | TowerFirstSpawnTime | 45 | — |
 | TowerMaxHealth | 60 | — |
 | TowerSpawnInterval | 75 | — |
-| UpgradeFireRateAdd | 0.08 | — |
-| UpgradeLifestealAdd | 0.02 | — |
-| UpgradeMaxHealthAdd | 2 | 20 |
-| UpgradeMoveSpeedAdd | 20 | 40 |
-| UpgradeProjectileSpeedAdd | 110 | — |
-| UpgradeRunDamageBonus | 0.4 | 5 |
 
 ## 使用方式
 

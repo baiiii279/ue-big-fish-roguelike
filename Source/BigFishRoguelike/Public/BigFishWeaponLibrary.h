@@ -6,6 +6,7 @@
 #include "BigFishWeaponLibrary.generated.h"
 
 class AWeaponBase;
+class AActor;
 class APawn;
 
 UCLASS()
@@ -34,6 +35,30 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static bool AddWeaponDamageUpgrade(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetRunUpgradeLevel(UObject* WorldContextObject, int32 CardId);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double GetRunFireInterval(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double GetRunProjectileSpeed(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double GetRunLifestealFraction(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double DealPlayerDamage(UObject* WorldContextObject, AActor* Target, double Damage);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool ApplyRunProjectileSpeed(UObject* WorldContextObject, AActor* Projectile);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool RefreshOpeningFireTimer(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static bool CanStartLevelUp(UObject* WorldContextObject);

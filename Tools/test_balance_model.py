@@ -27,6 +27,18 @@ BASE_COMBAT_FIELDS = (
     "EnemyHeavyMoveSpeed",
 )
 
+GROWTH_FIELDS = (
+    "PlayerFireIntervalMin",
+    "UpgradeRunDamageBonus",
+    "UpgradeMaxHealthAdd",
+    "UpgradeMoveSpeedAdd",
+    "UpgradeFireRateAdd",
+    "UpgradeProjectileSpeedAdd",
+    "UpgradeLifestealAdd",
+    "LifestealPerHitCap",
+    "LifestealPerSecondCap",
+)
+
 
 def main() -> int:
     passed = 0
@@ -145,6 +157,64 @@ def main() -> int:
     check(
         Path(B.REPORT_PATH).read_text(encoding="utf-8") == B.render_report(baseline),
         "样例报告可由当前基线重算且逐字一致",
+    )
+
+    growth_drift = [row for row in drift if row["field"] in GROWTH_FIELDS]
+    check(not growth_drift, "成长卡模型字段读正式配置和基线，不再有两份值：%s" % growth_drift)
+    for field in GROWTH_FIELDS:
+        check(field in FORMAL_CFG, "FORMAL_CFG 含成长卡模型字段 %s" % field)
+        check(FORMAL_CFG.get(field) == config[field], "FORMAL_CFG.%s 等于 #112 模型值 %s" % (field, config[field]))
+
+    check(config["PlayerFireIntervalMin"] == 0.2, "攻速下限基线 0.2")
+    for level, want in (
+        (0, 0.5),
+        (1, 0.5 / 1.08),
+        (5, 0.5 / 1.4),
+        (10, 0.5 / 1.8),
+        (18, 0.5 / 2.44),
+        (19, 0.2),
+        (20, 0.2),
+    ):
+        got = B.fire_interval_for_level(config, level)
+        check(abs(got - want) <= 1e-9, "攻速 %d 级开火间隔 %.6f" % (level, want))
+    check(B.fire_interval_for_level(config, 18) > config["PlayerFireIntervalMin"], "攻速第 18 级未触底")
+    check(B.fire_interval_for_level(config, 19) == config["PlayerFireIntervalMin"], "攻速第 19 级触底")
+    check(
+        B.fire_interval_for_level(config, 25) == B.fire_interval_for_level(config, 19),
+        "攻速触底后继续选卡不再缩短间隔",
+    )
+
+    for level, want in ((0, 1100.0), (1, 1210.0), (5, 1650.0)):
+        got = B.projectile_speed_for_level(config, level)
+        check(abs(got - want) <= 1e-9, "弹速 %d 级 %.1f" % (level, want))
+    check(
+        abs(1000.0 / B.projectile_speed_for_level(config, 1) - 0.826446) <= 1e-5,
+        "弹速 1 级飞满 1000 射程约 0.826 秒",
+    )
+    check(
+        abs(1000.0 / B.projectile_speed_for_level(config, 5) - 0.606061) <= 1e-5,
+        "弹速 5 级飞满 1000 射程约 0.606 秒",
+    )
+
+    for level, want in ((0, 0.0), (1, 0.02), (13, 0.26), (50, 1.0)):
+        got = B.lifesteal_fraction_for_level(config, level)
+        check(abs(got - want) <= 1e-9, "吸血 %d 级比例 %.2f" % (level, want))
+    check(
+        abs(B.lifesteal_per_hit(config, 2.0, 0.26) - 0.52) <= 1e-9,
+        "2 点实际伤害在 0.26 吸血比例下回复 0.52",
+    )
+    check(
+        B.lifesteal_per_hit(config, 100.0, 0.5) == config["LifestealPerHitCap"],
+        "单次吸血不超过 LifestealPerHitCap",
+    )
+    marks = 1.0 / config["PlayerFireInterval"] * config["OpeningProjectileDamage"]
+    check(
+        marks * B.lifesteal_fraction_for_level(config, 12) < config["LifestealPerSecondCap"],
+        "默认导弹 12 级吸血稳态未到每秒上限",
+    )
+    check(
+        marks * B.lifesteal_fraction_for_level(config, 13) > config["LifestealPerSecondCap"],
+        "默认导弹 13 级吸血稳态由每秒上限截断",
     )
 
     print("BALANCE_MODEL %d PASS / %d FAIL" % (passed, len(problems)))
