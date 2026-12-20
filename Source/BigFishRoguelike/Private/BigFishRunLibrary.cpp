@@ -1245,8 +1245,17 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	}
 
 	ReadActorInt(ConfigCDO, TEXT("TowerRandomSeed"), TowerRandomSeed);
-	const FClassProperty* TowerClassProperty = FindFProperty<FClassProperty>(GameMode->GetClass(), TEXT("TowerClass"));
-	UClass* TowerClass = TowerClassProperty ? Cast<UClass>(TowerClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+	UClass* TowerClass = nullptr;
+	if (const FClassProperty* TowerClassProperty = FindFProperty<FClassProperty>(GameMode->GetClass(), TEXT("TowerClass")))
+	{
+		TowerClass = Cast<UClass>(TowerClassProperty->GetObjectPropertyValue_InContainer(GameMode));
+	}
+	if (!TowerClass)
+	{
+		const FObjectPropertyBase* TowerTemplateProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("TowerClassTemplate"));
+		const ABigFishTargetTower* TowerTemplate = TowerTemplateProperty ? Cast<ABigFishTargetTower>(TowerTemplateProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+		TowerClass = TowerTemplate ? TowerTemplate->GetClass() : nullptr;
+	}
 	if (!TowerClass || !TowerClass->IsChildOf(ABigFishTargetTower::StaticClass()))
 	{
 		return false;

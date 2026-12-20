@@ -22,15 +22,24 @@
 - 普通 4 号卡等级改读子系统显式计数，加刃成功才递增；塔加刃只加塔层数，不污染普通卡等级和封顶。
 - 奖励流程：`FillTowerBuffOptions` 六类加权无放回抽三张、互不相同，写子系统选项 id 和复用 `UpgradeOptionA/B/C`（`CurrentLv` 为当前层数，`MaxLv=0`）。`TryBeginTowerReward` 在门控通过且无已开奖励时先填卡，成功才置 `bTowerRewardOpen`。`PickTowerRewardOption` 不读战斗门控，只应用选中 Buff、清奖励状态，不碰 XP、Level、XPToNext 或普通卡计数。`NotifyTowerDefeated` 只在运行中且未结束时累计 `TowerDefeated`，并通过反射调用 BP_GameMode 的 `BeginTowerReward`。
 - 正式配置新增 20 个字段：16 个来自 `Tools/balance_r5.json` 的塔基线，加 `TowerPlayerMinDistance=600`、`TowerEdgeMargin=300`、`TowerHitRadius=120`、`TowerRandomSeed=0`。`TowerBuffExtraBlades` 没进 `FORMAL_CFG`；模型没有该值，等待裁定。
+- 为 Editor 脚本化的两处补充：`FillUpgradeOptions` 开头在 `bTowerRewardOpen=true` 时直接返回 true，保留 `FillTowerBuffOptions` 已写好的塔选项，使 `BeginTowerReward` 可以复用既有 `BeginLevelUp` 的门控/视图/ShowLevelUp 尾链。`TickTowerTimeline` 读塔类时先读 `TowerClass`（`FClassProperty`），为空时再读对象引用变量 `TowerClassTemplate` 的 `GetClass()`；两者都没有或不是 `ABigFishTargetTower` 子类则停用首塔。
+
+## Editor 脚本（本步新增）
+
+- `Tools/editor_121_target_tower.py` 默认纯 dry-run，不导入 `mcp_ue`、不连接；显式 `--execute` 才执行 config → tower → gmvar，`--graphs` 或 `--only graphs` 才做图阶段草案。执行前要求 `IsPIERunning=False` 且目标资产不 dirty，先把 uasset 与 `snapshot.json`（变量/CDO 值/图 DSL）备份到 `Tools/out/editor121-backup-*`，失败即停。
+- config 阶段给 `BP_GameConfig` 补 20 个变量（int 3 个、float 17 个）、写 `FORMAL_CFG` 值、编译保存，逐项读回并对比改前其他成员未变。tower 阶段创建 `/Game/Game/Towers/BP_TargetTower`（父类 `ABigFishTargetTower`）并加两个 StaticMeshComponent（`TowerBaseMesh` = `SM_Rock_SmallA`，`TowerHighlightMesh` = 引擎 Cone，`M_Kenney_colorYellow`，`NoCollision`），读回父类、组件、网格、材质、碰撞后只保存该资产。gmvar 阶段加 `TowerClassTemplate`（`ABigFishTargetTower` 对象引用）默认指向 `BP_TargetTower` CDO。
+- 图阶段草案：`PickOption` 入口插 `IsTowerRewardOpen(Self)` → Branch → then 调 `PickTowerRewardOption(Self, Index)` → 跳 `RefreshXPToNext` 之后的公共尾，else 走原链；新建 `BeginTowerReward` 函数：`TryBeginTowerReward(Self)` → Branch → then 调既有 `BeginLevelUp`，else 返回。改前只读预检，引脚名/节点形状不符即停，编译后读回校验并只保存 `BP_GameMode`。
+- `Content/Game/Towers/README.md` 已离线新增，不含 uasset。`Tools/EDITOR_121_TARGET_TOWER.md` 写清命令、备份、设计差异和仍需人工确认的 MCP 操作。新增 `Tools/test_editor_121_script.py` 并接入 `playcheck.py` 第 5 步。
 
 ## 离线验证（合并后重跑）
 
 - `python -m compileall -q Tools`：通过。
-- `python Tools/test_tower_loop.py`：196 PASS / 0 FAIL。覆盖模型与正式配置对账、塔 Buff 公式字面值、六类池与三张不同、塔类结构、门控、统一伤害、奖励流程、普通 4 号卡隔离、首塔时间线边界。
+- `python Tools/test_tower_loop.py`：200 PASS / 0 FAIL。覆盖模型与正式配置对账、塔 Buff 公式字面值、六类池与三张不同、塔类结构、门控、统一伤害、奖励流程、普通 4 号卡隔离、首塔时间线边界、`FillUpgradeOptions` 塔奖励短路与 `TowerClassTemplate` 回退。
+- `python Tools/test_editor_121_script.py`：65 PASS / 0 FAIL。覆盖默认 dry-run 不连网、参数门控、20 字段草案、备份/校验 token、图规划纯函数（三分支公共尾、WorldContext 来源、入口识别）。
 - `python Tools/test_base_growth_cards.py`：97 PASS / 0 FAIL。`python Tools/test_balance_model.py`：96 PASS / 0 FAIL。
 - `spawn_pacing_check.check_formal()`：True，计数 150，哈希见上。
 - `python Tools/playcheck.py`：PASS，第 4 步是 `test_tower_loop.py`。
-- UBT：`Build.bat BigFishRoguelikeEditor Win64 Development -Project=... -WaitMutex -NoHotReloadFromIDE`，最终 Result: Succeeded，26.07 秒（合并后先修一个冲突残留的多余 `}`，再增量编译）。未启动 UE。
+- UBT：`Build.bat BigFishRoguelikeEditor Win64 Development -Project=... -WaitMutex -NoHotReloadFromIDE`，最终 Result: Succeeded；本步加入 `FillUpgradeOptions` 短路和 `TowerClassTemplate` 回退后再次增量编译成功。未启动 UE。
 - `round2_gate.py` 本次未运行：它需要连接编辑器 MCP，超出纯离线授权。没有 PIE、编辑器、截图或手感证据，不能写成验收通过。
 
 ## Editor 接线待办
@@ -39,10 +48,10 @@
 
 1. 在独占编辑器时段创建 `Content/Game/Towers/` 与目录 README，建 `BP_TargetTower`，父类 `ABigFishTargetTower`。外观复用 `SM_Rock_SmallA` 或 `SM_Stump_Round` 底座、引擎 Cone 与 `M_Kenney_colorYellow`，装饰网格 NoCollision。保留 C++ 的 `HitArea` 根球 QueryOnly/Overlap。不加 `Enemy` 标签、血条或死亡奖励。本票没有该 uasset。
 2. `BP_GameConfig` 加 20 个字段并填正式值：`TowerCount=8`、`TowerFirstSpawnTime=45`、`TowerSpawnInterval=75`、`TowerMaxHealth=60`、`TowerBuffDamagePct=0.4`、`TowerBuffAttackSpeedPct=0.4`、`TowerBuffLifestealPct=0.03`、`TowerBuffMoveSpeedPct=0.15`、`TowerBuffHealthAdd=6`、`TowerBuffExtraProjectiles=1`、`TowerBuffWeightDamage=6`、`TowerBuffWeightAttackSpeed=6`、`TowerBuffWeightEvolution=6`、`TowerBuffWeightLifesteal=1`、`TowerBuffWeightHealth=1`、`TowerBuffWeightMoveSpeed=1`、`TowerPlayerMinDistance=600`、`TowerEdgeMargin=300`、`TowerHitRadius=120`、`TowerRandomSeed=0`。`TowerBuffExtraProjectiles`、`TowerCount`、`TowerRandomSeed` 保持整数，其余双精度/浮点均可。保存后重录资产基线。模型裁定 `TowerBuffExtraBlades` 之前不要先加。
-3. `BP_GameMode` 加变量 `TowerClass`（Class Reference，基类 `BigFishTargetTower`，默认 `BP_TargetTower`）。C++ 只读 `FClassProperty`；软类引用、缺变量、空值或非子类都会停用首塔生成。
-4. `BP_GameMode` 新建无参函数 `BeginTowerReward`。先调 `TryBeginTowerReward(Self)`；返回 true 后复制 `BeginLevelUp` 成功分支的同一尾链：`bLevelUpOpen`、`GateMode`、`bManualPaused`、玩家控制器输入/暂停、`LevelUpViewRef` 和 `AC_UIFlow.ShowLevelUp`。不要调用 `BeginLevelUp` 本体，不要新 GateMode。返回 false 时不改门控、不弹窗。塔被击倒时 C++ 会按这个名字反射调用它。
+3. `BP_GameMode` 加变量 `TowerClass`（Class Reference，基类 `BigFishTargetTower`，默认 `BP_TargetTower`），或让脚本加对象引用变量 `TowerClassTemplate`（默认 BP_TargetTower CDO）。C++ 两者都认，空的或非子类都会停用首塔生成。MCP 没有创建 Class Reference 变量的工具，脚本走后者。
+4. `BP_GameMode` 新建无参函数 `BeginTowerReward`：入口调 `TryBeginTowerReward(Self)` → Branch → then 调既有 `BeginLevelUp` → 返回，else 直接返回。`FillUpgradeOptions` 在 `bTowerRewardOpen=true` 时短路保留塔选项，`BeginLevelUp` 原门控/`LevelUpViewRef`/`ShowLevelUp` 尾链照常执行。`--graphs` 脚本按此建图；若读图/引脚/视图来源不符，需人工复制尾链或修正。
 5. `BP_GameMode.PickOption` 入口加分支：`IsTowerRewardOpen(Self)` 为真时，用被点的 0/1/2 调 `PickTowerRewardOption(Self, Index)`，播原有确认音，按普通路径同一组节点关闭面板、清门控、恢复输入，再调 `TryConsumePendingLevelUps`。塔分支不扣 XP、不加 Level、不调 `RefreshXPToNext`。普通路径保留恰好三条 `ApplyUpgradeOption` 链。
-6. 普通 `BeginLevelUp` 成功路径调用 `ClearTowerReward(Self)`，防止旧的塔奖励标志劫持普通选卡。`TryStartRun` 不用新增塔状态清零；新世界会新建世界子系统，重开关卡即清零。
+6. 已取消在 `BeginLevelUp` 里插 `ClearTowerReward` 的草案：复用 `BeginLevelUp` 开塔奖励会被清掉标志。`bTowerRewardOpen` 由 `PickTowerRewardOption` 清；`TryStartRun` 不用新增塔状态清零，新世界会新建世界子系统。
 7. 可选：给 `S_LevelUpView` 加 `bTowerReward`、`WBP_LevelUp` 换塔奖励标题提示。不加也能复用现有面板显示三张塔 Buff 卡；本票没有改这些资产。
 8. 改完编译保存后，在允许的编辑器时段跑 `playcheck`、`round2_gate`、`round2_check`、`verify_gate`。`Tools/round2_gate.py` 的 `R5C_BASE_FIELDS` 已加 16 个模型塔字段，`r5base` 会对账 BP_GameConfig。资产哈希在配置还原、门禁通过后再录。
 
@@ -70,3 +79,4 @@
 - 塔 Buff 不写 `RunDamageBonus`、`BladeDamageBonus` 或普通卡等级。普通 4 号卡改为显式等级；其余普通卡原本已有显式计数。
 - `UBigFishRunUpgradeState` 现在每帧 Tick，首塔生成后立即早退；开销可忽略。它在编辑器世界不 Tick。
 - 默认配置长于 45 秒且 `TowerClass` 已接好的旧 PIE 阶段会新出现一座塔；依赖普通敌人数量或全部 `TakeHit` 目标的旧断言应确认是否需排除 `Tower` 标签。
+- Editor 脚本的图阶段和 CDO 默认值持久化还没有实机验证；`--graphs` 失败即停并留备份。`BeginLevelUp` 复用依赖“入口不检查 XP、视图从 `UpgradeOptionA/B/C` 组件读取”这两个现有行为；PIE 若面板仍显示旧普通卡，应检查 `LevelUpViewRef` 构建来源，必要时回退为独立的 `BeginTowerReward` 尾链。

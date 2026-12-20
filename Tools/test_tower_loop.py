@@ -187,6 +187,11 @@ def main() -> int:
           "塔奖励选中项写入本局子系统")
     check("WriteOptionComponent" in fill_body and "UpgradeOptionA" in fill_body and "UpgradeOptionB" in fill_body and "UpgradeOptionC" in fill_body,
           "塔奖励复用三个选项组件")
+    normal_fill_body = cut(CPP, "bool UBigFishWeaponLibrary::FillUpgradeOptions", "bool UBigFishWeaponLibrary::ApplyUpgradeOption")
+    check("bTowerRewardOpen" in normal_fill_body and "return true;" in normal_fill_body,
+          "FillUpgradeOptions 在塔奖励已打开时直接返回 true，保留塔选项")
+    check(normal_fill_body.find("bTowerRewardOpen") < normal_fill_body.find("Pool.Num() < 3"),
+          "塔奖励短路在普通卡池构建之前")
 
     apply_body = cut(CPP, "bool UBigFishWeaponLibrary::ApplyTowerBuffOption", "bool UBigFishWeaponLibrary::TryBeginTowerReward")
     check(apply_body and "IsCombatBlocked" not in apply_body, "ApplyTowerBuffOption 不被奖励面板门控卡死")
@@ -322,6 +327,8 @@ def main() -> int:
         "TowerCount",
         "TowerRandomSeed",
         "TowerClass",
+        "TowerClassTemplate",
+        "Cast<ABigFishTargetTower>",
         "AArenaWallSkin::HalfExtent",
         "SpawnActorDeferred",
         "InitializeTower",

@@ -1380,6 +1380,12 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 		return false;
 	}
 
+	const UBigFishRunUpgradeState* TowerState = World->GetSubsystem<UBigFishRunUpgradeState>();
+	if (TowerState && TowerState->bTowerRewardOpen)
+	{
+		return true;
+	}
+
 	const int32 MaxLevel = ReadUpgradeMaxLevel(ConfigCDO);
 	const int32 Choice = ReadWeaponChoice(World);
 	TArray<int32> Pool;
