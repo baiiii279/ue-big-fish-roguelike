@@ -1010,15 +1010,16 @@ def phase_default_xp(run, m):
     level_events = []
     max_gems = 0
     last_state = {}
+    gem_cache = {}
     t0 = time.time()
     try:
         while time.time() - t0 < 600 and len(level_events) < 2:
             p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
             last_state = p
             if p.get("bRunEnded"):
-                run.record(False, "默认对局在两次自然升级前结束：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s bEnded=%s GateMode=%s" % (
+                run.record(False, "默认对局在两次自然升级前结束：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s Health=%s bEnded=%s GateMode=%s" % (
                     max_gems, p.get("Kills"), p.get("XP"), p.get("Level"), p.get("XPToNext"),
-                    p.get("Elapsed"), p.get("bRunEnded"), p.get("GateMode")))
+                    p.get("Elapsed"), p.get("Health"), p.get("bRunEnded"), p.get("GateMode")))
                 break
             if p.get("bLevelUpOpen"):
                 set_held(set())
@@ -1033,8 +1034,22 @@ def phase_default_xp(run, m):
                 prev_level = int(p.get("Level") or 0)
                 prev_xp = int(p.get("XP") or 0)
                 prev_next = int(p.get("XPToNext") or 0)
-                priority = [1, 0, 2, 6, 3, 5, 7, 4, 8, 9]
-                slot = min(range(len(opts)), key=lambda i: priority.index(ids[i]) if ids[i] in priority else 99)
+
+                def card_rank(o):
+                    title = str(o.get("Title") or "")
+                    if "生命" in title or "吸血" in title:
+                        return 0
+                    if "移速" in title:
+                        return 1
+                    if "伤害" in title or o.get("OptionId") == 0:
+                        return 2
+                    return 3
+
+                slot = min(range(len(opts)), key=lambda i: (card_rank(opts[i]), i))
+                chosen = opts[slot]
+                run.record(True, "自然升级 Lv%d→%d 选卡：选择 %s（OptionId=%s，候选=%s）" % (
+                    prev_level, prev_level + 1, chosen.get("Title"), chosen.get("OptionId"),
+                    [o.get("Title") for o in opts]))
                 clicked = click_option(m, slot + 1)
                 q = p
                 for _ in range(25):
@@ -1067,6 +1082,7 @@ def phase_default_xp(run, m):
                     "elapsed": float(p.get("Elapsed") or 0.0),
                     "hud_before": live_before,
                     "hud_after": live_after,
+                    "selected": {"title": chosen.get("Title"), "option_id": chosen.get("OptionId")},
                 })
                 if new_level >= 2:
                     break
@@ -1082,30 +1098,59 @@ def phase_default_xp(run, m):
                 loc = actor_loc(m, pawn) or {}
                 x = float(loc.get("x") or 0.0)
                 y = float(loc.get("y") or 0.0)
-            nearest = None
+            enemies = []
             for marker in markers:
                 if marker.get("kind") == "Player":
                     continue
                 dx = float(marker.get("x") or 0.0) - x
                 dy = float(marker.get("y") or 0.0) - y
                 d2 = dx * dx + dy * dy
-                if nearest is None or d2 < nearest[0]:
-                    nearest = (d2, dx, dy)
+                enemies.append((d2, dx, dy))
+            enemies.sort(key=lambda item: item[0])
+            nearest = enemies[0] if enemies else None
 
             gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
             max_gems = max(max_gems, len(gems))
-            nearest_gem = None
+            gem_positions = []
+            live_gems = set()
             for gem in gems:
-                try:
-                    gt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": gem}, 60))
-                except Exception:
-                    continue
-                if not isinstance(gt, dict):
-                    continue
-                gl = gt.get("location") or {}
-                gx = float(gl.get("x") or 0.0) - x
-                gy = float(gl.get("y") or 0.0) - y
+                key = ref_path(gem)
+                live_gems.add(key)
+                if key not in gem_cache:
+                    try:
+                        gt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": gem}, 60))
+                    except Exception:
+                        continue
+                    if not isinstance(gt, dict):
+                        continue
+                    gl = gt.get("location") or {}
+                    gem_cache[key] = (float(gl.get("x") or 0.0), float(gl.get("y") or 0.0))
+            for key in list(gem_cache):
+                if key not in live_gems:
+                    gem_cache.pop(key, None)
+            gem_positions = [(gx - x, gy - y) for gx, gy in gem_cache.values()]
+
+            nearest_gem = None
+            health = float(p.get("Health") or 0.0)
+            for gx, gy in gem_positions:
                 gd2 = gx * gx + gy * gy
+                if gd2 <= 1e-6:
+                    continue
+                if health <= 8.0:
+                    gem_clear = True
+                    for ed2, edx, edy in enemies:
+                        enemy_to_gem = math.sqrt((edx - gx) ** 2 + (edy - gy) ** 2)
+                        if enemy_to_gem < 300.0:
+                            gem_clear = False
+                            break
+                        dot = edx * gx + edy * gy
+                        t = max(0.0, min(1.0, dot / gd2))
+                        px, py = t * gx, t * gy
+                        if (edx - px) ** 2 + (edy - py) ** 2 < 150.0 ** 2:
+                            gem_clear = False
+                            break
+                    if not gem_clear:
+                        continue
                 if nearest_gem is None or gd2 < nearest_gem[0]:
                     nearest_gem = (gd2, gx, gy)
 
@@ -1120,16 +1165,26 @@ def phase_default_xp(run, m):
                 vx = tx - rx / rlen * radial * 1.2
                 vy = ty - ry / rlen * radial * 1.2
 
-            if nearest is not None:
-                nlen = math.sqrt(nearest[0])
-                if 1e-6 < nlen < 420.0:
-                    push = (1.0 - nlen / 420.0) * 2.0
-                    vx -= nearest[1] / nlen * push
-                    vy -= nearest[2] / nlen * push
+            for d2, dx, dy in enemies[:3]:
+                nlen = math.sqrt(d2)
+                if 1e-6 < nlen < 460.0:
+                    push = ((460.0 - nlen) / 460.0) ** 2 * 3.5
+                    vx -= dx / nlen * push
+                    vy -= dy / nlen * push
 
-            if vx * vx + vy * vy < 1e-8:
-                if nearest is not None and math.sqrt(nearest[0]) > 1e-6:
-                    vx, vy = -nearest[1], -nearest[2]
+            wall_margin = 650.0
+            if x > 4000.0 - wall_margin:
+                vx -= (x - (4000.0 - wall_margin)) / wall_margin * 2.4
+            elif x < -4000.0 + wall_margin:
+                vx += ((-4000.0 + wall_margin) - x) / wall_margin * 2.4
+            if y > 4000.0 - wall_margin:
+                vy -= (y - (4000.0 - wall_margin)) / wall_margin * 2.4
+            elif y < -4000.0 + wall_margin:
+                vy += ((-4000.0 + wall_margin) - y) / wall_margin * 2.4
+
+            if vx * vx + vy * vy < 0.04:
+                if enemies and math.sqrt(enemies[0][0]) > 1e-6:
+                    vx, vy = -enemies[0][1], -enemies[0][2]
                 else:
                     vx, vy = 1.0, 0.0
             move_keys = move_map[sector(vx, vy)]
@@ -1162,11 +1217,11 @@ def phase_default_xp(run, m):
         run.notes.append("默认自然流程 HUD 采样：起始 %s；升级后 %s；场上经验宝石峰值=%d" % (
             initial_text, json.dumps([e["hud_after"] for e in level_events], ensure_ascii=False), max_gems))
     else:
-        run.record(False, "默认配置未在时限内完成两次自然升级：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s bEnded=%s GateMode=%s" % (
+        run.record(False, "默认配置未在时限内完成两次自然升级：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s Health=%s bEnded=%s GateMode=%s" % (
             max_gems, last_state.get("Kills"), last_state.get("XP"), last_state.get("Level"),
-            last_state.get("XPToNext"), last_state.get("Elapsed"), last_state.get("bRunEnded"),
-            last_state.get("GateMode")))
-    run.notes.append("自然升级使用 Preview 窗口真实 WASD/方向键注入；每轮只读全场 BP_XPGem 位置并朝最近宝石移动，近敌时叠加背离回避；不写 XP/敌人/宝石/配置。")
+            last_state.get("XPToNext"), last_state.get("Elapsed"), last_state.get("Health"),
+            last_state.get("bRunEnded"), last_state.get("GateMode")))
+    run.notes.append("自然升级使用 Preview 窗口真实 WASD/方向键注入；每轮只读全场 BP_XPGem 位置并朝最近宝石移动，沿路对最近三敌叠加背离回避并远离墙与怪堆，低血时只追安全路径上的宝石否则绕圈；不写 XP/敌人/宝石/配置。")
     stop_and_settle(m)
 
 
@@ -2476,6 +2531,245 @@ def phase_r5_base(run, m):
     _r5_run_split(run, m, baseline)
 
 
+def _r5w_ang(a):
+    while a > 180.0:
+        a -= 360.0
+    while a < -180.0:
+        a += 360.0
+    return a
+
+
+def _r5w_preview_shot(m, out_dir, stem):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    snap = slate(m)
+    _win, wref, _nodes = art89_lighting._preview(snap)
+    if not wref:
+        return ""
+    shot = m.call(SLATE, "Screenshot", {"ref": wref}, 180)
+    if not (isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data")):
+        return ""
+    path = out_dir / ("%s_%s.png" % (stem, datetime.now().strftime("%Y%m%d-%H%M%S")))
+    path.write_bytes(base64.b64decode(shot["data"]))
+    return str(path)
+
+
+def phase_weapon_models(run, m, evidence_dir=None):
+    from formal_defaults import FORMAL_CFG
+
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "r5-129"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    blade_cls = "/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade_C"
+    proj_cls = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
+    scythe_mesh = "/Game/Game/Weapons/SM_Scythe.SM_Scythe"
+    bullet_mesh = "/Game/Game/Weapons/SM_Bullet.SM_Bullet"
+    base_ov = _art91_overrides()
+
+    lease = PropsLease(m, {CFG_CDO: base_ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 10.0
+        blades = []
+        while time.time() < deadline:
+            blades = [b for b in find_actors(m, actor_type=blade_cls) if "UEDPIE" in ref_path(b)]
+            if blades:
+                break
+            time.sleep(0.2)
+        run.record(bool(blades), "武器模型 PIE 镰刀：对局内找到 %d 把环绕刃" % len(blades))
+        expected_props = {
+            "OrbitRadius": float(FORMAL_CFG["OrbitBladeRadius"]),
+            "OrbitAngularSpeed": float(FORMAL_CFG["OrbitBladeAngularSpeed"]),
+            "WeaponDamage": float(FORMAL_CFG["OrbitBladeDamage"]),
+            "ContactRadius": float(FORMAL_CFG["OrbitBladeContactRadius"]),
+            "HitInterval": float(FORMAL_CFG["OrbitBladeHitInterval"]),
+        }
+        mesh_hits = 0
+        mesh_total = 0
+        mesh_bad = []
+        vis_bad = []
+        num_bad = []
+        max_yaw_err = 0.0
+        orient_n = 0
+        chord_n = 0
+        chord_bad = []
+        prev = {}
+        comp_seen = {}
+        props_seen = {}
+        if blades:
+            pawn = find_pawn(m)
+            ploc = actor_loc(m, pawn) if pawn else None
+            px = float((ploc or {}).get("x") or 0.0)
+            py = float((ploc or {}).get("y") or 0.0)
+            t0 = time.time()
+            while time.time() - t0 < 12.0:
+                live = [b for b in find_actors(m, actor_type=blade_cls) if "UEDPIE" in ref_path(b)]
+                for b in live:
+                    rp = ref_path(b)
+                    tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 30)) or {}
+                    loc = tx.get("location") or {}
+                    lx, ly = float(loc.get("x") or 0.0), float(loc.get("y") or 0.0)
+                    yaw = float((tx.get("rotation") or {}).get("yaw") or 0.0)
+                    if rp not in props_seen:
+                        pr = get_props(m, {"refPath": rp}, ["OrbitRadius", "OrbitAngularSpeed", "WeaponDamage", "ContactRadius", "HitInterval", "OrbitAngle", "SlotAngle", "bOrbit"])
+                        if not pr:
+                            continue
+                        for key, want in expected_props.items():
+                            got = pr.get(key)
+                            if not isinstance(got, (int, float)) or abs(float(got) - want) > 1e-3:
+                                num_bad.append("%s %s=%s≠%s" % (rp.rsplit(".", 1)[-1], key, got, want))
+                        if not bool(pr.get("bOrbit")):
+                            num_bad.append("%s bOrbit=False" % rp.rsplit(".", 1)[-1])
+                        cp = get_props(m, {"refPath": rp + ".BladeMesh"}, ["StaticMesh", "RelativeRotation", "RelativeScale3D", "OverrideMaterials", "bVisible", "bHiddenInGame"])
+                        comp_seen[rp] = cp
+                        props_seen[rp] = 1.0 if float(pr.get("OrbitAngularSpeed") or 0.0) >= 0.0 else -1.0
+                        mesh_total += 1
+                        got_mesh = ref_path(cp.get("StaticMesh"))
+                        if got_mesh == scythe_mesh:
+                            mesh_hits += 1
+                        elif len(mesh_bad) < 4:
+                            mesh_bad.append(got_mesh or "空")
+                        if cp.get("OverrideMaterials"):
+                            vis_bad.append("覆盖材质异常")
+                        if not bool(cp.get("bVisible")) or bool(cp.get("bHiddenInGame")):
+                            vis_bad.append("bVisible=%s bHiddenInGame=%s" % (cp.get("bVisible"), cp.get("bHiddenInGame")))
+                    sign = props_seen[rp]
+                    relx = lx - px
+                    rely = ly - py
+                    a0 = math.atan2(rely, relx)
+                    expected_yaw = math.degrees(a0) + 90.0 * sign
+                    err = abs(_r5w_ang(yaw - expected_yaw))
+                    max_yaw_err = max(max_yaw_err, err)
+                    orient_n += 1
+                    pv = prev.get(rp)
+                    if pv is not None:
+                        dx = lx - pv["x"]
+                        dy = ly - pv["y"]
+                        dist = math.hypot(dx, dy)
+                        delta = _r5w_ang(math.degrees(a0 - pv["a"]))
+                        if dist > 15.0 and abs(delta) < 170.0:
+                            chord = math.degrees(math.atan2(dy, dx))
+                            want_chord = math.degrees(pv["a"]) + 0.5 * delta + 90.0 * sign
+                            c_err = abs(_r5w_ang(chord - want_chord))
+                            chord_n += 1
+                            if c_err > 8.0 and len(chord_bad) < 4:
+                                chord_bad.append("位移=%.1f 弦=%s 预期=%s" % (dist, round(chord, 1), round(want_chord, 1)))
+                    prev[rp] = {"x": lx, "y": ly, "a": a0}
+                time.sleep(0.05)
+            shot_a = ""
+            try:
+                shot_a = _r5w_preview_shot(m, out_dir, "129_scythe")
+            except Exception as exc:
+                run.notes.append("镰刀截图失败：%s" % str(exc)[:160])
+            run.record(mesh_total >= 2 and mesh_hits == mesh_total, "武器模型 PIE 镰刀：运行期 %d/%d 把刃的 BladeMesh.StaticMesh 为 SM_Scythe（旧占位 Cone=%s）" % (mesh_hits, mesh_total, mesh_bad))
+            run.record(orient_n >= 4 and max_yaw_err <= 5.0, "武器模型 PIE 镰刀朝向：%d 个样本刃尖朝环绕切线，最大偏角 %.2f°（≤5°，旧锥体/朝向固定时约 90°）" % (orient_n, max_yaw_err))
+            run.record(chord_n >= 2 and not chord_bad, "武器模型 PIE 镰刀实际位移：%d 段弦方向与切线朝向一致（误差≤8°或超限=%s）" % (chord_n, chord_bad))
+            run.record(not vis_bad, "武器模型 PIE 镰刀可见：组件可见、不隐藏、无材料覆盖（根组件相对旋转随 actor 切线朝向变化，模板旋转已由静态判据核为 0；异常=%s）" % vis_bad[:3])
+            run.record(not num_bad, "武器模型 PIE 镰刀数值不回归：OrbitRadius=%.1f AngularSpeed=%.1f WeaponDamage=%.1f ContactRadius=%.1f HitInterval=%.2f（异常=%s）" % (
+                expected_props["OrbitRadius"], expected_props["OrbitAngularSpeed"], expected_props["WeaponDamage"], expected_props["ContactRadius"], expected_props["HitInterval"], num_bad[:5]))
+            run.record(bool(shot_a) and Path(shot_a).stat().st_size > 5000, "武器模型 PIE 镰刀截图已落盘：%s" % (shot_a or "空"))
+            run.notes.append("武器模型镰刀截图=%s" % shot_a)
+        if not blades:
+            run.record(False, "武器模型 PIE 镰刀：找不到环绕刃，无法核对模型与朝向")
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "武器模型 PIE 镰刀：临时配置/武器选择已还原%s" % ("" if lease.restore_ok else " problems=%s" % lease.problems))
+
+    pcd = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
+    lease = PropsLease(m, {
+        CFG_CDO: base_ov,
+        GI_CDO: {"StartWeaponId": 0},
+        pcd: {"bAimHasBeenSet": True, "AimDirection": {"x": 0.0, "y": 1.0, "z": 0.0}},
+    })
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 12.0
+        while time.time() < deadline:
+            if get_props(m, gm, ["bRunActive"]).get("bRunActive"):
+                break
+            time.sleep(0.2)
+        state = {"mesh_hits": 0, "mesh_total": 0, "mesh_bad": [], "vis_bad": [], "num_bad": [], "yaw_aim_bad": [], "vel_bad": [], "yaw_n": 0, "shot": ""}
+        processed = set()
+        t0 = time.time()
+        while time.time() - t0 < 12.0 and state["yaw_n"] < 6:
+            projs = [p for p in find_actors(m, actor_type=proj_cls) if "UEDPIE" in ref_path(p)]
+            for p in projs:
+                rp = ref_path(p)
+                if rp in processed:
+                    continue
+                tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 30)) or {}
+                loc = tx.get("location") or {}
+                lx, ly, lz = float(loc.get("x") or 0.0), float(loc.get("y") or 0.0), float(loc.get("z") or 0.0)
+                if abs(lx) < 1e-6 and abs(ly) < 1e-6 and abs(lz) < 1e-6:
+                    continue
+                yaw = float((tx.get("rotation") or {}).get("yaw") or 0.0)
+                aprops = get_props(m, {"refPath": rp}, ["Body", "ProjectileMovement", "Damage", "LaunchSpeed", "MaxRange"])
+                body_ref = ref_path(aprops.get("Body"))
+                move_ref = ref_path(aprops.get("ProjectileMovement"))
+                if not body_ref or not move_ref:
+                    continue
+                bp = get_props(m, {"refPath": body_ref}, ["StaticMesh", "RelativeRotation", "RelativeScale3D", "OverrideMaterials", "bVisible", "bHiddenInGame"])
+                if not bp:
+                    continue
+                vel = get_props(m, {"refPath": move_ref}, ["Velocity"]).get("Velocity") or {}
+                if not isinstance(vel, dict):
+                    continue
+                tx2 = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 30)) or {}
+                loc2 = tx2.get("location") or {}
+                if abs(float(loc2.get("x") or 0.0)) < 1e-6 and abs(float(loc2.get("y") or 0.0)) < 1e-6 and abs(float(loc2.get("z") or 0.0)) < 1e-6:
+                    continue
+                processed.add(rp)
+                state["yaw_n"] += 1
+                vx, vy = float(vel.get("x") or 0.0), float(vel.get("y") or 0.0)
+                if math.hypot(vx, vy) > 1e-3:
+                    v_yaw = math.degrees(math.atan2(vy, vx))
+                    if abs(_r5w_ang(yaw - v_yaw)) > 3.0 and len(state["vel_bad"]) < 4:
+                        state["vel_bad"].append("actor=%s 速度=%s" % (round(yaw, 2), round(v_yaw, 2)))
+                    if abs(_r5w_ang(v_yaw - 90.0)) > 3.0 and len(state["vel_bad"]) < 4:
+                        state["vel_bad"].append("速度=%s 瞄准=90" % round(v_yaw, 2))
+                elif len(state["vel_bad"]) < 4:
+                    state["vel_bad"].append("速度为零 %s" % vel)
+                if abs(_r5w_ang(yaw - 90.0)) > 3.0 and len(state["yaw_aim_bad"]) < 4:
+                    state["yaw_aim_bad"].append(round(yaw, 2))
+                state["mesh_total"] += 1
+                mesh = ref_path(bp.get("StaticMesh"))
+                if mesh == bullet_mesh:
+                    state["mesh_hits"] += 1
+                elif len(state["mesh_bad"]) < 4:
+                    state["mesh_bad"].append(mesh or "空")
+                rot = bp.get("RelativeRotation") or {}
+                if any(abs(float(rot.get(k, 0.0))) > 0.01 for k in ("pitch", "yaw", "roll")) or bp.get("OverrideMaterials"):
+                    state["vis_bad"].append("相对旋转/覆盖材质异常")
+                if not bool(bp.get("bVisible")) or bool(bp.get("bHiddenInGame")):
+                    state["vis_bad"].append("bVisible=%s bHiddenInGame=%s" % (bp.get("bVisible"), bp.get("bHiddenInGame")))
+                sc = bp.get("RelativeScale3D") or {}
+                if not (float(sc.get("x", 0.0)) > 0 and abs(float(sc.get("x", 0.0)) - float(sc.get("y", 0.0))) <= 1e-3 and abs(float(sc.get("x", 0.0)) - float(sc.get("z", 0.0))) <= 1e-3):
+                    state["vis_bad"].append("缩放异常 %s" % sc)
+                want_props = {"Damage": float(FORMAL_CFG["OpeningProjectileDamage"]), "LaunchSpeed": float(FORMAL_CFG["OpeningProjectileSpeed"]), "MaxRange": float(FORMAL_CFG["OpeningProjectileRange"])}
+                for k, want in want_props.items():
+                    got = aprops.get(k)
+                    if not isinstance(got, (int, float)) or abs(float(got) - want) > 1e-3:
+                        state["num_bad"].append("%s %s=%s≠%s" % (rp.rsplit(".", 1)[-1], k, got, want))
+                if not state["shot"]:
+                    try:
+                        state["shot"] = _r5w_preview_shot(m, out_dir, "129_bullet")
+                    except Exception as exc:
+                        run.notes.append("子弹截图失败：%s" % str(exc)[:160])
+            time.sleep(0.05)
+        run.record(state["mesh_total"] >= 2 and state["mesh_hits"] == state["mesh_total"], "武器模型 PIE 子弹：运行期 Body.StaticMesh 为 SM_Bullet 的投射物 %d/%d（旧占位 Sphere=%s）" % (state["mesh_hits"], state["mesh_total"], state["mesh_bad"]))
+        run.record(state["yaw_n"] >= 2 and not state["yaw_aim_bad"], "武器模型 PIE 子弹朝向瞄准：%d 个样本 actor yaw 朝 AimDirection=(0,1,0)（90°），异常=%s" % (state["yaw_n"], state["yaw_aim_bad"]))
+        run.record(state["yaw_n"] >= 2 and not state["vel_bad"], "武器模型 PIE 子弹朝前：%d 个样本 ProjectileMovement.Velocity 与 actor 前向、AimDirection=(0,1,0) 的角度差都 ≤3°（异常=%s）" % (state["yaw_n"], state["vel_bad"]))
+        run.record(not state["vis_bad"], "武器模型 PIE 子弹可见：组件可见、不隐藏、无材料覆盖或相对旋转、缩放统一（异常=%s）" % state["vis_bad"][:3])
+        run.record(not state["num_bad"], "武器模型 PIE 子弹数值不回归：Damage=%.0f Speed=%.0f MaxRange=%.0f（异常=%s）" % (float(FORMAL_CFG["OpeningProjectileDamage"]), float(FORMAL_CFG["OpeningProjectileSpeed"]), float(FORMAL_CFG["OpeningProjectileRange"]), state["num_bad"][:5]))
+        run.record(bool(state["shot"]) and Path(state["shot"]).stat().st_size > 5000, "武器模型 PIE 子弹截图已落盘：%s" % (state["shot"] or "空"))
+        run.notes.append("武器模型子弹截图=%s 采样=%d" % (state["shot"], state["yaw_n"]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "武器模型 PIE 子弹：临时配置/瞄准注入已还原%s" % ("" if lease.restore_ok else " problems=%s" % lease.problems))
+
+
 def phase_pause(run, m):
     from formal_defaults import GI_CDO, START_WEAPON_MISSILE
 
@@ -2875,6 +3169,380 @@ def phase_pause(run, m):
                "暂停阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "SpawnInterval1", "EnemyNormalHealth"]), ensure_ascii=False))
 
 
+def _timeline_live_texts(m):
+    _win, nodes = pie_nodes(slate(m))
+    return [n["text"] for n in nodes if n["kind"] in ("text", "button")]
+
+
+def _timeline_wait_text(m, needle, timeout=5.0):
+    deadline = time.time() + timeout
+    texts = []
+    while time.time() < deadline:
+        texts = _timeline_live_texts(m)
+        if needle in texts:
+            return True, texts
+        time.sleep(0.3)
+    return needle in texts, texts
+
+
+def _timeline_boss_text(texts):
+    for text in texts:
+        match = re.search(r"Boss (\d{2}):(\d{2})", text)
+        if match:
+            return text, int(match.group(1)) * 60 + int(match.group(2))
+    return "", None
+
+
+def _timeline_hud_countdown(m, gm):
+    hud = get_props(m, gm, ["HUDViewRef"]).get("HUDViewRef")
+    if not isinstance(hud, dict) or not hud.get("refPath"):
+        return None
+    return get_props(m, {"refPath": hud["refPath"]}, ["BossCountdown"]).get("BossCountdown")
+
+
+def _timeline_focus_game(m):
+    try:
+        win, nodes = pie_nodes(slate(m))
+        if not win:
+            return False
+        cands = [n for n in nodes if n["kind"] == "image" and n["ref"]
+                 and n["w"] >= win[2] * 0.8 and n["h"] >= win[3] * 0.7]
+        if not cands:
+            return False
+        unwrap(m.call(SLATE, "Click", {"ref": cands[-1]["ref"]}, 30))
+        time.sleep(0.12)
+        return True
+    except Exception:
+        return False
+
+
+def _timeline_toggle_pause(m, gm, want):
+    props = ["bManualPaused", "GateMode", "bRunActive", "bRunEnded", "Elapsed"]
+    for attempt in range(4):
+        cur = get_props(m, gm, props)
+        if bool(cur.get("bManualPaused")) == want:
+            return True, cur
+        if attempt > 0 and not cur.get("bManualPaused"):
+            _timeline_focus_game(m)
+            time.sleep(0.15)
+        try:
+            unwrap(m.call(SLATE, "PressKey", {"key": "P"}, 30))
+        except Exception:
+            time.sleep(0.2)
+            continue
+        for _ in range(25):
+            time.sleep(0.1)
+            st = get_props(m, gm, props)
+            if bool(st.get("bManualPaused")) == want:
+                return True, st
+        time.sleep(0.2)
+    return False, get_props(m, gm, props)
+
+
+def phase_timeline(run, m):
+    from formal_defaults import (
+        CFG_CDO as CFG,
+        ENEMY_CLASSES,
+        FINALBOSS_CLASS,
+        GI_CDO,
+        MIDBOSS_CLASS,
+        START_WEAPON_BLADE,
+        START_WEAPON_MISSILE,
+    )
+
+    WAVE = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
+    GM_PROPS = ["bManualPaused", "GateMode", "bRunActive", "bLevelUpOpen", "bRunEnded", "bWon", "Elapsed", "Kills"]
+    SP_PROPS = ["Elapsed", "TotalSpawned", "EliteSpawned", "bMidBossSpawned", "bGptSpawned"]
+
+    def refs(cls):
+        return [ref_path(a) for a in find_actors(m, actor_type=cls) if ref_path(a)]
+
+    def wave_state():
+        spawners = find_actors(m, actor_type=WAVE)
+        return get_props(m, spawners[0], SP_PROPS) if spawners else {}
+
+    final_sec = get_props(m, {"refPath": CFG}, ["FinalBossSpawnTime"]).get("FinalBossSpawnTime")
+    boss_sec = get_props(m, {"refPath": CFG}, ["BossCountdownSeconds"]).get("BossCountdownSeconds")
+    run.record(final_sec == 720.0 and boss_sec == 180.0,
+               "默认配置：FinalBossSpawnTime=%s BossCountdownSeconds=%s，合计 %s 秒" % (
+                   final_sec, boss_sec, 720.0 + 180.0))
+
+    gm = None
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 8.0
+        st = {}
+        while time.time() < deadline:
+            st = get_props(m, gm, GM_PROPS)
+            if float(st.get("Elapsed") or 0.0) >= 1.2:
+                break
+            time.sleep(0.1)
+        texts = _timeline_live_texts(m)
+        elapsed = float(st.get("Elapsed") or 0.0)
+        clocks = []
+        for text in texts:
+            match = re.fullmatch(r"(\d{2}):(\d{2})", text)
+            if match:
+                clocks.append((text, int(match.group(1)) * 60 + int(match.group(2))))
+        shown_clock = next((clock for clock in clocks if abs(clock[1] - elapsed) <= 1.5), None)
+        run.record(shown_clock is not None and not any("Boss" in t for t in texts),
+                   "默认全配置入场：GM.Elapsed=%.2f，HUD 活文本=%s，Boss 文本未提前出现" % (
+                       elapsed, shown_clock[0] if shown_clock else "-"))
+        run.notes.append("默认入场 Slate 活文本：" + json.dumps(texts, ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+
+    if boss_sec is None:
+        run.record(False, "默认倒计时与压缩时间线无法验证：BP_GameConfig 缺 BossCountdownSeconds")
+        return
+
+    lease = PropsLease(m, {CFG: {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "OpeningProjectileDamage": 0.0,
+        "BaseXPToLevel": 999999,
+        "EnemyXP": 0,
+        "FinalBossSpawnTime": 3.0,
+        "MidBossSpawnTime": 99999.0,
+        "EliteSpawnStartTime": 99999.0,
+    }, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 14.0
+        spawned = False
+        while time.time() < deadline:
+            if wave_state().get("bGptSpawned"):
+                spawned = True
+                break
+            time.sleep(0.1)
+        time.sleep(0.4)
+        texts1 = _timeline_live_texts(m)
+        boss_text1, boss_rem1 = _timeline_boss_text(texts1)
+        view1 = _timeline_hud_countdown(m, gm)
+        run.record(spawned and boss_rem1 is not None and 170 <= boss_rem1 <= 180,
+                   "压缩出场保留默认 180 秒倒计时：spawned=%s 活文本=%r 解析=%s 秒 HUDView=%s" % (
+                       spawned, boss_text1 or "-", boss_rem1, view1))
+        if spawned:
+            time.sleep(1.25)
+            texts2 = _timeline_live_texts(m)
+            _boss_text2, boss_rem2 = _timeline_boss_text(texts2)
+            view2 = _timeline_hud_countdown(m, gm)
+            run.record(boss_rem2 is not None and boss_rem1 is not None and boss_rem2 < boss_rem1,
+                       "默认 180 秒倒计时真实递减：%s→%s HUDView=%s→%s" % (
+                           boss_text1 or "-", _boss_text2 or "-", view1, view2))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "默认倒计时入场配置还原读回一致")
+
+    timeout_ov = {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "OpeningProjectileDamage": 0.0,
+        "OrbitBladeDamage": 0.0,
+        "BaseXPToLevel": 999999,
+        "EnemyXP": 0,
+        "FinalBossSpawnTime": 4.0,
+        "BossCountdownSeconds": 10.0,
+        "MidBossSpawnTime": 5.0,
+        "EliteSpawnStartTime": 0.4,
+        "EliteSpawnIntervalTime": 0.4,
+        "EliteSpawnTotal": 30,
+        "SpawnTierEnd1": 99999.0,
+        "SpawnInterval1": 0.15,
+        "SpawnBatch1": 1,
+        "SpawnCap1": 300,
+    }
+    lease = PropsLease(m, {CFG: timeout_ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 12.0
+        spawn_gm = {}
+        spawn_sp = {}
+        while time.time() < deadline:
+            st = get_props(m, gm, GM_PROPS)
+            sp = wave_state()
+            if sp.get("bGptSpawned") or refs(FINALBOSS_CLASS):
+                spawn_gm, spawn_sp = st, sp
+                break
+            if st.get("bRunEnded"):
+                break
+            time.sleep(0.1)
+        if spawn_sp:
+            spawn_gm = get_props(m, gm, GM_PROPS)
+            spawn_sp = wave_state()
+        elapsed_at_spawn = float(spawn_gm.get("Elapsed") or 0.0)
+        run.record(bool(spawn_sp.get("bGptSpawned")) and abs(elapsed_at_spawn - 4.0) <= 1.0
+                   and not spawn_gm.get("bRunEnded"),
+                   "压缩时间线：GPT 在 Elapsed=%.2f 出场（配置 4.0），出场时未提前结束" % elapsed_at_spawn)
+        run.record(int(spawn_sp.get("EliteSpawned") or 0) > 0
+                   and int(spawn_sp.get("EliteSpawned") or 0) < 30
+                   and int(spawn_sp.get("TotalSpawned") or 0) > 0,
+                   "压缩时间线：Boss 前已有普通/精英（TotalSpawned=%s、EliteSpawned=%s，上限未耗尽）" % (
+                       spawn_sp.get("TotalSpawned"), spawn_sp.get("EliteSpawned")))
+        time.sleep(0.35)
+        texts_b = _timeline_live_texts(m)
+        boss_text_b, boss_rem_b = _timeline_boss_text(texts_b)
+        view_b = _timeline_hud_countdown(m, gm)
+        run.record(boss_rem_b is not None and 0 < boss_rem_b <= 10
+                   and not refs(MIDBOSS_CLASS) and not wave_state().get("bMidBossSpawned"),
+                   "压缩时间线：Boss 倒计时上屏 %r，GLM 错过 Boss 前窗口后不再补刷（场上 %d）" % (
+                       boss_text_b or "-", len(refs(MIDBOSS_CLASS))))
+        if boss_rem_b is not None and view_b is not None:
+            run.record(abs(float(view_b) - boss_rem_b) <= 1.05,
+                       "HUDView.BossCountdown=%s 与活文本 %r 同源" % (view_b, boss_text_b))
+
+        existing = []
+        for cls in ENEMY_CLASSES + [FINALBOSS_CLASS, MIDBOSS_CLASS]:
+            existing.extend(refs(cls))
+        ok_open, p1 = _timeline_toggle_pause(m, gm, True)
+        run.record(ok_open and p1.get("bManualPaused") is True and p1.get("GateMode") == 1,
+                   "倒计时中按 P 打开暂停：bManualPaused=%s GateMode=%s" % (
+                       p1.get("bManualPaused"), p1.get("GateMode")))
+        if not ok_open:
+            return
+        pause_gm1 = get_props(m, gm, GM_PROPS)
+        pause_sp1 = wave_state()
+        pause_texts1 = _timeline_live_texts(m)
+        pause_boss1, pause_rem1 = _timeline_boss_text(pause_texts1)
+        pause_view1 = _timeline_hud_countdown(m, gm)
+        time.sleep(1.35)
+        pause_gm2 = get_props(m, gm, GM_PROPS)
+        pause_sp2 = wave_state()
+        pause_texts2 = _timeline_live_texts(m)
+        pause_boss2, pause_rem2 = _timeline_boss_text(pause_texts2)
+        pause_view2 = _timeline_hud_countdown(m, gm)
+        frozen_view = pause_view1 is not None and pause_view2 is not None and abs(float(pause_view2) - float(pause_view1)) <= 0.05
+        frozen_spawn = (int(pause_sp2.get("TotalSpawned") or 0) == int(pause_sp1.get("TotalSpawned") or 0)
+                        and int(pause_sp2.get("EliteSpawned") or 0) == int(pause_sp1.get("EliteSpawned") or 0))
+        run.record(pause_gm2.get("bManualPaused") is True
+                   and abs(float(pause_gm2.get("Elapsed") or 0.0) - float(pause_gm1.get("Elapsed") or 0.0)) <= 0.05
+                   and pause_boss1 == pause_boss2 and frozen_view and frozen_spawn,
+                   "暂停冻结倒计时 1.35s：Elapsed %.2f→%.2f，活文本 %r→%r，HUDView %s→%s，TotalSpawned/EliteSpawned 不变" % (
+                       float(pause_gm1.get("Elapsed") or 0.0), float(pause_gm2.get("Elapsed") or 0.0),
+                       pause_boss1 or "-", pause_boss2 or "-", pause_view1, pause_view2))
+        current_during_pause = set(refs(FINALBOSS_CLASS) + refs(MIDBOSS_CLASS))
+        for cls in ENEMY_CLASSES:
+            current_during_pause.update(refs(cls))
+        kept = float(pause_sp2.get("TotalSpawned") or 0) > 0 and len(existing) > 0
+        for ref in existing:
+            if "BP_Enemy_GPT" in ref or any(c.rsplit(".", 1)[-1] in ref for c in ENEMY_CLASSES):
+                if ref not in current_during_pause:
+                    kept = False
+        run.record(kept, "暂停中已有敌人保留：样本 %d 个，仍在场 %d 个" % (
+            len(existing), len(current_during_pause)))
+
+        ok_close, r1 = _timeline_toggle_pause(m, gm, False)
+        run.record(ok_close and r1.get("bManualPaused") is False and r1.get("GateMode") == 0,
+                   "按 P 恢复倒计时：bManualPaused=%s GateMode=%s" % (r1.get("bManualPaused"), r1.get("GateMode")))
+        time.sleep(1.2)
+        resume_gm = get_props(m, gm, GM_PROPS)
+        resume_sp = wave_state()
+        resume_texts = _timeline_live_texts(m)
+        resume_boss, resume_rem = _timeline_boss_text(resume_texts)
+        resume_view = _timeline_hud_countdown(m, gm)
+        reference_rem = pause_rem2 if pause_rem2 is not None else boss_rem_b
+        run.record(float(resume_gm.get("Elapsed") or 0.0) > float(pause_gm2.get("Elapsed") or 0.0) + 0.5
+                   and resume_rem is not None and reference_rem is not None and resume_rem < reference_rem
+                   and resume_view is not None and pause_view2 is not None and float(resume_view) < float(pause_view2),
+                   "恢复后续算：Elapsed %.2f→%.2f，活文本 %r→%r，HUDView %s→%s" % (
+                       float(pause_gm2.get("Elapsed") or 0.0), float(resume_gm.get("Elapsed") or 0.0),
+                       boss_text_b or "-", resume_boss or "-", pause_view2, resume_view))
+        run.record(int(resume_sp.get("TotalSpawned") or 0) == int(pause_sp1.get("TotalSpawned") or 0)
+                   and int(resume_sp.get("EliteSpawned") or 0) == int(pause_sp1.get("EliteSpawned") or 0),
+                   "Boss 阶段停刷：恢复后 TotalSpawned=%s（基线 %s），EliteSpawned=%s（基线 %s）" % (
+                       resume_sp.get("TotalSpawned"), pause_sp1.get("TotalSpawned"),
+                       resume_sp.get("EliteSpawned"), pause_sp1.get("EliteSpawned")))
+        current_after = set(refs(FINALBOSS_CLASS) + refs(MIDBOSS_CLASS))
+        for cls in ENEMY_CLASSES:
+            current_after.update(refs(cls))
+        kept_after = all((r not in existing) or (r in current_after) for r in existing)
+        run.record(kept_after, "恢复后普通/精英/GPT 既有实例仍在场（样本 %d）" % len(existing))
+
+        deadline = time.time() + 12.0
+        end_gm = {}
+        while time.time() < deadline:
+            end_gm = get_props(m, gm, GM_PROPS)
+            if end_gm.get("bRunEnded"):
+                break
+            time.sleep(0.15)
+        failed_text, end_texts = _timeline_wait_text(m, "挑战失败")
+        run.record(end_gm.get("bRunEnded") is True and end_gm.get("bWon") is False,
+                   "倒计时归零且 GPT 存活：bRunEnded=%s bWon=%s Elapsed=%s" % (
+                       end_gm.get("bRunEnded"), end_gm.get("bWon"), end_gm.get("Elapsed")))
+        run.record(failed_text, "倒计时归零进入失败结算：活文本=%s" % (
+            [t for t in end_texts if "挑战" in t or "通关" in t][:3]))
+        gpt_alive = refs(FINALBOSS_CLASS)
+        run.record(bool(gpt_alive), "倒计时归零时 GPT 仍存活：实例=%d" % len(gpt_alive))
+        run.notes.append("归零失败 Slate 活文本：" + json.dumps(end_texts, ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "压缩归零失败阶段配置已还原读回一致")
+
+    win_ov = {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "OpeningProjectileDamage": 0.0,
+        "OrbitBladeDamage": 9999.0,
+        "OrbitBladeRadius": 140.0,
+        "OrbitBladeContactRadius": 800.0,
+        "OrbitBladeHitInterval": 0.05,
+        "OrbitBladeAngularSpeed": 720.0,
+        "BaseXPToLevel": 999999,
+        "EnemyXP": 0,
+        "FinalBossSpawnTime": 3.0,
+        "BossCountdownSeconds": 10.0,
+        "MidBossSpawnTime": 99999.0,
+        "EliteSpawnStartTime": 99999.0,
+        "EliteSpawnIntervalTime": 99999.0,
+        "EliteSpawnTotal": 0,
+        "SpawnTierEnd1": 99999.0,
+        "SpawnInterval1": 9.0,
+        "SpawnBatch1": 1,
+        "SpawnCap1": 0,
+        "GptMaxHealth": 120.0,
+        "GptMoveSpeed": 1000.0,
+    }
+    lease = PropsLease(m, {CFG: win_ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 18.0
+        saw_gpt = False
+        ended_before_gpt = False
+        final = {}
+        while time.time() < deadline:
+            st = get_props(m, gm, GM_PROPS)
+            sp = wave_state()
+            if sp.get("bGptSpawned") or refs(FINALBOSS_CLASS):
+                saw_gpt = True
+            else:
+                if float(st.get("Elapsed") or 0.0) < 2.8 and (st.get("bRunEnded") or st.get("bWon")):
+                    ended_before_gpt = True
+            if st.get("bRunEnded"):
+                final = st
+                break
+            time.sleep(0.1)
+        won_text, win_texts = _timeline_wait_text(m, "通关成功")
+        run.record(not ended_before_gpt, "压缩时间线：GPT 出场前没有触发通关")
+        run.record(saw_gpt and final.get("bRunEnded") is True and final.get("bWon") is True,
+                   "压缩时间线：倒计时内击杀 GPT 通关（saw_gpt=%s bRunEnded=%s bWon=%s Elapsed=%s）" % (
+                       saw_gpt, final.get("bRunEnded"), final.get("bWon"), final.get("Elapsed")))
+        run.record(won_text, "击杀 GPT 进入通关结算：活文本=%s" % (
+            [t for t in win_texts if "挑战" in t or "通关" in t][:3]))
+        run.notes.append("通关 Slate 活文本：" + json.dumps(win_texts, ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "压缩通关阶段配置已还原读回一致")
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -2891,7 +3559,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,r5base,art89,art91,pause,hitfx")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -2950,6 +3618,9 @@ def main():
         if "r5base" in phases:
             phase = "r5base"
             phase_r5_base(run, m)
+        if "weaponmodels" in phases:
+            phase = "weaponmodels"
+            phase_weapon_models(run, m, args.evidence_dir or None)
         if "art89" in phases:
             phase = "art89"
             phase_art89(run, m, args.evidence_dir or None)
@@ -2962,6 +3633,9 @@ def main():
         if "pause" in phases:
             phase = "pause"
             phase_pause(run, m)
+        if "timeline" in phases:
+            phase = "timeline"
+            phase_timeline(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

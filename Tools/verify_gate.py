@@ -2670,7 +2670,7 @@ def review_fix_check(mcp) -> list[str]:
     formal_text = (TOOLS / "formal_defaults.py").read_text(encoding="utf-8", errors="replace")
     for token in ("含波次出场号", "第 8 波出场"):
         if token in formal_text:
-            problems.append("formal_defaults.py 残留旧波次措辞「%s」，应改为 ADR-0017 的 15 分钟时间线说法" % token)
+            problems.append("formal_defaults.py 残留旧波次措辞「%s」，应改为 ADR-0026 的 15 分钟时间线与 Boss 倒计时说法" % token)
 
     if REVIEW_LIB_CPP.is_file():
         lib_text = REVIEW_LIB_CPP.read_text(encoding="utf-8", errors="replace")
