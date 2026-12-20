@@ -3979,6 +3979,11 @@ def _audit_blade_cards(run, m):
         got8 = _bc_pick(run, m, gm, 8, "刃转速真实选卡", titles)
         if not got8:
             return
+        _bc_drain_open(run, m, gm, 0, titles)
+        _bc_set_spawn(m, 9999.0, 0)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        time.sleep(0.25)
         rows_speed = _audit_blade_rows(m)
         speeds = [float(r.get("OrbitAngularSpeed") or 0.0) for r in rows_speed]
         want_speed = base_speed + float(FORMAL_CFG["UpgradeBladeSpeedAdd"])
@@ -3998,7 +4003,6 @@ def _audit_blade_cards(run, m):
         run.record(rate_median is not None and abs(rate_median - want_speed) <= max(15.0, want_speed * 0.1),
                    "刃转速实测中位角速度 %.1f°/s（期望 %.1f），样本=%s" % (
                        rate_median or 0.0, want_speed, [round(r, 1) for r in rates]))
-        _bc_drain_open(run, m, gm, 0, titles)
 
         _bc_set_weights(m, 9, (0, 1, 2), target_weight=1000000.0)
         got9 = _bc_pick(run, m, gm, 9, "刃范围真实选卡", titles)
@@ -4010,6 +4014,11 @@ def _audit_blade_cards(run, m):
         run.record(len(radii) == len(rows1) and all(abs(r - want_radius) <= 1e-3 for r in radii),
                    "刃范围真实生效：全部 %d 刃 OrbitRadius=%s（期望 %s）标题=%s" % (
                        len(radii), radii, want_radius, got9["chosen"].get("Title")))
+        _bc_drain_open(run, m, gm, 0, titles)
+        _bc_set_spawn(m, 9999.0, 0)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        time.sleep(0.25)
         loc = _r5_loc(m, pawn)
         distances = []
         for row in rows_radius:
