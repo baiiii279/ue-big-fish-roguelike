@@ -193,4 +193,4 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 - `FillUpgradeOptions` 保留质变卡的单卡上限；现有三张基础属性卡（伤害、生命、移速）不读 `MaxUpgradeLevel`，并标记为无上限。候选池不足三个不同选项时静默返回 false，抽卡循环用尽 `Remaining` 也返回 false，不重置或重复。
 - 正式 `BaseXPToLevel` 与 `BP_GameConfig` 均改为 10，`XPToNext = BaseXPToLevel × (Level + 1)`；`balance_r5_report.md` 由模型重算。`unlimited_level_xp_check` 核 C++ 池规则与 HUD 的 `TxtXP = FormatText("{0}/{1}", View.XP, View.XPToNext)`。
 - PIE：`round2_check.py --phases pool` 在 `MaxUpgradeLevel=1` 下先选满全部可用卡，再连续验证三次候选都是三张不同基础卡 `{0,1,2}`，同一基础卡 `0` 的 `CurrentLv` 从 1→2→3 且继续出现；`hud` 阶段 Slate 活文本读到 `经验 0/10`，布局无重叠。
-- 自然升级检查 `round2_check.py --phases xpdefault` 为默认阶段，不启用短局覆盖、不喂 XP、不移动宝石/敌人且不改正式配置；角色转向/位移由测试脚本按正常移速驱动，真实键鼠输入仍属人工项。实现后旧数值基线（敌血 100、子弹 20）下该检查仍红：只到 Level 1，Level 2 不稳定；按 lead 决定等 #114 合并后合入 integ 的新基线重跑，不把旧基线失败记成通过。
+- 自然升级检查 `round2_check.py --phases xpdefault` 为默认阶段，不启用短局覆盖、不喂 XP、不移动宝石/敌人且不改正式配置；复用 #113 的真实 W/A/S/D/方向键 WM_KEYDOWN/UP 注入，从 `MinimapWidget.LastView` 读最近敌人、从 Slate 读真实经验文本。合入 #114 后真实默认 Lv0→1（Kills=35、XPToNext 10→20、HUD 0/20）已 PASS，但 Lv2 仍未通过：300s 到 Kills=108 时 XP=9/20，另一次 67.9s 阵亡；缺口是宝石拾取率，不是需求或杀怪。该票自然 L2 证据作为阻塞项保留，未用短局/喂 XP/传送掩盖。
