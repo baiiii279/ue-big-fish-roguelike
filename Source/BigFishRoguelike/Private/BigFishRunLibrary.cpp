@@ -455,6 +455,22 @@ namespace
 		return false;
 	}
 
+	void CallEndRun(UObject* GameMode, bool bWon)
+	{
+		UFunction* Func = GameMode ? GameMode->FindFunction(TEXT("EndRun")) : nullptr;
+		if (!Func)
+		{
+			return;
+		}
+
+		FStructOnScope Parms(Func);
+		if (FBoolProperty* WonProperty = FindFProperty<FBoolProperty>(Func, TEXT("bWon")))
+		{
+			WonProperty->SetPropertyValue_InContainer(Parms.GetStructMemory(), bWon);
+		}
+		GameMode->ProcessEvent(Func, Parms.GetStructMemory());
+	}
+
 	bool ReadActorDouble(const UObject* Object, const TCHAR* Field, double& OutValue)
 	{
 		if (Object)
@@ -1175,6 +1191,43 @@ bool UBigFishRunLibrary::IsCombatBlocked(UObject* WorldContextObject)
 	return !bRunActive || bManualPaused || bLevelUpOpen || bRunEnded || GateMode != 0;
 }
 
+void UBigFishRunLibrary::TickRunTimeline(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode)
+	{
+		return;
+	}
+
+	bool bRunEnded = false;
+	int32 GateMode = 0;
+	double Elapsed = 0.0;
+	ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded);
+	ReadActorInt(GameMode, TEXT("GateMode"), GateMode);
+	ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed);
+	if (bRunEnded || GateMode != 0)
+	{
+		return;
+	}
+
+	const FObjectPropertyBase* ConfigClassProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass"));
+	const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+	const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+	double FinalBossSpawnTime = 0.0;
+	double BossCountdownSeconds = 0.0;
+	if (!ReadActorDouble(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime)
+		|| !ReadActorDouble(ConfigCDO, TEXT("BossCountdownSeconds"), BossCountdownSeconds))
+	{
+		return;
+	}
+
+	if (IsBossCountdownExpired(Elapsed, FinalBossSpawnTime, BossCountdownSeconds))
+	{
+		CallEndRun(GameMode, false);
+	}
+}
+
 bool UBigFishRunLibrary::IsPauseToggleKey(const FKey& Key)
 {
 	return Key == EKeys::Escape || Key == EKeys::P;
@@ -1211,6 +1264,38 @@ double UBigFishRunLibrary::PercentOf(double Value, double Max)
 	}
 
 	return FMath::Clamp(Value / Max, 0.0, 1.0);
+}
+
+double UBigFishRunLibrary::GetBossCountdown(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds)
+{
+	if (Elapsed < FinalBossSpawnTime)
+	{
+		return -1.0;
+	}
+
+	return FMath::Max(0.0, FinalBossSpawnTime + FMath::Max(BossCountdownSeconds, 0.0) - Elapsed);
+}
+
+bool UBigFishRunLibrary::IsBossCountdownExpired(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds)
+{
+	return Elapsed >= FinalBossSpawnTime + FMath::Max(BossCountdownSeconds, 0.0);
+}
+
+FString UBigFishRunLibrary::FormatRunTime(double Seconds)
+{
+	const int32 Whole = FMath::Max(0, FMath::FloorToInt(Seconds));
+	return FString::Printf(TEXT("%02d:%02d"), Whole / 60, Whole % 60);
+}
+
+FString UBigFishRunLibrary::FormatBossCountdown(double RemainingSeconds)
+{
+	if (RemainingSeconds < 0.0)
+	{
+		return FString();
+	}
+
+	const int32 Whole = FMath::Max(0, FMath::FloorToInt(RemainingSeconds));
+	return FString::Printf(TEXT("Boss %02d:%02d"), Whole / 60, Whole % 60);
 }
 
 double UBigFishRunLibrary::GetEnemyMoveSpeed(UObject* Enemy)
