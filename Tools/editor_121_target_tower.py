@@ -36,11 +36,14 @@ TOWER_OBJECT = TOWER_ASSET + "." + TOWER_NAME
 TOWER_CDO = TOWER_FOLDER + "/BP_TargetTower.Default__BP_TargetTower_C"
 TOWER_PARENT = "/Script/BigFishRoguelike.BigFishTargetTower"
 TOWER_TEMPLATE_PROPERTY = "TowerClassTemplate"
+TOWER_TEMPLATE_CLASS = "/Script/CoreUObject.Object"
 BASE_MESH_COMPONENT = "TowerBaseMesh"
 HIGHLIGHT_MESH_COMPONENT = "TowerHighlightMesh"
 MESH_BASE = "/Game/Game/Art/Env/SM_Rock_SmallA.SM_Rock_SmallA"
 MESH_HIGHLIGHT = "/Engine/BasicShapes/Cone.Cone"
 MAT_YELLOW = "/Game/Game/Art/Env/M_Kenney_colorYellow.M_Kenney_colorYellow"
+PROJECTILE_ASSET = "/Game/Game/Weapons/BP_OpeningProjectile"
+PROJECTILE_OBJECT = PROJECTILE_ASSET + ".BP_OpeningProjectile"
 
 TOWER_FIELDS = (
     "TowerCount",
@@ -61,6 +64,7 @@ TOWER_FIELDS = (
     "TowerBuffWeightMoveSpeed",
     "TowerPlayerMinDistance",
     "TowerEdgeMargin",
+    "TowerSpacingMin",
     "TowerHitRadius",
     "TowerRandomSeed",
 )
@@ -287,16 +291,17 @@ def print_dry_run(phases: list[str], graphs: bool) -> None:
     emit("  只改上述组件；外观缩放/摆位仍需 Editor 人工目视调整。仅 save_assets([BP_TargetTower])")
     emit("")
     emit("[gmvar] %s" % GM_OBJECT)
-    emit("  add_object_variable %s : ABigFishTargetTower 对象引用" % TOWER_TEMPLATE_PROPERTY)
-    emit("  set default -> BP_TargetTower CDO；C++ TickTowerTimeline 读 TowerClass(FClassProperty) 或 TowerClassTemplate(object)")
+    emit("  add_object_variable %s : UObject 对象引用（Actor 类型变量会被引擎标为不可在 CDO 改默认值）" % TOWER_TEMPLATE_PROPERTY)
+    emit("  set default -> BP_TargetTower CDO；C++ TickTowerTimeline 读 TowerClass(FClassProperty) 或 TowerClassTemplate(object) 后 Cast<ABigFishTargetTower>")
     emit("  安全: 改前快照已有成员/值，改后读回并确认其他字段不变；仅 save_assets([BP_GameMode])")
     emit("")
     emit("[graphs] 仅 --graphs 时执行（实验性蓝图图接线草案，需人工确认）")
-    emit("  1. PickOption 入口插入 IsTowerRewardOpen → Branch；then → PickTowerRewardOption(Index) → RefreshXPToNext 之后的公共尾；else 走原链")
+    emit("  1. PickOption 在 HideLevelUp 之后插 IsTowerRewardOpen → Branch；then → PickTowerRewardOption(Slot) → TryConsumePendingLevelUps；else 接回原 SetXP→SetLevel→RefreshXPToNext 链（入口与普通三条 Apply 链不变）")
     emit("  2. 新建 BeginTowerReward 函数图: TryBeginTowerReward(Self) → Branch → then 调既有 BeginLevelUp；else 直接返回")
     emit("     C++ FillUpgradeOptions 在 bTowerRewardOpen=true 时直接返回 true，保留已填的塔选项，不重抽普通卡")
     emit("     BeginLevelUp 成功后沿用原门控/LevelUpView/ShowLevelUp 尾链；不扣 XP、不加 Level")
-    emit("  3. 图阶段先做只读预检；任何节点/引脚不匹配即抛错停止，不写半张图")
+    emit("  3. BP_OpeningProjectile: 敌方 Cast 失败后新增 CastToBigFishTargetTower（then 接回 bHitDone Branch），DealPlayerDamage.Target 改接 OtherActor，使导弹/分裂弹也能打有 TakeHit 的塔；非敌非塔仍不处理")
+    emit("  4. 图阶段先做只读预检；任何节点/引脚不匹配即抛错停止，不写半张图")
     emit("")
     emit("实际执行: python Tools/editor_121_target_tower.py --execute [--graphs] [--only config,tower,gmvar,graphs]")
     emit("执行前要求: 独占编辑器、IsPIERunning=False、目标资产无未保存修改；脚本会先备份 uasset 与图快照到 Tools/out/editor121-backup-*")
@@ -480,6 +485,7 @@ def make_backup(session: Session, tag: str) -> Path:
         ROOT / "Content" / "Game" / "Data" / "BP_GameConfig.uasset",
         ROOT / "Content" / "Game" / "Core" / "BP_GameMode.uasset",
         ROOT / "Content" / "Game" / "Towers" / "BP_TargetTower.uasset",
+        ROOT / "Content" / "Game" / "Weapons" / "BP_OpeningProjectile.uasset",
     ]
     copied = []
     for src in files:
@@ -554,16 +560,8 @@ def component_ref(session: Session, bp_cdo: str, name: str) -> str:
 
 def configure_mesh_component(session: Session, ref: str, mesh: str, material: str, name: str) -> None:
     variants = (
-        {
-            "StaticMesh": {"refPath": mesh},
-            "OverrideMaterials": [{"refPath": material}],
-            "CollisionProfileName": "NoCollision",
-        },
-        {
-            "staticMesh": {"refPath": mesh},
-            "overrideMaterials": [{"refPath": material}],
-            "collisionProfileName": "NoCollision",
-        },
+        {"StaticMesh": {"refPath": mesh}, "OverrideMaterials": [{"refPath": material}]},
+        {"staticMesh": {"refPath": mesh}, "overrideMaterials": [{"refPath": material}]},
     )
     passed = False
     last = ""
@@ -576,14 +574,31 @@ def configure_mesh_component(session: Session, ref: str, mesh: str, material: st
         if not session.U.truthy(ok):
             last = "set_properties=false"
             continue
-        got = session.get_values(ref, list(vals.keys()))
+        got = session.get_values(ref, ["StaticMesh", "OverrideMaterials"])
         blob = json.dumps(got, ensure_ascii=False)
-        if mesh.split(".")[0].split("/")[-1] in blob and "NoCollision" in blob:
+        if mesh.split("/")[-1].split(".")[0] in blob:
             passed = True
-            emit("tower component %s OK mesh=%s collision=NoCollision" % (name, mesh.split("/")[-1]))
             break
         last = "readback=" + blob[:300]
-    require(passed, "塔组件 %s 设置/读回失败: %s" % (name, last))
+    require(passed, "塔组件 %s 网格/材质设置或读回失败: %s" % (name, last))
+    collision_ok = False
+    for key in ("BodyInstance", "bodyInstance"):
+        try:
+            ok = session.call(session.U.TS_OBJECT, "set_properties", {"instance": {"refPath": ref}, "values": json.dumps({key: {"collisionEnabled": "NoCollision", "collisionProfileName": "NoCollision"}}, ensure_ascii=False)}, 120)
+        except Editor121Error as exc:
+            last = str(exc)
+            continue
+        if not session.U.truthy(ok):
+            last = "set_properties=false"
+            continue
+        got = session.get_values(ref, ["bodyInstance"])
+        body = got.get("bodyInstance") if isinstance(got.get("bodyInstance"), dict) else got
+        if body.get("collisionEnabled") == "NoCollision":
+            collision_ok = True
+            break
+        last = "collisionReadback=" + json.dumps(got, ensure_ascii=False)[:300]
+    require(collision_ok, "塔组件 %s 碰撞设置/读回失败: %s" % (name, last))
+    emit("tower component %s OK mesh=%s collision=NoCollision" % (name, mesh.split("/")[-1]))
 
 
 def phase_tower(session: Session) -> None:
@@ -644,14 +659,34 @@ def phase_gmvar(session: Session) -> None:
                 before_values[name] = got[name]
         except Editor121Error:
             pass
-    if TOWER_TEMPLATE_PROPERTY not in before_vars:
+    def property_schema(name: str) -> dict:
+        props = session.call(session.U.TS_OBJECT, "list_properties", {"instance": {"refPath": GM_CDO}}, 120) or {}
+        for key, val in props.items():
+            if str(key).lower() == name.lower() and isinstance(val, dict):
+                return val
+        return {}
+
+    before_types = {n: str((property_schema(n) or {}).get("title") or "") for n in before_vars}
+    need_add = TOWER_TEMPLATE_PROPERTY not in before_vars
+    if TOWER_TEMPLATE_PROPERTY in before_vars and before_types.get(TOWER_TEMPLATE_PROPERTY) != TOWER_TEMPLATE_CLASS:
+        session.call(
+            session.U.TS_BP,
+            "remove_variable",
+            {"blueprint": {"refPath": GM_OBJECT}, "name": TOWER_TEMPLATE_PROPERTY},
+            120,
+        )
+        session.compile_bp(GM_OBJECT)
+        before_vars = [n for n in before_vars if n != TOWER_TEMPLATE_PROPERTY]
+        emit("gmvar replace %s old_type=%s new_type=%s" % (TOWER_TEMPLATE_PROPERTY, before_types.get(TOWER_TEMPLATE_PROPERTY, "?"), TOWER_TEMPLATE_CLASS))
+        need_add = True
+    if need_add:
         session.call(
             session.U.TS_BP,
             "add_object_variable",
             {
                 "blueprint": {"refPath": GM_OBJECT},
                 "name": TOWER_TEMPLATE_PROPERTY,
-                "object_class": {"refPath": TOWER_PARENT},
+                "object_class": {"refPath": TOWER_TEMPLATE_CLASS},
             },
             120,
         )
@@ -659,6 +694,8 @@ def phase_gmvar(session: Session) -> None:
         session.compile_bp(GM_OBJECT)
     after_vars = session.bp_vars(GM_OBJECT)
     require(TOWER_TEMPLATE_PROPERTY in after_vars, "BP_GameMode 缺变量 %s" % TOWER_TEMPLATE_PROPERTY)
+    after_schema = property_schema(TOWER_TEMPLATE_PROPERTY)
+    require(str(after_schema.get("title") or "") == TOWER_TEMPLATE_CLASS, "TowerClassTemplate 类型=%s，无法写 CDO 默认值" % (after_schema or {}))
     require(session.exists(TOWER_ASSET), "请先执行 tower 阶段创建 BP_TargetTower")
     tower_cdo = session.default_object(TOWER_OBJECT)
     variants = (
@@ -744,41 +781,47 @@ def phase_graph_pick(session: Session) -> None:
     require(len(entries) == 1, "PickOption 入口节点数=%d" % len(entries))
     entry = entries[0]
     entry_info = by[entry]
-    index_pins = output_contains(entry_info, "index")
-    require(len(index_pins) >= 1, "PickOption 入口找不到 Index 输出引脚: %s" % [p.get("name") for p in entry_info.get("output_pins") or []])
+    index_pins = output_contains(entry_info, "index", "slot")
+    require(len(index_pins) >= 1, "PickOption 入口找不到 Index/Slot 输出引脚: %s" % [p.get("name") for p in entry_info.get("output_pins") or []])
     index_pin = index_pins[0]
-    entry_execs = [p for p in entry_info.get("output_pins") or [] if str(p.get("type_id") or "") in EXEC_TYPES]
-    require(len(entry_execs) == 1, "PickOption 入口执行引脚数=%d" % len(entry_execs))
-    entry_exec = entry_execs[0]
-    first_targets = [str((c.get("node") or {}).get("refPath") or "") for c in entry_exec.get("connected_pins") or []]
-    first_targets = [t for t in first_targets if t]
-    require(len(first_targets) == 1, "PickOption 入口执行后继数=%d" % len(first_targets))
-    first_target = first_targets[0]
     applies = [r for r, i in by.items() if tail(i.get("type_id")) == "ApplyUpgradeOption"]
     require(len(applies) == 3, "PickOption 的 ApplyUpgradeOption 节点数=%d，应为 3" % len(applies))
-    target = common_tail_after_refreshes(by)
-    require(bool(target), "PickOption 找不到 RefreshXPToNext 之后的公共尾节点，需人工接线")
-    target_info = by.get(target) or {}
-    target_exec_in = exec_input_pin(target_info)
-    require(target_exec_in is not None, "公共尾节点 %s 没有执行输入" % target)
-    src = world_context_source(by)
+    hides = [r for r, i in by.items() if tail(i.get("type_id")) == "HideLevelUp"]
+    require(len(hides) == 1, "PickOption 的 HideLevelUp 节点数=%d，应为 1" % len(hides))
+    hide = hides[0]
+    hide_execs = [p for p in by[hide].get("output_pins") or [] if str(p.get("type_id") or "") in EXEC_TYPES]
+    require(len(hide_execs) == 1, "HideLevelUp 执行输出数=%d" % len(hide_execs))
+    hide_exec = hide_execs[0]
+    after_hide_targets = [str((c.get("node") or {}).get("refPath") or "") for c in hide_exec.get("connected_pins") or []]
+    after_hide_targets = [t for t in after_hide_targets if t]
+    require(len(after_hide_targets) == 1, "HideLevelUp 执行后继数=%d，应为 1" % len(after_hide_targets))
+    after_hide = after_hide_targets[0]
+    after_exec_in = exec_input_pin(by.get(after_hide) or {})
+    require(after_exec_in is not None, "HideLevelUp 后继缺执行输入")
+    after_types = [tail((by.get(r) or {}).get("type_id")) for r in exec_reachable(by, [after_hide])]
+    require("RefreshXPToNext" in after_types and after_types.count("ApplyUpgradeOption") == 3, "HideLevelUp 之后不是原普通升级链，需人工接线")
+    tries = [r for r, i in by.items() if tail(i.get("type_id")) == "TryConsumePendingLevelUps"]
+    require(bool(tries), "PickOption 找不到 TryConsumePendingLevelUps 节点")
     graph_ref = GM_OBJECT + ":PickOption"
+    try_type = session.choose_node_type(graph_ref, "TryConsumePendingLevelUps")
     branch_type = session.choose_node_type(graph_ref, "Branch", by)
     isopen_type = session.choose_node_type(graph_ref, "IsTowerRewardOpen")
     pick_type = session.choose_node_type(graph_ref, "PickTowerRewardOption")
-    emit("[graphs] PickOption preflight OK entry=%s tail=%s worldcontext=%s" % (entry.rsplit(".", 1)[-1], target.rsplit(".", 1)[-1], (src or {}).get("type_id", "-")))
+    emit("[graphs] PickOption preflight OK hide=%s next=%s try=%s" % (hide.rsplit(".", 1)[-1], after_hide.rsplit(".", 1)[-1], tail(try_type)))
 
-    is_ref = session.create_node(graph_ref, isopen_type, 1600, 1200)
-    pick_ref = session.create_node(graph_ref, pick_type, 2000, 1400)
-    branch_ref = session.create_node(graph_ref, branch_type, 1840, 1200)
+    is_ref = session.create_node(graph_ref, isopen_type, 1200, 600)
+    branch_ref = session.create_node(graph_ref, branch_type, 1400, 600)
+    pick_ref = session.create_node(graph_ref, pick_type, 1700, 760)
+    try_ref = session.create_node(graph_ref, try_type, 1950, 760)
     by = session.by_ref(GM_OBJECT, "PickOption")
     is_ref = resolve_ref(by, is_ref)
-    pick_ref = resolve_ref(by, pick_ref)
     branch_ref = resolve_ref(by, branch_ref)
+    pick_ref = resolve_ref(by, pick_ref)
+    try_ref = resolve_ref(by, try_ref)
     is_info = by[is_ref]
-    pick_info = by[pick_ref]
     branch_info = by[branch_ref]
-    _connect_input_to_source(session, is_ref, is_info, src) if src else None
+    pick_info = by[pick_ref]
+    try_info = by[try_ref]
     ret_pin = output_named(is_info, "ReturnValue")
     require(ret_pin is not None, "IsTowerRewardOpen 输出缺 ReturnValue")
     cond_pin = input_named(branch_info, "Condition")
@@ -786,26 +829,22 @@ def phase_graph_pick(session: Session) -> None:
     session.connect(pin_desc(is_ref, "EGPD_Output", ret_pin), pin_desc(branch_ref, "EGPD_Input", cond_pin))
     branch_exec_in = exec_input_pin(branch_info)
     require(branch_exec_in is not None, "Branch 缺执行输入")
-    session.connect(pin_desc(entry, "EGPD_Output", entry_exec), pin_desc(branch_ref, "EGPD_Input", branch_exec_in))
     then_pin = output_named(branch_info, "then")
     else_pin = output_named(branch_info, "else")
     require(then_pin is not None and else_pin is not None, "Branch 缺 then/else 输出")
-    first_target = resolve_ref(by, first_target)
-    first_exec_in = exec_input_pin(by[first_target])
-    require(first_exec_in is not None, "PickOption 原首节点缺执行输入")
-    session.break_link(pin_desc(entry, "EGPD_Output", entry_exec), pin_desc(first_target, "EGPD_Input", first_exec_in))
-    session.connect(pin_desc(branch_ref, "EGPD_Output", else_pin), pin_desc(first_target, "EGPD_Input", first_exec_in))
+    session.break_link(pin_desc(hide, "EGPD_Output", hide_exec), pin_desc(after_hide, "EGPD_Input", after_exec_in))
+    session.connect(pin_desc(hide, "EGPD_Output", hide_exec), pin_desc(branch_ref, "EGPD_Input", branch_exec_in))
+    session.connect(pin_desc(branch_ref, "EGPD_Output", else_pin), pin_desc(after_hide, "EGPD_Input", after_exec_in))
     pick_exec_in = exec_input_pin(pick_info)
     require(pick_exec_in is not None, "PickTowerRewardOption 缺执行输入")
     session.connect(pin_desc(branch_ref, "EGPD_Output", then_pin), pin_desc(pick_ref, "EGPD_Input", pick_exec_in))
-    pick_outs = exec_outgoing(by, pick_ref)
-    require(bool(pick_outs), "PickTowerRewardOption 缺执行输出")
-    pick_out_pin = pick_outs[0][0]
-    session.connect(pin_desc(pick_ref, "EGPD_Output", pick_out_pin), pin_desc(target, "EGPD_Input", target_exec_in))
     slot_pin = _pick_slot_index_input(pick_info)
     session.connect(pin_desc(entry, "EGPD_Output", index_pin), pin_desc(pick_ref, "EGPD_Input", slot_pin))
-    if src:
-        _connect_input_to_source(session, pick_ref, pick_info, src)
+    pick_exec_outs = [p for p in pick_info.get("output_pins") or [] if str(p.get("type_id") or "") in EXEC_TYPES]
+    require(bool(pick_exec_outs), "PickTowerRewardOption 缺执行输出")
+    try_exec_in = exec_input_pin(try_info)
+    require(try_exec_in is not None, "新 TryConsumePendingLevelUps 节点缺执行输入")
+    session.connect(pin_desc(pick_ref, "EGPD_Output", pick_exec_outs[0]), pin_desc(try_ref, "EGPD_Input", try_exec_in))
     session.compile_bp(GM_OBJECT)
     by2 = session.by_ref(GM_OBJECT, "PickOption")
     is_all = [r for r, i in by2.items() if tail(i.get("type_id")) == "IsTowerRewardOpen"]
@@ -826,15 +865,17 @@ def phase_graph_pick(session: Session) -> None:
     else_p = output_named(br_info, "else")
     then_targets = [str((c.get("node") or {}).get("refPath")) for c in (then_p or {}).get("connected_pins") or []]
     else_targets = [str((c.get("node") or {}).get("refPath")) for c in (else_p or {}).get("connected_pins") or []]
-    first_short = first_target.rsplit(".", 1)[-1]
-    target_short = target.rsplit(".", 1)[-1]
     require(pick2.rsplit(".", 1)[-1] in [t.rsplit(".", 1)[-1] for t in then_targets], "PickOption 接线读回失败: Branch.then 未接 PickTowerRewardOption")
-    require(first_short in [t.rsplit(".", 1)[-1] for t in else_targets], "PickOption 接线读回失败: Branch.else 未接原首节点")
-    require(any(t.rsplit(".", 1)[-1] == target_short for _p, t, _i in exec_outgoing(by2, pick2)), "PickOption 接线读回失败: PickTowerRewardOption 未接公共尾")
-    require(any(t.rsplit(".", 1)[-1] == br2.rsplit(".", 1)[-1] for _p, t, _i in exec_outgoing(by2, entry)), "PickOption 接线读回失败: 入口未接 Branch")
+    require(after_hide.rsplit(".", 1)[-1] in [t.rsplit(".", 1)[-1] for t in else_targets], "PickOption 接线读回失败: Branch.else 未接原普通链")
+    hides2 = [r for r, i in by2.items() if tail(i.get("type_id")) == "HideLevelUp"]
+    require(len(hides2) == 1, "PickOption 接线后 HideLevelUp 节点数=%d" % len(hides2))
+    require(any(t.rsplit(".", 1)[-1] == br2.rsplit(".", 1)[-1] for _p, t, _i in exec_outgoing(by2, hides2[0])), "PickOption 接线读回失败: HideLevelUp 未接塔分支")
+    pick_reach = exec_reachable(by2, [pick2])
+    pick_types = [tail((by2.get(r) or {}).get("type_id")) for r in pick_reach]
+    require("TryConsumePendingLevelUps" in pick_types and "RefreshXPToNext" not in pick_types and "ApplyUpgradeOption" not in pick_types and "SetXP" not in pick_types and "SetLevel" not in pick_types, "PickOption 塔分支仍流入普通升级链: %s" % pick_types)
+    require(len([r for r, i in by2.items() if tail(i.get("type_id")) == "ApplyUpgradeOption"]) == 3, "PickOption 接线后普通 ApplyUpgradeOption 节点数不是 3")
     emit("graphs PickOption OK")
     session.save([GM_ASSET])
-
 
 def phase_graph_begin(session: Session) -> None:
     emit("[graphs] BeginTowerReward preflight")
@@ -866,6 +907,13 @@ def phase_graph_begin(session: Session) -> None:
     entry_exec = [p for p in entry_info.get("output_pins") or [] if str(p.get("type_id") or "") in EXEC_TYPES]
     require(len(entry_exec) == 1, "BeginTowerReward 入口执行输出数=%d" % len(entry_exec))
     returns = find_return_nodes(by)
+    if not returns:
+        ret_types = session.find_node_types(graph_ref, "AddReturnNode")
+        require(bool(ret_types), "BeginTowerReward 找不到 AddReturnNode 菜单类型")
+        added_ret = session.create_node(graph_ref, ret_types[0], 1200, 120)
+        emit("graphs add return node -> %s" % added_ret)
+        by = session.by_ref(GM_OBJECT, "BeginTowerReward")
+        returns = find_return_nodes(by)
     require(len(returns) == 1, "BeginTowerReward 返回节点数=%d" % len(returns))
     ret = returns[0]
     ret_info = by[ret]
@@ -961,6 +1009,105 @@ def phase_graph_begin(session: Session) -> None:
     session.save([GM_ASSET])
 
 
+def phase_graph_projectile(session: Session) -> None:
+    emit("[graphs] BP_OpeningProjectile preflight")
+    infos = session.graph_infos(PROJECTILE_OBJECT, "EventGraph")
+    by = {session.U.ref_path(i.get("node")): i for i in infos}
+    require(bool(by), "读不到 BP_OpeningProjectile:EventGraph")
+
+    def only(tail_name: str) -> str:
+        hits = [r for r, i in by.items() if tail(i.get("type_id")) == tail_name]
+        require(len(hits) == 1, "BP_OpeningProjectile 的 %s 节点数=%d" % (tail_name, len(hits)))
+        return hits[0]
+
+    def hit_branch_of(graph: dict) -> str:
+        hits = []
+        for r, i in graph.items():
+            if tail(i.get("type_id")) != "Branch":
+                continue
+            cond = input_named(i, "Condition")
+            if cond and any(tail((graph.get(str((c.get("node") or {}).get("refPath") or "")) or {}).get("type_id")) == "GetbHitDone" for c in cond.get("connected_pins") or []):
+                hits.append(r)
+        require(len(hits) == 1, "BP_OpeningProjectile 找不到唯一 bHitDone Branch，实际 %d" % len(hits))
+        return hits[0]
+
+    event = only("EventActorBeginOverlap")
+    cast_enemy = only("CastToBP_EnemyBase")
+    deal = only("DealPlayerDamage")
+    hit_branch = hit_branch_of(by)
+    event_info = by[event]
+    cast_info = by[cast_enemy]
+    deal_info = by[deal]
+    other_pin = output_named(event_info, "OtherActor")
+    require(other_pin is not None, "EventActorBeginOverlap 缺 OtherActor")
+    target_pin = input_named(deal_info, "Target")
+    require(target_pin is not None, "DealPlayerDamage 缺 Target")
+    target_srcs = [str((c.get("node") or {}).get("refPath") or "") for c in target_pin.get("connected_pins") or []]
+    tower_casts = [r for r, i in by.items() if tail(i.get("type_id")) == "CastToBigFishTargetTower"]
+    if tower_casts:
+        require(len(tower_casts) == 1 and event in target_srcs, "BP_OpeningProjectile 已有塔 Cast 但接线不完整，需人工检查")
+        emit("[graphs] BP_OpeningProjectile 已是塔可命中接线，跳过")
+        return
+    require(cast_enemy in target_srcs, "DealPlayerDamage.Target 已非 CastToBP_EnemyBase 来源，需人工检查")
+    cast_failed = output_named(cast_info, "CastFailed")
+    require(cast_failed is not None, "CastToBP_EnemyBase 缺 CastFailed")
+    require(not (cast_failed.get("connected_pins") or []), "CastToBP_EnemyBase.CastFailed 已有接线，需人工检查")
+    hit_exec_in = exec_input_pin(by[hit_branch])
+    require(hit_exec_in is not None, "bHitDone Branch 缺执行输入")
+    src_pin = None
+    for p in cast_info.get("output_pins") or []:
+        if str(p.get("type_id") or "") in EXEC_TYPES:
+            continue
+        if any(str((c.get("node") or {}).get("refPath")) == deal for c in p.get("connected_pins") or []):
+            src_pin = p
+            break
+    require(src_pin is not None, "找不到 CastToBP_EnemyBase 到 DealPlayerDamage.Target 的连线")
+    graph_ref = PROJECTILE_OBJECT + ":EventGraph"
+    cast_types = [t for t in session.find_node_types(graph_ref, "BigFishTargetTower") if tail(t) == "CastToBigFishTargetTower"]
+    require(bool(cast_types), "找不到 CastToBigFishTargetTower 节点类型")
+    tower_cast = session.create_node(graph_ref, cast_types[0], 600, 520)
+    by = {session.U.ref_path(i.get("node")): i for i in session.graph_infos(PROJECTILE_OBJECT, "EventGraph")}
+    tower_cast = resolve_ref(by, tower_cast)
+    tc_info = by[tower_cast]
+    tc_exec_in = exec_input_pin(tc_info)
+    require(tc_exec_in is not None, "CastToBigFishTargetTower 缺执行输入")
+    tc_obj_inputs = input_contains(tc_info, "object")
+    require(len(tc_obj_inputs) >= 1, "CastToBigFishTargetTower 缺 Object 输入")
+    tc_then = output_named(tc_info, "then")
+    require(tc_then is not None, "CastToBigFishTargetTower 缺 then 输出")
+    session.connect(pin_desc(cast_enemy, "EGPD_Output", cast_failed), pin_desc(tower_cast, "EGPD_Input", tc_exec_in))
+    session.connect(pin_desc(event, "EGPD_Output", other_pin), pin_desc(tower_cast, "EGPD_Input", tc_obj_inputs[0]))
+    session.connect(pin_desc(tower_cast, "EGPD_Output", tc_then), pin_desc(hit_branch, "EGPD_Input", hit_exec_in))
+    session.break_link(pin_desc(cast_enemy, "EGPD_Output", src_pin), pin_desc(deal, "EGPD_Input", target_pin))
+    session.connect(pin_desc(event, "EGPD_Output", other_pin), pin_desc(deal, "EGPD_Input", target_pin))
+    session.compile_bp(PROJECTILE_OBJECT)
+    by2 = {session.U.ref_path(i.get("node")): i for i in session.graph_infos(PROJECTILE_OBJECT, "EventGraph")}
+    event2 = [r for r, i in by2.items() if tail(i.get("type_id")) == "EventActorBeginOverlap"][0]
+    cast2 = [r for r, i in by2.items() if tail(i.get("type_id")) == "CastToBP_EnemyBase"][0]
+    deal2 = [r for r, i in by2.items() if tail(i.get("type_id")) == "DealPlayerDamage"][0]
+    tower_casts2 = [r for r, i in by2.items() if tail(i.get("type_id")) == "CastToBigFishTargetTower"]
+    require(len(tower_casts2) == 1, "BP_OpeningProjectile 接线后塔 Cast 节点数=%d" % len(tower_casts2))
+    tc2 = tower_casts2[0]
+    hit_branch2 = hit_branch_of(by2)
+    target_pin2 = input_named(by2[deal2], "Target")
+    target_srcs2 = [str((c.get("node") or {}).get("refPath") or "") for c in (target_pin2 or {}).get("connected_pins") or []]
+    require(event2 in target_srcs2, "BP_OpeningProjectile 接线读回失败: Target 未接 OtherActor")
+    cf2 = output_named(by2[cast2], "CastFailed")
+    require(any(str((c.get("node") or {}).get("refPath")) == tc2 for c in (cf2 or {}).get("connected_pins") or []), "BP_OpeningProjectile 接线读回失败: CastFailed 未接塔 Cast")
+    tc_then2 = output_named(by2[tc2], "then")
+    require(any(str((c.get("node") or {}).get("refPath")) == hit_branch2 for c in (tc_then2 or {}).get("connected_pins") or []), "BP_OpeningProjectile 接线读回失败: 塔 Cast.then 未接 bHitDone Branch")
+    hit_exec2 = exec_input_pin(by2[hit_branch2])
+    hit_srcs2 = [str((c.get("node") or {}).get("refPath") or "") for c in (hit_exec2 or {}).get("connected_pins") or []]
+    require(cast2 in hit_srcs2 and tc2 in hit_srcs2, "BP_OpeningProjectile 接线读回失败: bHitDone Branch 执行来源没有同时保留敌/塔 Cast")
+    tc_obj2 = input_contains(by2[tc2], "object")
+    require(len(tc_obj2) >= 1 and any(str((c.get("node") or {}).get("refPath")) == event2 for c in tc_obj2[0].get("connected_pins") or []), "BP_OpeningProjectile 接线读回失败: 塔 Cast.Object 未接 OtherActor")
+    tc_failed2 = output_named(by2[tc2], "CastFailed")
+    require(not (tc_failed2 and (tc_failed2.get("connected_pins") or [])), "BP_OpeningProjectile 塔 Cast 失败分支不应处理其它 Actor")
+    require("TakeHit" not in [tail(i.get("type_id")) for i in by2.values()], "BP_OpeningProjectile 不应直接调 TakeHit")
+    emit("graphs BP_OpeningProjectile OK")
+    session.save([PROJECTILE_ASSET])
+
+
 def run_execute(args) -> int:
     import mcp_ue as U
 
@@ -993,6 +1140,7 @@ def run_execute(args) -> int:
     if "graphs" in phases:
         phase_graph_pick(session)
         phase_graph_begin(session)
+        phase_graph_projectile(session)
     emit("EXECUTE OK saved=%s" % ",".join(sorted(set(session.saved))))
     return 0
 

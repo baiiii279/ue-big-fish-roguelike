@@ -4637,6 +4637,459 @@ def _timeline_toggle_pause(m, gm, want):
     return False, get_props(m, gm, props)
 
 
+def phase_tower(run, m):
+    from formal_defaults import CFG_CDO as CFG, GI_CDO, START_WEAPON_MISSILE, START_WEAPON_BLADE, FORMAL_CFG, ENEMY_CLASSES
+
+    TOWER = "/Game/Game/Towers/BP_TargetTower.BP_TargetTower_C"
+    BLADE = "/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade_C"
+    WAVE = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
+    TS_OBJ = "editor_toolset.toolsets.object.ObjectTools"
+    FIELDS = ["TowerCount", "TowerFirstSpawnTime", "TowerSpawnInterval", "TowerMaxHealth",
+              "TowerBuffDamagePct", "TowerBuffAttackSpeedPct", "TowerBuffLifestealPct",
+              "TowerBuffMoveSpeedPct", "TowerBuffHealthAdd", "TowerBuffExtraProjectiles",
+              "TowerBuffWeightDamage", "TowerBuffWeightAttackSpeed", "TowerBuffWeightEvolution",
+              "TowerBuffWeightLifesteal", "TowerBuffWeightHealth", "TowerBuffWeightMoveSpeed",
+              "TowerPlayerMinDistance", "TowerEdgeMargin", "TowerSpacingMin", "TowerHitRadius", "TowerRandomSeed"]
+    STACK_FIELDS = ["TowerBuffDamageStacks", "TowerBuffAttackSpeedStacks", "TowerBuffLifestealStacks",
+                    "TowerBuffMoveSpeedStacks", "TowerBuffHealthStacks", "TowerBuffEvolutionStacks"]
+    STACK_BY_ID = {0: STACK_FIELDS[0], 1: STACK_FIELDS[1], 2: STACK_FIELDS[2], 3: STACK_FIELDS[3], 4: STACK_FIELDS[4], 5: STACK_FIELDS[5]}
+    WEIGHT_BY_ID = {0: "TowerBuffWeightDamage", 1: "TowerBuffWeightAttackSpeed", 2: "TowerBuffWeightLifesteal",
+                    3: "TowerBuffWeightMoveSpeed", 4: "TowerBuffWeightHealth", 5: "TowerBuffWeightEvolution"}
+    STATE_PROPS = ["TowerSpawned", "TowerDefeated", "TowerRunSeed", "bTowersCleared", "bTowerRewardOpen",
+                   "TowerOptionId0", "TowerOptionId1", "TowerOptionId2"] + STACK_FIELDS
+    GM = ["bManualPaused", "GateMode", "bRunActive", "bLevelUpOpen", "bRunEnded", "bWon", "Elapsed",
+          "Kills", "RunGold", "Level", "XP", "XPToNext", "Health", "MaxHealth", "RunDamageBonus", "BladeDamageBonus"]
+
+    def refs():
+        return [ref_path(a) for a in find_actors(m, actor_type=TOWER) if ref_path(a)]
+
+    def wave_now():
+        ws = find_actors(m, actor_type=WAVE)
+        return get_props(m, ws[0], ["Elapsed", "TotalSpawned", "EliteSpawned"]) if ws else {}
+
+    def enemy_count():
+        return sum(len(find_actors(m, actor_type=c)) for c in ENEMY_CLASSES)
+
+    def state_ref(gm):
+        prefix = ref_path(gm).split(":PersistentLevel")[0]
+        for nm in ("BigFishRunUpgradeState_0", "BigFishRunUpgradeState", "BigFishRunUpgradeState_1", "BigFishRunUpgradeState_2"):
+            cand = prefix + ":" + nm
+            try:
+                cls = unwrap(m.call(TS_OBJ, "get_class", {"instance": {"refPath": cand}}, 30))
+            except Exception:
+                continue
+            if "BigFishRunUpgradeState" in ref_path(cls):
+                return cand
+        return ""
+
+    def st_of(sref):
+        return get_props(m, {"refPath": sref}, STATE_PROPS) if sref else {}
+
+    def tower_hp(tref):
+        return get_props(m, tref, ["Health", "MaxHealth", "HitRadius", "bDefeated", "TowerIndex"])
+
+    def wait_drop(tref, timeout=4.0):
+        last = float(get_props(m, tref, ["Health"]).get("Health") or 0.0)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            vals = get_props(m, tref, ["Health"])
+            if not vals:
+                return None, last, 0.0
+            h = float(vals.get("Health") or 0.0)
+            if h < last - 1e-6:
+                return last - h, last, h
+            last = h
+            time.sleep(0.04)
+        return None, last, last
+
+    def wait_panel_or_end(gm, sref, timeout=15.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            stt = st_of(sref)
+            gs = get_props(m, gm, ["bLevelUpOpen", "GateMode", "bRunEnded", "Elapsed"])
+            if stt.get("bTowerRewardOpen") or gs.get("bRunEnded"):
+                return stt, gs
+            time.sleep(0.08)
+        return st_of(sref), get_props(m, gm, ["bLevelUpOpen", "GateMode", "bRunEnded", "Elapsed"])
+
+    cfg_vals = get_props(m, {"refPath": CFG}, FIELDS)
+    bad_cfg = [f for f in FIELDS if f not in cfg_vals or abs(float(cfg_vals[f]) - float(FORMAL_CFG[f])) > 1e-3]
+    run.record(len(cfg_vals) == len(FIELDS) and not bad_cfg,
+               "塔配置正式默认读回：%d/%d 字段=FORMAL_CFG；首塔=%s 秒 数量=%s 血量=%s 距玩家=%s 边距=%s 间距=%s 半径=%s%s" % (
+                   len(cfg_vals), len(FIELDS), cfg_vals.get("TowerFirstSpawnTime"), cfg_vals.get("TowerCount"),
+                   cfg_vals.get("TowerMaxHealth"), cfg_vals.get("TowerPlayerMinDistance"), cfg_vals.get("TowerEdgeMargin"),
+                   cfg_vals.get("TowerSpacingMin"), cfg_vals.get("TowerHitRadius"),
+                   "" if not bad_cfg else " 不符=%s" % bad_cfg))
+
+    quiet = {
+        "SpawnInterval1": 99999.0, "SpawnCap1": 0, "SpawnBatch1": 1, "SpawnTierEnd1": 99999.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "BaseXPToLevel": 999999, "EnemyXP": 0,
+    }
+
+    lease = PropsLease(m, {CFG: dict(quiet)})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        sref = state_ref(gm)
+        run.record(bool(gm and pawn and sref), "默认首塔 PIE：GameMode/玩家/世界子系统读得到（%s）" % sref)
+        pre = {}
+        pre_wave = {}
+        pre_enemies = 0
+        tower = None
+        e_spawn = None
+        deadline = time.time() + 55.0
+        while time.time() < deadline:
+            tw = refs()
+            gs = get_props(m, gm, GM)
+            if tw:
+                tower = tw[0]
+                e_spawn = float(gs.get("Elapsed") or 0.0)
+                break
+            if float(gs.get("Elapsed") or 0.0) >= 40.0:
+                pre = gs
+                pre_wave = wave_now()
+                pre_enemies = enemy_count()
+            time.sleep(0.1)
+        if tower:
+            tp = tower_hp(tower)
+            loc = actor_loc(m, tower) or {}
+            ploc = actor_loc(m, pawn) or {}
+            dist = math.hypot(float(loc.get("x") or 0.0) - float(ploc.get("x") or 0.0), float(loc.get("y") or 0.0) - float(ploc.get("y") or 0.0))
+            edge = min(4000.0 - abs(float(loc.get("x") or 0.0)), 4000.0 - abs(float(loc.get("y") or 0.0)))
+            tags = unwrap(m.call(TS_ACTOR, "get_tags", {"actor": tower}, 60)) or []
+            post = get_props(m, gm, GM)
+            post_wave = wave_now()
+            post_enemies = enemy_count()
+            st1 = st_of(sref)
+            run.record(e_spawn is not None and 45.0 <= e_spawn < 47.5,
+                       "默认首塔在 Elapsed=%.2f 秒生成（配置 45；首次发现偏差 %.2f）" % (e_spawn or -1.0, (e_spawn or 0.0) - 45.0))
+            run.record(dist >= 600.0 - 1e-3 and edge >= 300.0 - 1e-3,
+                       "首塔几何：距玩家 %.1f（>=600），距最近边 %.1f（>=300）" % (dist, edge))
+            run.record(tags == ["Tower"] and tp.get("bDefeated") is False and int(tp.get("TowerIndex") or 0) == 0,
+                       "首塔只带 Tower 标签且初始未击倒：tags=%s TowerIndex=%s bDefeated=%s" % (tags, tp.get("TowerIndex"), tp.get("bDefeated")))
+            run.record(abs(float(tp.get("Health") or 0.0) - 60.0) < 1e-3 and abs(float(tp.get("MaxHealth") or 0.0) - 60.0) < 1e-3
+                       and abs(float(tp.get("HitRadius") or 0.0) - 120.0) < 1e-3 and len(refs()) == 1,
+                       "首塔外观/数值：Health=%s MaxHealth=%s HitRadius=%s 数量=%d" % (tp.get("Health"), tp.get("MaxHealth"), tp.get("HitRadius"), len(refs())))
+            frozen = all(abs(float(pre.get(k) or 0.0) - float(post.get(k) or 0.0)) < 1e-6 for k in ("Kills", "RunGold", "Level", "XP", "XPToNext", "Health"))
+            run.record(frozen and int(post_wave.get("TotalSpawned") or 0) == int(pre_wave.get("TotalSpawned") or 0)
+                       and pre_enemies == 0 and post_enemies == 0,
+                       "塔生成前后 Kills/RunGold/Level/XP/XPToNext/Health 不变（%s）；普通敌人 %d→%d TotalSpawned %s→%s" % (
+                           {k: pre.get(k) for k in ("Kills", "RunGold", "Level", "XP", "XPToNext", "Health")},
+                           pre_enemies, post_enemies, pre_wave.get("TotalSpawned"), post_wave.get("TotalSpawned")))
+            run.record(st1.get("TowerSpawned") == 1 and not st1.get("TowerDefeated") and not st1.get("bTowerRewardOpen"),
+                       "塔状态：TowerSpawned=%s TowerDefeated=%s bTowerRewardOpen=%s" % (st1.get("TowerSpawned"), st1.get("TowerDefeated"), st1.get("bTowerRewardOpen")))
+        else:
+            run.record(False, "默认 45 秒内没等到 BP_TargetTower；Elapsed=%s" % get_props(m, gm, ["Elapsed"]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "默认首塔阶段配置已还原读回一致")
+
+    ov = dict(quiet)
+    ov.update({"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 0.6, "TowerCount": 5, "TowerMaxHealth": 20.0,
+               "TowerBuffWeightDamage": 100000.0})
+    lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        sref = state_ref(gm)
+        deadline = time.time() + 8.0
+        tw = []
+        while time.time() < deadline and not tw:
+            tw = refs()
+            time.sleep(0.08)
+        run.record(bool(tw), "压缩导弹塔战：塔已生成 %s" % (tw[0] if tw else "-"))
+        if tw:
+            t1 = tw[0]
+            R = actor_loc(m, t1) or {}
+            _r5_pose(m, t1, 0.0, 0.0, 100.0)
+            _r5_pose(m, pawn, -300.0, 0.0, 100.0)
+            time.sleep(0.15)
+            base = float(FORMAL_CFG["OpeningProjectileDamage"]) + float(get_props(m, gm, ["RunDamageBonus"]).get("RunDamageBonus") or 0.0)
+            delta, before, after = wait_drop(t1, 4.0)
+            run.record(delta is not None and abs(delta - base) < max(0.05, abs(base) * 0.02),
+                       "导弹命中塔掉血：Health %s→%s 首击伤害=%s（期望 OpeningProjectileDamage+RunDamageBonus=%s）" % (before, after, delta, base))
+            stt, gs = wait_panel_or_end(gm, sref, 15.0)
+            run.record(bool(stt.get("bTowerRewardOpen")) and stt.get("TowerDefeated") == 1 and gs.get("bLevelUpOpen") is True and gs.get("GateMode") == 2,
+                       "塔血到 0 后开一次塔奖励面板：bTowerRewardOpen=%s TowerDefeated=%s bLevelUpOpen=%s GateMode=%s；塔实例剩余 %d" % (
+                           stt.get("bTowerRewardOpen"), stt.get("TowerDefeated"), gs.get("bLevelUpOpen"), gs.get("GateMode"), len(refs())))
+            opts = options_of(m, gm) if stt.get("bTowerRewardOpen") else []
+            ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+            run.record(len(opts) == 3 and len(set(ids)) == 3 and all(0 <= i <= 5 for i in ids) and 0 in ids,
+                       "导弹塔奖励三选项：ids=%s（互异、均在 0..5、含加权强制的强攻）options=%s" % (ids, json.dumps(opts, ensure_ascii=False)[:600]))
+            lv_ok = all(int(o.get("CurrentLv") or 0) == int(stt.get(STACK_BY_ID.get(int(o.get("OptionId") or -1), "")) or 0) for o in opts) if opts else False
+            run.record(lv_ok and [stt.get("TowerOptionId0"), stt.get("TowerOptionId1"), stt.get("TowerOptionId2")] == ids,
+                       "塔选项 CurrentLv 对应层数且子系统 OptionId=%s 与卡面一致" % [stt.get("TowerOptionId0"), stt.get("TowerOptionId1"), stt.get("TowerOptionId2")])
+            sopen0 = get_props(m, gm, GM)
+            time.sleep(0.8)
+            stt2 = st_of(sref)
+            opts2 = options_of(m, gm)
+            ids2 = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts2]
+            sopen1 = get_props(m, gm, GM)
+            run.record(stt2.get("bTowerRewardOpen") is True and stt2.get("TowerDefeated") == 1 and ids2 == ids
+                       and abs(float(sopen1.get("Elapsed") or 0.0) - float(sopen0.get("Elapsed") or 0.0)) <= 0.05,
+                       "塔奖励面板只开一次且门控冻结：0.8s 后 TowerDefeated=%s ids 相同=%s Elapsed %.2f→%.2f" % (
+                           stt2.get("TowerDefeated"), ids2 == ids, float(sopen0.get("Elapsed") or 0.0), float(sopen1.get("Elapsed") or 0.0)))
+            if 0 in ids:
+                slot = ids.index(0)
+                before_pick = get_props(m, gm, ["XP", "Level", "XPToNext", "Kills", "RunGold", "bLevelUpOpen", "GateMode"])
+                clicked = click_option(m, slot + 1)
+                deadline = time.time() + 4.0
+                after_pick = {}
+                st_after = {}
+                while time.time() < deadline:
+                    st_after = st_of(sref)
+                    after_pick = get_props(m, gm, ["XP", "Level", "XPToNext", "Kills", "RunGold", "bLevelUpOpen", "GateMode"])
+                    if after_pick.get("bLevelUpOpen") is False and st_after.get("bTowerRewardOpen") is False and after_pick.get("GateMode") == 0:
+                        break
+                    time.sleep(0.08)
+                run.record(bool(clicked) and after_pick.get("bLevelUpOpen") is False and st_after.get("bTowerRewardOpen") is False and after_pick.get("GateMode") == 0,
+                           "塔奖励面板 Slate 点选后关闭并继续：clicked=%s bLevelUpOpen=%s bTowerRewardOpen=%s GateMode=%s" % (
+                               clicked, after_pick.get("bLevelUpOpen"), st_after.get("bTowerRewardOpen"), after_pick.get("GateMode")))
+                run.record(st_after.get("TowerBuffDamageStacks") == 1 and after_pick.get("XP") == before_pick.get("XP")
+                           and after_pick.get("Level") == before_pick.get("Level") and after_pick.get("XPToNext") == before_pick.get("XPToNext")
+                           and after_pick.get("Kills") == before_pick.get("Kills") and after_pick.get("RunGold") == before_pick.get("RunGold"),
+                           "选强攻后 Buff 层数=%s 且 XP/Level/XPToNext 不变：%s→%s；Kills/RunGold 不变" % (
+                               st_after.get("TowerBuffDamageStacks"),
+                               {k: before_pick.get(k) for k in ("XP", "Level", "XPToNext", "Kills", "RunGold")},
+                               {k: after_pick.get(k) for k in ("XP", "Level", "XPToNext", "Kills", "RunGold")}))
+                time.sleep(0.4)
+                elx = get_props(m, gm, ["Elapsed"]).get("Elapsed")
+                run.record(float(elx or 0.0) > float(after_pick.get("Elapsed") or 0.0) if after_pick.get("Elapsed") else True,
+                           "塔奖励选卡后对局继续推进：Elapsed=%s" % elx)
+                live = [r for r in refs()]
+                if live:
+                    t2 = live[0]
+                    _r5_pose(m, t2, 0.0, 0.0, 100.0)
+                    _r5_pose(m, pawn, -300.0, 0.0, 100.0)
+                    time.sleep(0.2)
+                    d2, b2, a2 = wait_drop(t2, 4.0)
+                    want2 = base * 1.4
+                    run.record(d2 is not None and abs(d2 - want2) < max(0.08, want2 * 0.03),
+                               "强攻 1 层后下一击增伤：Health %s→%s 伤害=%s（期望 %s×1.4=%s）" % (b2, a2, d2, base, want2))
+                else:
+                    run.record(False, "强攻选卡后没有第二座塔可验下一击伤害")
+            else:
+                run.record(False, "塔奖励三选项没有被强制的 id 0 强攻：%s" % ids)
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "压缩导弹塔战阶段配置与武器已还原读回一致")
+
+    ov = dict(quiet)
+    ov.update({"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 0.35, "TowerCount": 3, "TowerMaxHealth": 20.0,
+               "TowerBuffWeightAttackSpeed": 100000.0})
+    lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        sref = state_ref(gm)
+        deadline = time.time() + 8.0
+        while time.time() < deadline and len(refs()) < 2:
+            time.sleep(0.08)
+        tw = refs()
+        run.record(len(tw) >= 2, "压缩环绕刃塔战：至少两座塔在场 count=%d" % len(tw))
+        if len(tw) >= 2:
+            _r5_pose(m, pawn, 0.0, 0.0, 100.0)
+            _r5_pose(m, tw[0], 100.0, 0.0, 100.0)
+            _r5_pose(m, tw[1], -100.0, 0.0, 100.0)
+            time.sleep(0.2)
+            bl = find_actors(m, actor_type=BLADE)
+            bl_props = [get_props(m, b, ["HitInterval", "WeaponDamage", "bOrbit"]) for b in bl]
+            blade_base = float(FORMAL_CFG["OrbitBladeDamage"]) + float(get_props(m, gm, ["BladeDamageBonus"]).get("BladeDamageBonus") or 0.0)
+            d_b, b_b, a_b = wait_drop({"refPath": tw[0]}, 3.0)
+            run.record(bool(bl) and d_b is not None and abs(d_b - blade_base) < max(0.08, blade_base * 0.03),
+                       "环绕刃命中塔掉血：Health %s→%s 首击=%s（期望 OrbitBladeDamage+BladeDamageBonus=%s）刃数=%d 初始HitInterval=%s" % (
+                           b_b, a_b, d_b, blade_base, len(bl), [round(float(x.get("HitInterval") or 0.0), 3) for x in bl_props]))
+            ok_pause, pst = _timeline_toggle_pause(m, gm, True)
+            hp_pause0 = {r: float(tower_hp(r).get("Health") or 0.0) for r in refs()}
+            el_pause0 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
+            time.sleep(1.2)
+            hp_pause1 = {r: float(tower_hp(r).get("Health") or 0.0) for r in refs()}
+            el_pause1 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
+            run.record(ok_pause and pst.get("bManualPaused") is True and pst.get("GateMode") == 1 and hp_pause0 == hp_pause1 and abs(el_pause0 - el_pause1) <= 0.05,
+                       "暂停中塔不受伤不推进 1.2s：bManualPaused=%s GateMode=%s 塔血不变=%s Elapsed %.2f→%.2f" % (
+                           pst.get("bManualPaused"), pst.get("GateMode"), hp_pause0 == hp_pause1, el_pause0, el_pause1))
+            ok_resume, rst = _timeline_toggle_pause(m, gm, False)
+            d_r, b_r, a_r = wait_drop({"refPath": tw[0]}, 3.0)
+            run.record(ok_resume and rst.get("bManualPaused") is False and rst.get("GateMode") == 0 and d_r is not None,
+                       "恢复后塔继续掉血：bManualPaused=%s GateMode=%s Health %s→%s" % (rst.get("bManualPaused"), rst.get("GateMode"), b_r, a_r))
+            stt, gs = wait_panel_or_end(gm, sref, 15.0)
+            opts = options_of(m, gm) if stt.get("bTowerRewardOpen") else []
+            ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+            run.record(bool(stt.get("bTowerRewardOpen")) and len(opts) == 3 and len(set(ids)) == 3 and all(0 <= i <= 4 for i in ids) and 1 in ids,
+                       "环绕刃塔奖励池：ids=%s（互异，仅 0..4，不含无模型值的进化；含攻速）第 %s 座塔击倒" % (ids, stt.get("TowerDefeated")))
+            hp_panel0 = {r: float(tower_hp(r).get("Health") or 0.0) for r in refs() if float(tower_hp(r).get("Health") or 0.0) > 0.0}
+            el_panel0 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
+            time.sleep(1.0)
+            hp_panel1 = {r: float(tower_hp(r).get("Health") or 0.0) for r in refs() if float(tower_hp(r).get("Health") or 0.0) > 0.0}
+            el_panel1 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
+            run.record(bool(hp_panel0) and hp_panel0 == hp_panel1 and abs(el_panel0 - el_panel1) <= 0.05 and gs.get("bLevelUpOpen") is True,
+                       "塔奖励面板中其它塔不受伤不推进 1.0s：塔血不变=%s Elapsed %.2f→%.2f bLevelUpOpen=%s" % (
+                           hp_panel0 == hp_panel1, el_panel0, el_panel1, gs.get("bLevelUpOpen")))
+            if 1 in ids:
+                before_blade = sorted(float(get_props(m, b, ["HitInterval"]).get("HitInterval") or 0.0) for b in find_actors(m, actor_type=BLADE))
+                before_pick = get_props(m, gm, ["XP", "Level", "XPToNext", "Kills", "RunGold"])
+                clicked = click_option(m, ids.index(1) + 1)
+                deadline = time.time() + 4.0
+                after_pick = {}
+                st_after = {}
+                while time.time() < deadline:
+                    st_after = st_of(sref)
+                    after_pick = get_props(m, gm, ["XP", "Level", "XPToNext", "Kills", "RunGold", "bLevelUpOpen", "GateMode"])
+                    if after_pick.get("bLevelUpOpen") is False and st_after.get("bTowerRewardOpen") is False and after_pick.get("GateMode") == 0:
+                        break
+                    time.sleep(0.08)
+                want_interval = float(FORMAL_CFG["OrbitBladeHitInterval"]) / 1.4
+                after_blade = sorted(float(get_props(m, b, ["HitInterval"]).get("HitInterval") or 0.0) for b in find_actors(m, actor_type=BLADE))
+                hit_ok = bool(after_blade) and all(abs(v - want_interval) < 0.01 for v in after_blade)
+                run.record(bool(clicked) and after_pick.get("bLevelUpOpen") is False and st_after.get("bTowerRewardOpen") is False and st_after.get("TowerBuffAttackSpeedStacks") == 1 and hit_ok,
+                           "选攻速后环绕刃 HitInterval %s→%s（期望 %s），攻速层数=%s，面板关闭 GateMode=%s" % (
+                               [round(v, 3) for v in before_blade], [round(v, 3) for v in after_blade], round(want_interval, 4),
+                               st_after.get("TowerBuffAttackSpeedStacks"), after_pick.get("GateMode")))
+                run.record(after_pick.get("XP") == before_pick.get("XP") and after_pick.get("Level") == before_pick.get("Level") and after_pick.get("XPToNext") == before_pick.get("XPToNext")
+                           and after_pick.get("Kills") == before_pick.get("Kills") and after_pick.get("RunGold") == before_pick.get("RunGold"),
+                           "选攻速后 XP/Level/XPToNext 与 Kills/RunGold 不变：%s→%s" % (before_pick, after_pick))
+                live = [r for r in refs() if float(tower_hp(r).get("Health") or 0.0) > 0.0]
+                resumed = False
+                if live:
+                    deadline = time.time() + 3.0
+                    while time.time() < deadline:
+                        d3, _b3, _a3 = wait_drop({"refPath": live[0]}, 0.6)
+                        if d3 is not None:
+                            resumed = True
+                            break
+                run.record(resumed, "塔奖励面板关闭后对局继续，刃再次伤塔=%s" % resumed)
+            else:
+                run.record(False, "环绕刃塔奖励三选项没有攻速 id 1：%s" % ids)
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "压缩环绕刃塔战阶段配置与武器已还原读回一致")
+
+    ov = dict(quiet)
+    ov.update({"TowerFirstSpawnTime": 0.6, "TowerSpawnInterval": 75.0, "TowerCount": 1, "TowerMaxHealth": 1000000.0,
+               "BaseXPToLevel": 100, "EnemyXP": 100, "EnemyMaxHealth": 1.0, "EnemyNormalHealth": 1.0,
+               "EnemyFastHealth": 1.0, "EnemyHeavyHealth": 1.0, "EnemyMoveSpeed": 500.0, "EnemyNormalMoveSpeed": 500.0,
+               "EnemyFastMoveSpeed": 500.0, "EnemyHeavyMoveSpeed": 500.0, "EnemyWeightNormal": 1.0, "EnemyWeightFast": 0.0,
+               "EnemyWeightHeavy": 0.0, "SpawnWeightNormalLate": 1.0, "SpawnWeightFastLate": 0.0, "SpawnWeightHeavyLate": 0.0,
+               "SpawnProtectSeconds": 0.0, "SpawnTierEnd1": 99999.0, "SpawnInterval1": 0.25, "SpawnBatch1": 1, "SpawnCap1": 12,
+               "OrbitBladeRadius": 300.0, "OrbitBladeContactRadius": 80.0, "OrbitBladeDamage": 1000.0, "OrbitBladeHitInterval": 0.15,
+               "EnemyContactDamage": 0.0})
+    lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        sref = state_ref(gm)
+        deadline = time.time() + 8.0
+        while time.time() < deadline and not refs():
+            time.sleep(0.08)
+        tw = refs()
+        if tw:
+            _r5_pose(m, pawn, 0.0, 0.0, 100.0)
+            _r5_pose(m, tw[0], 250.0, 0.0, 100.0)
+        time.sleep(0.2)
+        deadline = time.time() + 12.0
+        panel = False
+        while time.time() < deadline:
+            gs = get_props(m, gm, ["bLevelUpOpen", "GateMode", "bRunEnded", "Elapsed", "Level", "XP", "XPToNext"])
+            if gs.get("bLevelUpOpen"):
+                panel = True
+                break
+            if gs.get("bRunEnded"):
+                break
+            feed(m)
+            time.sleep(0.08)
+        stn = st_of(sref)
+        run.record(panel and stn.get("bTowerRewardOpen") is False and bool(tw),
+                   "普通升级面板打开且不是塔奖励：bLevelUpOpen=%s bTowerRewardOpen=%s" % (get_props(m, gm, ["bLevelUpOpen"]).get("bLevelUpOpen"), stn.get("bTowerRewardOpen")))
+        if panel:
+            hp0 = float(tower_hp(tw[0]).get("Health") or 0.0)
+            el0 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
+            lvl0 = int(get_props(m, gm, ["Level"]).get("Level") or 0)
+            time.sleep(1.0)
+            hp1 = float(tower_hp(tw[0]).get("Health") or 0.0) if tw else 0.0
+            el1 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
+            run.record(abs(hp1 - hp0) <= 1e-6 and abs(el1 - el0) <= 0.05,
+                       "普通升级面板打开 1.0s 塔不受伤不推进：塔血 %.2f→%.2f Elapsed %.2f→%.2f" % (hp0, hp1, el0, el1))
+            clicked = click_option(m, 1)
+            deadline = time.time() + 4.0
+            done = {}
+            while time.time() < deadline:
+                done = get_props(m, gm, ["bLevelUpOpen", "GateMode", "Level", "XP", "XPToNext"])
+                if done.get("bLevelUpOpen") is False and done.get("GateMode") == 0:
+                    break
+                time.sleep(0.08)
+            run.record(bool(clicked) and done.get("bLevelUpOpen") is False and done.get("GateMode") == 0 and int(done.get("Level") or 0) == lvl0 + 1,
+                       "普通升级面板可点选并升级：clicked=%s Level %s→%s bLevelUpOpen=%s GateMode=%s" % (clicked, lvl0, done.get("Level"), done.get("bLevelUpOpen"), done.get("GateMode")))
+            resumed = False
+            if tw:
+                d5, _b5, _a5 = wait_drop(tw[0], 3.0)
+                resumed = d5 is not None
+            run.record(resumed, "普通升级面板关闭后对局继续，刃再次伤塔=%s" % resumed)
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "普通升级面板门控阶段配置已还原读回一致")
+
+    ov = dict(quiet)
+    ov.update({"TowerFirstSpawnTime": 0.6, "TowerSpawnInterval": 75.0, "TowerCount": 1, "TowerMaxHealth": 1000000.0,
+               "OrbitBladeRadius": 200.0, "OrbitBladeContactRadius": 80.0, "OrbitBladeHitInterval": 0.15,
+               "EnemyNormalHealth": 1000000.0, "EnemyFastHealth": 1000000.0, "EnemyHeavyHealth": 1000000.0, "EnemyMaxHealth": 1000000.0,
+               "EnemyMoveSpeed": 1000.0, "EnemyNormalMoveSpeed": 1000.0, "EnemyFastMoveSpeed": 1000.0, "EnemyHeavyMoveSpeed": 1000.0,
+               "EnemyWeightNormal": 1.0, "EnemyWeightFast": 0.0, "EnemyWeightHeavy": 0.0,
+               "SpawnWeightNormalLate": 1.0, "SpawnWeightFastLate": 0.0, "SpawnWeightHeavyLate": 0.0, "SpawnProtectSeconds": 0.0,
+               "SpawnTierEnd1": 99999.0, "SpawnInterval1": 99999.0, "SpawnBatch1": 1, "SpawnCap1": 0,
+               "EnemyContactDamage": 9999.0, "PlayerMaxHealth": 5.0})
+    lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        sref = state_ref(gm)
+        deadline = time.time() + 8.0
+        while time.time() < deadline and not refs():
+            time.sleep(0.08)
+        tw = refs()
+        if tw:
+            _r5_pose(m, pawn, 0.0, 0.0, 100.0)
+            _r5_pose(m, tw[0], 150.0, 0.0, 100.0)
+            time.sleep(0.2)
+            # enable enemy spawn mid-run so the player can be killed after the tower is present
+            set_props(m, {"refPath": CFG}, {"SpawnInterval1": 0.2, "SpawnCap1": 8})
+            deadline = time.time() + 10.0
+            ended = {}
+            while time.time() < deadline:
+                gs = get_props(m, gm, ["bRunEnded", "bWon", "Elapsed", "Health", "GateMode"])
+                if gs.get("bRunEnded"):
+                    ended = gs
+                    break
+                feed(m)
+                time.sleep(0.08)
+            run.record(bool(ended) and ended.get("bWon") is False,
+                       "结算中门控：bRunEnded=%s bWon=%s Elapsed=%s" % (ended.get("bRunEnded"), ended.get("bWon"), ended.get("Elapsed")))
+            if ended and tw:
+                hp_e0 = float(tower_hp(tw[0]).get("Health") or 0.0)
+                el_e0 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
+                time.sleep(1.2)
+                hp_e1 = float(tower_hp(tw[0]).get("Health") or 0.0) if refs() else 0.0
+                el_e1 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
+                run.record(bool(refs()) and abs(hp_e1 - hp_e0) <= 1e-6 and abs(el_e1 - el_e0) <= 0.05 and st_of(sref).get("TowerDefeated") == 0,
+                           "结算中 1.2s 塔不受伤不推进：塔仍在=%s 塔血 %.2f→%.2f Elapsed %.2f→%.2f TowerDefeated=%s" % (
+                               bool(refs()), hp_e0, hp_e1, el_e0, el_e1, st_of(sref).get("TowerDefeated")))
+        else:
+            run.record(False, "结算门控：等待塔超时")
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "结算门控阶段配置已还原读回一致")
+
 def phase_timeline(run, m):
     from formal_defaults import (
         CFG_CDO as CFG,
@@ -4952,7 +5405,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,tower,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -5028,6 +5481,9 @@ def main():
         if "pause" in phases:
             phase = "pause"
             phase_pause(run, m)
+        if "tower" in phases:
+            phase = "tower"
+            phase_tower(run, m)
         if "timeline" in phases:
             phase = "timeline"
             phase_timeline(run, m)
