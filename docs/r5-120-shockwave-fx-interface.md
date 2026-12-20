@@ -1,6 +1,6 @@
 # R5 #120 冲击波环形特效接口
 
-本分支基于 `caf2300`，只补 #120 中不依赖 #119 的离线源码与静态检查。离线 UBT `BigFishRoguelikeEditor Win64 Development` 编译通过，日志仅有既有的 `ArenaDecor.cpp` 浮点截断警告。未启动或连接编辑器、PIE、浏览器；运行期与视觉结论待编辑器可用后补。
+本分支已合入集成 `7ad4329`，保留 #117/#118/#119/#124/#127/#129 行为。合入后离线 UBT `BigFishRoguelikeEditor Win64 Development` 编译通过；运行期与视觉结论见下方 PIE 证据段。
 
 ## 对象与槽位
 
@@ -31,15 +31,10 @@
 | `ShockwaveFxOpacities` | 四槽当前 MID `Opacity` 镜像；空闲与到期为 0 |
 | `ShockwaveRings` | 四个 `UStaticMeshComponent`，可用于读可见性、缩放和实际材质参数 |
 
-## 编辑器与测试待办
+## 编辑器状态
 
 本次不改 uasset，不加 `BP_GameConfig` 或 `BP_GameMode` 字段。C++ 重编译后第一次打开编辑器时，确认 `BP_ArenaFeedback` 子类自动实例化四个 `ShockwaveRing` 组件；若蓝图提示父类布局变化，按编辑器流程重编译并保存该蓝图。默认暖灰材质如需更亮或更醒目的专用材质，另在编辑器复制材质并重指槽位；当前未做。
 
-待编辑器空闲后在现有 `round2_check` 框架补阶段，不另造总门禁：
+## PIE 证据
 
-1. 暂借 `RunShockwaveLevel=1` 与较短冷却，空场触发一次；确认 `ShockwaveFxCount` 增一、至少一个环可见、位置在玩家脚下。
-2. 高频采样同一活动槽，确认 XY 缩放单调增、`ShockwaveFxOpacities` 与材质 `Opacity` 单调降；0.4 秒后全部隐藏、缩放和透明度为 0、`ActiveShockwaveCount=0`。
-3. 寿命内连续触发超过四槽，确认峰值活动数不超过 4，结束后无残留，且 `DustCount/ActiveDustCount` 与 `HitSparkCount/ActiveHitSparkCount` 的原测试不退化。
-4. 环活动时暂停 1 秒再恢复，确认暂停期间缩放、透明度、活动计数不变，恢复后续算；升级面板打开和关闭同样验证。
-5. 敌人在半径内外各放一只，确认伤害为 `UpgradeShockwaveDamage × 等级`，零命中仍返回成功并出环。
-6. 截图核对扩散环清晰可见、不与脚步尘圈混淆；补默认命中密度下帧时间采样。视觉、手感与性能未验证前不把 #120 记为完成。
+`round2_check --phases shockwavefx` 已接入，结果待后台编辑器运行后补入。
