@@ -26,12 +26,17 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
-    print("step 3 shockwave_fx_check")
+    print("step 3 test_base_growth_cards")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_base_growth_cards.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 4 shockwave_fx_check")
     result = subprocess.run([sys.executable, str(ROOT / "Tools" / "shockwave_fx_check.py")], cwd=str(ROOT))
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
-    print("step 4 test_shockwave_fx_check")
+    print("step 5 test_shockwave_fx_check")
     result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_shockwave_fx_check.py")], cwd=str(ROOT))
     if result.returncode != 0:
         print("playcheck FAIL")

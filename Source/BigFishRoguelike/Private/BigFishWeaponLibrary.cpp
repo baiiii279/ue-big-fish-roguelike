@@ -1,6 +1,7 @@
 #include "BigFishWeaponLibrary.h"
 
 #include "BigFishRunLibrary.h"
+#include "BigFishRunUpgradeState.h"
 #include "BigFishWeaponBase.h"
 #include "PlayerFeedbackActor.h"
 #include "Engine/Engine.h"
@@ -10,8 +11,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
+#include "TimerManager.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -282,6 +285,11 @@ namespace
 		return MaxLevel;
 	}
 
+	bool IsBaseAttributeCard(int32 CardId)
+	{
+		return CardId == 0 || CardId == 1 || CardId == 2 || CardId == 10 || CardId == 11 || CardId == 12;
+	}
+
 	int32 ReadCardLevel(UWorld* World, AGameModeBase* GameMode, int32 CardId)
 	{
 		const UObject* ConfigCDO = ReadConfigCDO(GameMode);
@@ -290,39 +298,14 @@ namespace
 			return 0;
 		}
 
+		if (IsBaseAttributeCard(CardId))
+		{
+			const UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
+			return State ? FMath::Max(0, State->GetCardLevel(CardId)) : 0;
+		}
+
 		switch (CardId)
 		{
-		case 0:
-			return UBigFishWeaponLibrary::GetWeaponDamageUpgradeLevel(World);
-		case 1:
-		{
-			double Step = 0.0;
-			double MaxHealth = 0.0;
-			double BaseHealth = 0.0;
-			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeMaxHealthAdd"), Step) || Step <= 0.0
-				|| !ReadDoubleField(GameMode, TEXT("MaxHealth"), MaxHealth)
-				|| !ReadDoubleField(ConfigCDO, TEXT("PlayerMaxHealth"), BaseHealth))
-			{
-				return 0;
-			}
-
-			return FMath::TruncToInt((MaxHealth - BaseHealth) / Step);
-		}
-		case 2:
-		{
-			double Step = 0.0;
-			double Speed = 0.0;
-			double BaseSpeed = 0.0;
-			APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
-			if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeMoveSpeedAdd"), Step) || Step <= 0.0
-				|| !ReadDoubleField(Pawn, TEXT("MoveSpeedRef"), Speed)
-				|| !ReadDoubleField(ConfigCDO, TEXT("PlayerMoveSpeed"), BaseSpeed))
-			{
-				return 0;
-			}
-
-			return FMath::TruncToInt((Speed - BaseSpeed) / Step);
-		}
 		case 3:
 		{
 			int32 Step = 0;
@@ -402,7 +385,10 @@ namespace
 			TEXT("UpgradeWeightShockwave"),
 			TEXT("UpgradeWeightSplit"),
 			TEXT("UpgradeWeightBladeSpeed"),
-			TEXT("UpgradeWeightBladeRadius")
+			TEXT("UpgradeWeightBladeRadius"),
+			TEXT("UpgradeWeightFireRate"),
+			TEXT("UpgradeWeightProjectileSpeed"),
+			TEXT("UpgradeWeightLifesteal")
 		};
 
 		if (CardId < 0 || CardId >= UE_ARRAY_COUNT(Fields))
@@ -417,12 +403,12 @@ namespace
 
 	bool IsCardAvailable(int32 Choice, int32 CardId)
 	{
-		if (CardId < 0 || CardId > 9)
+		if (CardId < 0 || CardId > 12)
 		{
 			return false;
 		}
 
-		if (CardId == 3 || CardId == 5 || CardId == 6 || CardId == 7)
+		if (CardId == 3 || CardId == 5 || CardId == 6 || CardId == 7 || CardId == 10 || CardId == 11)
 		{
 			return Choice == 0;
 		}
@@ -459,6 +445,12 @@ namespace
 			return FText::FromString(TEXT("刃转速"));
 		case 9:
 			return FText::FromString(TEXT("刃范围"));
+		case 10:
+			return FText::FromString(TEXT("攻速强化"));
+		case 11:
+			return FText::FromString(TEXT("弹速强化"));
+		case 12:
+			return FText::FromString(TEXT("吸血强化"));
 		default:
 			return FText::FromString(TEXT("未知强化"));
 		}
@@ -508,6 +500,25 @@ namespace
 		case 9:
 			ReadDoubleField(ConfigCDO, TEXT("UpgradeBladeRadiusAdd"), Value);
 			return FText::FromString(FString::Printf(TEXT("环绕刃范围 +%s／级"), *FormatStep(Value)));
+		case 10:
+		{
+			double MinInterval = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeFireRateAdd"), Value);
+			ReadDoubleField(ConfigCDO, TEXT("PlayerFireIntervalMin"), MinInterval);
+			return FText::FromString(FString::Printf(TEXT("攻速 +%s／级，开火间隔下限 %s 秒"), *FormatStep(Value), *FormatStep(MinInterval)));
+		}
+		case 11:
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeProjectileSpeedAdd"), Value);
+			return FText::FromString(FString::Printf(TEXT("子弹速度 +%s／级"), *FormatStep(Value)));
+		case 12:
+		{
+			double PerHitCap = 0.0;
+			double PerSecondCap = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeLifestealAdd"), Value);
+			ReadDoubleField(ConfigCDO, TEXT("LifestealPerHitCap"), PerHitCap);
+			ReadDoubleField(ConfigCDO, TEXT("LifestealPerSecondCap"), PerSecondCap);
+			return FText::FromString(FString::Printf(TEXT("吸血 +%s／级，单次上限 %s，每秒上限 %s"), *FormatStep(Value), *FormatStep(PerHitCap), *FormatStep(PerSecondCap)));
+		}
 		default:
 			return FText::FromString(TEXT("未知强化"));
 		}
@@ -823,14 +834,13 @@ int32 UBigFishWeaponLibrary::GetWeaponDamageUpgradeLevel(UObject* WorldContextOb
 {
 	UWorld* World = WorldOf(WorldContextObject);
 	AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
-	const int32 Choice = ReadWeaponChoice(World);
-	const double Step = ReadWeaponDamageUpgradeStep(GameMode, Choice);
-	if (Step <= 0.0)
+	if (!World || !GameMode || ReadWeaponDamageUpgradeStep(GameMode, ReadWeaponChoice(World)) <= 0.0)
 	{
 		return 0;
 	}
 
-	return FMath::TruncToInt(ReadWeaponDamageBonus(GameMode, Choice) / Step);
+	const UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
+	return State ? FMath::Max(0, State->GetCardLevel(0)) : 0;
 }
 
 bool UBigFishWeaponLibrary::AddWeaponDamageUpgrade(UObject* WorldContextObject)
@@ -866,6 +876,257 @@ bool UBigFishWeaponLibrary::AddWeaponDamageUpgrade(UObject* WorldContextObject)
 		ApplyBladeDamage(World, UGameplayStatics::GetPlayerPawn(World, 0), BladeDamage + ReadBladeDamageBonus(GameMode));
 	}
 
+	if (UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>())
+	{
+		State->IncrementCardLevel(0);
+	}
+
+	return true;
+}
+
+int32 UBigFishWeaponLibrary::GetRunUpgradeLevel(UObject* WorldContextObject, int32 CardId)
+{
+	if (!IsBaseAttributeCard(CardId))
+	{
+		return 0;
+	}
+
+	UWorld* World = WorldOf(WorldContextObject);
+	const UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	return State ? FMath::Max(0, State->GetCardLevel(CardId)) : 0;
+}
+
+double UBigFishWeaponLibrary::GetRunFireInterval(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	const UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	double BaseInterval = 0.0;
+	double FireRateAdd = 0.0;
+	double MinInterval = 0.0;
+	if (!State || !ConfigCDO
+		|| !ReadDoubleField(ConfigCDO, TEXT("PlayerFireInterval"), BaseInterval)
+		|| !ReadDoubleField(ConfigCDO, TEXT("UpgradeFireRateAdd"), FireRateAdd)
+		|| !ReadDoubleField(ConfigCDO, TEXT("PlayerFireIntervalMin"), MinInterval)
+		|| BaseInterval <= 0.0 || FireRateAdd <= 0.0 || MinInterval <= 0.0)
+	{
+		return 0.0;
+	}
+
+	const int32 Level = FMath::Max(0, State->GetCardLevel(10));
+	const double Interval = BaseInterval / (1.0 + FireRateAdd * Level);
+	return FMath::Max(MinInterval, Interval);
+}
+
+double UBigFishWeaponLibrary::GetRunProjectileSpeed(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	const UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	double BaseSpeed = 0.0;
+	double SpeedAdd = 0.0;
+	if (!State || !ConfigCDO
+		|| !ReadDoubleField(ConfigCDO, TEXT("OpeningProjectileSpeed"), BaseSpeed)
+		|| !ReadDoubleField(ConfigCDO, TEXT("UpgradeProjectileSpeedAdd"), SpeedAdd)
+		|| BaseSpeed <= 0.0 || SpeedAdd <= 0.0)
+	{
+		return 0.0;
+	}
+
+	return BaseSpeed + SpeedAdd * FMath::Max(0, State->GetCardLevel(11));
+}
+
+double UBigFishWeaponLibrary::GetRunLifestealFraction(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	const UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	double LifestealAdd = 0.0;
+	if (!State || !ConfigCDO
+		|| !ReadDoubleField(ConfigCDO, TEXT("UpgradeLifestealAdd"), LifestealAdd)
+		|| LifestealAdd <= 0.0)
+	{
+		return 0.0;
+	}
+
+	return LifestealAdd * FMath::Max(0, State->GetCardLevel(12));
+}
+
+double UBigFishWeaponLibrary::DealPlayerDamage(UObject* WorldContextObject, AActor* Target, double Damage)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	if (!World || !Target || Damage <= 0.0)
+	{
+		return 0.0;
+	}
+
+	UFunction* TakeHit = Target->FindFunction(TEXT("TakeHit"));
+	if (!TakeHit)
+	{
+		return 0.0;
+	}
+
+	double Before = 0.0;
+	const bool bHasHealth = ReadDoubleField(Target, TEXT("Health"), Before);
+	struct FTakeHitParams
+	{
+		double Damage;
+	};
+	FTakeHitParams Params;
+	Params.Damage = Damage;
+	Target->ProcessEvent(TakeHit, &Params);
+	if (!bHasHealth)
+	{
+		return 0.0;
+	}
+
+	double After = 0.0;
+	if (!ReadDoubleField(Target, TEXT("Health"), After))
+	{
+		return 0.0;
+	}
+
+	const double RemainingBefore = FMath::Max(0.0, Before);
+	const double RemainingAfter = FMath::Max(0.0, After);
+	const double ActualDamage = FMath::Max(0.0, RemainingBefore - RemainingAfter);
+	if (ActualDamage > 0.0)
+	{
+		ApplyLifestealFromActualDamage(WorldContextObject, ActualDamage);
+	}
+	return ActualDamage;
+}
+
+double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	if (!World || !GameMode || !ConfigCDO || !State || ActualDamage <= 0.0)
+	{
+		return 0.0;
+	}
+
+	const double Fraction = GetRunLifestealFraction(WorldContextObject);
+	double PerHitCap = 0.0;
+	double PerSecondCap = 0.0;
+	if (Fraction <= 0.0
+		|| !ReadDoubleField(ConfigCDO, TEXT("LifestealPerHitCap"), PerHitCap)
+		|| !ReadDoubleField(ConfigCDO, TEXT("LifestealPerSecondCap"), PerSecondCap)
+		|| PerHitCap <= 0.0 || PerSecondCap <= 0.0)
+	{
+		return 0.0;
+	}
+
+	double Health = 0.0;
+	double MaxHealth = 0.0;
+	if (!ReadDoubleField(GameMode, TEXT("Health"), Health) || !ReadDoubleField(GameMode, TEXT("MaxHealth"), MaxHealth))
+	{
+		return 0.0;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	if (State->LifestealWindowStart < 0.0 || Now < State->LifestealWindowStart || Now - State->LifestealWindowStart >= 1.0)
+	{
+		State->LifestealWindowStart = Now;
+		State->LifestealWindowHealed = 0.0;
+	}
+
+	const double PerHit = FMath::Min(ActualDamage * Fraction, PerHitCap);
+	const double RemainingByRate = FMath::Max(0.0, PerSecondCap - State->LifestealWindowHealed);
+	const double RemainingByHealth = FMath::Max(0.0, MaxHealth - Health);
+	const double Healed = FMath::Min(PerHit, FMath::Min(RemainingByRate, RemainingByHealth));
+	if (Healed <= 0.0)
+	{
+		return 0.0;
+	}
+
+	if (!WriteDoubleField(GameMode, TEXT("Health"), Health + Healed))
+	{
+		return 0.0;
+	}
+	State->LifestealWindowHealed += Healed;
+	return Healed;
+}
+
+bool UBigFishWeaponLibrary::ApplyRunProjectileSpeed(UObject* WorldContextObject, AActor* Projectile)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	if (!World || !Projectile)
+	{
+		return false;
+	}
+
+	const double Speed = GetRunProjectileSpeed(WorldContextObject);
+	if (Speed <= 0.0)
+	{
+		return false;
+	}
+
+	bool bWrote = false;
+	bWrote = WriteDoubleField(Projectile, TEXT("LaunchSpeed"), Speed) || bWrote;
+	bWrote = WriteDoubleField(Projectile, TEXT("InitialSpeed"), Speed) || bWrote;
+	bWrote = WriteDoubleField(Projectile, TEXT("MaxSpeed"), Speed) || bWrote;
+	if (UProjectileMovementComponent* Movement = Projectile->FindComponentByClass<UProjectileMovementComponent>())
+	{
+		Movement->InitialSpeed = static_cast<float>(Speed);
+		Movement->MaxSpeed = static_cast<float>(Speed);
+		FVector Velocity = Movement->Velocity;
+		if (Velocity.SizeSquared() <= KINDA_SMALL_NUMBER)
+		{
+			Velocity = Projectile->GetActorForwardVector();
+		}
+		Movement->Velocity = Velocity.GetSafeNormal() * static_cast<float>(Speed);
+		bWrote = true;
+	}
+	return bWrote;
+}
+
+bool UBigFishWeaponLibrary::RefreshOpeningFireTimer(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	APawn* Pawn = World ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+	if (!World || !Pawn)
+	{
+		return false;
+	}
+
+	FStructProperty* HandleProperty = FindFProperty<FStructProperty>(Pawn->GetClass(), TEXT("TimerHandle"));
+	if (!HandleProperty || HandleProperty->Struct != FTimerHandle::StaticStruct())
+	{
+		return false;
+	}
+
+	FTimerHandle* Handle = HandleProperty->ContainerPtrToValuePtr<FTimerHandle>(Pawn);
+	FTimerManager& Timers = World->GetTimerManager();
+	if (!Handle || !Timers.IsTimerActive(*Handle))
+	{
+		return false;
+	}
+
+	const double Interval = GetRunFireInterval(WorldContextObject);
+	if (Interval <= 0.0)
+	{
+		return false;
+	}
+
+	Timers.ClearTimer(*Handle);
+	TWeakObjectPtr<APawn> WeakPawn(Pawn);
+	Timers.SetTimer(*Handle, FTimerDelegate::CreateWeakLambda(Pawn, [WeakPawn]()
+	{
+		APawn* Owner = WeakPawn.Get();
+		if (!Owner)
+		{
+			return;
+		}
+		if (UFunction* FireFunction = Owner->FindFunction(TEXT("FireOpeningShot")))
+		{
+			Owner->ProcessEvent(FireFunction, nullptr);
+		}
+	}), static_cast<float>(Interval), true);
 	return true;
 }
 
@@ -931,14 +1192,14 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 	const int32 MaxLevel = ReadUpgradeMaxLevel(ConfigCDO);
 	const int32 Choice = ReadWeaponChoice(World);
 	TArray<int32> Pool;
-	for (int32 CardId = 0; CardId <= 9; ++CardId)
+	for (int32 CardId = 0; CardId <= 12; ++CardId)
 	{
 		if (!IsCardAvailable(Choice, CardId))
 		{
 			continue;
 		}
 
-		if (ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
+		if (!IsBaseAttributeCard(CardId) && ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
 		{
 			continue;
 		}
@@ -951,7 +1212,7 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 		Pool.Add(CardId);
 	}
 
-	if (Pool.Num() == 0)
+	if (Pool.Num() < 3)
 	{
 		return false;
 	}
@@ -962,7 +1223,7 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 	{
 		if (Remaining.Num() == 0)
 		{
-			Remaining = Pool;
+			return false;
 		}
 
 		double TotalWeight = 0.0;
@@ -999,10 +1260,11 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 			return false;
 		}
 
-		const int32 CurrentLevel = CardId == 0 ? DamageLevel : ReadCardLevel(World, GameMode, CardId);
+		const int32 CurrentLevel = CardId == 0 ? FMath::Max(0, DamageLevel) : ReadCardLevel(World, GameMode, CardId);
 		const FText Title = CardTitle(CardId);
 		const FText Description = CardDescription(CardId, ConfigCDO, CardId == 0 ? DamageStep : 0.0);
-		if (!WriteOptionComponent(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, MaxLevel))
+		const int32 OptionMaxLevel = IsBaseAttributeCard(CardId) ? 0 : MaxLevel;
+		if (!WriteOptionComponent(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, OptionMaxLevel))
 		{
 			return false;
 		}
@@ -1051,7 +1313,14 @@ bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int3
 			return false;
 		}
 
-		WriteDoubleField(GameMode, TEXT("Health"), Health + HealthAdd);
+		if (!WriteDoubleField(GameMode, TEXT("Health"), Health + HealthAdd))
+		{
+			return false;
+		}
+		if (UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr)
+		{
+			State->IncrementCardLevel(1);
+		}
 		return true;
 	}
 	case 2:
@@ -1078,6 +1347,10 @@ bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int3
 			Movement->MaxWalkSpeed = static_cast<float>(NewSpeed);
 		}
 
+		if (UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr)
+		{
+			State->IncrementCardLevel(2);
+		}
 		return true;
 	}
 	case 3:
@@ -1171,6 +1444,60 @@ bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int3
 		ReadDoubleField(GameMode, TEXT("RunBladeSpeedBonus"), SpeedBonus);
 		ApplyBladeOrbit(World, UGameplayStatics::GetPlayerPawn(World, 0), SpeedBonus, RadiusBonus + Add);
 		return true;
+	}
+	case 10:
+	{
+		double FireRateAdd = 0.0;
+		double BaseInterval = 0.0;
+		double MinInterval = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeFireRateAdd"), FireRateAdd)
+			|| !ReadDoubleField(ConfigCDO, TEXT("PlayerFireInterval"), BaseInterval)
+			|| !ReadDoubleField(ConfigCDO, TEXT("PlayerFireIntervalMin"), MinInterval)
+			|| FireRateAdd <= 0.0 || BaseInterval <= 0.0 || MinInterval <= 0.0)
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: fire rate fields missing"));
+			return false;
+		}
+
+		UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+		if (!State || !State->IncrementCardLevel(10))
+		{
+			return false;
+		}
+		RefreshOpeningFireTimer(WorldContextObject);
+		return true;
+	}
+	case 11:
+	{
+		double SpeedAdd = 0.0;
+		double BaseSpeed = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeProjectileSpeedAdd"), SpeedAdd)
+			|| !ReadDoubleField(ConfigCDO, TEXT("OpeningProjectileSpeed"), BaseSpeed)
+			|| SpeedAdd <= 0.0 || BaseSpeed <= 0.0)
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: projectile speed fields missing"));
+			return false;
+		}
+
+		UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+		return State && State->IncrementCardLevel(11);
+	}
+	case 12:
+	{
+		double LifestealAdd = 0.0;
+		double PerHitCap = 0.0;
+		double PerSecondCap = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeLifestealAdd"), LifestealAdd)
+			|| !ReadDoubleField(ConfigCDO, TEXT("LifestealPerHitCap"), PerHitCap)
+			|| !ReadDoubleField(ConfigCDO, TEXT("LifestealPerSecondCap"), PerSecondCap)
+			|| LifestealAdd <= 0.0 || PerHitCap <= 0.0 || PerSecondCap <= 0.0)
+		{
+			UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: lifesteal fields missing"));
+			return false;
+		}
+
+		UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+		return State && State->IncrementCardLevel(12);
 	}
 	default:
 		UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: unknown option %d"), OptionId);
@@ -1302,11 +1629,6 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 	TArray<FOverlapResult> Overlaps;
 	World->OverlapMultiByObjectType(Overlaps, Pawn->GetActorLocation(), FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(static_cast<float>(Radius)), QueryParams);
 
-	struct FTakeHitParams
-	{
-		double Damage;
-	};
-
 	const double FinalDamage = Damage * Level;
 	TSet<AActor*> Seen;
 	for (const FOverlapResult& Overlap : Overlaps)
@@ -1324,9 +1646,7 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 		}
 
 		Seen.Add(Target);
-		FTakeHitParams Params;
-		Params.Damage = FinalDamage;
-		Target->ProcessEvent(TakeHit, &Params);
+		DealPlayerDamage(World, Target, FinalDamage);
 	}
 
 	return true;
@@ -1377,9 +1697,7 @@ int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AAc
 	}
 
 	double ParentDamage = 0.0;
-	double ParentSpeed = 0.0;
 	ReadDoubleField(Source, TEXT("Damage"), ParentDamage);
-	ReadDoubleField(Source, TEXT("LaunchSpeed"), ParentSpeed);
 
 	const FRotator BaseRotation = Source->GetActorRotation();
 	int32 Spawned = 0;
@@ -1397,9 +1715,9 @@ int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AAc
 		}
 
 		WriteDoubleField(Missile, TEXT("Damage"), ParentDamage * DamageScale);
-		WriteDoubleField(Missile, TEXT("LaunchSpeed"), ParentSpeed);
 		WriteBoolField(Missile, TEXT("bCanSplit"), false);
 		UGameplayStatics::FinishSpawningActor(Missile, Transform);
+		ApplyRunProjectileSpeed(WorldContextObject, Missile);
 		++Spawned;
 	}
 

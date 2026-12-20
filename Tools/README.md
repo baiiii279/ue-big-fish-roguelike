@@ -39,7 +39,8 @@ python Tools/verify_gate.py
 - 强制读会话日志：`<ROOT>/Saved/Logs/<project>.log`（本机当前 `D:/Projects/BigFishRoguelike-wt/86/Saved/Logs/BigFishRoguelike.log`），可用 `UE_VERIFY_SESSION_LOG` 覆盖整个路径；只认这一条，不扫 AppData，不做多候选挑选
 - 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取；缺失、不增长、路径不对、被轮转/截断都判 FAIL（INFRA，仅当日志是唯一失败项时子脚本 exit 2）——日志缺失的红不是资产问题
 - 日志规则自测：`python Tools/test_session_log.py`（`playcheck.py` 第 2 步自动跑），覆盖强制路径/覆盖/缺失/不增长/轮转/窗口外/多基线/错误计数
-- 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 0.8/1/30、0.65/2/80、0.55/3/150、0.5/4/150、0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
+- 六类基础成长卡静态自检：`python Tools/test_base_growth_cards.py`（`playcheck.py` 第 3 步自动跑），覆盖攻速/弹速/吸血公式、上限、实际伤害入口、显式本局计数与配置字段
+- 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 0.8/1/30、0.65/2/80、0.55/3/150、0.5/4/150、0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 10，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
 
 **脚本通过 ≠ 用户验收通过。** 手感 / 镜头 / 美术仍归用户看。
@@ -178,7 +179,8 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 
 - `balance_r5.json`：改版 5 初版参数基线（与 `BP_GameConfig` 字段同名）、统一操作模型、升级路线、塔 Buff 优先级和自检目标。数值尚未写回正式配置时，模型用 `FORMAL_CFG` 叠加本文件的 `config`；末尾“与正式配置的差异”列出待同步字段。#114 已同步基础战斗 13 项（玩家/接触/无敌/射击间隔/子弹/三种杂兵）到 `BP_GameConfig` 与 `FORMAL_CFG`，其余字段仍待 #117/#118/#119 等票同步。
 - `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`load_config()` 供后续票直接引用。
-- `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算。
+- `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算、攻速/弹速/吸血曲线与正式配置对账。
+- `test_base_growth_cards.py`：离线静态与规则自检。覆盖攻速 19 次触底、弹速加值、吸血单次/每秒上限与 AoE 封顶、0-2/10-12 显式本局计数、实际伤害入口和卡池配置读取。
 - `balance_r5_report.md`：样例报告，无运行时间，可重算。
 
 ```
@@ -189,3 +191,10 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 ```
 
 后续数值改动（#114/#117/#118/#119/#121/#123/#130）的顺序：把 `balance_r5.json` 的 `config` 同步到 `BP_GameConfig` 与 `Tools/formal_defaults.py`，再重跑自检并执行 `python Tools/balance_model.py report`。若同步后数值或操作假设改变，先更新基线再重算，不要手改样例报告。模型只覆盖默认导弹武器；镰刀、质变卡和具体走位未纳入，结果必须与后续 PIE 抽样一起作为证据。
+
+## 改版 5 无限等级与经验文本（#118）
+
+- `FillUpgradeOptions` 保留质变卡的单卡上限；现有三张基础属性卡（伤害、生命、移速）不读 `MaxUpgradeLevel`，并标记为无上限。候选池不足三个不同选项时静默返回 false，抽卡循环用尽 `Remaining` 也返回 false，不重置或重复。
+- 正式 `BaseXPToLevel` 与 `BP_GameConfig` 均改为 10，`XPToNext = BaseXPToLevel × (Level + 1)`；`balance_r5_report.md` 由模型重算。`unlimited_level_xp_check` 核 C++ 池规则与 HUD 的 `TxtXP = FormatText("{0}/{1}", View.XP, View.XPToNext)`。
+- PIE：`round2_check.py --phases pool` 在 `MaxUpgradeLevel=1` 下先选满全部可用卡，再连续验证三次候选都是三张不同基础卡 `{0,1,2}`，同一基础卡 `0` 的 `CurrentLv` 从 1→2→3 且继续出现；`hud` 阶段 Slate 活文本读到 `经验 0/10`，布局无重叠。
+- 自然升级检查 `round2_check.py --phases xpdefault` 为默认阶段，不启用短局覆盖、不喂 XP、不移动宝石/敌人且不改正式配置；复用 #113 的真实 W/A/S/D/方向键 WM_KEYDOWN/UP 注入，从 `MinimapWidget.LastView` 读最近敌人、从 Slate 读真实经验文本，只读全场 `BP_XPGem` 位置（位置缓存，首次见到的宝石只读一次 transform）。驱动对最近三敌做背离回避并远离墙与怪堆，低血时只沿无障碍路径拾取宝石，选卡按生命/吸血 → 移速 → 伤害并记录选择。合入 `caf2300` 后 `--tag cafe118_xp9 --phases xpdefault` 17/17 PASS：Kills=29 升 L1（选移速），Kills=44 升 L2（选生命），XPToNext 10→20→30，Slate 读到 0/20 与 0/30；报告 `Tools/out/round2_check_cafe118_xp9_20261220-172718_report.txt`。早期失败仍保留在 `cafe118_xp`/`xp2`/`xp3` 等报告，不记为通过。
