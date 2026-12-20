@@ -1426,8 +1426,8 @@ def speed_check(mcp):
         problems.append("BP_GameConfig CDO PlayerMoveSpeed=%.1f 应为 500" % cdo)
     if abs(cdo - table) > 0.01:
         problems.append("配置 %.1f 与校验表 %.1f 不一致" % (cdo, table))
-    if abs(upgrade - 40.0) > 0.01 or abs(up - 40.0) > 0.01:
-        problems.append("升级移速增量应保持 40（表=%.1f 配置=%.1f）" % (upgrade, up))
+    if abs(upgrade - 20.0) > 0.01 or abs(up - 20.0) > 0.01:
+        problems.append("升级移速增量应为 20（#112 模型；表=%.1f 配置=%.1f）" % (upgrade, up))
     print("SPEED 配置=%.0f 校验表=%.0f 升级增量=%.0f 问题=%d" % (cdo, table, up, len(problems)), flush=True)
     return problems
 
@@ -2156,14 +2156,12 @@ def base_combat_check(mcp):
             if p.get("name") == "Class":
                 cls_pin = p
         src_tail = _tail(src.get("type_id")) if src is not None else ""
-        if src_tail == "GetRunFireInterval":
-            pass
-        elif src is None or src_tail != "GetClassDefaults":
-            problems.append("BP_PlayerCharacter 射击间隔 Time 不是来自 GetRunFireInterval 或配置 GetClassDefaults")
-        elif not out_pin or out_pin.get("name") != "PlayerFireInterval":
-            problems.append("BP_PlayerCharacter 射击间隔没读配置 PlayerFireInterval（接到 %s）" % (out_pin or {}).get("name"))
-        if src_tail == "GetClassDefaults" and (cls_pin is None or "BP_GameConfig" not in str(cls_pin.get("value") or "")):
-            problems.append("BP_PlayerCharacter 射击间隔配置源不是 BP_GameConfig")
+        if src_tail != "GetRunFireInterval":
+            problems.append("BP_PlayerCharacter 射击间隔 Time 不改接 GetRunFireInterval，当前来源=%s" % src_tail)
+        if not any(_tail(i.get("type_id")) == "SetTimerHandle" for i in player_infos):
+            problems.append("BP_PlayerCharacter 开火 SetTimer 返回的 TimerHandle 没有存到成员变量")
+        if not any(str(v) == "TimerHandle" for v in (unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": R5C_PLAYER_BP}}, 120)) or [])):
+            problems.append("BP_PlayerCharacter 缺 TimerHandle 成员变量，C++ 刷新开火计时器读不到")
 
     proj_vars = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": R5C_PROJECTILE_BP}}, 120)) or []
     proj_vars = [n if isinstance(n, str) else str(n.get("name", "")) for n in proj_vars]
@@ -2173,6 +2171,13 @@ def base_combat_check(mcp):
 
     proj_infos = _infos(mcp, R5C_PROJECTILE_BP, "EventGraph")
     qby = _by(proj_infos)
+    proj_types = [_tail(i.get("type_id")) for i in proj_infos]
+    if "ApplyRunProjectileSpeed" not in proj_types:
+        problems.append("BP_OpeningProjectile EventGraph 没调用 ApplyRunProjectileSpeed（弹速卡不生效）")
+    if "DealPlayerDamage" not in proj_types:
+        problems.append("BP_OpeningProjectile EventGraph 没调用 DealPlayerDamage（主弹不吸血）")
+    if "TakeHit" in proj_types:
+        problems.append("BP_OpeningProjectile EventGraph 仍保留 TakeHit（绕过统一伤害入口）")
     tick = next((i for i in proj_infos if _tail(i.get("type_id")) == "EventTick"), None)
     if tick is None:
         problems.append("BP_OpeningProjectile 没有 EventTick 射程检查")
