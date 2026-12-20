@@ -1502,11 +1502,22 @@ T8_CPP_TOKENS = (
     "UpgradeWeightSplit",
     "UpgradeWeightBladeSpeed",
     "UpgradeWeightBladeRadius",
+    "UpgradeWeightFireRate",
+    "UpgradeWeightProjectileSpeed",
+    "UpgradeWeightLifesteal",
     "UpgradeSplitCount",
     "UpgradeShockwaveCooldown",
     'WriteBoolField(Missile, TEXT("bCanSplit"), false)',
     "CardId == 8",
     "CardId == 9",
+    "PlayerFireIntervalMin",
+    "LifestealPerHitCap",
+    "LifestealPerSecondCap",
+    "GetRunFireInterval",
+    "GetRunProjectileSpeed",
+    "GetRunLifestealFraction",
+    "DealPlayerDamage",
+    "ApplyLifestealFromActualDamage",
 )
 
 
@@ -1563,8 +1574,8 @@ def upgrade_skill_check(mcp) -> list[str]:
     for ref in split_refs:
         short = ref.rsplit(".", 1)[-1]
         ups = [_tail((proj_by.get(r) or {}).get("type_id")) for r in _exec_upstream_refs(proj_by, ref)]
-        if "TakeHit" not in ups:
-            problems.append("%s 的 exec 上游没有 TakeHit（分裂没挂在命中之后）" % short)
+        if not any(name in ups for name in ("TakeHit", "DealPlayerDamage")):
+            problems.append("%s 的 exec 上游没有 TakeHit/DealPlayerDamage（分裂没挂在命中之后）" % short)
         if not any(_tail((proj_by.get(r) or {}).get("type_id")) == "DestroyActor" for r in _pin_downstream(proj_by, ref, "then") + _pin_downstream(proj_by, ref, "ReturnValue")):
             problems.append("%s 下游没有 DestroyActor（命中后主弹不消失）" % short)
         src = _pin_source(proj_by, ref, "Source")

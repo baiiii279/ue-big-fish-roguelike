@@ -648,6 +648,16 @@ def unlimited_level_xp_check(mcp):
             problems.append("FillUpgradeOptions 抽卡循环会重置 Remaining，三张选项可能重复")
         if not re.search(r"if\s*\(Remaining\.Num\(\)\s*==\s*0\)\s*\{?\s*return false", body):
             problems.append("FillUpgradeOptions 抽卡循环没在剩余选项不足时停止")
+        if "CardId <= 12" not in body:
+            problems.append("FillUpgradeOptions 没把基础卡池遍历到 12 号")
+        for token in ("CardId == 10", "CardId == 11", "CardId == 12"):
+            if token not in cpp:
+                problems.append("基础卡集合缺 %s" % token)
+        if "GetCardLevel(CardId)" not in body and "GetCardLevel(CardId)" not in cpp:
+            problems.append("基础卡等级没读本局显式计数")
+        for token in ("UpgradeWeightFireRate", "UpgradeWeightProjectileSpeed", "UpgradeWeightLifesteal"):
+            if token not in cpp:
+                problems.append("卡池缺新基础卡权重字段 %s" % token)
 
     by = _by(_infos(mcp, HUD_WIDGET, "ApplyHUDView"))
     found = False
@@ -1928,11 +1938,14 @@ def base_combat_check(mcp):
         for p in (src or {}).get("input_pins") or []:
             if p.get("name") == "Class":
                 cls_pin = p
-        if src is None or _tail(src.get("type_id")) != "GetClassDefaults":
-            problems.append("BP_PlayerCharacter 射击间隔 Time 不是来自配置 GetClassDefaults")
+        src_tail = _tail(src.get("type_id")) if src is not None else ""
+        if src_tail == "GetRunFireInterval":
+            pass
+        elif src is None or src_tail != "GetClassDefaults":
+            problems.append("BP_PlayerCharacter 射击间隔 Time 不是来自 GetRunFireInterval 或配置 GetClassDefaults")
         elif not out_pin or out_pin.get("name") != "PlayerFireInterval":
             problems.append("BP_PlayerCharacter 射击间隔没读配置 PlayerFireInterval（接到 %s）" % (out_pin or {}).get("name"))
-        if cls_pin is None or "BP_GameConfig" not in str(cls_pin.get("value") or ""):
+        if src_tail == "GetClassDefaults" and (cls_pin is None or "BP_GameConfig" not in str(cls_pin.get("value") or "")):
             problems.append("BP_PlayerCharacter 射击间隔配置源不是 BP_GameConfig")
 
     proj_vars = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": R5C_PROJECTILE_BP}}, 120)) or []

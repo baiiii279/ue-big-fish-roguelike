@@ -88,11 +88,6 @@ void AWeaponBase::ApplyContact()
 		return;
 	}
 
-	struct FTakeHitParams
-	{
-		double Damage;
-	};
-
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AActor* Target = Overlap.GetActor();
@@ -107,9 +102,7 @@ void AWeaponBase::ApplyContact()
 			continue;
 		}
 
-		FTakeHitParams Params;
-		Params.Damage = WeaponDamage;
-		Target->ProcessEvent(TakeHit, &Params);
+		UBigFishWeaponLibrary::DealPlayerDamage(this, Target, WeaponDamage);
 		if (USoundBase* BladeSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit")))
 		{
 			UGameplayStatics::PlaySound2D(this, BladeSound, 1.0f, FMath::FRandRange(0.96f, 1.04f));

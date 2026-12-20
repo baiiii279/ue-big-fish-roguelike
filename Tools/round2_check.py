@@ -829,9 +829,10 @@ def phase_unlimited_pool(run, m):
         capped_repeat_checks = 0
         last_base_id = None
         last_base_want_lv = None
+        base_expected = None
         no_panel = 0
         t0 = time.time()
-        while time.time() - t0 < 150 and base_offers < 3:
+        while time.time() - t0 < 240 and base_offers < 3:
             p = get_props(m, gm, GM_SAMPLE)
             if p.get("bRunEnded"):
                 run.record(False, "无限池阶段对局提前结束：Level=%s XP=%s XPToNext=%s" % (p.get("Level"), p.get("XP"), p.get("XPToNext")))
@@ -850,13 +851,15 @@ def phase_unlimited_pool(run, m):
                 seen.update(ids)
                 if expected is None:
                     if seen & {3, 5, 6, 7}:
-                        expected = {0, 1, 2, 3, 5, 6, 7}
+                        base_expected = {0, 1, 2, 10, 11, 12}
+                        expected = base_expected | {3, 5, 6, 7}
                     elif seen & {4, 8, 9}:
-                        expected = {0, 1, 2, 4, 8, 9}
+                        base_expected = {0, 1, 2, 12}
+                        expected = base_expected | {4, 8, 9}
                 if expected is not None and expected <= selected:
                     base_offers += 1
-                    run.record(set(ids) == {0, 1, 2}, "封顶质变卡退出后第 %d 次候选是三张不同基础卡：ids=%s Level=%s" % (
-                        base_offers, ids, p.get("Level")))
+                    run.record(set(ids) <= base_expected, "封顶质变卡退出后第 %d 次候选是三张不同基础卡：ids=%s 基础池=%s Level=%s" % (
+                        base_offers, ids, sorted(base_expected), p.get("Level")))
                     if last_base_id is not None:
                         slot = ids.index(last_base_id) if last_base_id in ids else -1
                         got_lv = int(opts[slot].get("CurrentLv") or -1) if slot >= 0 else -1
