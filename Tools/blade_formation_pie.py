@@ -450,6 +450,7 @@ def blade_phase(m, rep):
         "UpgradeWeightMultiShot": 0.0, "UpgradeWeightBlade": 1.0, "UpgradeWeightSpread": 0.0,
         "UpgradeWeightShockwave": 0.0, "UpgradeWeightSplit": 0.0,
         "UpgradeWeightBladeSpeed": 0.0, "UpgradeWeightBladeRadius": 0.0,
+        "UpgradeWeightFireRate": 0.0, "UpgradeWeightProjectileSpeed": 0.0, "UpgradeWeightLifesteal": 0.0,
     }
     missing = [k for k in overrides if k not in FORMAL_CFG]
     if missing:
@@ -586,6 +587,7 @@ def blade_phase(m, rep):
             SAMPLE["screenshot"] = png
             set_props_ok = mcp_ue.set_props(m, {"refPath": CFG_CDO}, {
                 "UpgradeWeightBlade": 0.0, "UpgradeWeightBladeSpeed": 1.0,
+                "UpgradeWeightLifesteal": 0.0,
             })
             rep.say("WEIGHT_SWITCH blade->speed %s" % set_props_ok)
             if open_panel("n4"):

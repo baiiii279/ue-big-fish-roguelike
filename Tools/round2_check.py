@@ -20,6 +20,7 @@ from mcp_ue import (
     PropsLease,
     TS_ACTOR,
     TS_APP,
+    TS_STATICMESH,
     current_level,
     find_actors,
     get_props,
@@ -152,6 +153,51 @@ def hud_bar_percent(m):
             if bref:
                 return get_props(m, {"refPath": bref}, ["percent"]).get("percent")
     return None
+
+
+def hud_xp_text(m):
+    _win, nodes = pie_nodes(slate(m))
+    label = next((n for n in nodes if n["kind"] == "text" and n["text"] == "经验"), None)
+    if not label:
+        return None, nodes
+    candidates = []
+    for n in nodes:
+        if n is label or n["kind"] != "text":
+            continue
+        if not re.fullmatch(r"\d+/\d+", str(n.get("text") or "").strip()):
+            continue
+        if abs((n["y"] + n["h"] / 2.0) - (label["y"] + label["h"] / 2.0)) > max(10.0, label["h"] * 0.7):
+            continue
+        if n["x"] > label["x"]:
+            candidates.append(n)
+    if not candidates:
+        return None, nodes
+    return min(candidates, key=lambda n: n["x"])["text"].strip(), nodes
+
+
+def click_option(m, slot):
+    _win, nodes = pie_nodes(slate(m))
+    btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 %d 选择" % slot), None)
+    if not btn or not btn["ref"]:
+        return False
+    return bool(unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60)))
+
+
+def wait_hud_pair(m, gm, timeout=2.0):
+    deadline = time.time() + timeout
+    live = None
+    state = {}
+    while time.time() < deadline:
+        state = get_props(m, gm, ["XP", "XPToNext"])
+        live, _nodes = hud_xp_text(m)
+        try:
+            want = "%d/%d" % (int(state.get("XP") or 0), int(state.get("XPToNext") or 0))
+        except (TypeError, ValueError):
+            want = ""
+        if live == want:
+            return live, state
+        time.sleep(0.12)
+    return live, state
 
 
 def feed(m):
@@ -766,9 +812,10 @@ def phase_perf(run, m):
         run.record(lease.restored and lease.restore_ok and not lease.problems, "性能[%s] 配置已还原读回一致：%s" % (label, json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnBatch1", "SpawnCap1", "EnemyNormalHealth"]), ensure_ascii=False)))
 
 
-def phase_pool_empty(run, m):
+def phase_unlimited_pool(run, m):
     ov = {
-        "BaseXPToLevel": 1, "MaxUpgradeLevel": 1, "EnemyMaxHealth": 1, "EnemyNormalHealth": 1, "EnemyFastHealth": 1, "EnemyHeavyHealth": 1,
+        "BaseXPToLevel": 1, "EnemyXP": 10, "MaxUpgradeLevel": 1,
+        "EnemyMaxHealth": 1, "EnemyNormalHealth": 1, "EnemyFastHealth": 1, "EnemyHeavyHealth": 1,
         "EnemyMoveSpeed": 0, "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
         "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
     }
@@ -776,41 +823,408 @@ def phase_pool_empty(run, m):
     lease.enter()
     try:
         gm = start_and_wait(m)
-        picks = 0
-        exhausted = False
+        expected = None
+        seen = set()
+        selected = set()
+        base_offers = 0
+        capped_repeat_checks = 0
+        last_base_id = None
+        last_base_want_lv = None
+        base_expected = None
         no_panel = 0
         t0 = time.time()
-        while time.time() - t0 < 150:
+        while time.time() - t0 < 240 and (base_offers < 3 or capped_repeat_checks < 2):
             p = get_props(m, gm, GM_SAMPLE)
+            if p.get("bRunEnded"):
+                run.record(False, "无限池阶段对局提前结束：Level=%s XP=%s XPToNext=%s" % (p.get("Level"), p.get("XP"), p.get("XPToNext")))
+                break
             if p.get("bLevelUpOpen"):
                 no_panel = 0
                 opts = options_of(m, gm)
-                run.record(len(opts) == 3, "池满前选卡面板 lv=%s 选项数=%d" % (p.get("Level"), len(opts)))
-                _win, nodes = pie_nodes(slate(m))
-                btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择"), None)
-                if not btn or not btn["ref"]:
-                    run.record(False, "池满前找不到「按 1 选择」按钮")
+                ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+                valid = len(opts) == 3 and len(set(ids)) == 3 and all(
+                    oid >= 0 and str(o.get("Title") or "").strip() not in ("", "文本块", "Text Block")
+                    for oid, o in zip(ids, opts)
+                )
+                if not valid:
+                    run.record(False, "三选一出现无效或重复选项：%s" % json.dumps(opts, ensure_ascii=False))
                     break
-                unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60))
-                time.sleep(1.0)
-                picks += 1
+                seen.update(ids)
+                if expected is None:
+                    if seen & {3, 5, 6, 7}:
+                        base_expected = {0, 1, 2, 10, 11, 12}
+                        expected = base_expected | {3, 5, 6, 7}
+                    elif seen & {4, 8, 9}:
+                        base_expected = {0, 1, 2, 12}
+                        expected = base_expected | {4, 8, 9}
+                if expected is not None and expected <= selected:
+                    base_offers += 1
+                    run.record(set(ids) <= base_expected, "封顶质变卡退出后第 %d 次候选是三张不同基础卡：ids=%s 基础池=%s Level=%s" % (
+                        base_offers, ids, sorted(base_expected), p.get("Level")))
+                    if last_base_id is not None and last_base_id in ids:
+                        slot = ids.index(last_base_id)
+                        got_lv = int(opts[slot].get("CurrentLv") or -1)
+                        ok_repeat = got_lv == last_base_want_lv and got_lv > 1
+                        if ok_repeat:
+                            capped_repeat_checks += 1
+                        run.record(ok_repeat,
+                                   "基础卡 %d 超过 MaxUpgradeLevel=1 后仍出现且已强化次数递增：%s→%s" % (
+                                       last_base_id, last_base_want_lv - 1, got_lv))
+                    if base_offers >= 3 and capped_repeat_checks >= 2:
+                        click_option(m, 1)
+                        time.sleep(0.5)
+                        break
+                    target = last_base_id if last_base_id is not None and last_base_id in ids else ids[0]
+                    slot = ids.index(target)
+                    prev_lv = int(opts[slot].get("CurrentLv") or 0)
+                    want_level = int(p.get("Level") or 0) + 1
+                    clicked = click_option(m, slot + 1)
+                    q = p
+                    for _ in range(20):
+                        time.sleep(0.2)
+                        q = get_props(m, gm, GM_SAMPLE)
+                        if q.get("Level") == want_level:
+                            break
+                    if not clicked or q.get("Level") != want_level:
+                        run.record(False, "点选基础卡后等级未递增：Level %s→%s" % (p.get("Level"), q.get("Level")))
+                        break
+                    last_base_id = ids[slot]
+                    last_base_want_lv = prev_lv + 1
+                    continue
+                idx = next((i for i, oid in enumerate(ids) if oid not in selected), 0)
+                chosen = ids[idx]
+                want_level = int(p.get("Level") or 0) + 1
+                clicked = click_option(m, idx + 1)
+                q = p
+                for _ in range(20):
+                    time.sleep(0.2)
+                    q = get_props(m, gm, GM_SAMPLE)
+                    if q.get("Level") == want_level:
+                        break
+                if not clicked or q.get("Level") != want_level:
+                    run.record(False, "点选卡牌后等级未递增：OptionId=%s Level %s→%s" % (chosen, p.get("Level"), q.get("Level")))
+                    break
+                selected.add(chosen)
             else:
-                if picks >= 1 and (p.get("XP") or 0) >= (p.get("XPToNext") or 1) and (p.get("Level") or 0) >= 1:
+                if expected is not None and expected <= selected and (p.get("XP") or 0) >= (p.get("XPToNext") or 1):
                     no_panel += 1
                     if no_panel >= 4:
-                        exhausted = True
+                        run.record(False, "所有可用卡达到 MaxUpgradeLevel=1 后 XP 已够却不再弹三选一（池被抽空）：Level=%s XP=%s XPToNext=%s" % (
+                            p.get("Level"), p.get("XP"), p.get("XPToNext")))
                         break
+                else:
+                    no_panel = 0
                 feed(m)
-        run.record(picks >= 1, "池满前完成升级选卡次数=%d" % picks)
-        run.record(exhausted, "卡池抽空后不再弹窗：连续 4 次 XP>=XPToNext 且 bLevelUpOpen=False")
+        run.record(base_offers >= 3, "封顶质变卡退出后连续三张不同选项的面板数=%d（要求≥3）" % base_offers)
+        run.record(capped_repeat_checks >= 2, "同一基础卡超过单卡上限后继续被选中并仍在候选中的核验次数=%d（要求≥2）" % capped_repeat_checks)
         q = get_props(m, gm, GM_SAMPLE)
-        run.record(exhausted and not q.get("bLevelUpOpen") and q.get("GateMode") == 0,
-                   "卡池抽空后无残留状态：bLevelUpOpen=%s GateMode=%s Level=%s XP=%s XPToNext=%s" % (q.get("bLevelUpOpen"), q.get("GateMode"), q.get("Level"), q.get("XP"), q.get("XPToNext")))
-        run.notes.append("卡池抽空：picks=%d Level=%s XP=%s XPToNext=%s" % (picks, q.get("Level"), q.get("XP"), q.get("XPToNext")))
+        run.notes.append("无限池：seen=%s selected=%s base_offers=%d repeats=%d Level=%s XP=%s XPToNext=%s" % (
+            sorted(seen), sorted(selected), base_offers, capped_repeat_checks,
+            q.get("Level"), q.get("XP"), q.get("XPToNext")))
     finally:
         stop_and_settle(m)
         lease.exit()
-    run.record(lease.restored and lease.restore_ok and not lease.problems, "卡池抽空阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["MaxUpgradeLevel", "BaseXPToLevel"]), ensure_ascii=False))
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "无限池阶段配置已还原读回一致：%s" % json.dumps(
+                   get_props(m, {"refPath": CFG_CDO}, ["MaxUpgradeLevel", "BaseXPToLevel", "EnemyXP"]), ensure_ascii=False))
+
+
+def phase_default_xp(run, m):
+    keys = ["BaseXPToLevel", "EnemyXP", "EnemyNormalHealth", "OpeningProjectileDamage", "PlayerMaxHealth"]
+    cfg = get_props(m, {"refPath": CFG_CDO}, keys)
+    bad = [k for k in keys if abs(float(cfg.get(k) or 0) - float(FORMAL_CFG[k])) > 1e-3]
+    run.record(not bad, "自然升级阶段使用正式默认配置：%s" % json.dumps(cfg, ensure_ascii=False))
+    if bad:
+        return
+
+    base = int(FORMAL_CFG["BaseXPToLevel"])
+    enemy_xp = float(FORMAL_CFG["EnemyXP"])
+    gm = start_and_wait(m)
+    started = False
+    t0 = time.time()
+    while time.time() - t0 < 15:
+        p = get_props(m, gm, ["Level", "XP", "XPToNext", "bRunActive", "bRunEnded"])
+        if p.get("bRunEnded"):
+            break
+        if p.get("bRunActive") and (p.get("Level") or 0) == 0 and int(p.get("XPToNext") or 0) == base:
+            started = True
+            break
+        time.sleep(0.2)
+    run.record(started, "默认对局开始：Level=0 XPToNext=%d" % base)
+    if not started:
+        stop_and_settle(m)
+        return
+
+    initial_text = None
+    t0 = time.time()
+    while time.time() - t0 < 8:
+        live, _nodes = hud_xp_text(m)
+        if live and live.endswith("/%d" % base):
+            initial_text = live
+            break
+        time.sleep(0.2)
+    if not initial_text:
+        run.record(False, "默认 HUD 经验活文本不是 当前/需求：未读到 x/%d（旧版只显示单个数字）" % base)
+        stop_and_settle(m)
+        return
+    run.record(True, "默认 HUD 经验活文本显示 当前/需求：%s" % initial_text)
+
+    import input_facing_check as IF
+    import minimap_pie_check as MP
+
+    pawn = find_pawn(m)
+    pid = IF._editor_pid()
+    hwnd, title = IF._preview_window(pid)
+    run.record(bool(hwnd), "自然升级真实输入：本工作树 Preview 窗口=%s（PID=%s）" % (title or "无", pid))
+    if not pawn or not hwnd:
+        stop_and_settle(m)
+        return
+    minimap_refs = MP.find_minimap_refs(m)
+    if not minimap_refs:
+        run.record(False, "自然升级真实输入：找不到本局 HUD 小地图 LastView，无法读取敌人方位")
+        stop_and_settle(m)
+        return
+    held = set()
+
+    def set_held(want):
+        want = set(want)
+        for key in sorted(held - want):
+            IF._post_key(hwnd, key, False)
+            held.discard(key)
+        for key in sorted(want - held):
+            IF._post_key(hwnd, key, True)
+            held.add(key)
+
+    def sector(dx, dy):
+        if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+            return 0
+        return int(round(math.degrees(math.atan2(dy, dx)) / 45.0)) % 8
+
+    aim_map = {
+        0: {"Up"}, 1: {"Up", "Right"}, 2: {"Right"}, 3: {"Down", "Right"},
+        4: {"Down"}, 5: {"Down", "Left"}, 6: {"Left"}, 7: {"Up", "Left"},
+    }
+    move_map = {
+        0: {"W"}, 1: {"W", "D"}, 2: {"D"}, 3: {"S", "D"},
+        4: {"S"}, 5: {"S", "A"}, 6: {"A"}, 7: {"W", "A"},
+    }
+
+    level_events = []
+    max_gems = 0
+    last_state = {}
+    gem_cache = {}
+    t0 = time.time()
+    try:
+        while time.time() - t0 < 600 and len(level_events) < 2:
+            p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
+            last_state = p
+            if p.get("bRunEnded"):
+                run.record(False, "默认对局在两次自然升级前结束：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s Health=%s bEnded=%s GateMode=%s" % (
+                    max_gems, p.get("Kills"), p.get("XP"), p.get("Level"), p.get("XPToNext"),
+                    p.get("Elapsed"), p.get("Health"), p.get("bRunEnded"), p.get("GateMode")))
+                break
+            if p.get("bLevelUpOpen"):
+                set_held(set())
+                live_before, _before = wait_hud_pair(m, gm, 2.0)
+                opts = options_of(m, gm)
+                ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+                valid = len(opts) == 3 and len(set(ids)) == 3 and all(
+                    oid >= 0 and str(o.get("Title") or "").strip() not in ("", "文本块", "Text Block")
+                    for oid, o in zip(ids, opts)
+                )
+                run.record(valid, "自然升级 Lv%s 面板三张有效不同卡：ids=%s" % (p.get("Level"), ids))
+                prev_level = int(p.get("Level") or 0)
+                prev_xp = int(p.get("XP") or 0)
+                prev_next = int(p.get("XPToNext") or 0)
+
+                def card_rank(o):
+                    title = str(o.get("Title") or "")
+                    if "生命" in title or "吸血" in title:
+                        return 0
+                    if "移速" in title:
+                        return 1
+                    if "伤害" in title or o.get("OptionId") == 0:
+                        return 2
+                    return 3
+
+                slot = min(range(len(opts)), key=lambda i: (card_rank(opts[i]), i))
+                chosen = opts[slot]
+                run.record(True, "自然升级 Lv%d→%d 选卡：选择 %s（OptionId=%s，候选=%s）" % (
+                    prev_level, prev_level + 1, chosen.get("Title"), chosen.get("OptionId"),
+                    [o.get("Title") for o in opts]))
+                clicked = click_option(m, slot + 1)
+                q = p
+                for _ in range(25):
+                    time.sleep(0.2)
+                    q = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
+                    if q.get("Level") == prev_level + 1:
+                        break
+                if not clicked or q.get("Level") != prev_level + 1:
+                    run.record(False, "自然升级点选后 Level 未递增：%s→%s" % (prev_level, q.get("Level")))
+                    break
+                live_after, after = wait_hud_pair(m, gm, 2.0)
+                new_level = int(q.get("Level") or 0)
+                new_next = int(q.get("XPToNext") or 0)
+                want_next = base * (new_level + 1)
+                run.record(new_next == want_next, "自然升级后 Level=%d XPToNext=%d（BaseXPToLevel*(Level+1)=%d）" % (
+                    new_level, new_next, want_next))
+                pair_ok = live_after is not None and live_after == "%d/%d" % (int(after.get("XP") or 0), int(after.get("XPToNext") or 0))
+                run.record(pair_ok and live_after.endswith("/%d" % want_next),
+                           "升级后 Slate 活文本立即刷新为 %s（当前/下一档需求，Level=%d）" % (live_after, new_level))
+                run.record(prev_xp >= prev_next and int(p.get("Kills") or 0) > 0,
+                           "自然升级靠默认杀怪拾取：Lv%d→%d 前 XP=%d>=需求%d Kills=%s" % (
+                               prev_level, new_level, prev_xp, prev_next, p.get("Kills")))
+                level_events.append({
+                    "level": new_level,
+                    "level_before": prev_level,
+                    "xp_before": prev_xp,
+                    "xp_to_next_before": prev_next,
+                    "next": new_next,
+                    "kills": int(p.get("Kills") or 0),
+                    "elapsed": float(p.get("Elapsed") or 0.0),
+                    "hud_before": live_before,
+                    "hud_after": live_after,
+                    "selected": {"title": chosen.get("Title"), "option_id": chosen.get("OptionId")},
+                })
+                if new_level >= 2:
+                    break
+                continue
+
+            sample = MP.sample_minimap(m, minimap_refs)
+            markers = ((sample or {}).get("view") or {}).get("markers") or []
+            player = next((marker for marker in markers if marker.get("kind") == "Player"), None)
+            if player is not None:
+                x = float(player.get("x") or 0.0)
+                y = float(player.get("y") or 0.0)
+            else:
+                loc = actor_loc(m, pawn) or {}
+                x = float(loc.get("x") or 0.0)
+                y = float(loc.get("y") or 0.0)
+            enemies = []
+            for marker in markers:
+                if marker.get("kind") == "Player":
+                    continue
+                dx = float(marker.get("x") or 0.0) - x
+                dy = float(marker.get("y") or 0.0) - y
+                d2 = dx * dx + dy * dy
+                enemies.append((d2, dx, dy))
+            enemies.sort(key=lambda item: item[0])
+            nearest = enemies[0] if enemies else None
+
+            gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
+            max_gems = max(max_gems, len(gems))
+            gem_positions = []
+            live_gems = set()
+            for gem in gems:
+                key = ref_path(gem)
+                live_gems.add(key)
+                if key not in gem_cache:
+                    try:
+                        gt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": gem}, 60))
+                    except Exception:
+                        continue
+                    if not isinstance(gt, dict):
+                        continue
+                    gl = gt.get("location") or {}
+                    gem_cache[key] = (float(gl.get("x") or 0.0), float(gl.get("y") or 0.0))
+            for key in list(gem_cache):
+                if key not in live_gems:
+                    gem_cache.pop(key, None)
+            gem_positions = [(gx - x, gy - y) for gx, gy in gem_cache.values()]
+
+            nearest_gem = None
+            health = float(p.get("Health") or 0.0)
+            for gx, gy in gem_positions:
+                gd2 = gx * gx + gy * gy
+                if gd2 <= 1e-6:
+                    continue
+                if health <= 8.0:
+                    gem_clear = True
+                    for ed2, edx, edy in enemies:
+                        enemy_to_gem = math.sqrt((edx - gx) ** 2 + (edy - gy) ** 2)
+                        if enemy_to_gem < 300.0:
+                            gem_clear = False
+                            break
+                        dot = edx * gx + edy * gy
+                        t = max(0.0, min(1.0, dot / gd2))
+                        px, py = t * gx, t * gy
+                        if (edx - px) ** 2 + (edy - py) ** 2 < 150.0 ** 2:
+                            gem_clear = False
+                            break
+                    if not gem_clear:
+                        continue
+                if nearest_gem is None or gd2 < nearest_gem[0]:
+                    nearest_gem = (gd2, gx, gy)
+
+            if nearest_gem is not None and nearest_gem[0] > 1e-6:
+                glen = math.sqrt(nearest_gem[0])
+                vx, vy = nearest_gem[1] / glen, nearest_gem[2] / glen
+            else:
+                rx, ry = x, y - 1500.0
+                rlen = max(1.0, math.sqrt(rx * rx + ry * ry))
+                tx, ty = -ry / rlen, rx / rlen
+                radial = (rlen - 1500.0) / 1500.0
+                vx = tx - rx / rlen * radial * 1.2
+                vy = ty - ry / rlen * radial * 1.2
+
+            for d2, dx, dy in enemies[:3]:
+                nlen = math.sqrt(d2)
+                if 1e-6 < nlen < 460.0:
+                    push = ((460.0 - nlen) / 460.0) ** 2 * 3.5
+                    vx -= dx / nlen * push
+                    vy -= dy / nlen * push
+
+            wall_margin = 650.0
+            if x > 4000.0 - wall_margin:
+                vx -= (x - (4000.0 - wall_margin)) / wall_margin * 2.4
+            elif x < -4000.0 + wall_margin:
+                vx += ((-4000.0 + wall_margin) - x) / wall_margin * 2.4
+            if y > 4000.0 - wall_margin:
+                vy -= (y - (4000.0 - wall_margin)) / wall_margin * 2.4
+            elif y < -4000.0 + wall_margin:
+                vy += ((-4000.0 + wall_margin) - y) / wall_margin * 2.4
+
+            if vx * vx + vy * vy < 0.04:
+                if enemies and math.sqrt(enemies[0][0]) > 1e-6:
+                    vx, vy = -enemies[0][1], -enemies[0][2]
+                else:
+                    vx, vy = 1.0, 0.0
+            move_keys = move_map[sector(vx, vy)]
+            if nearest is not None:
+                aim_keys = aim_map[sector(nearest[1], nearest[2])]
+            else:
+                aim_keys = aim_map[sector(vx, vy)]
+            set_held(move_keys | aim_keys)
+            time.sleep(0.03)
+    finally:
+        try:
+            set_held(set())
+        except Exception:
+            for key in sorted(held):
+                try:
+                    IF._post_key(hwnd, key, False)
+                except Exception:
+                    pass
+
+    if len(level_events) >= 2:
+        nexts = [base] + [e["next"] for e in level_events]
+        strictly_up = all(nexts[i + 1] > nexts[i] for i in range(len(nexts) - 1))
+        run.record(strictly_up and [e["level"] for e in level_events[:2]] == [1, 2],
+                   "默认配置自然升两级：XPToNext 序列=%s（严格递增）" % nexts)
+        kills_for_two = level_events[1]["kills"]
+        run.record(kills_for_two >= int(math.ceil(base * 3.0 / enemy_xp)),
+                   "两次自然升级前累计击杀=%d（EnemyXP=%g，需求总计 %d XP）" % (
+                       kills_for_two, enemy_xp, base * 3))
+        run.notes.append("默认自然升级读数：%s" % json.dumps(level_events, ensure_ascii=False))
+        run.notes.append("默认自然流程 HUD 采样：起始 %s；升级后 %s；场上经验宝石峰值=%d" % (
+            initial_text, json.dumps([e["hud_after"] for e in level_events], ensure_ascii=False), max_gems))
+    else:
+        run.record(False, "默认配置未在时限内完成两次自然升级：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s Health=%s bEnded=%s GateMode=%s" % (
+            max_gems, last_state.get("Kills"), last_state.get("XP"), last_state.get("Level"),
+            last_state.get("XPToNext"), last_state.get("Elapsed"), last_state.get("Health"),
+            last_state.get("bRunEnded"), last_state.get("GateMode")))
+    run.notes.append("自然升级使用 Preview 窗口真实 WASD/方向键注入；每轮只读全场 BP_XPGem 位置并朝最近宝石移动，沿路对最近三敌叠加背离回避并远离墙与怪堆，低血时只追安全路径上的宝石否则绕圈；不写 XP/敌人/宝石/配置。")
+    stop_and_settle(m)
 
 
 def phase_aim(run, m):
@@ -1447,6 +1861,314 @@ def _hitfx_gather_body_materials(m, enemies, limit=6):
         mats = _flash_material_names(m, body)
         rows.append({"body": body, "materials": mats, "white": any("M_HitFlash" in x for x in mats)})
     return rows
+
+
+PLAYER_MODEL_MESH_PIE = "/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q"
+PLAYER_MODEL_MIC_PIE = "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"
+PLAYER_MODEL_SCALE_PIE = 1.2100715185976627
+PLAYER_MODEL_HEIGHT_PIE = 140.0
+
+
+def _pm_body_of(m, pawn):
+    for comp in unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 60)) or []:
+        if ref_path(comp).rsplit(".", 1)[-1] == "BodyMesh":
+            return comp
+    return None
+
+
+def _pm_state(m, body, pawn, z_lo, z_hi):
+    props = get_props(m, body, ["StaticMesh", "RelativeLocation", "RelativeRotation", "RelativeScale3D", "overrideMaterials", "bVisible"])
+    loc = actor_loc(m, pawn) or {}
+    scale = props.get("RelativeScale3D") or {}
+    rel = props.get("RelativeLocation") or {}
+    rot = props.get("RelativeRotation") or {}
+    sx = float(scale.get("x") or 0.0)
+    sy = float(scale.get("y") or 0.0)
+    sz = float(scale.get("z") or 0.0)
+    mats = [ref_path(item).split(".")[0] for item in (props.get("overrideMaterials") or [])]
+    return {
+        "mesh": ref_path(props.get("StaticMesh")).split(".")[0],
+        "mats": mats,
+        "visible": props.get("bVisible"),
+        "scale": sx,
+        "scale_eq": max(abs(sx - sy), abs(sy - sz), abs(sx - sz)) <= 1e-3,
+        "height": (z_hi - z_lo) * sx,
+        "rel_z": float(rel.get("z") or 0.0),
+        "pitch": float(rot.get("pitch") or 0.0),
+        "yaw": float(rot.get("yaw") or 0.0),
+        "roll": float(rot.get("roll") or 0.0),
+        "bottom": float(loc.get("z") or 0.0) + float(rel.get("z") or 0.0) + z_lo * sx,
+        "loc": loc,
+    }
+
+
+def _pm_ok(state):
+    return (
+        state["mesh"] == PLAYER_MODEL_MESH_PIE
+        and state["visible"] is True
+        and state["scale_eq"]
+        and abs(state["scale"] - PLAYER_MODEL_SCALE_PIE) < 0.01
+        and any(item == PLAYER_MODEL_MIC_PIE for item in state["mats"])
+        and abs(state["height"] - PLAYER_MODEL_HEIGHT_PIE) <= 2.0
+    )
+
+
+def _pm_shot(m, out_dir, name):
+    snap = slate(m)
+    win, wref, _nodes = art89_lighting._preview(snap)
+    if not win or not wref:
+        raise RuntimeError("Slate 快照找不到 PIE Preview 窗口")
+    shot = m.call(SLATE, "Screenshot", {"ref": wref}, 180)
+    if not (isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data")):
+        raise RuntimeError("SlateInspector.Screenshot 未返回图像")
+    raw = base64.b64decode(shot["data"])
+    path = Path(out_dir) / (name + ".png")
+    path.write_bytes(raw)
+    Path(str(path.with_suffix("")) + "_slate.txt").write_text(snap, encoding="utf-8")
+    return str(path), len(raw)
+
+
+def phase_player_model(run, m, evidence_dir=None):
+    import input_facing_check as I
+    from formal_defaults import START_WEAPON_MISSILE
+
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "art-20261220" / "127_playermodel"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        bounds = unwrap(m.call(TS_STATICMESH, "get_bounds", {"mesh": {"refPath": PLAYER_MODEL_MESH_PIE + ".SM_Player_Dafeiyu_Q"}}, 60)) or {}
+        z_lo = float((bounds.get("min") or {}).get("z"))
+        z_hi = float((bounds.get("max") or {}).get("z"))
+    except Exception as exc:
+        run.record(False, "玩家模型阶段：读不到新网格 SM_Player_Dafeiyu_Q 的包围盒，新模型尚未入库：%s" % str(exc)[:160])
+        return
+
+    pid = I._editor_pid()
+    run.record(bool(pid), "玩家模型阶段：从 MCP 端口找到本编辑器 PID=%s" % pid)
+    phase_a = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 1.0, "BaseXPToLevel": 999999.0, "EnemyXP": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.4, "SpawnBatch1": 2, "SpawnCap1": 30,
+    }
+    lease = PropsLease(m, {CFG_CDO: phase_a, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        time.sleep(1.0)
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("玩家模型阶段找不到 PIE 玩家")
+        body = _pm_body_of(m, pawn)
+        if body is None:
+            raise RuntimeError("玩家模型阶段找不到 BodyMesh 组件")
+        comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 60)) or []
+        shadow = [ref_path(c) for c in comps if "PlayerShadow" in ref_path(c)]
+        run.record(not shadow, "PIE 玩家组件里没有 PlayerShadow（#115 去脚影保持）：%s" % shadow)
+        idle = _pm_state(m, body, pawn, z_lo, z_hi)
+        run.record(_pm_ok(idle), "PIE BodyMesh 默认外观为新模型：mesh=%s 材质=%s 可见=%s 缩放=%.4f 世界高=%.2f" % (
+            idle["mesh"].rsplit("/", 1)[-1], [x.rsplit("/", 1)[-1] for x in idle["mats"]], idle["visible"], idle["scale"], idle["height"]))
+        bottoms = []
+        for _ in range(16):
+            bottoms.append(_pm_state(m, body, pawn, z_lo, z_hi)["bottom"])
+            time.sleep(0.1)
+        run.record(min(bottoms) >= -8.0 and max(bottoms) <= 8.0,
+                   "PIE 待机脚底世界 Z 采样 min=%.2f max=%.2f（地面≈0，±8cm 内为既有机身弹跳；不悬空）" % (min(bottoms), max(bottoms)))
+        run.notes.append("玩家模型 idle bottoms=%s" % json.dumps([round(v, 2) for v in bottoms]))
+        path, size = _pm_shot(m, out_dir, "idle")
+        run.record(Path(path).is_file() and size > 1000, "待机状态截图落盘：%s（%d bytes）" % (path, size))
+
+        hwnd, title = I._preview_window(pid) if pid else (0, "")
+        run.record(bool(hwnd), "找到本编辑器 PIE 预览窗口用于真实按键：%s" % (title or "无"))
+        if hwnd:
+            comp = I._movement_component(m, pawn)
+            x0 = float(I._loc(m, pawn).get("x") or 0.0)
+            I._post_key(hwnd, "W", True)
+            samples = []
+            t0 = time.time()
+            try:
+                while time.time() - t0 < 1.4:
+                    st = _pm_state(m, body, pawn, z_lo, z_hi)
+                    sample = I._sample(m, pawn, comp)
+                    st["vel"] = sample["vel"]
+                    st["cur_yaw"] = sample["yaw"]
+                    st["loc"] = sample["loc"]
+                    samples.append(st)
+                    time.sleep(0.08)
+                path_move, size_move = _pm_shot(m, out_dir, "move")
+            finally:
+                I._post_key(hwnd, "W", False)
+            time.sleep(0.9)
+            stopped_sample = I._sample(m, pawn, comp)
+            stopped = _pm_state(m, body, pawn, z_lo, z_hi)
+            stopped["cur_yaw"] = stopped_sample["yaw"]
+            stopped["vel"] = stopped_sample["vel"]
+            moved = max(float(s["loc"].get("x") or 0.0) for s in samples) - x0 if samples else 0.0
+            max_vx = max(float((s.get("vel") or {}).get("x") or 0.0) for s in samples) if samples else 0.0
+            run.record(len(samples) >= 5 and moved > 60.0 and max_vx > 50.0,
+                       "真实按键 W 移动中：位移 %.1fcm、最大 X 速度 %.1f、采样 %d 帧" % (moved, max_vx, len(samples)))
+            move_ok = bool(samples) and all(_pm_ok(s) for s in samples)
+            run.record(move_ok, "移动中每帧 BodyMesh 仍是新网格/新材质/可见/缩放一致")
+            yaw_err = max(abs((s["yaw"] - s["cur_yaw"] + 180.0) % 360.0 - 180.0) for s in samples) if samples else 999.0
+            run.record(bool(samples) and yaw_err <= 8.0, "移动中 BodyMesh 世界朝向跟随 CurrentYawRot，最大偏差 %.1f°（#113 不作废）" % yaw_err)
+            changed = max(max(abs(s["rel_z"] - idle["rel_z"]), abs(s["pitch"] - idle["pitch"]), abs(s["roll"] - idle["roll"])) for s in samples) if samples else 0.0
+            run.record(changed > 0.2, "移动中既有程序化动画仍在驱动 BodyMesh：相对位移/倾角最大变化 %.2f" % changed)
+            run.record(Path(path_move).is_file() and size_move > 1000, "移动状态截图落盘：%s（%d bytes）" % (path_move, size_move))
+            run.record(abs(float((stopped_sample["vel"] or {}).get("x") or 0.0)) + abs(float((stopped_sample["vel"] or {}).get("y") or 0.0)) < 5.0,
+                       "松开 W 停步：速度归零 %s" % json.dumps(stopped_sample["vel"], ensure_ascii=False))
+            stop_yaw_err = abs((stopped["yaw"] - stopped["cur_yaw"] + 180.0) % 360.0 - 180.0)
+            run.record(_pm_ok(stopped) and stop_yaw_err <= 8.0,
+                       "停步后 BodyMesh 仍是新模型/材质可见且保留朝向 yaw=%.1f（与 CurrentYawRot 偏差 %.1f°）" % (stopped["yaw"], stop_yaw_err))
+            path_stop, size_stop = _pm_shot(m, out_dir, "stop")
+            run.record(Path(path_stop).is_file() and size_stop > 1000, "停步状态截图落盘：%s（%d bytes）" % (path_stop, size_stop))
+
+        def focus_game():
+            try:
+                snap = slate(m)
+                win2, nodes2 = pie_nodes(snap)
+                cands = [n for n in nodes2 if n["kind"] == "image" and n["ref"] and win2
+                         and n["w"] >= win2[2] * 0.8 and n["h"] >= win2[3] * 0.7]
+                if cands:
+                    unwrap(m.call(SLATE, "Click", {"ref": cands[-1]["ref"]}, 30))
+                    time.sleep(0.12)
+                    return True
+            except Exception:
+                pass
+            return False
+
+        def press_p(want):
+            for attempt in range(3):
+                cur = get_props(m, gm, ["bManualPaused"]).get("bManualPaused")
+                if bool(cur) == want:
+                    return True
+                if attempt > 0 and not cur:
+                    focus_game()
+                    time.sleep(0.15)
+                try:
+                    unwrap(m.call(SLATE, "PressKey", {"key": "P"}, 30))
+                except Exception:
+                    time.sleep(0.2)
+                    continue
+                for _ in range(30):
+                    time.sleep(0.1)
+                    if bool(get_props(m, gm, ["bManualPaused"]).get("bManualPaused")) == want:
+                        return True
+            return False
+
+        paused_ok = press_p(True)
+        snap_pause = slate(m)
+        run.record(paused_ok and "游戏暂停" in snap_pause, "PIE 按键 P 打开暂停菜单：bManualPaused=%s，Slate 出现「游戏暂停」" % paused_ok)
+        paused_state = _pm_state(m, body, pawn, z_lo, z_hi)
+        run.record(_pm_ok(paused_state), "暂停时 BodyMesh 仍是新模型/新材质可见：yaw=%.1f rel_z=%.2f" % (paused_state["yaw"], paused_state["rel_z"]))
+        path_pause, size_pause = _pm_shot(m, out_dir, "pause")
+        run.record(Path(path_pause).is_file() and size_pause > 1000, "暂停状态截图落盘：%s（%d bytes）" % (path_pause, size_pause))
+        resumed = press_p(False)
+        run.record(resumed, "PIE 再按 P 关闭暂停菜单：bManualPaused=%s" % get_props(m, gm, ["bManualPaused"]).get("bManualPaused"))
+
+        h0 = get_props(m, gm, ["Health"]).get("Health")
+        hurt = None
+        hurt_classes = resolve_enemy_classes(m, WAVE_CDO)
+        t0 = time.time()
+        next_kick = 0.0
+        while time.time() - t0 < 35.0:
+            now = time.time()
+            if now >= next_kick:
+                next_kick = now + 0.5
+                ploc = actor_loc(m, pawn) or {}
+                k = 0
+                for cls in hurt_classes:
+                    for enemy in find_actors(m, actor_type=cls):
+                        if k == 0 and "UEDPIE" in ref_path(enemy):
+                            set_actor_loc(m, enemy, {"x": float(ploc.get("x") or 0.0) + 70.0, "y": float(ploc.get("y") or 0.0), "z": float(ploc.get("z") or 100.0)})
+                            k += 1
+                        elif k == 1 and "UEDPIE" in ref_path(enemy):
+                            set_actor_loc(m, enemy, {"x": float(ploc.get("x") or 0.0) - 70.0, "y": float(ploc.get("y") or 0.0), "z": float(ploc.get("z") or 100.0)})
+                            k += 1
+                    if k >= 2:
+                        break
+            hp = get_props(m, gm, ["Health", "LastHurtTime", "Elapsed"])
+            if h0 is not None and hp.get("Health") is not None and float(hp["Health"]) < float(h0):
+                hurt = hp
+                break
+            time.sleep(0.05)
+        if hurt is not None:
+            hurt_state = _pm_state(m, body, pawn, z_lo, z_hi)
+            run.record(_pm_ok(hurt_state), "受击掉血瞬间 BodyMesh 仍是新模型/新材质可见：Health %s→%s LastHurtTime=%s" % (h0, hurt.get("Health"), hurt.get("LastHurtTime")))
+            path_hurt, size_hurt = _pm_shot(m, out_dir, "hurt")
+            run.record(Path(path_hurt).is_file() and size_hurt > 1000, "受击状态截图落盘：%s（%d bytes）" % (path_hurt, size_hurt))
+        else:
+            run.record(False, "受击：35s 内玩家没有掉血（未能验证受击状态外观）")
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "玩家模型阶段 A 临时配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage"]), ensure_ascii=False))
+
+    phase_b = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0, "BaseXPToLevel": 1.0, "EnemyXP": 1.0,
+        "EnemyMaxHealth": 1.0, "EnemyNormalHealth": 1.0, "EnemyFastHealth": 1.0, "EnemyHeavyHealth": 1.0,
+        "EnemyMoveSpeed": 0.0, "EnemyNormalMoveSpeed": 0.0, "EnemyFastMoveSpeed": 0.0, "EnemyHeavyMoveSpeed": 0.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.4, "SpawnBatch1": 2, "SpawnCap1": 12,
+    }
+    lease2 = PropsLease(m, {CFG_CDO: phase_b, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease2.enter()
+    try:
+        gm = start_and_wait(m)
+        time.sleep(0.8)
+        pawn = find_pawn(m)
+        body = _pm_body_of(m, pawn) if pawn else None
+        if pawn and body is not None:
+            opened = None
+            t0 = time.time()
+            while time.time() - t0 < 100.0:
+                p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen"])
+                if p.get("bLevelUpOpen"):
+                    opened = p
+                    break
+                feed(m)
+                time.sleep(0.3)
+            if opened is not None:
+                panel_state = _pm_state(m, body, pawn, z_lo, z_hi)
+                run.record(_pm_ok(panel_state), "升级面板打开（Level=%s）时 BodyMesh 仍是新模型/新材质可见" % opened.get("Level"))
+                path_lv, size_lv = _pm_shot(m, out_dir, "levelup")
+                run.record(Path(path_lv).is_file() and size_lv > 1000, "升级状态截图落盘：%s（%d bytes）" % (path_lv, size_lv))
+                before_lv = int(opened.get("Level") or 0)
+                clicked = False
+                q = opened
+                for attempt in range(6):
+                    snap = slate(m)
+                    _win, nodes = pie_nodes(snap)
+                    btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 1 选择" and n["ref"]), None)
+                    if not btn:
+                        time.sleep(0.4)
+                        continue
+                    try:
+                        unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60))
+                    except Exception:
+                        time.sleep(0.3)
+                        continue
+                    clicked = True
+                    for _ in range(20):
+                        time.sleep(0.2)
+                        q = get_props(m, gm, ["Level", "bLevelUpOpen"])
+                        if int(q.get("Level") or 0) > before_lv:
+                            break
+                    if int(q.get("Level") or 0) > before_lv:
+                        break
+                run.record(clicked and int(q.get("Level") or 0) > before_lv,
+                           "升级选「按 1 选择」后 Level %s→%s" % (opened.get("Level"), q.get("Level")))
+                after_state = _pm_state(m, body, pawn, z_lo, z_hi)
+                run.record(_pm_ok(after_state), "升级选卡后回到对局，BodyMesh 仍是新模型/新材质可见")
+            else:
+                run.record(False, "升级：100s 内没有打开升级面板，未能验证升级状态外观")
+        else:
+            run.record(False, "升级：PIE 找不到玩家或 BodyMesh")
+    finally:
+        stop_and_settle(m)
+        lease2.exit()
+    run.record(lease2.restored and lease2.restore_ok and not lease2.problems,
+               "玩家模型阶段 B 临时配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["BaseXPToLevel", "PlayerMaxHealth"]), ensure_ascii=False))
 
 
 def phase_hitfx(run, m):
@@ -2139,6 +2861,824 @@ def _r5w_preview_shot(m, out_dir, stem):
     path = out_dir / ("%s_%s.png" % (stem, datetime.now().strftime("%Y%m%d-%H%M%S")))
     path.write_bytes(base64.b64decode(shot["data"]))
     return str(path)
+
+
+BC_WEIGHT_BY_ID = {
+    0: "UpgradeWeightDamage",
+    1: "UpgradeWeightHealth",
+    2: "UpgradeWeightSpeed",
+    3: "UpgradeWeightMultiShot",
+    4: "UpgradeWeightBlade",
+    5: "UpgradeWeightSpread",
+    6: "UpgradeWeightShockwave",
+    7: "UpgradeWeightSplit",
+    8: "UpgradeWeightBladeSpeed",
+    9: "UpgradeWeightBladeRadius",
+    10: "UpgradeWeightFireRate",
+    11: "UpgradeWeightProjectileSpeed",
+    12: "UpgradeWeightLifesteal",
+}
+BC_WEIGHT_FIELDS = tuple(BC_WEIGHT_BY_ID[index] for index in range(13))
+BC_GEM_CLASS = "/Game/Game/Pickups/BP_XPGem.BP_XPGem_C"
+BC_BAR_PROPS = ["Health", "MaxHealth", "RunDamageBonus", "RunShockwaveLevel", "RunShockwaveReadyTime", "Level", "XP", "XPToNext", "bLevelUpOpen"]
+
+
+def _bc_median(values):
+    ordered = sorted(float(v) for v in values)
+    if not ordered:
+        return None
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def _bc_weight_overrides(target, dummies=(0, 1)):
+    values = {field: 0.0 for field in BC_WEIGHT_FIELDS}
+    values[BC_WEIGHT_BY_ID[target]] = 1.0
+    for card_id in dummies:
+        values[BC_WEIGHT_BY_ID[card_id]] = 1.0
+    return values
+
+
+def _bc_set_weights(m, target, dummies=(0, 1)):
+    return set_props(m, {"refPath": CFG_CDO}, _bc_weight_overrides(target, dummies))
+
+
+def _bc_set_spawn(m, interval, batch):
+    return set_props(m, {"refPath": CFG_CDO}, {"SpawnInterval1": float(interval), "SpawnBatch1": int(batch)})
+
+
+def _bc_park_enemies(m, keep=None):
+    keep = set(keep or [])
+    moved = 0
+    for cls in resolve_enemy_classes(m, WAVE_CDO):
+        for actor in find_actors(m, actor_type=cls):
+            if ref_path(actor) in keep:
+                continue
+            _r5_pose(m, actor, 3800.0, -3800.0 - (moved % 4) * 90.0, 100.0)
+            moved += 1
+    return moved
+
+
+def _bc_park_gems(m):
+    gems = find_actors(m, actor_type=BC_GEM_CLASS)
+    for index, gem in enumerate(gems):
+        _r5_pose(m, gem, 3800.0, 3600.0 + (index % 4) * 60.0, 100.0)
+    return len(gems)
+
+
+def _bc_script_fire(duration):
+    body = [
+        "    out = {}",
+        "    t0 = time.time()",
+        "    while time.time() - t0 < %r:" % float(duration),
+        "        items = call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}})" % (R5C_SCENE_FIND, R5C_PROJECTILE_CLASS),
+        "        now = time.time() - t0",
+        "        for a in (items or []):",
+        "            try:",
+        "                rp = a['refPath'] if isinstance(a, dict) else str(a)",
+        "            except Exception:",
+        "                continue",
+        "            if rp not in out:",
+        "                out[rp] = now",
+        "        time.sleep(0.004)",
+        "    times = sorted(out.values())",
+        "    gaps = [round(times[i + 1] - times[i], 4) for i in range(len(times) - 1)]",
+        "    return {'elapsed': round(time.time() - t0, 3), 'times': [round(x, 4) for x in times], 'gaps': gaps}",
+    ]
+    return "\n".join(R5C_SCRIPT_HEAD + body)
+
+
+def _bc_script_flight(duration):
+    body = [
+        "    out = {}",
+        "    active = {}",
+        "    counters = {}",
+        "    t0 = time.time()",
+        "    while time.time() - t0 < %r:" % float(duration),
+        "        now = time.time() - t0",
+        "        items = call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': '%s'}})" % (R5C_SCENE_FIND, R5C_PROJECTILE_CLASS),
+        "        for a in (items or []):",
+        "            try:",
+        "                rp = a['refPath'] if isinstance(a, dict) else str(a)",
+        "            except Exception:",
+        "                continue",
+        "            nm = rp.rsplit('.', 1)[-1]",
+        "            try:",
+        "                tr = call('%s', {'actor': {'refPath': rp}})" % R5C_ACTOR_XF,
+        "                loc = tr.get('location') if isinstance(tr, dict) else None",
+        "                x = float(loc['x']); y = float(loc['y']); z = float(loc['z'])",
+        "            except Exception:",
+        "                continue",
+        "            rkey = active.get(nm)",
+        "            r = out.get(rkey) if rkey else None",
+        "            jump = r is not None and math.hypot(x - r['last_x'], y - r['last_y']) > 400.0",
+        "            if r is None or jump:",
+        "                counters[nm] = counters.get(nm, 0) + 1",
+        "                rkey = '%s#%d' % (nm, counters[nm])",
+        "                active[nm] = rkey",
+        "                try:",
+        "                    props = call('%s', {'instance': {'refPath': rp}, 'properties': ['MaxRange', 'LaunchSpeed', 'Damage']})" % R5C_OBJ_GET,
+        "                except Exception:",
+        "                    continue",
+        "                r = {'first_t': now, 'first_x': x, 'first_y': y, 'last_t': now, 'last_x': x, 'last_y': y, 'max_dist': 0.0, 'props': props}",
+        "                out[rkey] = r",
+        "            else:",
+        "                r['last_t'] = now; r['last_x'] = x; r['last_y'] = y",
+        "            dx = x - r['first_x']; dy = y - r['first_y']",
+        "            d = math.sqrt(dx * dx + dy * dy)",
+        "            if d > r['max_dist']: r['max_dist'] = d",
+        "        time.sleep(0.004)",
+        "    rows = []",
+        "    for nm, r in out.items():",
+        "        dt = r['last_t'] - r['first_t']",
+        "        dx = r['last_x'] - r['first_x']; dy = r['last_y'] - r['first_y']",
+        "        dist = math.sqrt(dx * dx + dy * dy)",
+        "        r['name'] = nm",
+        "        r['speed'] = (dist / dt) if dt > 1e-6 else 0.0",
+        "        rows.append(r)",
+        "    return {'elapsed': round(time.time() - t0, 3), 'bullets': rows}",
+    ]
+    return "\n".join(R5C_SCRIPT_HEAD + body)
+
+
+def _bc_pause_for_measure(m):
+    _bc_set_spawn(m, 9999.0, 0)
+    time.sleep(0.7)
+    _bc_park_enemies(m)
+    _bc_park_gems(m)
+
+
+def _bc_resume_after_measure(m):
+    _bc_set_spawn(m, 0.25, 2)
+    time.sleep(0.4)
+
+
+def _bc_measure_fire(m, duration=6.0, prep=None):
+    _bc_pause_for_measure(m)
+    if prep:
+        prep()
+    res = _r5_prog(m, _bc_script_fire(duration), duration + 90.0)
+    _bc_resume_after_measure(m)
+    gaps = res.get("gaps") or []
+    return {
+        "count": len(res.get("times") or []),
+        "median": _bc_median(gaps),
+        "gaps": gaps,
+        "elapsed": res.get("elapsed"),
+    }
+
+
+def _bc_measure_flight(m, duration=2.6, prep=None):
+    _bc_pause_for_measure(m)
+    if prep:
+        prep()
+    res = _r5_prog(m, _bc_script_flight(duration), duration + 90.0)
+    _bc_resume_after_measure(m)
+    rows = res.get("bullets") or []
+    valid = [r for r in rows if float(r.get("last_t") or 0.0) - float(r.get("first_t") or 0.0) >= 0.05 and float(r.get("speed") or 0.0) > 0.0]
+    speeds = [float(r.get("speed") or 0.0) for r in valid]
+    launch = []
+    ranges = []
+    for row in valid:
+        props = row.get("props")
+        if isinstance(props, dict):
+            if props.get("LaunchSpeed") is not None:
+                launch.append(float(props["LaunchSpeed"]))
+            if props.get("MaxRange") is not None:
+                ranges.append(float(props["MaxRange"]))
+    return {
+        "bullets": len(rows),
+        "valid": len(valid),
+        "median_speed": _bc_median(speeds),
+        "speeds": speeds,
+        "launch": sorted(set(round(v, 3) for v in launch)),
+        "ranges": sorted(set(round(v, 3) for v in ranges)),
+        "max_dist": max((float(r.get("max_dist") or 0.0) for r in valid), default=0.0),
+        "elapsed": res.get("elapsed"),
+    }
+
+
+def _bc_wait_panel(m, gm, timeout=25.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        p = get_props(m, gm, GM_SAMPLE)
+        if p.get("bLevelUpOpen") or p.get("bRunEnded"):
+            return p
+        feed(m)
+    return get_props(m, gm, GM_SAMPLE)
+
+
+def _bc_pick(run, m, gm, target_id, label, title_seen):
+    p = _bc_wait_panel(m, gm)
+    if not p.get("bLevelUpOpen"):
+        run.record(False, "%s 等不到三选一面板：Level=%s XP=%s XPToNext=%s ended=%s" % (label, p.get("Level"), p.get("XP"), p.get("XPToNext"), p.get("bRunEnded")))
+        return None
+    opts = options_of(m, gm)
+    ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+    if len(opts) != 3 or len(set(ids)) != 3 or target_id not in ids:
+        run.record(False, "%s 三选一候选不含目标卡 %d：ids=%s opts=%s" % (label, target_id, ids, json.dumps(opts, ensure_ascii=False)))
+        return None
+    slot = ids.index(target_id)
+    chosen = opts[slot]
+    title = str(chosen.get("Title") or "")
+    desc = str(chosen.get("Description") or "")
+    if title and title not in title_seen:
+        title_seen[title] = desc
+    want_level = int(p.get("Level") or 0) + 1
+    clicked = click_option(m, slot + 1)
+    q = p
+    for _ in range(30):
+        time.sleep(0.1)
+        q = get_props(m, gm, GM_SAMPLE)
+        if q.get("Level") == want_level:
+            break
+    ok = bool(clicked) and q.get("Level") == want_level
+    run.record(ok, "%s 选卡 %s(Id=%d) CurrentLv=%s Level %s→%s" % (label, title, target_id, chosen.get("CurrentLv"), p.get("Level"), q.get("Level")))
+    if not ok:
+        return None
+    return {"chosen": chosen, "opts": opts, "before": p, "after": q, "slot": slot}
+
+
+def _bc_char_move(m, pawn):
+    components = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 120)) or []
+    for comp in components:
+        rp = comp.get("refPath") if isinstance(comp, dict) else comp
+        if rp and ("CharMoveComp" in rp or "CharacterMovement" in rp):
+            return {"refPath": rp}
+    return None
+
+
+def _bc_enemy_refs(m, count):
+    refs = []
+    for cls in resolve_enemy_classes(m, WAVE_CDO):
+        for actor in find_actors(m, actor_type=cls):
+            refs.append(actor)
+            if len(refs) >= count:
+                return refs
+    return refs
+
+
+def _bc_set_enemy_hp(m, ref, value):
+    return set_props(m, ref, {"Health": float(value), "MaxHealth": float(value)})
+
+
+def _bc_shockwave(m, gm, targets, before_healths, timeout=3.0):
+    set_props(m, gm, {"RunShockwaveLevel": 1, "RunShockwaveReadyTime": 0.0})
+    deadline = time.time() + timeout
+    after = list(before_healths)
+    while time.time() < deadline:
+        after = []
+        changed = False
+        for ref, before in zip(targets, before_healths):
+            value = get_props(m, ref, ["Health"]).get("Health")
+            if value is None:
+                after.append(None)
+                changed = True
+                continue
+            after.append(float(value))
+            if float(value) < float(before) - 1e-6:
+                changed = True
+        if changed:
+            break
+        time.sleep(0.02)
+    return after
+
+
+def _bc_script_watch(gm_ref, targets, duration):
+    body = [
+        "    gm = '%s'" % gm_ref,
+        "    targets = %s" % json.dumps(targets),
+        "    t0 = time.time()",
+        "    rows = []",
+        "    prev_gm = None",
+        "    prev_hs = None",
+        "    while time.time() - t0 < %r:" % float(duration),
+        "        try:",
+        "            g = call('%s', {'instance': {'refPath': gm}, 'properties': ['Health']})" % R5C_OBJ_GET,
+        "            gh = g.get('Health') if isinstance(g, dict) else None",
+        "            gh = None if gh is None else float(gh)",
+        "        except Exception:",
+        "            gh = None",
+        "        hs = []",
+        "        for rp in targets:",
+        "            try:",
+        "                w = call('%s', {'instance': {'refPath': rp}, 'properties': ['Health']})" % R5C_OBJ_GET,
+        "                h = w.get('Health') if isinstance(w, dict) else None",
+        "                hs.append(None if h is None else float(h))",
+        "            except Exception:",
+        "                hs.append(None)",
+        "        if prev_gm is None and prev_hs is None:",
+        "            rows.append({'t': round(time.time() - t0, 4), 'gm': gh, 'hs': hs, 'dgm': 0.0, 'dhs': [0.0] * len(hs)})",
+        "            prev_gm, prev_hs = gh, hs",
+        "        elif gh != prev_gm or hs != prev_hs:",
+        "            dgm = round(gh - prev_gm, 6) if gh is not None and prev_gm is not None else None",
+        "            dhs = []",
+        "            for before, after in zip(prev_hs, hs):",
+        "                if after is None:",
+        "                    dhs.append(round(max(before or 0.0, 0.0), 6))",
+        "                elif before is None:",
+        "                    dhs.append(0.0)",
+        "                else:",
+        "                    dhs.append(round(max(0.0, max(before or 0.0, 0.0) - max(after, 0.0)), 6))",
+        "            rows.append({'t': round(time.time() - t0, 4), 'gm': gh, 'hs': hs, 'dgm': dgm, 'dhs': dhs})",
+        "            prev_gm, prev_hs = gh, hs",
+        "        time.sleep(0.004)",
+        "    return {'elapsed': round(time.time() - t0, 3), 'rows': rows}",
+    ]
+    return "\n".join(R5C_SCRIPT_HEAD + body)
+
+
+def _bc_watch_health(m, gm, targets, duration):
+    return _r5_prog(m, _bc_script_watch(ref_path(gm), [ref_path(t) for t in targets], duration), duration + 90.0)
+
+
+def _bc_damage_events(res, target_count):
+    rows = res.get("rows") or []
+    event_indices = [index for index, row in enumerate(rows) if any(float(v or 0.0) > 1e-6 for v in (row.get("dhs") or []))]
+    events = []
+    for position, index in enumerate(event_indices):
+        end = event_indices[position + 1] if position + 1 < len(event_indices) else len(rows)
+        heal = sum(float(rows[i].get("dgm") or 0.0) for i in range(index, end))
+        row = rows[index]
+        drops = [float(v or 0.0) for v in (row.get("dhs") or [])]
+        events.append({"t": row.get("t"), "drops": drops, "heal": round(heal, 6), "sum_drop": sum(drops), "gm": rows[end - 1].get("gm") if end > index else row.get("gm")})
+    return events
+
+
+def _bc_full_enemies(m, count, minimum=50.0):
+    found = []
+    for cls in resolve_enemy_classes(m, WAVE_CDO):
+        for actor in find_actors(m, actor_type=cls):
+            value = get_props(m, actor, ["Health"]).get("Health")
+            if value is not None and float(value) >= minimum:
+                found.append(actor)
+                if len(found) >= count:
+                    return found
+    return found
+
+
+def _bc_enemy_refs(m, count):
+    refs = []
+    for cls in resolve_enemy_classes(m, WAVE_CDO):
+        for actor in find_actors(m, actor_type=cls):
+            refs.append(actor)
+            if len(refs) >= count:
+                return refs
+    return refs
+
+
+def _bc_pick(run, m, gm, target_id, label, title_seen):
+    p = _bc_wait_panel(m, gm)
+    if not p.get("bLevelUpOpen"):
+        run.record(False, "%s 等不到三选一面板：Level=%s XP=%s XPToNext=%s ended=%s" % (label, p.get("Level"), p.get("XP"), p.get("XPToNext"), p.get("bRunEnded")))
+        return None
+    opts = options_of(m, gm)
+    ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+    if len(opts) != 3 or len(set(ids)) != 3 or target_id not in ids:
+        run.record(False, "%s 三选一候选不含目标卡 %d：ids=%s opts=%s" % (label, target_id, ids, json.dumps(opts, ensure_ascii=False)))
+        return None
+    slot = ids.index(target_id)
+    chosen = opts[slot]
+    title = str(chosen.get("Title") or "")
+    desc = str(chosen.get("Description") or "")
+    if title and title not in title_seen:
+        title_seen[title] = desc
+    want_level = int(p.get("Level") or 0) + 1
+    clicked = click_option(m, slot + 1)
+    q = p
+    for _ in range(30):
+        time.sleep(0.1)
+        q = get_props(m, gm, GM_SAMPLE)
+        if q.get("Level") == want_level:
+            break
+    ok = bool(clicked) and q.get("Level") == want_level
+    run.record(ok, "%s 选卡 %s(Id=%d) CurrentLv=%s Level %s→%s" % (label, title, target_id, chosen.get("CurrentLv"), p.get("Level"), q.get("Level")))
+    if not ok:
+        return None
+    return {"chosen": chosen, "opts": opts, "before": p, "after": q, "slot": slot}
+
+
+def _bc_drain_open(run, m, gm, dummy_id, title_seen):
+    picked = []
+    for _ in range(40):
+        p = get_props(m, gm, GM_SAMPLE)
+        if not p.get("bLevelUpOpen"):
+            break
+        got = _bc_pick(run, m, gm, dummy_id, "排空额外面板", title_seen)
+        if not got:
+            break
+        picked.append(int(got["chosen"].get("CurrentLv") or 0) + 1)
+    return picked
+
+
+def _bc_char_move(m, pawn):
+    components = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 120)) or []
+    for comp in components:
+        rp = comp.get("refPath") if isinstance(comp, dict) else comp
+        if rp and ("CharMoveComp" in rp or "CharacterMovement" in rp):
+            return {"refPath": rp}
+    return None
+
+
+def phase_base_growth_cards(run, m):
+    overrides = {
+        "BaseXPToLevel": 1,
+        "EnemyXP": 10,
+        "EnemyMaxHealth": 1.0,
+        "EnemyNormalHealth": 1.0,
+        "EnemyFastHealth": 1.0,
+        "EnemyHeavyHealth": 1.0,
+        "EnemyMoveSpeed": 0.0,
+        "EnemyNormalMoveSpeed": 0.0,
+        "EnemyFastMoveSpeed": 0.0,
+        "EnemyHeavyMoveSpeed": 0.0,
+        "EnemyContactDamage": 0.0,
+        "EnemyWeightNormal": 1.0,
+        "EnemyWeightFast": 0.0,
+        "EnemyWeightHeavy": 0.0,
+        "SpawnWeightNormalLate": 1.0,
+        "SpawnWeightFastLate": 0.0,
+        "SpawnWeightHeavyLate": 0.0,
+        "PlayerMaxHealth": 99999.0,
+        "SpawnProtectSeconds": 0.0,
+        "SpawnTierEnd1": 9999.0,
+        "SpawnInterval1": 0.25,
+        "SpawnBatch1": 2,
+        "SpawnCap1": 60,
+        "EliteSpawnStartTime": 99999.0,
+        "EliteSpawnIntervalTime": 99999.0,
+        "EliteSpawnTotal": 0,
+        "MidBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
+    }
+    overrides.update({field: float(FORMAL_CFG.get(field, 0.0)) for field in BC_WEIGHT_FIELDS})
+    overrides.update(_bc_weight_overrides(0, (1, 2)))
+    lease = PropsLease(m, {CFG_CDO: overrides})
+    lease.enter()
+    titles = {}
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        run.record(bool(gm and pawn), "基础卡 PIE：找到 GameMode 与玩家 Pawn")
+        if not gm or not pawn:
+            return
+        _r5_pose(m, pawn, -3500.0, 0.0, 100.0, 0.0)
+        time.sleep(0.2)
+        move = _bc_char_move(m, pawn)
+        dmg_step = float(FORMAL_CFG["UpgradeRunDamageBonus"])
+        hp_step = float(FORMAL_CFG["UpgradeMaxHealthAdd"])
+        speed_step = float(FORMAL_CFG["UpgradeMoveSpeedAdd"])
+        counts = {0: 0, 1: 0, 2: 0}
+
+        def pick_counted(target_id, label, dummy=2):
+            got = _bc_pick(run, m, gm, target_id, label, titles)
+            if not got:
+                return None
+            observed = int(got["chosen"].get("CurrentLv") or 0)
+            counts[target_id] = observed + 1
+            return got
+
+        p0 = _bc_wait_panel(m, gm)
+        opts0 = options_of(m, gm) if p0.get("bLevelUpOpen") else []
+        run.record(p0.get("bLevelUpOpen") and len(opts0) == 3 and all(int(o.get("CurrentLv") or 0) == 0 for o in opts0),
+                   "新局首面板 0/1/2 等级从 0 开始：%s" % [(o.get("OptionId"), o.get("CurrentLv")) for o in opts0])
+        before0 = get_props(m, gm, BC_BAR_PROPS)
+        got0 = pick_counted(0, "伤害卡第一次")
+        if not got0:
+            return
+        after0 = get_props(m, gm, ["RunDamageBonus"])
+        run.record(abs(float(after0.get("RunDamageBonus") or 0.0) - float(before0.get("RunDamageBonus") or 0.0) - dmg_step) < 1e-6,
+                   "伤害卡一次生效：RunDamageBonus %.3f→%.3f（步长 %s）" % (
+                       before0.get("RunDamageBonus"), after0.get("RunDamageBonus"), dmg_step))
+        _bc_drain_open(run, m, gm, 2, titles)
+        time.sleep(0.7)
+        live = find_actors(m, actor_type=R5C_PROJECTILE_CLASS)
+        projectile_damage = get_props(m, live[0], ["Damage"]).get("Damage") if live else None
+        current_bonus = float(get_props(m, gm, ["RunDamageBonus"]).get("RunDamageBonus") or 0.0)
+        expected_projectile_damage = float(FORMAL_CFG["OpeningProjectileDamage"]) + current_bonus
+        run.record(projectile_damage is not None and abs(float(projectile_damage) - expected_projectile_damage) < 1e-3,
+                   "伤害卡落到子弹实例 Damage=%s（期望 OpeningProjectileDamage+RunDamageBonus=%.3f）" % (
+                       projectile_damage, expected_projectile_damage))
+
+        before1 = get_props(m, gm, BC_BAR_PROPS)
+        got1 = pick_counted(1, "生命卡第一次")
+        if not got1:
+            return
+        after1 = get_props(m, gm, BC_BAR_PROPS)
+        run.record(
+            abs(float(after1.get("Health") or 0.0) - float(before1.get("Health") or 0.0) - hp_step) < 1e-6
+            and abs(float(after1.get("MaxHealth") or 0.0) - float(before1.get("MaxHealth") or 0.0) - hp_step) < 1e-6,
+            "生命卡一次生效：Health %.2f→%.2f，MaxHealth %.2f→%.2f（步长 %s）" % (
+                before1.get("Health"), after1.get("Health"), before1.get("MaxHealth"), after1.get("MaxHealth"), hp_step))
+        _bc_drain_open(run, m, gm, 2, titles)
+
+        before_speed = float(get_props(m, pawn, ["MoveSpeedRef"]).get("MoveSpeedRef") or 0.0)
+        before_walk = float(get_props(m, move, ["MaxWalkSpeed"]).get("MaxWalkSpeed") or 0.0) if move else 0.0
+        got2 = pick_counted(2, "移速卡一次")
+        if not got2:
+            return
+        after_speed = float(get_props(m, pawn, ["MoveSpeedRef"]).get("MoveSpeedRef") or 0.0)
+        after_walk = float(get_props(m, move, ["MaxWalkSpeed"]).get("MaxWalkSpeed") or 0.0) if move else 0.0
+        run.record(
+            abs(after_speed - before_speed - speed_step) < 1e-6 and abs(after_walk - before_walk - speed_step) < 1e-6,
+            "移速卡一次生效：MoveSpeedRef %.2f→%.2f，CharacterMovement.MaxWalkSpeed %.2f→%.2f（步长 %s）" % (
+                before_speed, after_speed, before_walk, after_walk, speed_step))
+        _bc_drain_open(run, m, gm, 2, titles)
+
+        set_props(m, {"refPath": CFG_CDO}, {
+            "UpgradeRunDamageBonus": 2.0 * dmg_step,
+            "UpgradeMaxHealthAdd": 2.0 * hp_step,
+            "UpgradeMoveSpeedAdd": 2.0 * speed_step,
+        })
+        p_step = _bc_wait_panel(m, gm)
+        step_opts = options_of(m, gm) if p_step.get("bLevelUpOpen") else []
+        step_levels = {int(o.get("OptionId")): int(o.get("CurrentLv") or 0) for o in step_opts}
+        run.record(
+            step_levels.get(0) == 1 and step_levels.get(1) == 1 and step_levels.get(2) is not None and step_levels.get(2) >= 1,
+            "翻倍三张旧卡的每级步长后，面板 CurrentLv 仍为显式计数 %s（0/1 各选一次仍显示 1；若按属性反推会掉到 0）" % step_levels,
+        )
+        set_props(m, {"refPath": CFG_CDO}, {
+            "UpgradeRunDamageBonus": dmg_step,
+            "UpgradeMaxHealthAdd": hp_step,
+            "UpgradeMoveSpeedAdd": speed_step,
+        })
+        picked_close = _bc_pick(run, m, gm, 2, "步长恢复后关闭面板", titles)
+        if not picked_close:
+            return
+        counts[2] = max(counts[2], int(picked_close["chosen"].get("CurrentLv") or 0) + 1)
+        _bc_drain_open(run, m, gm, 2, titles)
+
+        def prepare_measure():
+            _bc_drain_open(run, m, gm, 0, titles)
+
+        fire0 = _bc_measure_fire(m, 6.0, prepare_measure)
+        flight0 = _bc_measure_flight(m, 2.6, prepare_measure)
+        run.notes.append("基础卡 PIE：攻击速度基线 %s" % json.dumps(fire0, ensure_ascii=False))
+        run.notes.append("基础卡 PIE：弹速基线 %s" % json.dumps(flight0, ensure_ascii=False))
+        run.record(fire0["count"] >= 6, "攻速基线 0 级 6 秒实发弹 %d 发，中位间隔 %s 秒" % (fire0["count"], fire0["median"]))
+        run.record(flight0["valid"] >= 2 and abs((flight0["median_speed"] or 0.0) - 1100.0) <= 160.0,
+                   "弹速基线 0 级实测中位 %.1f cm/s，LaunchSpeed=%s，MaxRange=%s" % (
+                       flight0["median_speed"] or 0.0, flight0["launch"], flight0["ranges"]))
+
+        _bc_set_weights(m, 10, (0, 1))
+        _bc_drain_open(run, m, gm, 0, titles)
+        attack_levels = []
+        fire10 = None
+        fire20 = None
+        fire21 = None
+        while len(attack_levels) < 21:
+            got = _bc_pick(run, m, gm, 10, "攻速卡第%d次" % (len(attack_levels) + 1), titles)
+            if not got:
+                return
+            before = int(got["chosen"].get("CurrentLv") or 0)
+            attack_levels.append(before)
+            if before + 1 == 4:
+                run.record(before >= 3, "攻速卡超过 MaxUpgradeLevel=3 后仍在池：CurrentLv=%s" % before)
+            if before + 1 == 10:
+                _bc_drain_open(run, m, gm, 0, titles)
+                fire10 = _bc_measure_fire(m, 6.0, prepare_measure)
+            if before + 1 == 20:
+                _bc_drain_open(run, m, gm, 0, titles)
+                fire20 = _bc_measure_fire(m, 6.0, prepare_measure)
+            if before + 1 == 21:
+                _bc_drain_open(run, m, gm, 0, titles)
+                fire21 = _bc_measure_fire(m, 6.0, prepare_measure)
+        run.record(attack_levels == list(range(21)), "攻速卡连续 21 次 CurrentLv 逐次 0→20：%s" % attack_levels)
+        run.record("攻速强化" in titles, "攻速卡标题=%s 文案=%s" % ("攻速强化" in titles, titles.get("攻速强化")))
+        desc10 = titles.get("攻速强化", "")
+        run.record("0.08" in desc10 and "0.2" in desc10, "攻速卡文案数值来自正式配置：%s" % desc10)
+        run.notes.append("基础卡 PIE：攻速 10 级 %s" % json.dumps(fire10, ensure_ascii=False))
+        run.notes.append("基础卡 PIE：攻速 20 级 %s" % json.dumps(fire20, ensure_ascii=False))
+        run.notes.append("基础卡 PIE：攻速 21 级 %s" % json.dumps(fire21, ensure_ascii=False))
+        if fire10 and fire20 and fire21:
+            run.record(fire10["count"] > fire0["count"] * 1.4 and (fire10["median"] or 9.0) < 0.36,
+                       "攻速 10 级实发弹 %d 发 > 基线 %d 发的 1.4 倍；中位间隔 %s→%s 秒" % (
+                           fire10["count"], fire0["count"], fire0["median"], fire10["median"]))
+            run.record(fire20["count"] > fire10["count"] * 1.2 and (fire20["median"] or 9.0) < 0.25,
+                       "攻速 20 级实发弹 %d 发 > 10 级 %d 发的 1.2 倍；中位间隔 %s→%s 秒" % (
+                           fire20["count"], fire10["count"], fire10["median"], fire20["median"]))
+            run.record(abs(fire21["count"] - fire20["count"]) <= max(2, int(fire20["count"] * 0.2))
+                       and abs((fire21["median"] or 0.0) - (fire20["median"] or 0.0)) <= 0.035,
+                       "攻速 21 级仍出现且间隔触底：20 级 %d 发/%s 秒，21 级 %d 发/%s 秒" % (
+                           fire20["count"], fire20["median"], fire21["count"], fire21["median"]))
+
+        _bc_set_weights(m, 11, (0, 1))
+        _bc_drain_open(run, m, gm, 0, titles)
+        speed_levels = []
+        flight5 = None
+        while len(speed_levels) < 5:
+            got = _bc_pick(run, m, gm, 11, "弹速卡第%d次" % (len(speed_levels) + 1), titles)
+            if not got:
+                return
+            before = int(got["chosen"].get("CurrentLv") or 0)
+            speed_levels.append(before)
+            if before + 1 == 5:
+                _bc_drain_open(run, m, gm, 0, titles)
+                flight5 = _bc_measure_flight(m, 2.6, prepare_measure)
+        run.record(speed_levels == list(range(5)), "弹速卡连续 5 次 CurrentLv 逐次 0→4：%s" % speed_levels)
+        run.record("弹速强化" in titles and "110" in titles.get("弹速强化", ""), "弹速卡标题/文案=%s" % titles.get("弹速强化"))
+        run.notes.append("基础卡 PIE：弹速 5 级 %s" % json.dumps(flight5, ensure_ascii=False))
+        if flight5:
+            run.record(flight5["valid"] >= 2 and flight5["launch"] == [1650.0],
+                       "弹速 5 级子弹 LaunchSpeed=%s（期望 1650），实测中位速度 %.1f cm/s，MaxRange=%s，最远位移 %.1f" % (
+                           flight5["launch"], flight5["median_speed"] or 0.0, flight5["ranges"], flight5["max_dist"]))
+            run.record(flight5["valid"] >= 2 and (flight5["median_speed"] or 0.0) > (flight0["median_speed"] or 0.0) * 1.3,
+                       "弹速 5 级实测速度 %.1f > 基线 %.1f 的 1.3 倍；射程读数 %s→%s，最远位移 %.1f→%.1f" % (
+                           flight5["median_speed"] or 0.0, flight0["median_speed"] or 0.0,
+                           flight0["ranges"], flight5["ranges"], flight0["max_dist"], flight5["max_dist"]))
+            run.record(flight0["ranges"] and flight5["ranges"] and max(flight5["ranges"]) <= 1000.0 and flight5["max_dist"] <= 1030.0,
+                       "弹速升级后射程未随速度增大：MaxRange=%s，最大观察位移 %.1f" % (flight5["ranges"], flight5["max_dist"]))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "基础卡 PIE 临时配置已还原读回一致：%s" % json.dumps(
+                   get_props(m, {"refPath": CFG_CDO}, ["BaseXPToLevel", "UpgradeMaxHealthAdd", "UpgradeWeightFireRate", "UpgradeWeightLifesteal"]),
+                   ensure_ascii=False))
+    _bc_run_lifesteal_session(run, m)
+
+
+def _bc_run_lifesteal_session(run, m):
+    overrides = {
+        "BaseXPToLevel": 1,
+        "EnemyXP": 10,
+        "EnemyMaxHealth": 100.0,
+        "EnemyNormalHealth": 100.0,
+        "EnemyFastHealth": 100.0,
+        "EnemyHeavyHealth": 100.0,
+        "EnemyMoveSpeed": 0.0,
+        "EnemyNormalMoveSpeed": 0.0,
+        "EnemyFastMoveSpeed": 0.0,
+        "EnemyHeavyMoveSpeed": 0.0,
+        "EnemyContactDamage": 4.0,
+        "EnemyWeightNormal": 1.0,
+        "EnemyWeightFast": 0.0,
+        "EnemyWeightHeavy": 0.0,
+        "SpawnWeightNormalLate": 1.0,
+        "SpawnWeightFastLate": 0.0,
+        "SpawnWeightHeavyLate": 0.0,
+        "SpawnProtectSeconds": 0.0,
+        "SpawnTierEnd1": 9999.0,
+        "SpawnInterval1": 0.25,
+        "SpawnBatch1": 2,
+        "SpawnCap1": 60,
+        "EliteSpawnStartTime": 99999.0,
+        "EliteSpawnIntervalTime": 99999.0,
+        "EliteSpawnTotal": 0,
+        "MidBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
+        "UpgradeShockwaveCooldown": 0.4,
+        "UpgradeShockwaveDamage": float(FORMAL_CFG["UpgradeShockwaveDamage"]),
+        "UpgradeLifestealAdd": 0.0,
+    }
+    overrides.update({field: float(FORMAL_CFG.get(field, 0.0)) for field in BC_WEIGHT_FIELDS})
+    overrides.update(_bc_weight_overrides(12, (0, 1)))
+    lease = PropsLease(m, {CFG_CDO: overrides, R5C_GM_CDO: {"RunShockwaveLevel": 1}})
+    lease.enter()
+    titles = {}
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        if not gm or not pawn:
+            run.record(False, "吸血 PIE：找不到 GameMode 或玩家")
+            return
+        _r5_pose(m, pawn, -3500.0, 0.0, 100.0, 0.0)
+        time.sleep(0.2)
+        run.record(int(get_props(m, gm, ["RunShockwaveLevel"]).get("RunShockwaveLevel") or 0) == 1,
+                   "吸血 PIE：GameMode CDO RunShockwaveLevel=1 生效")
+        deadline = time.time() + 12.0
+        health = get_props(m, gm, ["Health"]).get("Health")
+        while time.time() < deadline and health is not None and float(health) > 14.0:
+            enemies = _bc_enemy_refs(m, 1)
+            if enemies:
+                loc = _r5_loc(m, pawn)
+                _r5_pose(m, enemies[0], loc[0], loc[1], loc[2])
+            time.sleep(0.12)
+            health = get_props(m, gm, ["Health"]).get("Health")
+        set_props(m, {"refPath": CFG_CDO}, {"EnemyContactDamage": 0.0})
+        run.record(health is not None and 0.0 < float(health) <= 14.0, "吸血 PIE：接触伤害后玩家 Health=%s（非满血）" % health)
+        _bc_park_enemies(m)
+        set_props(m, {"refPath": CFG_CDO}, {"UpgradeLifestealAdd": float(FORMAL_CFG["UpgradeLifestealAdd"])})
+        p12 = _bc_pick(run, m, gm, 12, "吸血卡第一次", titles)
+        if not p12:
+            return
+        set_props(m, {"refPath": CFG_CDO}, {"UpgradeLifestealAdd": 0.0})
+        run.record("吸血强化" in titles and "0.02" in titles.get("吸血强化", ""), "吸血卡标题/文案=%s" % titles.get("吸血强化"))
+        _bc_drain_open(run, m, gm, 0, titles)
+        _bc_set_spawn(m, 9999.0, 0)
+        time.sleep(0.6)
+        _bc_park_enemies(m)
+        _bc_park_gems(m)
+        time.sleep(0.4)
+        _bc_drain_open(run, m, gm, 0, titles)
+        _bc_park_gems(m)
+        time.sleep(1.2)
+        parked_health = get_props(m, gm, ["Health"]).get("Health")
+        run.record(parked_health is not None and 0.0 < float(parked_health) <= 14.0,
+                   "吸血 PIE：排空面板并停怪后玩家仍存活且非满血 Health=%s" % parked_health)
+        set_props(m, {"refPath": CFG_CDO}, {
+            "UpgradeLifestealAdd": float(FORMAL_CFG["UpgradeLifestealAdd"]),
+            "UpgradeShockwaveCooldown": 1.2,
+            "UpgradeShockwaveDamage": float(FORMAL_CFG["UpgradeShockwaveDamage"]),
+        })
+
+        full = _bc_full_enemies(m, 1, 99.0)
+        if not full:
+            run.record(False, "吸血 PIE：找不到满血主弹目标")
+            return
+        target = full[0]
+        _bc_park_enemies(m, [ref_path(target)])
+        _r5_pose(m, target, -2900.0, 0.0, 100.0)
+        before = _bc_watch_health(m, gm, [target], 1.6)
+        events = _bc_damage_events(before, 1)
+        if events:
+            first = events[0]
+            run.record(first["sum_drop"] > 0.5 and first["heal"] is not None and abs(float(first["heal"]) - first["sum_drop"] * 0.02) <= 0.03,
+                       "默认主弹吸血：首击实际伤害 %.2f、Health 增量 %s（期望 %.3f）" % (
+                           first["sum_drop"], first["heal"], first["sum_drop"] * 0.02))
+        else:
+            run.record(False, "默认主弹吸血：1.6 秒内未观察到子弹命中 %s" % json.dumps(before.get("rows"), ensure_ascii=False)[:300])
+        _r5_pose(m, target, 3800.0, -3800.0, 100.0)
+        time.sleep(1.3)
+
+        aoe = _bc_full_enemies(m, 3, 99.0)
+        if len(aoe) < 3:
+            run.record(False, "AoE 吸血 PIE：满血目标不足 3 只：%d" % len(aoe))
+            return
+        _bc_park_enemies(m, [ref_path(t) for t in aoe])
+        for ref, (ox, oy) in zip(aoe, [(0.0, 150.0), (0.0, -150.0), (-150.0, 0.0)]):
+            _r5_pose(m, ref, -3500.0 + ox, 0.0 + oy, 100.0)
+        res = _bc_watch_health(m, gm, aoe, 1.6)
+        events = _bc_damage_events(res, 3)
+        if events:
+            first = events[0]
+            run.record(first["sum_drop"] >= 74.0 and first["heal"] is not None and abs(float(first["heal"]) - 1.0) <= 0.03,
+                       "默认冲击波同帧命中 3 只：实际伤害总计 %.1f、原始回血 %.3f 被每秒上限截到 Health 增量 %s（期望 1.0）" % (
+                           first["sum_drop"], first["sum_drop"] * 0.02, first["heal"]))
+            run.record(all(float(e.get("heal") or 0.0) <= 1.001 for e in events),
+                       "AoE 每秒窗口内后续事件回血不超过 1：%s" % json.dumps(events[:4], ensure_ascii=False))
+        else:
+            run.record(False, "AoE 吸血 PIE：1.6 秒内未观察到冲击波命中 %s" % json.dumps(res.get("rows"), ensure_ascii=False)[:300])
+        for other in aoe:
+            _r5_pose(m, other, 3800.0, -3600.0, 100.0)
+        time.sleep(1.3)
+
+        set_props(m, {"refPath": CFG_CDO}, {"UpgradeLifestealAdd": 0.5})
+        cap_targets = _bc_full_enemies(m, 1, 99.0)
+        if not cap_targets:
+            run.record(False, "单次上限 PIE：找不到满血目标")
+            return
+        cap_target = cap_targets[0]
+        _bc_park_enemies(m, [ref_path(cap_target)])
+        _r5_pose(m, cap_target, -3500.0, 150.0, 100.0)
+        cap_res = _bc_watch_health(m, gm, [cap_target], 1.7)
+        cap_events = _bc_damage_events(cap_res, 1)
+        if cap_events:
+            first = cap_events[0]
+            run.record(first["sum_drop"] >= 24.0 and first["heal"] is not None and abs(float(first["heal"]) - 1.0) <= 0.03,
+                       "吸血单次上限（临时 UpgradeLifestealAdd=0.5）：实际伤害 %.1f、原始回血 %.2f 被截到 %s（期望 1.0）" % (
+                           first["sum_drop"], first["sum_drop"] * 0.5, first["heal"]))
+        else:
+            run.record(False, "单次上限 PIE：1.7 秒内未观察到命中 %s" % json.dumps(cap_res.get("rows"), ensure_ascii=False)[:300])
+        _r5_pose(m, cap_target, 3800.0, -3500.0, 100.0)
+        time.sleep(1.3)
+
+        set_props(m, {"refPath": CFG_CDO}, {
+            "UpgradeLifestealAdd": float(FORMAL_CFG["UpgradeLifestealAdd"]),
+            "UpgradeShockwaveDamage": 40.0,
+            "UpgradeShockwaveCooldown": 1.5,
+        })
+        over = _bc_full_enemies(m, 1, 99.0)
+        if not over:
+            run.record(False, "过量伤害 PIE：找不到满血目标")
+            return
+        over_target = over[0]
+        _bc_park_enemies(m, [ref_path(over_target)])
+        _r5_pose(m, over_target, -3500.0, 150.0, 100.0)
+        over_res = _bc_watch_health(m, gm, [over_target], 6.0)
+        over_events = _bc_damage_events(over_res, 1)
+        drops = [round(float(e["sum_drop"]), 2) for e in over_events[:3]]
+        heals = [None if e["heal"] is None else round(float(e["heal"]), 4) for e in over_events[:3]]
+        run.record(len(over_events) >= 3 and drops[:3] == [40.0, 40.0, 20.0]
+                   and abs(float(heals[0] or 0.0) - 0.8) <= 0.03
+                   and abs(float(heals[1] or 0.0) - 0.8) <= 0.03
+                   and abs(float(heals[2] or 0.0) - 0.4) <= 0.03,
+                   "过量伤害吸血：冲击波请求 40 点连续三次实际伤害=%s，Health 增量=%s（第三次只按剩余 20 点×0.02=0.4）" % (drops, heals))
+        run.notes.append("吸血 PIE：主弹事件=%s AoE事件=%s 单次上限事件=%s 过量伤害事件=%s" % (
+            json.dumps(events[:3], ensure_ascii=False),
+            json.dumps(_bc_damage_events(res, 3)[:3], ensure_ascii=False),
+            json.dumps(cap_events[:3], ensure_ascii=False),
+            json.dumps(over_events[:3], ensure_ascii=False),
+        ))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "吸血 PIE 临时配置与 GameMode CDO 已还原读回一致：%s" % json.dumps(
+                   get_props(m, {"refPath": CFG_CDO}, ["UpgradeLifestealAdd", "UpgradeShockwaveCooldown", "EnemyNormalHealth"]),
+                   ensure_ascii=False))
 
 
 def phase_weapon_models(run, m, evidence_dir=None):
@@ -3147,7 +4687,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,r5base,basecards,weaponmodels,art89,art91,pause,hitfx,playermodel,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -3186,7 +4726,10 @@ def main():
             phase_perf(run, m)
         if "pool" in phases:
             phase = "pool"
-            phase_pool_empty(run, m)
+            phase_unlimited_pool(run, m)
+        if "xpdefault" in phases:
+            phase = "xpdefault"
+            phase_default_xp(run, m)
         if "aim" in phases:
             phase = "aim"
             phase_aim(run, m)
@@ -3203,6 +4746,9 @@ def main():
         if "r5base" in phases:
             phase = "r5base"
             phase_r5_base(run, m)
+        if "basecards" in phases:
+            phase = "basecards"
+            phase_base_growth_cards(run, m)
         if "weaponmodels" in phases:
             phase = "weaponmodels"
             phase_weapon_models(run, m, args.evidence_dir or None)
@@ -3212,6 +4758,9 @@ def main():
         if "art91" in phases:
             phase = "art91"
             phase_art91(run, m, args.evidence_dir or None)
+        if "playermodel" in phases:
+            phase = "playermodel"
+            phase_player_model(run, m, args.evidence_dir or None)
         if "hitfx" in phases:
             phase = "hitfx"
             phase_hitfx(run, m)

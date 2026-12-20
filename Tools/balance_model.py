@@ -78,6 +78,28 @@ def xp_to_next(config: dict, level: int) -> int:
     return int(math.ceil(float(config["BaseXPToLevel"]) * (level + 1)))
 
 
+def fire_interval_for_level(config: dict, attack_speed_level: int, tower_attack_speed_stacks: int = 0) -> float:
+    rate_multiplier = (1.0 + float(config["UpgradeFireRateAdd"]) * attack_speed_level) * (
+        1.0 + float(config["TowerBuffAttackSpeedPct"])
+    ) ** tower_attack_speed_stacks
+    return max(float(config["PlayerFireIntervalMin"]), float(config["PlayerFireInterval"]) / rate_multiplier)
+
+
+def projectile_speed_for_level(config: dict, projectile_speed_level: int) -> float:
+    return float(config["OpeningProjectileSpeed"]) + float(config["UpgradeProjectileSpeedAdd"]) * projectile_speed_level
+
+
+def lifesteal_fraction_for_level(config: dict, lifesteal_level: int, tower_lifesteal_stacks: int = 0) -> float:
+    return (
+        float(config["UpgradeLifestealAdd"]) * lifesteal_level
+        + float(config["TowerBuffLifestealPct"]) * tower_lifesteal_stacks
+    )
+
+
+def lifesteal_per_hit(config: dict, actual_damage: float, fraction: float) -> float:
+    return min(max(0.0, float(actual_damage)) * fraction, float(config["LifestealPerHitCap"]))
+
+
 def tower_spawn_times(config: dict) -> list[float]:
     first = float(config["TowerFirstSpawnTime"])
     interval = float(config["TowerSpawnInterval"])
@@ -168,17 +190,11 @@ def simulate(
         damage = (
             float(P("OpeningProjectileDamage")) + float(P("UpgradeRunDamageBonus")) * levels["damage"]
         ) * (1.0 + float(P("TowerBuffDamagePct"))) ** stacks["damage"]
-        rate_multiplier = (1.0 + float(P("UpgradeFireRateAdd")) * levels["attack_speed"]) * (
-            1.0 + float(P("TowerBuffAttackSpeedPct"))
-        ) ** stacks["attack_speed"]
-        fire_interval = max(float(P("PlayerFireIntervalMin")), float(P("PlayerFireInterval")) / rate_multiplier)
+        fire_interval = fire_interval_for_level(config, levels["attack_speed"], stacks["attack_speed"])
         move_speed = (
             float(P("PlayerMoveSpeed")) + float(P("UpgradeMoveSpeedAdd")) * levels["move_speed"]
         ) * (1.0 + float(P("TowerBuffMoveSpeedPct")) * stacks["move_speed"])
-        lifesteal_fraction = (
-            float(P("UpgradeLifestealAdd")) * levels["lifesteal"]
-            + float(P("TowerBuffLifestealPct")) * stacks["lifesteal"]
-        )
+        lifesteal_fraction = lifesteal_fraction_for_level(config, levels["lifesteal"], stacks["lifesteal"])
         extra_units = float(P("TowerBuffExtraProjectiles")) * stacks["evolution"]
 
     recompute()

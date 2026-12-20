@@ -1,6 +1,6 @@
 # #123 GPT 技能：离线实现与编辑器接线清单
 
-分支 `r5/123-gpt-skills`，基线 `caf2300`。本阶段只做离线源码、静态检查与 UBT 编译，没有启动编辑器、PIE 或浏览器。技能尚未在真实对局运行过，下面的编辑器清单全部未勾。
+分支 `r5/123-gpt-skills`，原基线 `caf2300`，已合入 `feat/round5-gameplay` 的 `7ad4329`（含 #118、#119、#127 等），保留上游全部已合并改动。本阶段只做离线源码、静态检查与 UBT 编译，没有启动编辑器、PIE 或浏览器，没有向编辑器写入。技能尚未在真实对局运行过，下面的编辑器清单全部未勾。
 
 ## 已完成的离线源码
 
@@ -88,8 +88,13 @@
 
 ## 本次离线验证记录
 
+合入 `7ad4329` 后重跑：
+
 - `python Tools/gpt_skill_check.py`：`GPT_SKILL_CHECK fields=25 problems=0`
 - `python -m py_compile Tools/gpt_skill_check.py`：通过
+- `python Tools/playcheck.py`：PASS（check_cleanup 23 项、test_session_log 14 项、test_base_growth_cards 97 项）
+- `python Tools/test_balance_model.py`：96 PASS / 0 FAIL
 - `git diff --check`：通过
-- `Build.bat BigFishRoguelikeEditor Win64 Development -Project=... -WaitMutex -NoHotReloadFromIDE`：`Result: Succeeded`。仅有原有 `ArenaDecor.cpp` 的 double 到 float 截断警告。
-- 未启动或连接 UnrealEditor、PIE、浏览器；未改任何 uasset；未跑任何依赖编辑器的门禁阶段。
+- `Build.bat BigFishRoguelikeEditor Win64 Development -Project=... -WaitMutex -NoHotReloadFromIDE`：`Result: Succeeded`
+- `Content/` 相对 `7ad4329` 无差异；Merge 带入的 #118/#119/#127 改动均保留。`模块记录.md` 冲突按上游条目加 #123 GPT 行解决。
+- 未启动 UnrealEditor、PIE 或浏览器；未运行依赖编辑器的门禁阶段；未写任何 uasset。
