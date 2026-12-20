@@ -1,0 +1,56 @@
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import import_128_gpt_model as importer
+
+
+class FakeMcp:
+    def __init__(self):
+        self.calls = []
+
+    def call(self, toolset, tool, args, timeout):
+        self.calls.append((toolset, tool, args, timeout))
+        if tool == "get_default_object":
+            return {"refPath": "/Game/Game/Enemies/BP_Enemy_GPT.Default__BP_Enemy_GPT_C"}
+        if tool == "get_components":
+            return [
+                {"refPath": "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C:Body_0_GEN_VARIABLE"},
+                {"refPath": "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C:Root"},
+                {"refPath": "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase_C:Body_0_GEN_VARIABLE"},
+            ]
+        raise AssertionError("unexpected MCP call: %s %s" % (toolset, tool))
+
+
+def main():
+    failures = 0
+
+    def expect(name, condition):
+        nonlocal failures
+        if not condition:
+            print("FAIL", name)
+            failures += 1
+
+    manifest = importer.preflight(importer.DEFAULT_SOURCE)
+    expect("offline manifest triangle count", manifest["mesh"]["triangles"] == 149999)
+    expect("license remains pending", manifest["license_status"] == "pending-confirmation")
+    expect("mesh object reference", importer.object_ref("/Game/A/Asset") == "/Game/A/Asset.Asset")
+
+    mcp = FakeMcp()
+    template = importer.own_body_template(
+        mcp,
+        "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT",
+        manifest["import"]["body_template_suffix"],
+    )
+    expect("selects only the BP_Enemy_GPT own Body template", template.endswith("BP_Enemy_GPT.BP_Enemy_GPT_C:Body_0_GEN_VARIABLE"))
+    expect("never returns the BP_EnemyBase template", "BP_EnemyBase" not in template)
+    expect("reads the target CDO", mcp.calls[0][2]["blueprint"]["refPath"] == "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT")
+
+    print("IMPORT_128_UNIT failures=%d" % failures)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

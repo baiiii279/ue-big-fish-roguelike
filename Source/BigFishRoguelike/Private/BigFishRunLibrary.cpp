@@ -1,4 +1,5 @@
 ﻿#include "BigFishRunLibrary.h"
+#include "EnemyAttackPose.h"
 #include "BigFishEnemyProjectile.h"
 #include "BigFishGptSkillWarning.h"
 #include "BigFishWeaponLibrary.h"
@@ -126,6 +127,10 @@ namespace
 		FNumValue ContactDamage;
 		FNumValue ContactInterval;
 		FNumValue ContactCooldown;
+		FNumValue MoveSpeed;
+		FNumValue ChargeSpeed;
+		FNumValue ChargeDuration;
+		FBoolProperty* MidBossProperty = nullptr;
 		FBoolProperty* FinalBossProperty = nullptr;
 		UFunction* MoveSpeedFunction = nullptr;
 		FNumericProperty* MoveSpeedReturn = nullptr;
@@ -156,6 +161,10 @@ namespace
 		Info.ContactDamage.Resolve(Class, TEXT("ContactDamage"));
 		Info.ContactInterval.Resolve(Class, TEXT("ContactInterval"));
 		Info.ContactCooldown.Resolve(Class, TEXT("ContactCooldown"));
+		Info.MoveSpeed.Resolve(Class, TEXT("MoveSpeed"));
+		Info.ChargeSpeed.Resolve(Class, TEXT("ChargeSpeed"));
+		Info.ChargeDuration.Resolve(Class, TEXT("ChargeDuration"));
+		Info.MidBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bMidBoss"));
 		Info.FinalBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bFinalBoss"));
 		Info.MoveSpeedFunction = Class->FindFunctionByName(TEXT("GetCurrentMoveSpeed"));
 		Info.MoveSpeedReturn = nullptr;
@@ -675,6 +684,115 @@ namespace
 		}
 	}
 
+	constexpr double ContactAttackPoseDuration = 0.28;
+
+	struct FEnemyAttackAnimState
+	{
+		double Remaining = 0.0;
+		double Duration = 0.0;
+		EEnemyAttackPoseStyle Style = EEnemyAttackPoseStyle::None;
+		bool bTimed = false;
+	};
+
+	TMap<TWeakObjectPtr<AActor>, FEnemyAttackAnimState>& EnemyAttackPoseStates()
+	{
+		static TMap<TWeakObjectPtr<AActor>, FEnemyAttackAnimState> States;
+		return States;
+	}
+
+	void ClearEnemyAttackPose(AActor* Enemy)
+	{
+		if (Enemy)
+		{
+			EnemyAttackPoseStates().Remove(Enemy);
+		}
+	}
+
+	void SyncEnemyAttackPose(AActor* Enemy, EEnemyAttackPoseStyle Style, double Remaining, double Duration)
+	{
+		if (!Enemy)
+		{
+			return;
+		}
+		if (Style == EEnemyAttackPoseStyle::None || !(Remaining > 0.0) || !(Duration > 0.0))
+		{
+			ClearEnemyAttackPose(Enemy);
+			return;
+		}
+		FEnemyAttackAnimState& State = EnemyAttackPoseStates().FindOrAdd(Enemy);
+		State.Remaining = Remaining;
+		State.Duration = Duration;
+		State.Style = Style;
+		State.bTimed = false;
+	}
+
+	void TriggerEnemyAttackPose(AActor* Enemy, EEnemyAttackPoseStyle Style, double Duration)
+	{
+		if (!Enemy || Style == EEnemyAttackPoseStyle::None || !(Duration > 0.0))
+		{
+			return;
+		}
+		FEnemyAttackAnimState& State = EnemyAttackPoseStates().FindOrAdd(Enemy);
+		State.Remaining = Duration;
+		State.Duration = Duration;
+		State.Style = Style;
+		State.bTimed = true;
+	}
+
+	void DriveTimedEnemyAttackPose(AActor* Enemy, bool bActive, EEnemyAttackPoseStyle Style, double Duration)
+	{
+		FEnemyAttackAnimState* State = EnemyAttackPoseStates().Find(Enemy);
+		if (!bActive || !(Duration > 0.0))
+		{
+			if (State && State->bTimed && State->Style == Style)
+			{
+				EnemyAttackPoseStates().Remove(Enemy);
+			}
+			return;
+		}
+		if (!State || !State->bTimed || State->Style != Style)
+		{
+			TriggerEnemyAttackPose(Enemy, Style, Duration);
+		}
+	}
+
+	void AdvanceEnemyAttackPose(AActor* Enemy, double DeltaSeconds)
+	{
+		if (FEnemyAttackAnimState* State = EnemyAttackPoseStates().Find(Enemy))
+		{
+			if (!State->bTimed)
+			{
+				return;
+			}
+			State->Remaining -= DeltaSeconds;
+			if (State->Remaining <= 0.0)
+			{
+				EnemyAttackPoseStates().Remove(Enemy);
+			}
+		}
+	}
+
+	FEnemyAttackPoseSample CurrentEnemyAttackPose(AActor* Enemy)
+	{
+		if (const FEnemyAttackAnimState* State = EnemyAttackPoseStates().Find(Enemy))
+		{
+			return EvaluateEnemyAttackPose(State->Style, State->Duration - State->Remaining, State->Duration);
+		}
+		return FEnemyAttackPoseSample();
+	}
+
+	void SweepDestroyedEnemyAttackPoses()
+	{
+		for (auto It = EnemyAttackPoseStates().CreateIterator(); It; ++It)
+		{
+			AActor* Enemy = It.Key().Get();
+			if (!IsValid(Enemy) || Enemy->IsActorBeingDestroyed())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
 	USoundBase* CachedEnemyHitSound(int32 Slot, const TCHAR* Path)
 	{
 		static TWeakObjectPtr<USoundBase> Cache[8];
@@ -698,6 +816,7 @@ namespace
 			return;
 		}
 		DeltaSeconds *= 2.0;
+		AdvanceEnemyAttackPose(Enemy, DeltaSeconds);
 
 		USceneComponent* Body = Info.BodyProperty ? Cast<USceneComponent>(Info.BodyProperty->GetObjectPropertyValue_InContainer(Enemy)) : nullptr;
 		if (!IsValid(Body))
@@ -745,9 +864,10 @@ namespace
 		const double Roll = SwayAngle * SinPhase * (0.4 * Wobble + Blend);
 		const double Pitch = NodAngle * SinPhase * (0.25 * Wobble + Blend);
 		const double Yaw = TailAngle * SinPhase * (0.5 * Wobble + Blend);
+		const FEnemyAttackPoseSample AttackPose = CurrentEnemyAttackPose(Enemy);
 
-		Body->SetRelativeLocation_Direct(FVector(0.0, 0.0, Bob));
-		Body->SetRelativeRotation_Direct(FRotator(Pitch, Yaw, Roll));
+		Body->SetRelativeLocation_Direct(FVector(0.0, 0.0, Bob + AttackPose.LocationZ));
+		Body->SetRelativeRotation_Direct(FRotator(Pitch + AttackPose.Pitch, Yaw + AttackPose.Yaw, Roll + AttackPose.Roll));
 		if (const FHitFlashState* HitState = HitFlashStates().Find(Enemy))
 		{
 			const UWorld* World = Enemy->GetWorld();
@@ -782,6 +902,25 @@ namespace
 		SummonWindup,
 		SummonRecover
 	};
+
+	EEnemyAttackPoseStyle GptAttackPoseStyle(EGptSkillPhase Phase)
+	{
+		switch (Phase)
+		{
+		case EGptSkillPhase::FanWindup:
+		case EGptSkillPhase::ChargeWindup:
+		case EGptSkillPhase::SummonWindup:
+			return EEnemyAttackPoseStyle::Cast;
+		case EGptSkillPhase::Charging:
+			return EEnemyAttackPoseStyle::Lunge;
+		case EGptSkillPhase::FanRecover:
+		case EGptSkillPhase::ChargeRecover:
+		case EGptSkillPhase::SummonRecover:
+			return EEnemyAttackPoseStyle::Contact;
+		default:
+			return EEnemyAttackPoseStyle::None;
+		}
+	}
 
 	struct FGptSkillState
 	{
@@ -1149,6 +1288,7 @@ namespace
 			EndGptWarning(*State);
 			GptSkillStates().Remove(Enemy);
 		}
+		ClearEnemyAttackPose(Enemy);
 	}
 
 	void SweepGptSkillStates()
@@ -1510,8 +1650,9 @@ namespace
 		return State.Phase;
 	}
 
-	void ApplyGenericEnemyContact(AActor* Enemy, const FEnemyClassInfo& Info, UObject* GameMode, double FlatDistance, double DeltaSeconds)
+	bool ApplyGenericEnemyContact(AActor* Enemy, const FEnemyClassInfo& Info, UObject* GameMode, double FlatDistance, double DeltaSeconds)
 	{
+		bool bApplied = false;
 		const double ContactRadius = Info.ContactRadius.Get(Enemy);
 		const double ContactDamage = Info.ContactDamage.Get(Enemy);
 		const double ContactInterval = Info.ContactInterval.Get(Enemy);
@@ -1523,6 +1664,7 @@ namespace
 				if (ContactDamage > 0.0)
 				{
 					CallApplyPlayerDamage(GameMode, ContactDamage);
+					bApplied = true;
 				}
 				ContactCooldown = ContactInterval;
 			}
@@ -1532,6 +1674,7 @@ namespace
 			}
 			Info.ContactCooldown.Set(Enemy, ContactCooldown);
 		}
+		return bApplied;
 	}
 
 	void ClampEnemyToArena(AActor* Enemy)
@@ -1562,6 +1705,10 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	if (!GptSkillStates().IsEmpty())
 	{
 		SweepGptSkillStates();
+	}
+	if (!EnemyAttackPoseStates().IsEmpty())
+	{
+		SweepDestroyedEnemyAttackPoses();
 	}
 
 	const FEnemyClassInfo* Info = GetEnemyClassInfo(Enemy->GetClass());
@@ -1604,6 +1751,14 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	if (bFinalBoss)
 	{
 		BossPhase = TickGptSkillState(Enemy, GameMode, World, Player, *Info, DeltaSeconds);
+		if (BossPhase == EGptSkillPhase::Idle)
+		{
+			ClearEnemyAttackPose(Enemy);
+		}
+		else if (const FGptSkillState* SkillState = GptSkillStates().Find(Enemy))
+		{
+			SyncEnemyAttackPose(Enemy, GptAttackPoseStyle(BossPhase), SkillState->PhaseRemaining, SkillState->PhaseDuration);
+		}
 	}
 	if (BossPhase != EGptSkillPhase::Idle)
 	{
@@ -1621,6 +1776,10 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	const double ApproachBand = Info->PlayerApproachBand.Get(Enemy);
 	const bool bMoving = FlatDistance > StopDistance + ApproachBand;
 	const double Speed = bMoving ? GetEnemyMoveSpeedFast(Enemy, *Info) : 0.0;
+	const double BaseMoveSpeed = Info->MoveSpeed.Get(Enemy);
+	const double ChargeSpeed = Info->ChargeSpeed.Get(Enemy);
+	const bool bChargeActive = bMoving && BaseMoveSpeed > 0.0 && ChargeSpeed > BaseMoveSpeed && Speed > BaseMoveSpeed;
+	DriveTimedEnemyAttackPose(Enemy, bChargeActive, EEnemyAttackPoseStyle::Lunge, Info->ChargeDuration.Get(Enemy));
 	FVector FrameOffset = (bMoving && FlatDistance > KINDA_SMALL_NUMBER) ? Direction * (Speed * DeltaSeconds) : FVector::ZeroVector;
 
 	if (FlatDistance > KINDA_SMALL_NUMBER)
@@ -1823,7 +1982,11 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		}
 	}
 
-	ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
+	const bool bContactAttack = ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
+	if (bContactAttack && !bFinalBoss && Info->MidBossProperty && Info->MidBossProperty->GetPropertyValue_InContainer(Enemy))
+	{
+		TriggerEnemyAttackPose(Enemy, EEnemyAttackPoseStyle::Contact, ContactAttackPoseDuration);
+	}
 	ClampEnemyToArena(Enemy);
 
 	TickEnemyAnim(Enemy, *Info, DeltaSeconds);

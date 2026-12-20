@@ -157,6 +157,10 @@ python Tools/test_shockwave_fx_check.py
 python Tools/upgrade_audit_check.py
 python Tools/test_upgrade_audit_check.py
 python Tools/gpt_skill_check.py
+python Tools/enemy_attack_pose_check.py
+python Tools/test_enemy_attack_pose.py
+python Tools/import_128_gpt_model.py
+python Tools/test_import_128_gpt_model.py
 python Tools/probe_levelup_cap.py 3 capformal
 python Tools/art89_lighting.py --tag after --evidence-dir Tools/out/art-20261219
 python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/out/art-20261219
@@ -165,6 +169,8 @@ python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/o
 `check_upgrade_wiring.py` 只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 的接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。`gpt_skill_check.py` 只读源码核 #123 GPT 技能契约：25 个配置字段反射、门控先于状态推进、弱引用状态表、狂暴锁存、冲锋单次命中、召唤上限、敌弹门控与预警事件接口；不替代 PIE。`setup_123_gpt_skills.py` 是 #123 编辑器阶段 MCP 草案，默认 dry-run 不连接 UE；`--self-check` 与 `--emit-defaults` 纯离线，只有 `--execute --mcp-url <本工作树专用端口>` 才连接，`class_refs` 与预警外观事件图标 PENDING-SCHEMA。`probe_levelup_cap.py CAP TAG` 要 MCP 在线，借 `MaxUpgradeLevel=CAP`（CAP 给 0 用正式值）跑一局 PIE，逐级点升级、记 `OPT`/`ALL` 组件数、封顶后 post-cap 8 秒，快照写 `Tools/out/_tmp_probe_cap_%s_*.txt`（临时件，已 ignore）。
 
 `round2_check.py --phases upgradeaudit,shockwavefx,basecards` 承接 #120：真实三选一验证 0–12 号逐卡、扩散门槛、攻速与吸血饱和退出、吸血上限，以及冲击波四槽环池的寿命/峰值/暂停冻结/范围伤害。需要按工作树专用端口设置 `UE_MCP_URL`，不要连用户编辑器。
+
+`enemy_attack_pose_check.py` 只读源码核 #128 攻击姿态接线：GPT 前摇/冲锋/收招按技能状态同步，Grok 在真实高速窗口写入，GLM 仅在接触伤害实际触发后写入，攻击层不写缩放或材质。`test_enemy_attack_pose.py` 用本机 C++ 编译器把纯函数求值器编成临时可执行文件并跑断点、峰值和曲线测试，不启动引擎。`import_128_gpt_model.py` 默认只校验离线资产和 OBJ 结构，不连接编辑器；只有显式传 `--apply --mcp-url <专用 r5-128 编辑器 MCP>` 才导入并改 `BP_Enemy_GPT` 自己的 Body。不要把它指向用户的 r5-119 编辑器，导入与目视都尚未执行。`test_import_128_gpt_model.py` 用内存假 MCP 验导入预检和只选 GPT 自己 Body 模板的纯逻辑，不连编辑器。
 
 `glb_to_obj.py` 把外部 GLB 转成 UE 能导的 OBJ：
 
