@@ -2585,9 +2585,15 @@ def input_facing_static_check(mcp):
     return input_facing_check.static_check(mcp)
 
 
+def shockwave_fx_static_check(_mcp):
+    import shockwave_fx_check
+
+    return shockwave_fx_check.source_problems(ROOT)
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

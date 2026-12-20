@@ -88,7 +88,7 @@ python Tools/test_gate_guard.py
 python Tools/playcheck.py
 ```
 
-`playcheck.py` 会调用 `Tools/check_cleanup.py`。没有 PIE 时不做运行时抽样，不算失败。
+`playcheck.py` 会调用 `Tools/check_cleanup.py`、`Tools/shockwave_fx_check.py` 与后者自测。没有 PIE 时不做运行时抽样，不算失败。
 
 ## 核心循环测试（票 05/06/08/09 落地后）
 
@@ -145,6 +145,8 @@ python Tools/check_asset_hash.py verify           # 只读比对
 python Tools/verify_pie.py --short
 python Tools/sim_full_run.py --tag gate --wall 90
 python Tools/check_upgrade_wiring.py
+python Tools/shockwave_fx_check.py
+python Tools/test_shockwave_fx_check.py
 python Tools/probe_levelup_cap.py 3 capformal
 python Tools/art89_lighting.py --tag after --evidence-dir Tools/out/art-20261219
 python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/out/art-20261219

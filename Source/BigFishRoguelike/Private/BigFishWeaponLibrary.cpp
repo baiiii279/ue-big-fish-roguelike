@@ -2,6 +2,7 @@
 
 #include "BigFishRunLibrary.h"
 #include "BigFishWeaponBase.h"
+#include "PlayerFeedbackActor.h"
 #include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -1284,6 +1285,10 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 		UGameplayStatics::PlaySound2D(World, ShockwaveSound);
 	}
 	UBigFishRunLibrary::LogHitFxOnce(World, TEXT("sound kind=shockwave"));
+	for (TActorIterator<ABigFishArenaFeedback> It(World); It; ++It)
+	{
+		It->PlayShockwave(Pawn->GetActorLocation(), static_cast<float>(Radius));
+	}
 
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
@@ -1303,7 +1308,6 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 	};
 
 	const double FinalDamage = Damage * Level;
-	int32 Hits = 0;
 	TSet<AActor*> Seen;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
@@ -1323,10 +1327,9 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 		FTakeHitParams Params;
 		Params.Damage = FinalDamage;
 		Target->ProcessEvent(TakeHit, &Params);
-		++Hits;
 	}
 
-	return Hits > 0;
+	return true;
 }
 
 int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AActor* Source, TSubclassOf<AActor> MissileClass)

@@ -14,4 +14,4 @@
 - `AArenaDecor` 父类确定性地在 8 个 HISM 放 106 个实例，固定种子 91091，无碰撞、无 Enemy 标签、不投影、可见。树 8、石 16、树桩 12、草簇 40、花 30；全部实例离出生点至少 300，且在 ±4000 围墙内；大件 36 个两两最近距最小 959.1，最近邻 959.1–1146.4。
 - `AArenaWallSkin` 父类用 `SM_Fence_Simple` 的 1 个 HISM 放 160 段木栅，四面各 40 段，木栅线贴齐 ±4000 边界（沿墙中心 -3900..3900，步长 200），无碰撞、不投影。`Wall_East/West/North/South` 四个 cube 只作空气墙碰撞代理，网格 `bVisible=false`、位置和缩放未改，内表面 ±4000 与木栅线重合。`M_PlayerShadow` 与 `BP_PlayerCharacter.PlayerShadow` 已于改版 5 删除，不恢复投影。
 - `SM_DustRing` 是本地生成的 96 三角环面网格，源 OBJ 在仓库外 `D:\Projects\BigFishRoguelike-sources\art91\SM_DustRing.obj`。`M_DustRing` 是 Translucent/Unlit、双面材质，暖灰 Emissive，`Opacity` 标量参数默认 0.55，供反馈对象池运行时淡出。
-- `BP_ArenaDecor`、`BP_ArenaWallSkin`、`BP_ArenaFeedback` 分别是上述 C++ 父类的蓝图子类，均放在 `L_Arena`；`BP_ArenaFeedback` 负责沿移动方向前瞻、跟随惯性视野、身体前倾与四片尘圈对象池。运行期新增前倾 3°，不含既有摆角的自报值；含既有摆动实测最大 7.53°，总前倾≤8°。
+- `BP_ArenaDecor`、`BP_ArenaWallSkin`、`BP_ArenaFeedback` 分别是上述 C++ 父类的蓝图子类，均放在 `L_Arena`；`BP_ArenaFeedback` 负责沿移动方向前瞻、跟随惯性视野、身体前倾、四片尘圈与十槽命中火星对象池，并由 C++ 父类维护独立的四槽冲击波环池。冲击波环复用 `SM_DustRing` 与 `M_DustRing`，不改写尘圈四槽或火星十槽。运行期新增前倾 3°，不含既有摆角的自报值；含既有摆动实测最大 7.53°，总前倾≤8°。
