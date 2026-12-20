@@ -1082,6 +1082,119 @@ int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, d
 	return ClampedCount;
 }
 
+namespace
+{
+	struct FRunFrameCapture
+	{
+		TWeakObjectPtr<UWorld> World;
+		TArray<float> Deltas;
+		int32 Serial = 0;
+		int32 NextLogIndex = 0;
+		bool bStarted = false;
+		bool bEnded = false;
+	};
+
+	FRunFrameCapture& RunFrameCapture()
+	{
+		static FRunFrameCapture Capture;
+		return Capture;
+	}
+
+	int32& RunFrameCaptureSerial()
+	{
+		static int32 Serial = 0;
+		return Serial;
+	}
+
+	void FlushRunFrameCapture(FRunFrameCapture& Capture)
+	{
+		const int32 Count = Capture.Deltas.Num() - Capture.NextLogIndex;
+		if (Count <= 0)
+		{
+			return;
+		}
+		FString Samples;
+		Samples.Reserve(Count * 10);
+		for (int32 Index = Capture.NextLogIndex; Index < Capture.Deltas.Num(); ++Index)
+		{
+			if (!Samples.IsEmpty())
+			{
+				Samples += TEXT(" ");
+			}
+			Samples += FString::Printf(TEXT("%.6f"), static_cast<double>(Capture.Deltas[Index]));
+		}
+		UE_LOG(LogTemp, Display, TEXT("RT_PERF_CHUNK %d %d %d %s"), Capture.Serial, Capture.NextLogIndex, Count, *Samples);
+		Capture.NextLogIndex = Capture.Deltas.Num();
+	}
+
+	void RecordRunFrameCapture(UWorld* World, double DeltaSeconds)
+	{
+		if (!World)
+		{
+			return;
+		}
+		FRunFrameCapture& Capture = RunFrameCapture();
+		if (Capture.World.Get() != World)
+		{
+			Capture = FRunFrameCapture();
+			Capture.World = World;
+		}
+		if (Capture.bEnded)
+		{
+			return;
+		}
+		UObject* GameMode = UGameplayStatics::GetGameMode(World);
+		bool bRunActive = false;
+		bool bManualPaused = false;
+		bool bLevelUpOpen = false;
+		bool bRunEnded = false;
+		int32 GateMode = 0;
+		if (!GameMode
+			|| !ReadActorBool(GameMode, TEXT("bRunActive"), bRunActive)
+			|| !ReadActorBool(GameMode, TEXT("bManualPaused"), bManualPaused)
+			|| !ReadActorBool(GameMode, TEXT("bLevelUpOpen"), bLevelUpOpen)
+			|| !ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded)
+			|| !ReadActorInt(GameMode, TEXT("GateMode"), GateMode))
+		{
+			return;
+		}
+		if (!Capture.bStarted)
+		{
+			if (!bRunActive || bRunEnded)
+			{
+				return;
+			}
+			Capture.bStarted = true;
+			Capture.Serial = ++RunFrameCaptureSerial();
+			Capture.Deltas.Reserve(8192);
+			UE_LOG(LogTemp, Display, TEXT("RT_PERF_BEGIN %d"), Capture.Serial);
+		}
+		if (bRunEnded)
+		{
+			FlushRunFrameCapture(Capture);
+			Capture.bEnded = true;
+			double Duration = 0.0;
+			for (const float Delta : Capture.Deltas)
+			{
+				Duration += static_cast<double>(Delta);
+			}
+			UE_LOG(LogTemp, Display, TEXT("RT_PERF_END %d %d %.6f"), Capture.Serial, Capture.Deltas.Num(), Duration);
+			return;
+		}
+		if (!bRunActive || bManualPaused || bLevelUpOpen || GateMode != 0)
+		{
+			return;
+		}
+		if (DeltaSeconds > 0.0 && FMath::IsFinite(DeltaSeconds))
+		{
+			Capture.Deltas.Add(static_cast<float>(DeltaSeconds));
+			if (Capture.Deltas.Num() - Capture.NextLogIndex >= 128)
+			{
+				FlushRunFrameCapture(Capture);
+			}
+		}
+	}
+}
 void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds)
 {
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
@@ -1089,6 +1202,8 @@ void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double Del
 	{
 		return;
 	}
+
+	RecordRunFrameCapture(World, DeltaSeconds);
 
 	FPerfWindow& Window = PerfWindow();
 	if (Window.World.Get() != World)

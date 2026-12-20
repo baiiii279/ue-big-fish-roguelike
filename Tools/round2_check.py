@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import mcp_ue
 import art89_lighting
+import rt_perf as RT
 from mcp_ue import (
     TS_SCENE,
     Mcp,
@@ -929,16 +930,35 @@ def phase_unlimited_pool(run, m):
                    get_props(m, {"refPath": CFG_CDO}, ["MaxUpgradeLevel", "BaseXPToLevel", "EnemyXP"]), ensure_ascii=False))
 
 
-def phase_default_xp(run, m):
-    keys = ["BaseXPToLevel", "EnemyXP", "EnemyNormalHealth", "OpeningProjectileDamage", "PlayerMaxHealth"]
-    cfg = get_props(m, {"refPath": CFG_CDO}, keys)
-    bad = [k for k in keys if abs(float(cfg.get(k) or 0) - float(FORMAL_CFG[k])) > 1e-3]
-    run.record(not bad, "自然升级阶段使用正式默认配置：%s" % json.dumps(cfg, ensure_ascii=False))
-    if bad:
-        return
+def phase_default_xp(run, m, min_seconds=0.0, rt_perf=False):
+    if rt_perf:
+        keys = list(FORMAL_CFG)
+        cfg = get_props(m, {"refPath": CFG_CDO}, keys)
+        missing = [k for k in keys if k not in cfg]
+        bad = [k for k in keys if k in cfg and abs(float(cfg[k]) - float(FORMAL_CFG[k])) > 1e-3]
+        run.record(not missing and not bad, "实时游玩帧采样使用完整正式默认配置：核对 %d 项，缺失=%s，不符=%s" % (
+            len(keys), missing, bad))
+        if missing or bad:
+            return
+    else:
+        keys = ["BaseXPToLevel", "EnemyXP", "EnemyNormalHealth", "OpeningProjectileDamage", "PlayerMaxHealth"]
+        cfg = get_props(m, {"refPath": CFG_CDO}, keys)
+        bad = [k for k in keys if abs(float(cfg.get(k) or 0) - float(FORMAL_CFG[k])) > 1e-3]
+        run.record(not bad, "自然升级阶段使用正式默认配置：%s" % json.dumps(cfg, ensure_ascii=False))
+        if bad:
+            return
 
     base = int(FORMAL_CFG["BaseXPToLevel"])
     enemy_xp = float(FORMAL_CFG["EnemyXP"])
+    perf_path = None
+    perf_offset = 0
+    perf_stats = None
+    if rt_perf:
+        perf_path = forced_log_path()
+        try:
+            perf_offset = perf_path.stat().st_size
+        except OSError:
+            perf_offset = 0
     gm = start_and_wait(m)
     started = False
     t0 = time.time()
@@ -1014,12 +1034,21 @@ def phase_default_xp(run, m):
     last_state = {}
     gem_cache = {}
     t0 = time.time()
+    perf_poll = 0.0
     try:
-        while time.time() - t0 < 600 and len(level_events) < 2:
+        while time.time() - t0 < 600:
+            if len(level_events) >= 2 and (not rt_perf or (perf_stats is not None and perf_stats["duration_s"] >= min_seconds)):
+                break
+            if rt_perf and time.time() >= perf_poll:
+                perf_poll = time.time() + 1.0
+                capture = RT.read_capture(perf_path, perf_offset)
+                if capture and capture.get("deltas"):
+                    perf_stats = RT.summarize(capture["deltas"])
             p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
             last_state = p
             if p.get("bRunEnded"):
-                run.record(False, "默认对局在两次自然升级前结束：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s Health=%s bEnded=%s GateMode=%s" % (
+                run.record(False, "%s对局提前结束：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s Health=%s bEnded=%s GateMode=%s" % (
+                    "实时帧采样" if rt_perf else "默认",
                     max_gems, p.get("Kills"), p.get("XP"), p.get("Level"), p.get("XPToNext"),
                     p.get("Elapsed"), p.get("Health"), p.get("bRunEnded"), p.get("GateMode")))
                 break
@@ -1086,7 +1115,7 @@ def phase_default_xp(run, m):
                     "hud_after": live_after,
                     "selected": {"title": chosen.get("Title"), "option_id": chosen.get("OptionId")},
                 })
-                if new_level >= 2:
+                if new_level >= 2 and not rt_perf:
                     break
                 continue
 
@@ -1223,8 +1252,30 @@ def phase_default_xp(run, m):
             max_gems, last_state.get("Kills"), last_state.get("XP"), last_state.get("Level"),
             last_state.get("XPToNext"), last_state.get("Elapsed"), last_state.get("Health"),
             last_state.get("bRunEnded"), last_state.get("GateMode")))
+    if rt_perf:
+        try:
+            capture = RT.read_capture(perf_path, perf_offset)
+            if capture and capture.get("deltas"):
+                perf_stats = RT.summarize(capture["deltas"])
+                problems = RT.validation_problems(perf_stats, min_seconds)
+                run.record(not problems, "默认配置实时游玩帧采样：%s；要求有效对局时长≥%.0fs%s" % (
+                    RT.format_stats(perf_stats), min_seconds, "" if not problems else "；问题=%s" % problems))
+                run.notes.append("默认实时游玩帧采样 JSON：%s" % json.dumps({
+                    "serial": capture.get("serial"),
+                    "ended": capture.get("ended"),
+                    **perf_stats,
+                }, ensure_ascii=False))
+                run.notes.append("实时游玩帧采样输入：真实 WASD/方向键窗口消息与 Slate 选卡；不喂 XP、不传送、不覆盖配置；自然升级事件=%d" % len(level_events))
+            else:
+                run.record(False, "默认配置实时游玩帧采样：未读到 C++ RT_PERF_BEGIN/CHUNK 完整帧数据（日志=%s 起始偏移=%d）" % (perf_path, perf_offset))
+        except Exception as exc:
+            run.record(False, "默认配置实时游玩帧采样解析异常：%s" % str(exc)[:240])
     run.notes.append("自然升级使用 Preview 窗口真实 WASD/方向键注入；每轮只读全场 BP_XPGem 位置并朝最近宝石移动，沿路对最近三敌叠加背离回避并远离墙与怪堆，低血时只追安全路径上的宝石否则绕圈；不写 XP/敌人/宝石/配置。")
     stop_and_settle(m)
+
+
+def phase_realtime_perf(run, m):
+    phase_default_xp(run, m, min_seconds=RT.MIN_DURATION_S, rt_perf=True)
 
 
 def phase_aim(run, m):
@@ -4745,7 +4796,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,aim,input,walls,spawnsafety,r5base,basecards,weaponmodels,art89,art91,pause,hitfx,playermodel,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,xpdefault,rtperf,aim,input,walls,spawnsafety,r5base,basecards,weaponmodels,art89,art91,pause,hitfx,playermodel,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -4788,6 +4839,9 @@ def main():
         if "xpdefault" in phases:
             phase = "xpdefault"
             phase_default_xp(run, m)
+        if "rtperf" in phases:
+            phase = "rtperf"
+            phase_realtime_perf(run, m)
         if "aim" in phases:
             phase = "aim"
             phase_aim(run, m)
