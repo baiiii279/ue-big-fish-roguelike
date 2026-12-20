@@ -2216,9 +2216,8 @@ def phase_weapon_models(run, m, evidence_dir=None):
                             mesh_hits += 1
                         elif len(mesh_bad) < 4:
                             mesh_bad.append(got_mesh or "空")
-                        rot = cp.get("RelativeRotation") or {}
-                        if any(abs(float(rot.get(k, 0.0))) > 0.01 for k in ("pitch", "yaw", "roll")) or cp.get("OverrideMaterials"):
-                            vis_bad.append("相对旋转/覆盖材质异常")
+                        if cp.get("OverrideMaterials"):
+                            vis_bad.append("覆盖材质异常")
                         if not bool(cp.get("bVisible")) or bool(cp.get("bHiddenInGame")):
                             vis_bad.append("bVisible=%s bHiddenInGame=%s" % (cp.get("bVisible"), cp.get("bHiddenInGame")))
                     sign = props_seen[rp]
@@ -2252,7 +2251,7 @@ def phase_weapon_models(run, m, evidence_dir=None):
             run.record(mesh_total >= 2 and mesh_hits == mesh_total, "武器模型 PIE 镰刀：运行期 %d/%d 把刃的 BladeMesh.StaticMesh 为 SM_Scythe（旧占位 Cone=%s）" % (mesh_hits, mesh_total, mesh_bad))
             run.record(orient_n >= 4 and max_yaw_err <= 5.0, "武器模型 PIE 镰刀朝向：%d 个样本刃尖朝环绕切线，最大偏角 %.2f°（≤5°，旧锥体/朝向固定时约 90°）" % (orient_n, max_yaw_err))
             run.record(chord_n >= 2 and not chord_bad, "武器模型 PIE 镰刀实际位移：%d 段弦方向与切线朝向一致（误差≤8°或超限=%s）" % (chord_n, chord_bad))
-            run.record(not vis_bad, "武器模型 PIE 镰刀可见：组件可见、不隐藏、无材料覆盖或相对旋转（异常=%s）" % vis_bad[:3])
+            run.record(not vis_bad, "武器模型 PIE 镰刀可见：组件可见、不隐藏、无材料覆盖（根组件相对旋转随 actor 切线朝向变化，模板旋转已由静态判据核为 0；异常=%s）" % vis_bad[:3])
             run.record(not num_bad, "武器模型 PIE 镰刀数值不回归：OrbitRadius=%.1f AngularSpeed=%.1f WeaponDamage=%.1f ContactRadius=%.1f HitInterval=%.2f（异常=%s）" % (
                 expected_props["OrbitRadius"], expected_props["OrbitAngularSpeed"], expected_props["WeaponDamage"], expected_props["ContactRadius"], expected_props["HitInterval"], num_bad[:5]))
             run.record(bool(shot_a) and Path(shot_a).stat().st_size > 5000, "武器模型 PIE 镰刀截图已落盘：%s" % (shot_a or "空"))
