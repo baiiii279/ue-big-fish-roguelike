@@ -1653,8 +1653,25 @@ def phase_player_model(run, m, evidence_dir=None):
 
         h0 = get_props(m, gm, ["Health"]).get("Health")
         hurt = None
+        hurt_classes = resolve_enemy_classes(m, WAVE_CDO)
         t0 = time.time()
+        next_kick = 0.0
         while time.time() - t0 < 35.0:
+            now = time.time()
+            if now >= next_kick:
+                next_kick = now + 0.5
+                ploc = actor_loc(m, pawn) or {}
+                k = 0
+                for cls in hurt_classes:
+                    for enemy in find_actors(m, actor_type=cls):
+                        if k == 0 and "UEDPIE" in ref_path(enemy):
+                            set_actor_loc(m, enemy, {"x": float(ploc.get("x") or 0.0) + 70.0, "y": float(ploc.get("y") or 0.0), "z": float(ploc.get("z") or 100.0)})
+                            k += 1
+                        elif k == 1 and "UEDPIE" in ref_path(enemy):
+                            set_actor_loc(m, enemy, {"x": float(ploc.get("x") or 0.0) - 70.0, "y": float(ploc.get("y") or 0.0), "z": float(ploc.get("z") or 100.0)})
+                            k += 1
+                    if k >= 2:
+                        break
             hp = get_props(m, gm, ["Health", "LastHurtTime", "Elapsed"])
             if h0 is not None and hp.get("Health") is not None and float(hp["Health"]) < float(h0):
                 hurt = hp
