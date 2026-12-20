@@ -618,3 +618,10 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - PIE 逐卡：`round2_check.py --tag base119f --phases basecards` **75/75 PASS**（`Tools/out/round2_check_base119f_20261220-191957_report.txt`）。实测攻速 6 秒发弹 0 级 13、10 级 25、20 级 34、21 级 35，发弹中位间隔 0.5013→0.27455→0.1969→0.19785；弹速 LaunchSpeed 1100→1650、实测中位 1099.6→1562.7cm/s，MaxRange 均 1000、最远位移 943.1→862.8；默认主弹首击实际伤害 3.20 回 Health 0.064；同帧 3 目标冲击波实际伤害 75、原始吸血 1.5 截到 1.0；临时 UpgradeLifestealAdd=0.5 单次实际 25、原始 12.5 截到 1.0；请求 40 点连续三次实际伤害 [40,40,20]、Health 增量 [0.8,0.8,0.4]。标题/文案数值读配置，0/1 选过一次后翻倍步长仍显示 CurrentLv=1，证明不按属性反推。
 - 定向回归：`levelup` 单独 `lv119b` 45/45 PASS；`pool` 单独 `pool119c` 10/10 PASS（六张基础池、连续四次三张不同基础卡、基础卡 11 超过 MaxUpgradeLevel=1 仍入池并递增）。两次早期 pool 运行有 Slate 点击 OptionId=2 未使 Level 递增的隐藏窗口输入时序偶发，第三次全绿，记录给 #130。`r5119sub` 的 hud/weaponmodels 通过，`r5base` 仅复现 #129 已登记的射程红（玩家在 3950 角落，70cm 被墙销毁）。
 - 未完成：全量 `verify_gate.py --tag r5119` 在 perf 阶段主动中断，未形成 PASS；中断前见一次 `levelup` 4→4 点击（单独重跑全绿）和 perf 1% low 17.8（<20）红，其余步骤未跑完。攻速 19 级触底、默认导弹 13 级吸血稳态到上限的饱和卡仍保留六类无限入池，等待 #120 裁定；塔 Buff 项和新卡 HUD 反馈待塔/UI 票；人工观感与全量门禁待 #130/用户空闲。
+
+## 改版 5 · #130 默认配置实时游玩帧采样（编辑器验证待跑）
+
+- C++：`UBigFishRunLibrary::RecordPerfFrame` 每帧调用内部 `RecordRunFrameCapture`，只在 `bRunActive`、未手动暂停、未打开升级面板、`GateMode=0` 且未结束时累加该帧 `DeltaSeconds`；不新增配置字段、不改 uasset。每 128 帧写 `RT_PERF_CHUNK <serial> <first> <count> <delta...>`，首次有效帧写 `RT_PERF_BEGIN`，对局自然结束写 `RT_PERF_END`。暂停和升级选卡期间的非对局帧不计入有效时长。
+- Python：`Tools/rt_perf.py` 从本次会话日志偏移后解析分块，按帧耗时计算 `frames`、`duration_s`、`avg_fps`、`p50_ms`、`p95_ms`、`p99_ms`、`max_ms`；百分位用线性插值，缺少连续帧、数量不符或非法浮点直接报错。`Tools/test_rt_perf.py` 用固定样本覆盖统计、分块拼接、半行丢弃、错误与 120 秒门槛，已接入 `playcheck.py` 第 4 步。
+- 阶段：`round2_check.py --phases rtperf` 调用 `phase_realtime_perf`，复用默认配置自然游玩驱动：真实 Preview 窗口 WASD/方向键消息、正常杀怪拾取和 Slate 选卡，不喂 XP、不传送、不覆盖任何配置，也不使用 `perf` 的 200 怪场景。启动前核对全部 `FORMAL_CFG` 字段；持续到 C++ 采集的有效对局时长不少于 120 秒且自然升到至少两级，再记录统计。`rtperf` 已加入默认 phases。
+- 当前状态：只完成源码、离线自检和 UBT 编译，编辑器验证待跑；尚无实测帧时间、p50/p95/p99、最大尖峰、平均 FPS 或有效时长读数，不判为通过。放行后单独跑 `python Tools/round2_check.py --phases rtperf --tag r5_130_rtperf`，再按低负载分阶段计划进入全量门禁。

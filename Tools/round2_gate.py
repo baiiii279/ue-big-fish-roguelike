@@ -495,7 +495,8 @@ def perf_wiring_check(mcp):
         if not any("EventTick" in str((by.get(r) or {}).get("type_id") or "") for r in up):
             problems.append("RecordPerfFrame 不在 EventTick 链上（不采样 FPS）")
     run_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
-    for tok in ("RecordPerfFrame", "PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks", "TickEnemy", "ApplyEnemyBodyAnim"):
+    for tok in ("RecordPerfFrame", "RecordRunFrameCapture", "RT_PERF_BEGIN", "RT_PERF_CHUNK", "RT_PERF_END",
+                "PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks", "TickEnemy", "ApplyEnemyBodyAnim"):
         if tok not in run_cpp:
             problems.append("BigFishRunLibrary.cpp 缺 " + tok)
     print("PERF_WIRING 变量=%s 节点=%d 问题=%d" % (all(n in vars_ for n in ("PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks")), len(perf), len(problems)), flush=True)
