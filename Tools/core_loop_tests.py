@@ -50,7 +50,7 @@ FORMAL_CFG = {
     "OpeningProjectileSpeed": 1800.0,
     "EnemyMaxHealth": 100.0,
     "EnemyMoveSpeed": 200.0,
-    "BaseXPToLevel": 5,
+    "BaseXPToLevel": 10,
     "PlayerMaxHealth": 100.0,
     "EnemyXP": 1,
     "EnemyContactDamage": 5.0,

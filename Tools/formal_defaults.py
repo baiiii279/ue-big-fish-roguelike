@@ -182,7 +182,7 @@ FORMAL_CFG: dict[str, Any] = {
     "EnemyContactInterval": 0.5,
     "EnemyContactRadius": 100.0,
     "PlayerMaxHealth": 20.0,
-    "BaseXPToLevel": 5,
+    "BaseXPToLevel": 10,
     "EnemyXP": 1,
     # 升级价与上限：用户定稿值 15/30/50/20、MaxUpgradeLevel=3
     "UpgradePrice_Health": 15,
