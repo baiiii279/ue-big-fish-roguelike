@@ -38,6 +38,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool IsCombatBlocked(UObject* WorldContextObject);
 
+	static void ApplyPlayerDamageFromWorld(UObject* WorldContextObject, double Damage);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static void TickRunTimeline(UObject* WorldContextObject);
 
