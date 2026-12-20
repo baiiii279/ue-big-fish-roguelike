@@ -1,6 +1,6 @@
 # #119 R5-H 六类基础成长卡离线 WIP
 
-分支 `r5/119-base-growth-cards`，基线 `04b7b1a`（`r5/118-unlimited-level-xp`）。只改 C++、Python 工具和文档，没有改 uasset，没有连接或启动编辑器、PIE、浏览器。
+分支 `r5/119-base-growth-cards`，原始基线 `04b7b1a`（`r5/118-unlimited-level-xp`），已合入最新 `feat/round5-gameplay` tip `f13dc20`（含 #117/#118/#129）。本票改动只有 C++、Python 工具和文档；合并带入了集成方已提交的 uasset，本票没有编辑 uasset，没有连接或启动编辑器、PIE、浏览器。
 
 ## 已完成源码
 
@@ -10,7 +10,7 @@
 - 新增 helper：`GetRunFireInterval`、`GetRunProjectileSpeed`、`GetRunLifestealFraction`、`GetRunUpgradeLevel`、`DealPlayerDamage`、`ApplyLifestealFromActualDamage`、`ApplyRunProjectileSpeed`、`RefreshOpeningFireTimer`。
 - 攻速：`max(PlayerFireIntervalMin, PlayerFireInterval / (1 + UpgradeFireRateAdd * 等级))`。10 号生效后调 `RefreshOpeningFireTimer`：只处理玩家身上已激活的 `TimerHandle`，清这个 handle 再按新间隔重设 `FireOpeningShot`，不清 Pawn 的其他计时器。找不到该变量或计时器未激活时返回 false，计数仍然完成；这条反射依赖必须在编辑器阶段核对。
 - 弹速：`OpeningProjectileSpeed + UpgradeProjectileSpeedAdd * 等级`。`ApplyRunProjectileSpeed` 写 `LaunchSpeed`、`InitialSpeed`、`MaxSpeed`，同时改 `ProjectileMovement` 的初速、上限和当前速度方向。分裂小弹生成后调用该 helper，`MaxRange` 没有改。
-- 吸血：`DealPlayerDamage` 读目标 `Health` 前后差作为实际伤害，再交给 `ApplyLifestealFromActualDamage`。先取 `min(实际伤害 * 比例, LifestealPerHitCap)`，再按按世界共享的 1 秒窗口取 `min(每秒剩余, MaxHealth - Health)`，只把实际写进 `Health` 的量计入窗口。过量伤害不算，AoE 同帧多次命中共享窗口。`AWeaponBase` 接触伤害和 `TryFireShockwave` 已切到统一入口。
+- 吸血：`DealPlayerDamage` 读目标 `Health` 前后差作为实际伤害，再交给 `ApplyLifestealFromActualDamage`。先取 `min(实际伤害 * 比例, LifestealPerHitCap)`，再按世界共享的 1 秒窗口取 `min(每秒剩余, MaxHealth - Health)`，只把实际写进 `Health` 的量计入窗口。过量伤害不算，AoE 同帧多次命中共享窗口。`AWeaponBase` 接触伤害和 `TryFireShockwave` 已切到统一入口。
 - `Tools/formal_defaults.py` 对齐模型：`UpgradeRunDamageBonus=0.4`、`UpgradeMaxHealthAdd=2`、`UpgradeMoveSpeedAdd=20`，新增 `PlayerFireIntervalMin=0.2`、`UpgradeFireRateAdd=0.08`、`UpgradeProjectileSpeedAdd=110`、`UpgradeLifestealAdd=0.02`、`LifestealPerHitCap=1`、`LifestealPerSecondCap=1`，以及三个权重 3。`UpgradeBladeDamageBonus=5` 不在模型内，未动。
 - `Tools/balance_model.py` 增加攻速、弹速、吸血比例、单次吸血四个纯函数，模拟里改为调用它们，结果不变。`Tools/test_balance_model.py` 增加曲线、触底、弹速时长、吸血稳态与正式配置对账断言。`Tools/balance_r5.json` 已有同一组模型值，无需改；`Tools/balance_r5_report.md` 用 report 重算，只删掉 9 行已同步差异。
 - 新增 `Tools/test_base_growth_cards.py` 并挂到 `playcheck.py` 第 3 步，覆盖吸血窗口规则、显式计数与 C++ 接线。
@@ -22,7 +22,7 @@
 - `python Tools/test_balance_model.py`：96 PASS / 0 FAIL。
 - `python Tools/test_base_growth_cards.py`：97 PASS / 0 FAIL。
 - `python Tools/playcheck.py`：PASS，含新静态测试。
-- UBT：`Build.bat BigFishRoguelikeEditor Win64 Development -Project=... -WaitMutex -NoHotReloadFromIDE`，Result: Succeeded，72.05 秒；新文件没有 warning，日志里只有原有的 `ArenaDecor.cpp` double 截断 warning。未启动 UE。
+- UBT：`Build.bat BigFishRoguelikeEditor Win64 Development -Project=... -WaitMutex -NoHotReloadFromIDE`。合并前 Result: Succeeded，72.05 秒；合入 `f13dc20` 后重编 Result: Succeeded，103.66 秒；合并后日志没有 warning 或 error。两次都只跑 UBT，未启动 UE。
 - `git diff --check`：无输出。
 - 没有 PIE 或编辑器运行结果，以上静态和编译结果不代表实机通过。
 
