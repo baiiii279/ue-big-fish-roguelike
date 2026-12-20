@@ -78,6 +78,7 @@ def main() -> int:
     for field, value in (
         ("TowerPlayerMinDistance", 600.0),
         ("TowerEdgeMargin", 300.0),
+        ("TowerSpacingMin", 400.0),
         ("TowerHitRadius", 120.0),
         ("TowerRandomSeed", 0),
     ):
@@ -312,18 +313,20 @@ def main() -> int:
     clear_body = clear_body[clear_body.find("bDefeated = true;"):] if "bDefeated = true;" in clear_body else ""
     check("NotifyTowerDefeated" not in clear_body and "Destroy()" in clear_body, "清场入口不触发奖励")
 
-    timeline = cut(RUN_CPP, "bool UBigFishRunLibrary::TickTowerTimeline(", "\ndouble UBigFishRunLibrary::")
+    timeline = cut(RUN_CPP, "bool UBigFishRunLibrary::TickTowerTimeline(", "\nFText UBigFishRunLibrary::FormatTowerProgress")
     if not timeline:
         timeline = cut(RUN_CPP, "bool UBigFishRunLibrary::TickTowerTimeline(")
     check("static bool TickTowerTimeline(UObject* WorldContextObject);" in RUN_H, "RunLibrary 声明 TickTowerTimeline")
     for token in (
         "IsCombatBlocked",
         "TowerFirstSpawnTime",
+        "TowerSpawnInterval",
         "FinalBossSpawnTime",
         "TowerMaxHealth",
         "TowerHitRadius",
         "TowerPlayerMinDistance",
         "TowerEdgeMargin",
+        "TowerSpacingMin",
         "TowerCount",
         "TowerRandomSeed",
         "TowerClass",
@@ -332,12 +335,19 @@ def main() -> int:
         "AArenaWallSkin::HalfExtent",
         "SpawnActorDeferred",
         "InitializeTower",
-        "TowerSpawned = 1",
+        "TowerSpawned += 1",
+        "while (State->TowerSpawned < TowerCount)",
+        "TowerFirstSpawnTime + State->TowerSpawned * TowerSpawnInterval",
+        "BigFishTowerPlacement::FindLocation(",
+        "Elapsed >= FinalBossSpawnTime",
+        "bTowersCleared",
+        "ClearWithoutReward",
     ):
-        check(token in timeline, "首塔时间线含 %s" % token)
-    check("TowerSpawned > 0" in timeline, "本票时间线只生成首塔，不扩八塔")
-    for forbidden in ("TowerSpawnInterval", "SetTimer", "GetTimeSeconds", "ClearWithoutReward", "TowerDefeated"):
-        check(forbidden not in timeline, "首塔时间线不实现 #122 的 %s" % forbidden)
+        check(token in timeline, "#122 八塔时间线含 %s" % token)
+    check("TowerSpawned > 0" not in timeline and "TowerSpawned = 1" not in timeline, "时间线不再在首塔后早退")
+    for forbidden in ("SetTimer", "GetTimeSeconds", "TowerDefeated", "NotifyTowerDefeated"):
+        check(forbidden not in timeline, "#122 时间线/清场不写 %s" % forbidden)
+    check("BigFishTowerPlacement.h" in RUN_CPP, "RunLibrary 复用纯塔位置选择头")
 
     playcheck_text = (TOOLS / "playcheck.py").read_text(encoding="utf-8")
     check("test_tower_loop.py" in playcheck_text, "playcheck 接入 test_tower_loop")

@@ -320,6 +320,7 @@ FORMAL_CFG: dict[str, Any] = {
     "TowerBuffWeightMoveSpeed": 1.0,
     "TowerPlayerMinDistance": 600.0,
     "TowerEdgeMargin": 300.0,
+    "TowerSpacingMin": 400.0,
     "TowerHitRadius": 120.0,
     "TowerRandomSeed": 0,
     # 受击表现（#43）：血条停留、飘字寿命、闪白时长

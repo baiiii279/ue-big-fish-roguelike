@@ -48,14 +48,14 @@ def to_float(value, default=0.0):
 
 def kind_of(value):
     if isinstance(value, str):
-        for kind in ("Player", "Normal", "Elite", "Boss"):
+        for kind in ("Player", "Normal", "Elite", "Boss", "Tower"):
             if kind.lower() in value.lower():
                 return kind
         return None
     if isinstance(value, dict):
         value = norm_key(value, "value")
     try:
-        return {0: "Player", 1: "Normal", 2: "Elite", 3: "Boss"}.get(int(value))
+        return {0: "Player", 1: "Normal", 2: "Elite", 3: "Boss", 4: "Tower"}.get(int(value))
     except (TypeError, ValueError):
         return None
 
@@ -71,16 +71,19 @@ def parse_view(raw):
         if not isinstance(item, dict):
             continue
         pos = norm_key(item, "WorldPosition") or {}
+        map_pos = norm_key(item, "MapPosition") or {}
         markers.append({
             "kind": kind_of(norm_key(item, "Kind")),
             "x": to_float(norm_key(pos, "x")),
             "y": to_float(norm_key(pos, "y")),
+            "map_x": to_float(norm_key(map_pos, "x")),
+            "map_y": to_float(norm_key(map_pos, "y")),
         })
-    return {"visible": bool(visible), "markers": markers}
+    return {"visible": bool(visible), "camera_yaw": to_float(norm_key(raw, "CameraYaw")), "markers": markers}
 
 
 def count_kinds(markers):
-    counts = {"Player": 0, "Normal": 0, "Elite": 0, "Boss": 0}
+    counts = {"Player": 0, "Normal": 0, "Elite": 0, "Boss": 0, "Tower": 0}
     for marker in markers:
         kind = marker.get("kind")
         if kind in counts:
@@ -165,8 +168,10 @@ def enemy_refs(m):
     refs.extend(elite)
     refs.extend(mid)
     refs.extend(final)
+    towers = [ref_path(a) for a in find_actors(m, tag="Tower")]
     normal = sum(kinds.values())
-    return {"refs": refs, "normal": normal, "elite": len(elite), "boss": len(mid) + len(final), "total": len(refs)}
+    return {"refs": refs, "tower_refs": towers, "normal": normal, "elite": len(elite),
+            "boss": len(mid) + len(final), "tower": len(towers), "total": len(refs)}
 
 
 def fetch_locations(m, refs):
@@ -452,10 +457,11 @@ def scenario_normal(run, m):
                     settled_actors = enemy_refs(m)
                     latest = {"sample": settled, "counts": settled_counts, "actors": settled_actors}
                     if (
-                        len(settled["view"]["markers"]) == settled_actors["total"] + settled_counts["Player"]
+                        len(settled["view"]["markers"]) == settled_actors["total"] + settled_counts["Player"] + settled_counts["Tower"]
                         and settled_counts["Normal"] == settled_actors["normal"]
                         and settled_counts["Elite"] == settled_actors["elite"]
                         and settled_counts["Boss"] == settled_actors["boss"]
+                        and settled_counts["Tower"] == settled_actors["tower"]
                     ):
                         break
             kinds_ok = latest["counts"]["Normal"] >= 1 and latest["counts"]["Elite"] >= 1 and latest["counts"]["Boss"] >= 2
@@ -469,8 +475,8 @@ def scenario_normal(run, m):
         run.record(kinds_ok, "四类标记都出现：%s" % latest["counts"])
         counts = latest["counts"]
         actors = latest["actors"]
-        run.record(counts["Normal"] == actors["normal"] and counts["Elite"] == actors["elite"] and counts["Boss"] == actors["boss"], "标记数量按类别与场景匹配：markers=%s，actors=Normal %d / Elite %d / Boss %d" % (counts, actors["normal"], actors["elite"], actors["boss"]))
-        run.record(len(view["markers"]) == actors["total"] + counts["Player"] and counts["Player"] == 1, "标记总数=%d，场景敌人=%d，玩家标记=%d" % (len(view["markers"]), actors["total"], counts["Player"]))
+        run.record(counts["Normal"] == actors["normal"] and counts["Elite"] == actors["elite"] and counts["Boss"] == actors["boss"] and counts["Tower"] == actors["tower"], "标记数量按类别与场景匹配：markers=%s，actors=Normal %d / Elite %d / Boss %d / Tower %d" % (counts, actors["normal"], actors["elite"], actors["boss"], actors["tower"]))
+        run.record(len(view["markers"]) == actors["total"] + counts["Player"] + counts["Tower"] and counts["Player"] == 1, "标记总数=%d，场景敌人=%d，玩家标记=%d，塔标记=%d" % (len(view["markers"]), actors["total"], counts["Player"], counts["Tower"]))
         pawn = C.find_pawn(m)
         coord_ok = False
         coord_result = None
@@ -478,7 +484,7 @@ def scenario_normal(run, m):
         valid = []
         actor_points = []
         for attempt in range(5):
-            refs = list(actors["refs"]) + ([ref_path(pawn)] if pawn else [])
+            refs = list(actors["refs"]) + list(actors.get("tower_refs") or []) + ([ref_path(pawn)] if pawn else [])
             locs = fetch_locations(m, refs)
             coord_missing = [item for item in locs if "error" in item or item.get("x") is None or item.get("y") is None]
             valid = [item for item in locs if item not in coord_missing]
@@ -625,17 +631,18 @@ def scenario_death(run, m):
             consistent = (
                 bool(view.get("visible"))
                 and counts["Player"] == 1
-                and len(markers) == actors["total"] + 1
+                and len(markers) == actors["total"] + 1 + counts["Tower"]
                 and counts["Normal"] == actors["normal"]
                 and counts["Elite"] == actors["elite"]
                 and counts["Boss"] == actors["boss"]
+                and counts["Tower"] == actors["tower"]
             )
             if consistent:
                 if actors["total"] > max_total:
                     max_total = actors["total"]
                 if max_total >= 2 and actors["total"] < max_total:
                     death_ok = True
-                    death_text = "死亡观测：峰值敌数=%d → 当前敌数=%d，快照 markers=%d=敌数+玩家1，计数=%s" % (max_total, actors["total"], len(markers), counts)
+                    death_text = "死亡观测：峰值敌数=%d → 当前敌数=%d，快照 markers=%d=敌数+玩家1+塔%d，计数=%s" % (max_total, actors["total"], len(markers), counts["Tower"], counts)
                     break
             time.sleep(0.15)
         run.record(death_ok, death_text or ("死亡更新未观测到敌数下降：last=%s" % json.dumps(last, ensure_ascii=False)))
@@ -773,9 +780,9 @@ def scenario_perf(run, m):
         actors = enemy_refs(m)
         markers = view.get("markers") or []
         counts = count_kinds(markers)
-        run.record(bool(view.get("visible")) and len(markers) == actors["total"] + 1 and counts["Player"] == 1 and counts["Normal"] == actors["normal"], "200 怪标记数量：markers=%d，actors=%d+玩家1，%s" % (len(markers), actors["total"], counts))
+        run.record(bool(view.get("visible")) and len(markers) == actors["total"] + 1 + counts["Tower"] and counts["Player"] == 1 and counts["Normal"] == actors["normal"] and counts["Tower"] == actors["tower"], "200 怪标记数量：markers=%d，actors=%d+玩家1+塔%d，%s" % (len(markers), actors["total"], counts["Tower"], counts))
         pawn = C.find_pawn(m)
-        refs = list(actors["refs"]) + ([ref_path(pawn)] if pawn else [])
+        refs = list(actors["refs"]) + list(actors.get("tower_refs") or []) + ([ref_path(pawn)] if pawn else [])
         locs = fetch_locations(m, refs)
         missing = [item for item in locs if "error" in item or item.get("x") is None or item.get("y") is None]
         valid = [item for item in locs if item not in missing]

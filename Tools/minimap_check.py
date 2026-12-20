@@ -31,14 +31,14 @@ def source_problems(header, cpp, header_exists=True, cpp_exists=True):
         problems.append("缺 BigFishMinimap.h")
     if not cpp_exists:
         problems.append("缺 BigFishMinimap.cpp")
-    for token in ("FMinimapView", "FMinimapMarker", "EMinimapMarkerKind", "ApplyMinimapView", "NativePaint", "LastView", "BlueprintReadOnly"):
+    for token in ("FMinimapView", "FMinimapMarker", "EMinimapMarkerKind", "ApplyMinimapView", "NativePaint", "LastView", "BlueprintReadOnly", "MapPosition", "CameraYaw"):
         if token not in header:
             problems.append("BigFishMinimap.h 缺 %s" % token)
     enum_match = re.search(r"enum class EMinimapMarkerKind\s*:\s*uint8\s*\{(.*?)\};", header, re.S)
     if not enum_match:
         problems.append("BigFishMinimap.h 缺 EMinimapMarkerKind 枚举")
     else:
-        for kind in ("Player", "Normal", "Elite", "Boss"):
+        for kind in ("Player", "Normal", "Elite", "Boss", "Tower"):
             if not re.search(r"\b%s\b" % kind, enum_match.group(1)):
                 problems.append("EMinimapMarkerKind 缺 %s" % kind)
     if not re.search(r"UPROPERTY\s*\([^)]*BlueprintReadOnly[^)]*\)\s*FMinimapView\s+LastView", header):
@@ -49,19 +49,37 @@ def source_problems(header, cpp, header_exists=True, cpp_exists=True):
         problems.append("BigFishMinimap.cpp 缺 NativePaint 自绘")
     if not re.search(r"MinimapHalfExtent\s*=\s*4000(?:\.0)?\s*;", cpp):
         problems.append("小地图范围常量不是 4000")
-    if not re.search(r"MinimapHalfExtent\s*-\s*WorldPosition\.Y", cpp):
-        problems.append("地图 Y 轴不是北朝上（未用 HalfExtent - Y）")
-    if not re.search(r"WorldPosition\.X\s*\+\s*MinimapHalfExtent", cpp):
-        problems.append("地图 X 轴映射缺 HalfExtent + X")
+    if "BigFishMinimapProjection::ProjectWorldToMap" not in cpp or "ProjectWorldToMap" not in header:
+        problems.append("快照没有复用 BigFishMinimapProjection 纯投影")
+    if "GetComponentRotation().Yaw" not in cpp or "CameraYaw" not in cpp:
+        problems.append("快照没有从相机组件读取世界 yaw")
+    paint_start = cpp.find("int32 UMinimapWidget::NativePaint")
+    snapshot_start = cpp.find("FMinimapView UBigFishMinimapLibrary::BuildMinimapSnapshot")
+    paint = cpp[paint_start:snapshot_start] if paint_start >= 0 and snapshot_start > paint_start else ""
+    if not paint:
+        problems.append("NativePaint 与 BuildMinimapSnapshot 边界读不到")
+    else:
+        if "Marker.MapPosition" not in paint:
+            problems.append("NativePaint 没有使用快照归一化 MapPosition")
+        if "WorldPosition" in paint:
+            problems.append("NativePaint 仍读 WorldPosition 自己投影")
+        if re.search(r'TEXT\s*\(\s*"N"\s*\)', paint):
+            problems.append("小地图仍画固定 N 标签")
+        if "EMinimapMarkerKind::Tower" not in paint:
+            problems.append("NativePaint 没有画独立 Tower 标记")
+    if re.search(r"WorldPosition\.X\s*\+\s*MinimapHalfExtent", cpp) or re.search(r"MinimapHalfExtent\s*-\s*WorldPosition\.Y", cpp):
+        problems.append("小地图仍是 World.X 当屏幕右、World.Y 当屏幕上的旧公式")
     if "HitTestInvisible" not in cpp:
         problems.append("控件未使用 HitTestInvisible，可能拦截点击")
     if not re.search(r"ESlateVisibility::Collapsed", cpp):
         problems.append("控件隐藏状态未使用 Collapsed")
     if re.search(r"ESlateVisibility::Visible(?:\b|_)", cpp):
         problems.append("控件出现可命中/可点击的 Visible 可见性")
-    for kind in ("Player", "Normal", "Elite", "Boss"):
+    for kind in ("Player", "Normal", "Elite", "Boss", "Tower"):
         if "EMinimapMarkerKind::%s" % kind not in cpp:
             problems.append("绘制/分类缺 %s 标记" % kind)
+    if "ActorHasTag(TowerTag)" not in cpp or "EMinimapMarkerKind::Tower" not in cpp:
+        problems.append("快照没有把 Tower 标签作为独立标记采集")
     for token in ("TEXT(\"Enemy\")", "ActorHasTag", "bMidBoss", "bFinalBoss", "EnemyKind"):
         if token not in cpp:
             problems.append("快照没有从权威敌人状态读取 %s" % token)
@@ -211,6 +229,12 @@ def red_cases():
     record("wrong_extent", source_problems(header, cpp.replace("MinimapHalfExtent = 4000.0", "MinimapHalfExtent = 2000.0")))
     record("missing_elite_rule", source_problems(header, cpp.replace("EnemyKind == 4", "EnemyKind == 999")))
     record("missing_player_kind", source_problems(header, cpp.replace("EMinimapMarkerKind::Player", "EMinimapMarkerKind::Normal")))
+    record("missing_tower_kind", source_problems(header.replace("Tower", "Normal"), cpp))
+    record("paint_reads_world_position", source_problems(header, cpp.replace("Marker.MapPosition", "Marker.WorldPosition")))
+    record("fixed_north_label", source_problems(header, cpp.replace("const FLinearColor NormalColor", 'const FString NorthLabel = FString(TEXT("N")); const FLinearColor NormalColor')))
+    legacy_call = "const BigFishMinimapProjection::FPoint MapPosition = BigFishMinimapProjection::ProjectWorldToMap(Location.X, Location.Y, View.CameraYaw, MinimapHalfExtent);"
+    legacy_formula = "const BigFishMinimapProjection::FPoint MapPosition = { (WorldPosition.X + MinimapHalfExtent) / (MinimapHalfExtent * 2.0), (MinimapHalfExtent - WorldPosition.Y) / (MinimapHalfExtent * 2.0) };"
+    record("old_world_axis_map", source_problems(header, cpp.replace(legacy_call, legacy_formula)))
     record("read_gamemode_in_widget", source_problems(header, cpp + "\nvoid Bad() { UGameplayStatics::GetGameMode(nullptr); }\n"))
     gate_dsl = """(fn BuildMinimapView ()
   (bind _blocked (BigFish|Run|IsCombatBlocked))

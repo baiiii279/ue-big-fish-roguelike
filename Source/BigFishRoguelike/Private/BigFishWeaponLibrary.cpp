@@ -2143,6 +2143,15 @@ int32 UBigFishWeaponLibrary::GetTowerDefeatedCount(UObject* WorldContextObject)
 	return State ? State->TowerDefeated : 0;
 }
 
+int32 UBigFishWeaponLibrary::GetTowerTotalCount(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
+	int32 Count = 0;
+	return ConfigCDO && ReadIntField(ConfigCDO, TEXT("TowerCount"), Count) ? Count : 0;
+}
+
 bool UBigFishWeaponLibrary::FillTowerBuffOptions(UObject* WorldContextObject)
 {
 	UWorld* World = WorldOf(WorldContextObject);

@@ -98,6 +98,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
 	static int32 GetTowerDefeatedCount(UObject* WorldContextObject);
 
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetTowerTotalCount(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
 	static bool FillTowerBuffOptions(UObject* WorldContextObject);
 

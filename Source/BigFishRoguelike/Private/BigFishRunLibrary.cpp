@@ -2,6 +2,7 @@
 #include "ArenaWallSkin.h"
 #include "BigFishRunUpgradeState.h"
 #include "BigFishTargetTower.h"
+#include "BigFishTowerPlacement.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
@@ -1203,7 +1204,7 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 
 	AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
 	UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
-	if (!GameMode || !State || State->TowerSpawned > 0)
+	if (!GameMode || !State)
 	{
 		return false;
 	}
@@ -1217,29 +1218,63 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
 	const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
 	double Elapsed = 0.0;
-	double TowerFirstSpawnTime = 0.0;
 	double FinalBossSpawnTime = 0.0;
-	double TowerMaxHealth = 0.0;
-	double TowerHitRadius = 0.0;
-	double TowerPlayerMinDistance = 0.0;
-	double TowerEdgeMargin = 0.0;
-	int32 TowerCount = 0;
-	int32 TowerRandomSeed = 0;
 	if (!ConfigCDO
 		|| !ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed)
-		|| !ReadActorDouble(ConfigCDO, TEXT("TowerFirstSpawnTime"), TowerFirstSpawnTime)
-		|| !ReadActorDouble(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime)
-		|| !ReadActorDouble(ConfigCDO, TEXT("TowerMaxHealth"), TowerMaxHealth)
-		|| !ReadActorDouble(ConfigCDO, TEXT("TowerHitRadius"), TowerHitRadius)
-		|| !ReadActorDouble(ConfigCDO, TEXT("TowerPlayerMinDistance"), TowerPlayerMinDistance)
-		|| !ReadActorDouble(ConfigCDO, TEXT("TowerEdgeMargin"), TowerEdgeMargin)
-		|| !ReadActorInt(ConfigCDO, TEXT("TowerCount"), TowerCount))
+		|| !ReadActorDouble(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime))
 	{
 		return false;
 	}
 
+	if (Elapsed >= FinalBossSpawnTime)
+	{
+		if (State->bTowersCleared)
+		{
+			return false;
+		}
+		TArray<ABigFishTargetTower*> Towers;
+		for (TActorIterator<ABigFishTargetTower> It(World); It; ++It)
+		{
+			ABigFishTargetTower* Tower = *It;
+			if (IsValid(Tower) && !Tower->IsActorBeingDestroyed() && !Tower->bDefeated)
+			{
+				Towers.Add(Tower);
+			}
+		}
+		for (ABigFishTargetTower* Tower : Towers)
+		{
+			if (IsValid(Tower) && !Tower->bDefeated)
+			{
+				Tower->ClearWithoutReward();
+			}
+		}
+		State->bTowersCleared = true;
+		return true;
+	}
+
+	double TowerFirstSpawnTime = 0.0;
+	double TowerSpawnInterval = 0.0;
+	double TowerMaxHealth = 0.0;
+	double TowerHitRadius = 0.0;
+	double TowerPlayerMinDistance = 0.0;
+	double TowerEdgeMargin = 0.0;
+	double TowerSpacingMin = 0.0;
+	int32 TowerCount = 0;
+	int32 TowerRandomSeed = 0;
+	if (!ReadActorDouble(ConfigCDO, TEXT("TowerFirstSpawnTime"), TowerFirstSpawnTime)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerSpawnInterval"), TowerSpawnInterval)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerMaxHealth"), TowerMaxHealth)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerHitRadius"), TowerHitRadius)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerPlayerMinDistance"), TowerPlayerMinDistance)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerEdgeMargin"), TowerEdgeMargin)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerSpacingMin"), TowerSpacingMin)
+		|| !ReadActorInt(ConfigCDO, TEXT("TowerCount"), TowerCount))
+	{
+		return false;
+	}
 	if (TowerCount <= 0 || TowerMaxHealth <= 0.0 || TowerHitRadius <= 0.0
-		|| Elapsed < TowerFirstSpawnTime || Elapsed >= FinalBossSpawnTime)
+		|| TowerSpawnInterval < 0.0 || Elapsed < TowerFirstSpawnTime
+		|| State->TowerSpawned >= TowerCount)
 	{
 		return false;
 	}
@@ -1267,50 +1302,77 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 		return false;
 	}
 
-	const double Limit = static_cast<double>(AArenaWallSkin::HalfExtent) - FMath::Max(0.0, TowerEdgeMargin);
-	if (Limit <= 0.0)
+	if (State->TowerRunSeed == 0)
 	{
-		return false;
+		State->TowerRunSeed = TowerRandomSeed != 0 ? TowerRandomSeed : (FMath::Rand() | 1);
 	}
 
-	const FVector PlayerLocation = Pawn->GetActorLocation();
-	const double MinDistance = FMath::Max(0.0, TowerPlayerMinDistance);
-	FRandomStream Stream(TowerRandomSeed != 0 ? TowerRandomSeed : FMath::Rand());
-	bool bFound = false;
-	FVector Location = FVector::ZeroVector;
-	for (int32 Attempt = 0; Attempt < 64; ++Attempt)
+	TArray<BigFishTowerPlacement::FPoint> ExistingPositions;
+	for (TActorIterator<ABigFishTargetTower> It(World); It; ++It)
 	{
-		const double X = Stream.FRandRange(-Limit, Limit);
-		const double Y = Stream.FRandRange(-Limit, Limit);
-		const double DX = X - static_cast<double>(PlayerLocation.X);
-		const double DY = Y - static_cast<double>(PlayerLocation.Y);
-		if (DX * DX + DY * DY >= MinDistance * MinDistance)
+		const ABigFishTargetTower* Tower = *It;
+		if (IsValid(Tower) && !Tower->IsActorBeingDestroyed() && !Tower->bDefeated)
 		{
-			Location = FVector(X, Y, static_cast<double>(PlayerLocation.Z));
-			bFound = true;
-			break;
+			const FVector TowerLocation = Tower->GetActorLocation();
+			BigFishTowerPlacement::FPoint Position;
+			Position.X = static_cast<double>(TowerLocation.X);
+			Position.Y = static_cast<double>(TowerLocation.Y);
+			ExistingPositions.Add(Position);
 		}
 	}
-	if (!bFound)
-	{
-		return false;
-	}
 
-	const FTransform Transform(FRotator::ZeroRotator, Location);
-	ABigFishTargetTower* Tower = World->SpawnActorDeferred<ABigFishTargetTower>(TowerClass, Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-	if (!Tower)
+	bool bSpawnedAny = false;
+	const FVector PlayerLocation = Pawn->GetActorLocation();
+	while (State->TowerSpawned < TowerCount)
 	{
-		return false;
+		const double NextSpawnTime = TowerFirstSpawnTime + State->TowerSpawned * TowerSpawnInterval;
+		if (Elapsed < NextSpawnTime)
+		{
+			break;
+		}
+
+		BigFishTowerPlacement::FPoint Position;
+		if (!BigFishTowerPlacement::FindLocation(
+				State->TowerRunSeed,
+				State->TowerSpawned,
+				static_cast<double>(PlayerLocation.X),
+				static_cast<double>(PlayerLocation.Y),
+				ExistingPositions.GetData(),
+				ExistingPositions.Num(),
+				static_cast<double>(AArenaWallSkin::HalfExtent),
+				FMath::Max(0.0, TowerEdgeMargin),
+				FMath::Max(0.0, TowerPlayerMinDistance),
+				FMath::Max(0.0, TowerSpacingMin),
+				Position))
+		{
+			break;
+		}
+
+		const FTransform Transform(FRotator::ZeroRotator, FVector(Position.X, Position.Y, static_cast<double>(PlayerLocation.Z)));
+		ABigFishTargetTower* Tower = World->SpawnActorDeferred<ABigFishTargetTower>(TowerClass, Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Tower)
+		{
+			break;
+		}
+		Tower->TowerIndex = State->TowerSpawned;
+		UGameplayStatics::FinishSpawningActor(Tower, Transform);
+		if (!IsValid(Tower))
+		{
+			break;
+		}
+		Tower->InitializeTower(TowerMaxHealth, static_cast<float>(TowerHitRadius));
+		ExistingPositions.Add(Position);
+		State->TowerSpawned += 1;
+		bSpawnedAny = true;
 	}
-	Tower->TowerIndex = 0;
-	UGameplayStatics::FinishSpawningActor(Tower, Transform);
-	if (!IsValid(Tower))
-	{
-		return false;
-	}
-	Tower->InitializeTower(TowerMaxHealth, static_cast<float>(TowerHitRadius));
-	State->TowerSpawned = 1;
-	return true;
+	return bSpawnedAny;
+}
+
+FText UBigFishRunLibrary::FormatTowerProgress(int32 Defeated, int32 Total)
+{
+	const int32 SafeTotal = FMath::Max(0, Total);
+	const int32 SafeDefeated = FMath::Clamp(Defeated, 0, SafeTotal);
+	return FText::FromString(FString::Printf(TEXT("塔 %d/%d"), SafeDefeated, SafeTotal));
 }
 
 void UBigFishRunLibrary::TickRunTimeline(UObject* WorldContextObject)

@@ -62,6 +62,12 @@ public:
 	int32 TowerDefeated = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerRunSeed = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	bool bTowersCleared = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
 	bool bTowerRewardOpen = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")

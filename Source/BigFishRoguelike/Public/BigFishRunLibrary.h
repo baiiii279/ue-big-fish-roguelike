@@ -45,6 +45,9 @@ public:
 	static void TickRunTimeline(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static FText FormatTowerProgress(int32 Defeated, int32 Total);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
 	static bool IsPauseToggleKey(const FKey& Key);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))

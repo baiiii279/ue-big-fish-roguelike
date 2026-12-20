@@ -40,8 +40,10 @@ python Tools/verify_gate.py
 - 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取；缺失、不增长、路径不对、被轮转/截断都判 FAIL（INFRA，仅当日志是唯一失败项时子脚本 exit 2）——日志缺失的红不是资产问题
 - 日志规则自测：`python Tools/test_session_log.py`（`playcheck.py` 第 2 步自动跑），覆盖强制路径/覆盖/缺失/不增长/轮转/窗口外/多基线/错误计数
 - 六类基础成长卡静态自检：`python Tools/test_base_growth_cards.py`（`playcheck.py` 第 3 步自动跑），覆盖攻速/弹速/吸血公式、上限、实际伤害入口、显式本局计数与配置字段
-- 首座目标塔静态自检：`python Tools/test_tower_loop.py`（`playcheck.py` 第 4 步自动跑），覆盖塔字段对账、塔类独立性与门控、统一伤害乘区、六类塔 Buff、三张不同抽取、普通 4 号卡显式等级与首塔时间线
-- Editor 脚本静态自检：`python Tools/test_editor_121_script.py`（`playcheck.py` 第 5 步自动跑），覆盖默认 dry-run、显式执行参数、图规划纯函数与备份/校验契约；脚本说明见 `Tools/EDITOR_121_TARGET_TOWER.md`
+- 目标塔静态自检：`python Tools/test_tower_loop.py`（`playcheck.py` 第 10 步自动跑），覆盖塔字段对账、塔类独立性与门控、统一伤害乘区、六类塔 Buff、三张不同抽取、普通 4 号卡显式等级与八塔时间线
+- Editor 脚本静态自检：`python Tools/test_editor_121_script.py`（`playcheck.py` 第 11 步自动跑），覆盖默认 dry-run、显式执行参数、图规划纯函数与备份/校验契约；脚本说明见 `Tools/EDITOR_121_TARGET_TOWER.md`
+- 八塔与小地图方向离线自检：`python Tools/test_eight_towers.py`（`playcheck.py` 第 12 步自动跑），覆盖 8 个时刻、放置约束、清场不奖励、HUD 格式、Tower 标记与相机投影方向；找到 MSVC 时直接编译 `Tools/offline/` 的两个纯函数测试
+- `minimap_check.py --red-cases` 保留旧世界轴公式、N 标签、缺 Tower 等造红样例；`test_eight_towers.py` 也会跑这组静态红绿样例
 - 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 0.8/1/30、0.65/2/80、0.55/3/150、0.5/4/150、0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 10，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
 
@@ -189,9 +191,10 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 - `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`load_config()` 供后续票直接引用。
 - `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算、攻速/弹速/吸血曲线与正式配置对账。
 - `test_base_growth_cards.py`：离线静态与规则自检。覆盖攻速 19 次触底、弹速加值、吸血单次/每秒上限与 AoE 封顶、0-2/10-12 显式本局计数、实际伤害入口和卡池配置读取。
-- `test_tower_loop.py`：离线静态与规则自检。覆盖塔基线字段、塔 Buff 公式、目标塔门控与统计隔离、奖励复用与三张不同、普通 4 号卡等级隔离、首塔时间线边界。
+- `test_tower_loop.py`：离线静态与规则自检。覆盖塔基线字段、塔 Buff 公式、目标塔门控与统计隔离、奖励复用与三张不同、普通 4 号卡等级隔离、八塔时间线边界。
 - `editor_121_target_tower.py`：Editor MCP 脚本，默认 dry-run 不连接；`--execute` 才写 `BP_GameConfig`、`BP_TargetTower` 与 `BP_GameMode.TowerClassTemplate`，`--graphs` 才尝试 PickOption/BeginTowerReward 图接线草案。执行前备份到 `Tools/out/`，写入后读回校验。
 - `test_editor_121_script.py`：Editor 脚本离线自检，不连接 MCP/UE。
+- `test_eight_towers.py`：离线静态与规则自检。覆盖八塔时刻字段、固定种子位置约束、清场不奖励、HUD 格式合同、Tower 小地图标记、相机投影方向及旧公式造红。
 - `balance_r5_report.md`：样例报告，无运行时间，可重算。
 
 ```
