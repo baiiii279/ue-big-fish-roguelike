@@ -91,6 +91,8 @@ python Tools/playcheck.py
 
 `playcheck.py` 会调用 `Tools/check_cleanup.py`。没有 PIE 时不做运行时抽样，不算失败。
 
+窗口和键鼠交互只用本地 computer-use 插件。禁止在仓库脚本里自写 Win32 窗口、鼠标或键盘注入（ShowWindow、PostMessage、SendInput 等）；`playcheck.py` 的第 2、3 步会拦截这类代码。
+
 ## 核心循环测试（票 05/06/08/09 落地后）
 
 不自动开停 PIE，不抢用户编辑器：
