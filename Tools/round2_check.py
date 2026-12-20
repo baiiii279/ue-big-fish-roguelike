@@ -2757,6 +2757,380 @@ def phase_pause(run, m):
                "暂停阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "SpawnInterval1", "EnemyNormalHealth"]), ensure_ascii=False))
 
 
+def _timeline_live_texts(m):
+    _win, nodes = pie_nodes(slate(m))
+    return [n["text"] for n in nodes if n["kind"] in ("text", "button")]
+
+
+def _timeline_wait_text(m, needle, timeout=5.0):
+    deadline = time.time() + timeout
+    texts = []
+    while time.time() < deadline:
+        texts = _timeline_live_texts(m)
+        if needle in texts:
+            return True, texts
+        time.sleep(0.3)
+    return needle in texts, texts
+
+
+def _timeline_boss_text(texts):
+    for text in texts:
+        match = re.search(r"Boss (\d{2}):(\d{2})", text)
+        if match:
+            return text, int(match.group(1)) * 60 + int(match.group(2))
+    return "", None
+
+
+def _timeline_hud_countdown(m, gm):
+    hud = get_props(m, gm, ["HUDViewRef"]).get("HUDViewRef")
+    if not isinstance(hud, dict) or not hud.get("refPath"):
+        return None
+    return get_props(m, {"refPath": hud["refPath"]}, ["BossCountdown"]).get("BossCountdown")
+
+
+def _timeline_focus_game(m):
+    try:
+        win, nodes = pie_nodes(slate(m))
+        if not win:
+            return False
+        cands = [n for n in nodes if n["kind"] == "image" and n["ref"]
+                 and n["w"] >= win[2] * 0.8 and n["h"] >= win[3] * 0.7]
+        if not cands:
+            return False
+        unwrap(m.call(SLATE, "Click", {"ref": cands[-1]["ref"]}, 30))
+        time.sleep(0.12)
+        return True
+    except Exception:
+        return False
+
+
+def _timeline_toggle_pause(m, gm, want):
+    props = ["bManualPaused", "GateMode", "bRunActive", "bRunEnded", "Elapsed"]
+    for attempt in range(4):
+        cur = get_props(m, gm, props)
+        if bool(cur.get("bManualPaused")) == want:
+            return True, cur
+        if attempt > 0 and not cur.get("bManualPaused"):
+            _timeline_focus_game(m)
+            time.sleep(0.15)
+        try:
+            unwrap(m.call(SLATE, "PressKey", {"key": "P"}, 30))
+        except Exception:
+            time.sleep(0.2)
+            continue
+        for _ in range(25):
+            time.sleep(0.1)
+            st = get_props(m, gm, props)
+            if bool(st.get("bManualPaused")) == want:
+                return True, st
+        time.sleep(0.2)
+    return False, get_props(m, gm, props)
+
+
+def phase_timeline(run, m):
+    from formal_defaults import (
+        CFG_CDO as CFG,
+        ENEMY_CLASSES,
+        FINALBOSS_CLASS,
+        GI_CDO,
+        MIDBOSS_CLASS,
+        START_WEAPON_BLADE,
+        START_WEAPON_MISSILE,
+    )
+
+    WAVE = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
+    GM_PROPS = ["bManualPaused", "GateMode", "bRunActive", "bLevelUpOpen", "bRunEnded", "bWon", "Elapsed", "Kills"]
+    SP_PROPS = ["Elapsed", "TotalSpawned", "EliteSpawned", "bMidBossSpawned", "bGptSpawned"]
+
+    def refs(cls):
+        return [ref_path(a) for a in find_actors(m, actor_type=cls) if ref_path(a)]
+
+    def wave_state():
+        spawners = find_actors(m, actor_type=WAVE)
+        return get_props(m, spawners[0], SP_PROPS) if spawners else {}
+
+    final_sec = get_props(m, {"refPath": CFG}, ["FinalBossSpawnTime"]).get("FinalBossSpawnTime")
+    boss_sec = get_props(m, {"refPath": CFG}, ["BossCountdownSeconds"]).get("BossCountdownSeconds")
+    run.record(final_sec == 720.0 and boss_sec == 180.0,
+               "默认配置：FinalBossSpawnTime=%s BossCountdownSeconds=%s，合计 %s 秒" % (
+                   final_sec, boss_sec, 720.0 + 180.0))
+
+    gm = None
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 8.0
+        st = {}
+        while time.time() < deadline:
+            st = get_props(m, gm, GM_PROPS)
+            if float(st.get("Elapsed") or 0.0) >= 1.2:
+                break
+            time.sleep(0.1)
+        texts = _timeline_live_texts(m)
+        elapsed = float(st.get("Elapsed") or 0.0)
+        clocks = []
+        for text in texts:
+            match = re.fullmatch(r"(\d{2}):(\d{2})", text)
+            if match:
+                clocks.append((text, int(match.group(1)) * 60 + int(match.group(2))))
+        shown_clock = next((clock for clock in clocks if abs(clock[1] - elapsed) <= 1.5), None)
+        run.record(shown_clock is not None and not any("Boss" in t for t in texts),
+                   "默认全配置入场：GM.Elapsed=%.2f，HUD 活文本=%s，Boss 文本未提前出现" % (
+                       elapsed, shown_clock[0] if shown_clock else "-"))
+        run.notes.append("默认入场 Slate 活文本：" + json.dumps(texts, ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+
+    if boss_sec is None:
+        run.record(False, "默认倒计时与压缩时间线无法验证：BP_GameConfig 缺 BossCountdownSeconds")
+        return
+
+    lease = PropsLease(m, {CFG: {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "OpeningProjectileDamage": 0.0,
+        "BaseXPToLevel": 999999,
+        "EnemyXP": 0,
+        "FinalBossSpawnTime": 3.0,
+        "MidBossSpawnTime": 99999.0,
+        "EliteSpawnStartTime": 99999.0,
+    }, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 14.0
+        spawned = False
+        while time.time() < deadline:
+            if wave_state().get("bGptSpawned"):
+                spawned = True
+                break
+            time.sleep(0.1)
+        time.sleep(0.4)
+        texts1 = _timeline_live_texts(m)
+        boss_text1, boss_rem1 = _timeline_boss_text(texts1)
+        view1 = _timeline_hud_countdown(m, gm)
+        run.record(spawned and boss_rem1 is not None and 170 <= boss_rem1 <= 180,
+                   "压缩出场保留默认 180 秒倒计时：spawned=%s 活文本=%r 解析=%s 秒 HUDView=%s" % (
+                       spawned, boss_text1 or "-", boss_rem1, view1))
+        if spawned:
+            time.sleep(1.25)
+            texts2 = _timeline_live_texts(m)
+            _boss_text2, boss_rem2 = _timeline_boss_text(texts2)
+            view2 = _timeline_hud_countdown(m, gm)
+            run.record(boss_rem2 is not None and boss_rem1 is not None and boss_rem2 < boss_rem1,
+                       "默认 180 秒倒计时真实递减：%s→%s HUDView=%s→%s" % (
+                           boss_text1 or "-", _boss_text2 or "-", view1, view2))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "默认倒计时入场配置还原读回一致")
+
+    timeout_ov = {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "OpeningProjectileDamage": 0.0,
+        "OrbitBladeDamage": 0.0,
+        "BaseXPToLevel": 999999,
+        "EnemyXP": 0,
+        "FinalBossSpawnTime": 4.0,
+        "BossCountdownSeconds": 10.0,
+        "MidBossSpawnTime": 5.0,
+        "EliteSpawnStartTime": 0.4,
+        "EliteSpawnIntervalTime": 0.4,
+        "EliteSpawnTotal": 30,
+        "SpawnTierEnd1": 99999.0,
+        "SpawnInterval1": 0.15,
+        "SpawnBatch1": 1,
+        "SpawnCap1": 300,
+    }
+    lease = PropsLease(m, {CFG: timeout_ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 12.0
+        spawn_gm = {}
+        spawn_sp = {}
+        while time.time() < deadline:
+            st = get_props(m, gm, GM_PROPS)
+            sp = wave_state()
+            if sp.get("bGptSpawned") or refs(FINALBOSS_CLASS):
+                spawn_gm, spawn_sp = st, sp
+                break
+            if st.get("bRunEnded"):
+                break
+            time.sleep(0.1)
+        if spawn_sp:
+            spawn_gm = get_props(m, gm, GM_PROPS)
+            spawn_sp = wave_state()
+        elapsed_at_spawn = float(spawn_gm.get("Elapsed") or 0.0)
+        run.record(bool(spawn_sp.get("bGptSpawned")) and abs(elapsed_at_spawn - 4.0) <= 1.0
+                   and not spawn_gm.get("bRunEnded"),
+                   "压缩时间线：GPT 在 Elapsed=%.2f 出场（配置 4.0），出场时未提前结束" % elapsed_at_spawn)
+        run.record(int(spawn_sp.get("EliteSpawned") or 0) > 0
+                   and int(spawn_sp.get("EliteSpawned") or 0) < 30
+                   and int(spawn_sp.get("TotalSpawned") or 0) > 0,
+                   "压缩时间线：Boss 前已有普通/精英（TotalSpawned=%s、EliteSpawned=%s，上限未耗尽）" % (
+                       spawn_sp.get("TotalSpawned"), spawn_sp.get("EliteSpawned")))
+        time.sleep(0.35)
+        texts_b = _timeline_live_texts(m)
+        boss_text_b, boss_rem_b = _timeline_boss_text(texts_b)
+        view_b = _timeline_hud_countdown(m, gm)
+        run.record(boss_rem_b is not None and 0 < boss_rem_b <= 10
+                   and not refs(MIDBOSS_CLASS) and not wave_state().get("bMidBossSpawned"),
+                   "压缩时间线：Boss 倒计时上屏 %r，GLM 错过 Boss 前窗口后不再补刷（场上 %d）" % (
+                       boss_text_b or "-", len(refs(MIDBOSS_CLASS))))
+        if boss_rem_b is not None and view_b is not None:
+            run.record(abs(float(view_b) - boss_rem_b) <= 1.05,
+                       "HUDView.BossCountdown=%s 与活文本 %r 同源" % (view_b, boss_text_b))
+
+        existing = []
+        for cls in ENEMY_CLASSES + [FINALBOSS_CLASS, MIDBOSS_CLASS]:
+            existing.extend(refs(cls))
+        ok_open, p1 = _timeline_toggle_pause(m, gm, True)
+        run.record(ok_open and p1.get("bManualPaused") is True and p1.get("GateMode") == 1,
+                   "倒计时中按 P 打开暂停：bManualPaused=%s GateMode=%s" % (
+                       p1.get("bManualPaused"), p1.get("GateMode")))
+        if not ok_open:
+            return
+        pause_gm1 = get_props(m, gm, GM_PROPS)
+        pause_sp1 = wave_state()
+        pause_texts1 = _timeline_live_texts(m)
+        pause_boss1, pause_rem1 = _timeline_boss_text(pause_texts1)
+        pause_view1 = _timeline_hud_countdown(m, gm)
+        time.sleep(1.35)
+        pause_gm2 = get_props(m, gm, GM_PROPS)
+        pause_sp2 = wave_state()
+        pause_texts2 = _timeline_live_texts(m)
+        pause_boss2, pause_rem2 = _timeline_boss_text(pause_texts2)
+        pause_view2 = _timeline_hud_countdown(m, gm)
+        frozen_view = pause_view1 is not None and pause_view2 is not None and abs(float(pause_view2) - float(pause_view1)) <= 0.05
+        frozen_spawn = (int(pause_sp2.get("TotalSpawned") or 0) == int(pause_sp1.get("TotalSpawned") or 0)
+                        and int(pause_sp2.get("EliteSpawned") or 0) == int(pause_sp1.get("EliteSpawned") or 0))
+        run.record(pause_gm2.get("bManualPaused") is True
+                   and abs(float(pause_gm2.get("Elapsed") or 0.0) - float(pause_gm1.get("Elapsed") or 0.0)) <= 0.05
+                   and pause_boss1 == pause_boss2 and frozen_view and frozen_spawn,
+                   "暂停冻结倒计时 1.35s：Elapsed %.2f→%.2f，活文本 %r→%r，HUDView %s→%s，TotalSpawned/EliteSpawned 不变" % (
+                       float(pause_gm1.get("Elapsed") or 0.0), float(pause_gm2.get("Elapsed") or 0.0),
+                       pause_boss1 or "-", pause_boss2 or "-", pause_view1, pause_view2))
+        current_during_pause = set(refs(FINALBOSS_CLASS) + refs(MIDBOSS_CLASS))
+        for cls in ENEMY_CLASSES:
+            current_during_pause.update(refs(cls))
+        kept = float(pause_sp2.get("TotalSpawned") or 0) > 0 and len(existing) > 0
+        for ref in existing:
+            if "BP_Enemy_GPT" in ref or any(c.rsplit(".", 1)[-1] in ref for c in ENEMY_CLASSES):
+                if ref not in current_during_pause:
+                    kept = False
+        run.record(kept, "暂停中已有敌人保留：样本 %d 个，仍在场 %d 个" % (
+            len(existing), len(current_during_pause)))
+
+        ok_close, r1 = _timeline_toggle_pause(m, gm, False)
+        run.record(ok_close and r1.get("bManualPaused") is False and r1.get("GateMode") == 0,
+                   "按 P 恢复倒计时：bManualPaused=%s GateMode=%s" % (r1.get("bManualPaused"), r1.get("GateMode")))
+        time.sleep(1.2)
+        resume_gm = get_props(m, gm, GM_PROPS)
+        resume_sp = wave_state()
+        resume_texts = _timeline_live_texts(m)
+        resume_boss, resume_rem = _timeline_boss_text(resume_texts)
+        resume_view = _timeline_hud_countdown(m, gm)
+        reference_rem = pause_rem2 if pause_rem2 is not None else boss_rem_b
+        run.record(float(resume_gm.get("Elapsed") or 0.0) > float(pause_gm2.get("Elapsed") or 0.0) + 0.5
+                   and resume_rem is not None and reference_rem is not None and resume_rem < reference_rem
+                   and resume_view is not None and pause_view2 is not None and float(resume_view) < float(pause_view2),
+                   "恢复后续算：Elapsed %.2f→%.2f，活文本 %r→%r，HUDView %s→%s" % (
+                       float(pause_gm2.get("Elapsed") or 0.0), float(resume_gm.get("Elapsed") or 0.0),
+                       boss_text_b or "-", resume_boss or "-", pause_view2, resume_view))
+        run.record(int(resume_sp.get("TotalSpawned") or 0) == int(pause_sp1.get("TotalSpawned") or 0)
+                   and int(resume_sp.get("EliteSpawned") or 0) == int(pause_sp1.get("EliteSpawned") or 0),
+                   "Boss 阶段停刷：恢复后 TotalSpawned=%s（基线 %s），EliteSpawned=%s（基线 %s）" % (
+                       resume_sp.get("TotalSpawned"), pause_sp1.get("TotalSpawned"),
+                       resume_sp.get("EliteSpawned"), pause_sp1.get("EliteSpawned")))
+        current_after = set(refs(FINALBOSS_CLASS) + refs(MIDBOSS_CLASS))
+        for cls in ENEMY_CLASSES:
+            current_after.update(refs(cls))
+        kept_after = all((r not in existing) or (r in current_after) for r in existing)
+        run.record(kept_after, "恢复后普通/精英/GPT 既有实例仍在场（样本 %d）" % len(existing))
+
+        deadline = time.time() + 12.0
+        end_gm = {}
+        while time.time() < deadline:
+            end_gm = get_props(m, gm, GM_PROPS)
+            if end_gm.get("bRunEnded"):
+                break
+            time.sleep(0.15)
+        failed_text, end_texts = _timeline_wait_text(m, "挑战失败")
+        run.record(end_gm.get("bRunEnded") is True and end_gm.get("bWon") is False,
+                   "倒计时归零且 GPT 存活：bRunEnded=%s bWon=%s Elapsed=%s" % (
+                       end_gm.get("bRunEnded"), end_gm.get("bWon"), end_gm.get("Elapsed")))
+        run.record(failed_text, "倒计时归零进入失败结算：活文本=%s" % (
+            [t for t in end_texts if "挑战" in t or "通关" in t][:3]))
+        gpt_alive = refs(FINALBOSS_CLASS)
+        run.record(bool(gpt_alive), "倒计时归零时 GPT 仍存活：实例=%d" % len(gpt_alive))
+        run.notes.append("归零失败 Slate 活文本：" + json.dumps(end_texts, ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "压缩归零失败阶段配置已还原读回一致")
+
+    win_ov = {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "OpeningProjectileDamage": 0.0,
+        "OrbitBladeDamage": 9999.0,
+        "OrbitBladeRadius": 140.0,
+        "OrbitBladeContactRadius": 800.0,
+        "OrbitBladeHitInterval": 0.05,
+        "OrbitBladeAngularSpeed": 720.0,
+        "BaseXPToLevel": 999999,
+        "EnemyXP": 0,
+        "FinalBossSpawnTime": 3.0,
+        "BossCountdownSeconds": 10.0,
+        "MidBossSpawnTime": 99999.0,
+        "EliteSpawnStartTime": 99999.0,
+        "EliteSpawnIntervalTime": 99999.0,
+        "EliteSpawnTotal": 0,
+        "SpawnTierEnd1": 99999.0,
+        "SpawnInterval1": 9.0,
+        "SpawnBatch1": 1,
+        "SpawnCap1": 0,
+        "GptMaxHealth": 120.0,
+        "GptMoveSpeed": 1000.0,
+    }
+    lease = PropsLease(m, {CFG: win_ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 18.0
+        saw_gpt = False
+        ended_before_gpt = False
+        final = {}
+        while time.time() < deadline:
+            st = get_props(m, gm, GM_PROPS)
+            sp = wave_state()
+            if sp.get("bGptSpawned") or refs(FINALBOSS_CLASS):
+                saw_gpt = True
+            else:
+                if float(st.get("Elapsed") or 0.0) < 2.8 and (st.get("bRunEnded") or st.get("bWon")):
+                    ended_before_gpt = True
+            if st.get("bRunEnded"):
+                final = st
+                break
+            time.sleep(0.1)
+        won_text, win_texts = _timeline_wait_text(m, "通关成功")
+        run.record(not ended_before_gpt, "压缩时间线：GPT 出场前没有触发通关")
+        run.record(saw_gpt and final.get("bRunEnded") is True and final.get("bWon") is True,
+                   "压缩时间线：倒计时内击杀 GPT 通关（saw_gpt=%s bRunEnded=%s bWon=%s Elapsed=%s）" % (
+                       saw_gpt, final.get("bRunEnded"), final.get("bWon"), final.get("Elapsed")))
+        run.record(won_text, "击杀 GPT 进入通关结算：活文本=%s" % (
+            [t for t in win_texts if "挑战" in t or "通关" in t][:3]))
+        run.notes.append("通关 Slate 活文本：" + json.dumps(win_texts, ensure_ascii=False))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "压缩通关阶段配置已还原读回一致")
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -2773,7 +3147,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,input,walls,spawnsafety,r5base,weaponmodels,art89,art91,pause,hitfx,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -2844,6 +3218,9 @@ def main():
         if "pause" in phases:
             phase = "pause"
             phase_pause(run, m)
+        if "timeline" in phases:
+            phase = "timeline"
+            phase_timeline(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

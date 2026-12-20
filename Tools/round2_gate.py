@@ -2312,6 +2312,146 @@ def pause_menu_check(mcp):
     return problems
 
 
+def timeline_countdown_check(mcp):
+    from formal_defaults import CFG_CDO, FORMAL_CFG
+
+    problems = []
+    GM = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    HUD = "/Game/Game/UI/WBP_HUD.WBP_HUD"
+    STRUCT = "/Game/Game/Data/S_HUDView.S_HUDView"
+    WAVE = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner"
+
+    cache = {}
+
+    def read_dsl(bp, graph):
+        key = bp + ":" + graph
+        if key in cache:
+            return cache[key]
+        try:
+            value = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": bp + ":" + graph}}, 180))
+        except Exception as exc:
+            problems.append("%s:%s 读不到：%s" % (bp.rsplit(".", 1)[-1], graph, str(exc)[:120]))
+            cache[key] = ""
+            return cache[key]
+        cache[key] = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        return cache[key]
+
+    if FORMAL_CFG.get("FinalBossSpawnTime") != 720.0:
+        problems.append("FORMAL_CFG.FinalBossSpawnTime=%s，应为 720" % FORMAL_CFG.get("FinalBossSpawnTime"))
+    if FORMAL_CFG.get("BossCountdownSeconds") != 180.0:
+        problems.append("FORMAL_CFG.BossCountdownSeconds=%s，应为 180" % FORMAL_CFG.get("BossCountdownSeconds"))
+    cfg = get_props(mcp, {"refPath": CFG_CDO}, ["FinalBossSpawnTime", "BossCountdownSeconds"])
+    if cfg.get("FinalBossSpawnTime") != 720.0 or cfg.get("BossCountdownSeconds") != 180.0:
+        problems.append("BP_GameConfig 默认显示 FinalBossSpawnTime=%s BossCountdownSeconds=%s，应为 720/180" % (
+            cfg.get("FinalBossSpawnTime"), cfg.get("BossCountdownSeconds")))
+
+    struct_vars = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": STRUCT}}, 120)) or []
+    if "BossCountdown" not in struct_vars:
+        problems.append("S_HUDView 缺 BossCountdown 展示字段")
+    gm_vars = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": GM}}, 120)) or []
+    if "Elapsed" not in gm_vars:
+        problems.append("BP_GameMode 缺 Elapsed 单一时间状态")
+    for name in ("BossCountdown", "BossCountdownRemaining", "BossTimer", "bBossPhase"):
+        if name in gm_vars:
+            problems.append("BP_GameMode 另造了计时状态 %s，应只由 Elapsed 推导" % name)
+
+    header = (ROOT / "Source" / "BigFishRoguelike" / "Public" / "BigFishRunLibrary.h").read_text(encoding="utf-8")
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+    for token in ("GetBossCountdown(", "IsBossCountdownExpired(", "FormatRunTime(", "FormatBossCountdown(", "TickRunTimeline("):
+        if token not in header or token not in cpp:
+            problems.append("BigFishRunLibrary 缺 %s" % token)
+    for token in ('TEXT("Elapsed")', 'TEXT("GateMode")', 'TEXT("bRunEnded")', "GateMode != 0",
+                  'TEXT("FinalBossSpawnTime")', 'TEXT("BossCountdownSeconds")', "CallEndRun(GameMode, false)"):
+        if token not in cpp:
+            problems.append("TickRunTimeline 缺 %s（计时未复用 GameMode 单一门控或未判负）" % token)
+
+    build = read_dsl(GM, "BuildHUDView")
+    if build.count("BigFish|Run|GetBossCountdown") != 2:
+        problems.append("BuildHUDView 的两条分支必须各调一次 GetBossCountdown")
+    if build.count("SetBossCountdown") != 2:
+        problems.append("BuildHUDView 的两条分支必须各写一次 BossCountdown")
+
+    tick = read_dsl(GM, "EventGraph")
+    for token in ("BigFish|Run|TickRunTimeline", "Variables|Default|SetElapsed"):
+        if token not in tick:
+            problems.append("BP_GameMode.EventTick 缺 %s" % token)
+
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD}}, 120)) or {}
+    names = {str(w.get("widgetName") or "") for w in widgets.get("widgets") or []}
+    if "TxtBossTime" not in names:
+        problems.append("WBP_HUD 缺 TxtBossTime 控件")
+    apply_dsl = read_dsl(HUD, "ApplyHUDView")
+    if "BigFish|Run|FormatRunTime" not in apply_dsl or "TxtTime" not in apply_dsl:
+        problems.append("WBP_HUD.ApplyHUDView 没把 Elapsed 转成 mm:ss 写入 TxtTime")
+    if "BigFish|Run|FormatBossCountdown" not in apply_dsl or "GetTxtBossTime" not in apply_dsl:
+        problems.append("WBP_HUD.ApplyHUDView 没把 BossCountdown 转成 Boss mm:ss 写入 TxtBossTime")
+
+    win_paths = []
+    for name in ("NotifyGPTDefeated", "NotifyGLMDefeated", "NotifyPlayerDead", "NotifyGPTSpawned", "EndRun", "EventGraph"):
+        script = read_dsl(GM, name)
+        if "CallFunction|EndRun true" in script or "SetbWon true" in script:
+            win_paths.append(name)
+    if win_paths != ["NotifyGPTDefeated"]:
+        problems.append("BP_GameMode 唯一通关入口应是 NotifyGPTDefeated→EndRun(true)，实际 %s" % win_paths)
+
+    wave_infos = _infos(mcp, WAVE, "EventGraph")
+    by = _by(wave_infos)
+
+    def member_of(node_ref, index_id):
+        for pin in (by.get(node_ref) or {}).get("output_pins") or []:
+            if (pin.get("pin_id") or {}).get("index_id") == index_id:
+                return str(pin.get("name") or "")
+        return ""
+
+    def upstream(start_ref, start_index):
+        tokens = set()
+        members = set()
+        seen = set()
+        stack = [(start_ref, start_index, 0)]
+        while stack:
+            current, index, depth = stack.pop()
+            if not current or (current, index) in seen or depth > 12:
+                continue
+            seen.add((current, index))
+            info = by.get(current) or {}
+            tokens.add(_tail(info.get("type_id")))
+            if index is not None:
+                members.add(member_of(current, index))
+            for pin in info.get("input_pins") or []:
+                for conn in pin.get("connected_pins") or []:
+                    stack.append((str((conn.get("node") or {}).get("refPath", "")), conn.get("index_id"), depth + 1))
+        return tokens, members
+
+    stop_ok = {}
+    for label in ("Grok", "GLM", "GPT"):
+        found = next((r for r, i in by.items() if ("SpawnActorBPEnemy" + label) in str(i.get("type_id") or "")), "")
+        if not found:
+            problems.append("BP_WaveSpawner 找不到 %s 生成节点" % label)
+            continue
+        branch = _pin_src(by, found, "execute")[0]
+        cond, cond_idx = "", None
+        for pin in (by.get(branch) or {}).get("input_pins") or []:
+            if pin.get("name") == "Condition":
+                for conn in pin.get("connected_pins") or []:
+                    cond = str((conn.get("node") or {}).get("refPath", ""))
+                    cond_idx = conn.get("index_id")
+                break
+        tokens, members = upstream(cond, cond_idx)
+        gate_ok = "GetbGptSpawned" in tokens and "NOTBoolean" in tokens
+        if label in ("Grok", "GLM"):
+            gate_ok = gate_ok and "FinalBossSpawnTime" in members
+        stop_ok[label] = gate_ok
+        if not gate_ok:
+            problems.append("%s 新刷条件没有同时受 GPT 出场和 FinalBossSpawnTime 闸门保护" % label)
+    stop_count = sum(1 for ok in stop_ok.values() if ok)
+
+    print("TIMELINE_COUNTDOWN cfg=%s/%s state=%s hud=%s stop=%d win=%s 问题=%d" % (
+        FORMAL_CFG.get("FinalBossSpawnTime"), FORMAL_CFG.get("BossCountdownSeconds"),
+        "Elapsed" in gm_vars, "TxtBossTime" in names, stop_count, ",".join(win_paths) or "-",
+        len(problems)), flush=True)
+    return problems
+
+
 def minimap_wiring_check(mcp):
     import minimap_check
 
@@ -2447,7 +2587,7 @@ def input_facing_static_check(mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
