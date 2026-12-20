@@ -1007,15 +1007,15 @@ def phase_default_xp(run, m):
     level_events = []
     max_gems = 0
     last_state = {}
-    kills_seen = 0
     t0 = time.time()
     try:
         while time.time() - t0 < 600 and len(level_events) < 2:
             p = get_props(m, gm, ["Level", "XP", "XPToNext", "bLevelUpOpen", "GateMode", "bRunActive", "bRunEnded", "Kills", "Health", "Elapsed"])
             last_state = p
             if p.get("bRunEnded"):
-                run.record(False, "默认对局在两次自然升级前结束：Level=%s Kills=%s Elapsed=%s" % (
-                    p.get("Level"), p.get("Kills"), p.get("Elapsed")))
+                run.record(False, "默认对局在两次自然升级前结束：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s bEnded=%s GateMode=%s" % (
+                    max_gems, p.get("Kills"), p.get("XP"), p.get("Level"), p.get("XPToNext"),
+                    p.get("Elapsed"), p.get("bRunEnded"), p.get("GateMode")))
                 break
             if p.get("bLevelUpOpen"):
                 set_held(set())
@@ -1088,23 +1088,53 @@ def phase_default_xp(run, m):
                 d2 = dx * dx + dy * dy
                 if nearest is None or d2 < nearest[0]:
                     nearest = (d2, dx, dy)
-            rx, ry = x, y - 1500.0
-            rlen = max(1.0, math.sqrt(rx * rx + ry * ry))
-            tx, ty = -ry / rlen, rx / rlen
-            radial = (rlen - 1500.0) / 1500.0
-            vx = tx - rx / rlen * radial * 1.2
-            vy = ty - ry / rlen * radial * 1.2
+
+            gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
+            max_gems = max(max_gems, len(gems))
+            nearest_gem = None
+            for gem in gems:
+                try:
+                    gt = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": gem}, 60))
+                except Exception:
+                    continue
+                if not isinstance(gt, dict):
+                    continue
+                gl = gt.get("location") or {}
+                gx = float(gl.get("x") or 0.0) - x
+                gy = float(gl.get("y") or 0.0) - y
+                gd2 = gx * gx + gy * gy
+                if nearest_gem is None or gd2 < nearest_gem[0]:
+                    nearest_gem = (gd2, gx, gy)
+
+            if nearest_gem is not None and nearest_gem[0] > 1e-6:
+                glen = math.sqrt(nearest_gem[0])
+                vx, vy = nearest_gem[1] / glen, nearest_gem[2] / glen
+            else:
+                rx, ry = x, y - 1500.0
+                rlen = max(1.0, math.sqrt(rx * rx + ry * ry))
+                tx, ty = -ry / rlen, rx / rlen
+                radial = (rlen - 1500.0) / 1500.0
+                vx = tx - rx / rlen * radial * 1.2
+                vy = ty - ry / rlen * radial * 1.2
+
+            if nearest is not None:
+                nlen = math.sqrt(nearest[0])
+                if 1e-6 < nlen < 420.0:
+                    push = (1.0 - nlen / 420.0) * 2.0
+                    vx -= nearest[1] / nlen * push
+                    vy -= nearest[2] / nlen * push
+
+            if vx * vx + vy * vy < 1e-8:
+                if nearest is not None and math.sqrt(nearest[0]) > 1e-6:
+                    vx, vy = -nearest[1], -nearest[2]
+                else:
+                    vx, vy = 1.0, 0.0
             move_keys = move_map[sector(vx, vy)]
             if nearest is not None:
                 aim_keys = aim_map[sector(nearest[1], nearest[2])]
             else:
                 aim_keys = aim_map[sector(vx, vy)]
             set_held(move_keys | aim_keys)
-            kills_now = int(p.get("Kills") or 0)
-            if kills_now > kills_seen:
-                kills_seen = kills_now
-                gems = find_actors(m, actor_type="/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")
-                max_gems = max(max_gems, len(gems))
             time.sleep(0.03)
     finally:
         try:
@@ -1129,10 +1159,11 @@ def phase_default_xp(run, m):
         run.notes.append("默认自然流程 HUD 采样：起始 %s；升级后 %s；场上经验宝石峰值=%d" % (
             initial_text, json.dumps([e["hud_after"] for e in level_events], ensure_ascii=False), max_gems))
     else:
-        run.record(False, "默认配置未在时限内完成两次自然升级：Level=%s Kills=%s XP=%s XPToNext=%s Elapsed=%s" % (
-            last_state.get("Level"), last_state.get("Kills"), last_state.get("XP"),
-            last_state.get("XPToNext"), last_state.get("Elapsed")))
-    run.notes.append("自然升级使用 Preview 窗口真实 WASD/方向键注入；脚本不写 XP/敌人/宝石/配置。")
+        run.record(False, "默认配置未在时限内完成两次自然升级：max_gems=%d Kills=%s XP=%s Level=%s XPToNext=%s Elapsed=%s bEnded=%s GateMode=%s" % (
+            max_gems, last_state.get("Kills"), last_state.get("XP"), last_state.get("Level"),
+            last_state.get("XPToNext"), last_state.get("Elapsed"), last_state.get("bRunEnded"),
+            last_state.get("GateMode")))
+    run.notes.append("自然升级使用 Preview 窗口真实 WASD/方向键注入；每轮只读全场 BP_XPGem 位置并朝最近宝石移动，近敌时叠加背离回避；不写 XP/敌人/宝石/配置。")
     stop_and_settle(m)
 
 
