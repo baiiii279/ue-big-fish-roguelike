@@ -333,7 +333,7 @@ def is_pie_running(mcp: Mcp) -> bool:
         return False
 
 
-def start_pie(mcp: Mcp, play_mode: str = "PlayMode_InEditorFloating") -> None:
+def start_pie(mcp: Mcp, play_mode: str = "PlayMode_InViewPort") -> None:
     mcp.call(
         TS_APP,
         "StartPIE",
