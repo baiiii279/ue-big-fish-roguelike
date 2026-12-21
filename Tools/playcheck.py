@@ -97,6 +97,16 @@ def main() -> int:
         if result.returncode != 0:
             print("playcheck FAIL")
             return 1
+    print("step 18 v7_white_dragon_check offline")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "v7_white_dragon_check.py"), "--offline"], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 19 test_v7_white_dragon_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_v7_white_dragon_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("playcheck PASS")
     return 0
 

@@ -1,9 +1,7 @@
 # 3D
 
-> 历史记录。Grok、GLM 的模型、贴图与源文件已于 #133 删除，以下仅作归档。
+> 历史记录。Grok、GLM 的模型、贴图与源文件已于 #133 删除；R5 与 Hunyuan 旧白龙的模型、贴图与源文件已于 #134 删除。本目录只保留在用 V7 源文件和来源/许可文字记录。
 
-Q 版 AI 娘的模型源文件：混元 3D 网页端生成的 GLB、上一版 GPT 模型、生成参考图与网页生成记录。
+大肥鱼鲸鱼娘见 大肥鱼鲸鱼娘模型生成记录.md。
 
-既有 Grok、GLM 等模型见 模型生成记录.md。R5 的 GPT 白龙娘网页输入、任务标识与校验见 R5_GPT白龙娘_生成记录.md；大肥鱼鲸鱼娘重生成见 大肥鱼鲸鱼娘模型生成记录.md。
-
-R5 GPT 的离线导入包在 `GPT_Q_Bailong_R5/`：降面 OBJ、MTL、基色/法线贴图和哈希清单。尚未导入引擎，许可待确认，见 [许可与导入参数](../../../../docs/r5-128-gpt-model-license-and-import.md)。
+唯一保留的白龙源文件是 `bailong_v7_textured.glb`，对应引擎资产 `Content/Game/Characters/GPT_Q_Bailong_V7`，普通三怪与 GPT 共用。R5 与 Hunyuan 旧白龙的 GLB、预览图、参考图和离线包二进制已在 #134 删除；文字记录在 `白龙文字档案/` 与 `R5_GPT白龙娘_生成记录.md`，许可仍待确认，见 [许可与导入参数](../../../../docs/r5-128-gpt-model-license-and-import.md)。
