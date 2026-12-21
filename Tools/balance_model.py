@@ -201,13 +201,9 @@ def simulate(
     hp = max_hp
 
     counts = {kind: 0.0 for kind in ENEMY_TYPES}
-    kills = {kind: 0.0 for kind in ENEMY_TYPES + ("Elite", "GLM")}
+    kills = {kind: 0.0 for kind in ENEMY_TYPES}
     total_kills = 0.0
     total_spawned = 0.0
-    specials: list[dict] = []
-    elite_next = float(P("EliteSpawnStartTime"))
-    elite_spawned = 0
-    midboss_done = False
     boss_spawned = False
     boss_hp = float(P("GptMaxHealth"))
     boss_spawn_at: float | None = None
@@ -274,7 +270,7 @@ def simulate(
             interval = float(P("SpawnInterval%d" % tier))
             batch = int(P("SpawnBatch%d" % tier))
             cap = float(P("SpawnCap%d" % tier))
-            alive_now = sum(counts.values()) + len(specials) + summon_count + (1 if boss_spawned and boss_hp > 0 else 0)
+            alive_now = sum(counts.values()) + summon_count + (1 if boss_spawned and boss_hp > 0 else 0)
             if spawn_timer >= interval - EPS:
                 spawn_timer = 0.0
                 if alive_now + batch < cap:
@@ -295,13 +291,6 @@ def simulate(
                         counts[kind] += batch * weights[kind] / total_weight
                     total_spawned += batch
 
-        if t < boss_time - EPS and elite_spawned < int(P("EliteSpawnTotal")) and t >= elite_next - EPS:
-            specials.append({"kind": "Elite", "hp": float(P("GrokMaxHealth"))})
-            elite_spawned += 1
-            elite_next += float(P("EliteSpawnIntervalTime"))
-        if t < boss_time - EPS and not midboss_done and t >= float(P("MidBossSpawnTime")) - EPS:
-            specials.append({"kind": "GLM", "hp": float(P("MidBossMaxHealth"))})
-            midboss_done = True
         if not boss_spawned and t >= boss_time - EPS:
             boss_spawned = True
             boss_hp = float(P("GptMaxHealth"))
@@ -360,21 +349,6 @@ def simulate(
                 tower = None
                 attacking_tower = False
 
-        if horde_pool > 0.0 and specials:
-            special_pool = horde_pool * float(O("special_focus_share"))
-            for special in list(specials):
-                hit = min(special["hp"], special_pool)
-                special["hp"] -= hit
-                special_pool -= hit
-                tick_enemy_damage += hit
-                if special["hp"] <= EPS:
-                    kills[special["kind"]] += 1
-                    total_kills += 1
-                    xp += float(P("EnemyXP"))
-                    specials.remove(special)
-                if special_pool <= EPS:
-                    break
-            horde_pool = horde_pool * (1.0 - float(O("special_focus_share"))) + max(0.0, special_pool)
 
         if facing_boss and boss_kill_at is None:
             summon_cooldown = float(P("GptSummonCooldown"))
@@ -421,7 +395,7 @@ def simulate(
             next_xp = xp_to_next(config, level)
             level_log.append({"time": round(t + dt, 2), "level": level, "card": card, "xp_to_next": next_xp})
 
-        alive_total = sum(counts.values()) + len(specials) + summon_count + (1 if facing_boss else 0)
+        alive_total = sum(counts.values()) + summon_count + (1 if facing_boss else 0)
         peak_alive = max(peak_alive, alive_total)
         if t < float(P("SpawnProtectSeconds")) - EPS:
             incoming = 0.0
@@ -444,17 +418,10 @@ def simulate(
                     / (float(P("GptChargeCooldown")) * scale)
                 )
                 skill_dps = fan_dps + charge_dps
-            for special in specials:
-                if special["kind"] == "Elite":
-                    skill_dps += (
-                        float(O("grok_charge_hit_rate")) * float(P("GrokChargeDamage"))
-                        / float(P("GrokChargeCooldown"))
-                    )
             max_hit = max(
                 float(P("EnemyContactDamage")),
                 float(P("GptFanDamage")),
                 float(P("GptChargeDamage")),
-                float(P("GrokChargeDamage")),
             )
             incoming = min(contact_dps + skill_dps, max_hit / float(P("PlayerHurtInvuln")))
 
@@ -740,16 +707,6 @@ def render_report(baseline: dict | None = None) -> str:
                 "EnemyHeavyMoveSpeed",
                 "FinalBossSpawnTime",
                 "BossCountdownSeconds",
-                "EliteSpawnStartTime",
-                "EliteSpawnIntervalTime",
-                "EliteSpawnTotal",
-                "MidBossSpawnTime",
-                "GrokMaxHealth",
-                "GrokMoveSpeed",
-                "GrokChargeCooldown",
-                "GrokChargeDamage",
-                "MidBossMaxHealth",
-                "MidBossMoveSpeed",
             ],
         ),
         (
@@ -817,7 +774,7 @@ def render_report(baseline: dict | None = None) -> str:
     add()
     lines.extend(_markdown_table(["操作参数", "值"], [[key, value] for key, value in operation.items()]))
     add()
-    add("含义：contact_share 为任意时刻处于接触半径内的存活敌人占全部存活敌人的比例；aim_uptime_* 为有效命中率；extra_hit_* 为每层武器进化对单体或群体 DPS 的等效增益；boss_focus_share、special_focus_share、tower_focus_share 为对 Boss、精英/头目、塔的 DPS 分配比例；fan_hit_rate、charge_hit_rate、grok_charge_hit_rate 为每次扇形弹幕单弹、冲锋、Grok 冲锋的期望命中率；tower_approach_distance 为每座塔的平均跑动距离。")
+    add("含义：contact_share 为任意时刻处于接触半径内的存活敌人占全部存活敌人的比例；aim_uptime_* 为有效命中率；extra_hit_* 为每层武器进化对单体或群体 DPS 的等效增益；boss_focus_share、tower_focus_share 为对 Boss、塔的 DPS 分配比例；fan_hit_rate、charge_hit_rate 为每次扇形弹幕单弹、冲锋的期望命中率；tower_approach_distance 为每座塔的平均跑动距离。")
     add()
     add("## 与正式配置的差异")
     add()
@@ -844,9 +801,9 @@ def render_report(baseline: dict | None = None) -> str:
     add()
     add("- 这是聚合数值模型，不是 PIE 实测；结果的正确性取决于上面的操作假设，必须与后续 PIE 抽样一起作为证据。")
     add("- v1 只建模默认的开局导弹武器；镰刀、环绕刃、质变卡（多重、扩散、冲击波、裂变、转刃、加范围）与吸血单次上限在 AoE 下的真实表现未纳入。塔进化的镰刀加刃 `TowerBuffExtraBlades` 已进正式配置，本模型不模拟。")
-    add("- 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GrokMoveSpeed`、`GptMoveSpeed`、`GrokChargeSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值；`GptFanSpreadDeg`、`GptFanProjectileSpeed`、`GptFanProjectileRange`、`GptFanProjectileRadius`、`GptSkillRecover`、`GptSummonWindup`、`GptSummonRadius` 是实现建议初值，不进入当前 DPS 聚合。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。")
+    add("- 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GptMoveSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值；`GptFanSpreadDeg`、`GptFanProjectileSpeed`、`GptFanProjectileRange`、`GptFanProjectileRadius`、`GptSkillRecover`、`GptSummonWindup`、`GptSummonRadius` 是实现建议初值，不进入当前 DPS 聚合。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。")
     add("- 敌人和 Boss 技能按期望 DPS 处理，没有逐弹、逐次冲锋、逐次预警与走位几何；预警时长与冲锋速度只给出初版值。")
-    add("- 精英与 GLM 命中死亡按 `EnemyXP` 给经验；Boss 与召唤物不给经验。")
+    add("- 普通三怪命中死亡按 `EnemyXP` 给经验；Boss 与召唤物不给经验。")
     add("- 塔 Buff 的三选一用可复现的加权无放回抽样；操作路线固定优先伤害、攻速、进化。随机种子不同可能得到不同 Buff 组合，扫描表已展示离散程度。")
     add("- 默认对局按 900 秒结束条件（12:00 出场 + 180 秒倒计时）计算；15:00 之后没有继续模拟。")
     add()

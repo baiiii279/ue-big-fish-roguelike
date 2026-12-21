@@ -41,52 +41,45 @@ ENEMY_ALL_ASSETS = [
     "/Game/Game/Enemies/BP_Enemy_Heavy",
     "/Game/Game/Enemies/BP_Enemy_Boss",
     "/Game/Game/Enemies/BP_DummyEnemy",
-    "/Game/Game/Enemies/BP_Enemy_Grok",
-    "/Game/Game/Enemies/BP_Enemy_GLM",
     "/Game/Game/Enemies/BP_Enemy_GPT",
 ]
-# 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5）：只走配置，CDO 不持玩法数值。
-ELITE_ASSET = "/Game/Game/Enemies/BP_Enemy_Grok"
-MIDBOSS_ASSET = "/Game/Game/Enemies/BP_Enemy_GLM"
-ELITE_CLASS = ELITE_ASSET + ".BP_Enemy_Grok_C"
-MIDBOSS_CLASS = MIDBOSS_ASSET + ".BP_Enemy_GLM_C"
 FINALBOSS_ASSET = "/Game/Game/Enemies/BP_Enemy_GPT"
 FINALBOSS_CLASS = FINALBOSS_ASSET + ".BP_Enemy_GPT_C"
 # (资产路径, CDO EnemyKind, 必须为 True 的标记组, 必须为 False 的标记组)
-# 精英不再有 bElite 标记：冲锋归子类后，基类不留「我是不是精英」这种开关。
 SPECIAL_ENEMY_ASSETS = (
-    (ELITE_ASSET, 4, (), ("bMidBoss", "bFinalBoss")),
-    (MIDBOSS_ASSET, 5, ("bMidBoss",), ("bFinalBoss",)),
-    (FINALBOSS_ASSET, 6, ("bFinalBoss",), ("bMidBoss",)),
+    (FINALBOSS_ASSET, 6, ("bFinalBoss",), ()),
 )
-# 这些名字出现即代表「按标记判断身份」的老做法回潮。
-RETIRED_ENEMY_FLAGS = ("bElite",)
-# 冲锋是精英子类的招式：Charge* 只存在于 BP_Enemy_Grok，基类一个都不许留。
+# 已退役的身份标记与 Grok 冲锋变量：出现即代表旧的分类/招式回流。
+RETIRED_ENEMY_FLAGS = ("bElite", "bMidBoss")
 CHARGE_VARS = ("ChargeSpeed", "ChargeCooldown", "ChargeDuration")
-CHARGE_OWNER_ASSET = ELITE_ASSET
-# 只有持有 Charge* 的资产才核对这三项 CDO 零值，其余资产核对会报缺字段。
-ENEMY_CDO_ZERO_PROPS_BY_ASSET = {CHARGE_OWNER_ASSET: CHARGE_VARS}
-# 基类里出现这些就等于冲锋又回到基类。
+# 基类里出现这些就等于旧冲锋又回到基类。
 CHARGE_NODE_MARKERS = ("|GetChargeSpeed", "|GetChargeCooldown", "|GetChargeDuration", "%(Float)")
 # 基类可覆盖的「本帧有效移动速度」，Tick 位移只认它。
 MOVE_SPEED_FUNC = "GetCurrentMoveSpeed"
-SPECIAL_SPAWN_FIELDS = (
+SPECIAL_SPAWN_FIELDS = ("FinalBossSpawnTime",)
+ENEMY_CDO_ZERO_PROPS_BY_ASSET = {}
+RETIRED_ENEMY_CFG_FIELDS = (
+    "GrokMaxHealth",
+    "GrokMoveSpeed",
+    "GrokChargeSpeed",
+    "GrokChargeCooldown",
+    "GrokChargeDuration",
+    "GrokChargeDamage",
+    "MidBossMaxHealth",
+    "MidBossMoveSpeed",
+    "MidBossGold",
     "EliteSpawnStartTime",
     "EliteSpawnIntervalTime",
     "EliteSpawnTotal",
     "MidBossSpawnTime",
-    "FinalBossSpawnTime",
 )
 
-# T2（票 #40）：刷怪器按时间轴出精英与两头目，GPT 出场后停普通刷怪
+# T2（票 #40）：刷怪器按时间轴出 GPT，GPT 出场后停普通刷怪
 BOSS_TIMELINE_IMPLEMENTED = True
-# 头目血条四处接线：GM 变量/函数、UIFlow 变量/函数、敌人三处 Notify、控件资产。
+# GPT 血条四处接线：GM 变量/函数、UIFlow 变量/函数、敌人三处 Notify、控件资产。
 BOSS_HP_WIRING = {
     "gm_var": "BossHPViewRef",
     "gm_graphs": (
-        "NotifyGLMSpawned",
-        "NotifyGLMHealth",
-        "NotifyGLMDefeated",
         "NotifyGPTSpawned",
         "NotifyGPTHealth",
         "NotifyGPTDefeated",
@@ -94,9 +87,6 @@ BOSS_HP_WIRING = {
     "uiflow_var": "BossHPWidget",
     "uiflow_graphs": ("ShowBossHP", "UpdateBossHP", "HideBossHP"),
     "enemy_calls": (
-        "NotifyGLMSpawned",
-        "NotifyGLMHealth",
-        "NotifyGLMDefeated",
         "NotifyGPTSpawned",
         "NotifyGPTHealth",
         "NotifyGPTDefeated",
@@ -202,7 +192,6 @@ FORMAL_CFG: dict[str, Any] = {
     "LifestealPerHitCap": 1.0,
     "LifestealPerSecondCap": 1.0,
     "EnemyGold": 1,
-    "MidBossGold": 20,
     "BossGold": 40,
     # 三种杂兵的基础生命与移动速度（ADR-0016 授权自定，见 docs/adr/0016）
     "EnemyNormalHealth": 6.0,
@@ -245,19 +234,6 @@ FORMAL_CFG: dict[str, Any] = {
     "SpawnWeightNormalLate": 4.0,
     "SpawnWeightFastLate": 3.0,
     "SpawnWeightHeavyLate": 3.0,
-    # 精英 Grok（EnemyKind=4）与中途头目 GLM（EnemyKind=5），按 ADR-0026 的 15 分钟时间线出场
-    "GrokMaxHealth": 40.0,
-    "GrokMoveSpeed": 220.0,
-    "GrokChargeSpeed": 900.0,
-    "GrokChargeCooldown": 4.0,
-    "GrokChargeDuration": 0.3,
-    "GrokChargeDamage": 2.0,
-    "MidBossMaxHealth": 140.0,
-    "MidBossMoveSpeed": 140.0,
-    "EliteSpawnStartTime": 120.0,
-    "EliteSpawnIntervalTime": 120.0,
-    "EliteSpawnTotal": 7,
-    "MidBossSpawnTime": 480.0,
     # 最终头目 GPT（EnemyKind=6），12:00 出场并进入 180 秒 Boss 倒计时
     "GptMaxHealth": 4000.0,
     "GptMoveSpeed": 130.0,

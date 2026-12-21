@@ -128,12 +128,12 @@ def main():
         "blueprint": "/Game/Game/Enemies/BP_Enemy_GPT",
     }
     expect("expected asset paths come from manifest", PATHS == want_paths)
-    expect("targets do not touch Grok, GLM or V7", all(not any(token in path for token in ("Grok_Q", "GLM_Q", "Bailong_V7")) for path in PATHS.values()))
+    expect("targets stay on the R5 GPT assets and not V7", all("Bailong_V7" not in path for path in PATHS.values()))
     expect("offline manifest check passes", check.offline_problems(MANIFEST) == [])
     expect("offline manifest keeps 149999 OBJ faces", check.EXPECTED_TRIANGLES == 149999)
     expect("UE readback expects 149866 LOD0 triangles", check.IMPORTED_LOD0_TRIANGLES == 149866)
     tampered = copy.deepcopy(MANIFEST)
-    tampered["import"]["folder"] = "/Game/Game/Characters/Grok_Q"
+    tampered["import"]["folder"] = "/Game/Game/Characters/Other_Q"
     expect("offline manifest check rejects a foreign folder", bool(check.offline_problems(tampered)))
     tampered = copy.deepcopy(MANIFEST)
     tampered["mesh"]["triangles"] = 150000

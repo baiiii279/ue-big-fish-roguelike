@@ -120,8 +120,7 @@ def main():
     common = {
         "EnemyMaxHealth": 999999.0, "EnemyNormalHealth": 999999.0, "EnemyFastHealth": 999999.0, "EnemyHeavyHealth": 999999.0,
         "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "EnemyXP": 0, "BaseXPToLevel": 999999,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
     }
     density = dict(common)
     for i in range(1, 6):

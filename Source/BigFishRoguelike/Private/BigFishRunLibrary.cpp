@@ -1,4 +1,4 @@
-﻿#include "BigFishRunLibrary.h"
+#include "BigFishRunLibrary.h"
 #include "EnemyAttackPose.h"
 #include "BigFishEnemyProjectile.h"
 #include "BigFishGptSkillWarning.h"
@@ -128,9 +128,6 @@ namespace
 		FNumValue ContactInterval;
 		FNumValue ContactCooldown;
 		FNumValue MoveSpeed;
-		FNumValue ChargeSpeed;
-		FNumValue ChargeDuration;
-		FBoolProperty* MidBossProperty = nullptr;
 		FBoolProperty* FinalBossProperty = nullptr;
 		UFunction* MoveSpeedFunction = nullptr;
 		FNumericProperty* MoveSpeedReturn = nullptr;
@@ -162,9 +159,6 @@ namespace
 		Info.ContactInterval.Resolve(Class, TEXT("ContactInterval"));
 		Info.ContactCooldown.Resolve(Class, TEXT("ContactCooldown"));
 		Info.MoveSpeed.Resolve(Class, TEXT("MoveSpeed"));
-		Info.ChargeSpeed.Resolve(Class, TEXT("ChargeSpeed"));
-		Info.ChargeDuration.Resolve(Class, TEXT("ChargeDuration"));
-		Info.MidBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bMidBoss"));
 		Info.FinalBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bFinalBoss"));
 		Info.MoveSpeedFunction = Class->FindFunctionByName(TEXT("GetCurrentMoveSpeed"));
 		Info.MoveSpeedReturn = nullptr;
@@ -684,8 +678,6 @@ namespace
 		}
 	}
 
-	constexpr double ContactAttackPoseDuration = 0.28;
-
 	struct FEnemyAttackAnimState
 	{
 		double Remaining = 0.0;
@@ -724,36 +716,6 @@ namespace
 		State.Duration = Duration;
 		State.Style = Style;
 		State.bTimed = false;
-	}
-
-	void TriggerEnemyAttackPose(AActor* Enemy, EEnemyAttackPoseStyle Style, double Duration)
-	{
-		if (!Enemy || Style == EEnemyAttackPoseStyle::None || !(Duration > 0.0))
-		{
-			return;
-		}
-		FEnemyAttackAnimState& State = EnemyAttackPoseStates().FindOrAdd(Enemy);
-		State.Remaining = Duration;
-		State.Duration = Duration;
-		State.Style = Style;
-		State.bTimed = true;
-	}
-
-	void DriveTimedEnemyAttackPose(AActor* Enemy, bool bActive, EEnemyAttackPoseStyle Style, double Duration)
-	{
-		FEnemyAttackAnimState* State = EnemyAttackPoseStates().Find(Enemy);
-		if (!bActive || !(Duration > 0.0))
-		{
-			if (State && State->bTimed && State->Style == Style)
-			{
-				EnemyAttackPoseStates().Remove(Enemy);
-			}
-			return;
-		}
-		if (!State || !State->bTimed || State->Style != Style)
-		{
-			TriggerEnemyAttackPose(Enemy, Style, Duration);
-		}
 	}
 
 	void AdvanceEnemyAttackPose(AActor* Enemy, double DeltaSeconds)
@@ -1785,10 +1747,6 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	const double ApproachBand = Info->PlayerApproachBand.Get(Enemy);
 	const bool bMoving = FlatDistance > StopDistance + ApproachBand;
 	const double Speed = bMoving ? GetEnemyMoveSpeedFast(Enemy, *Info) : 0.0;
-	const double BaseMoveSpeed = Info->MoveSpeed.Get(Enemy);
-	const double ChargeSpeed = Info->ChargeSpeed.Get(Enemy);
-	const bool bChargeActive = bMoving && BaseMoveSpeed > 0.0 && ChargeSpeed > BaseMoveSpeed && Speed > BaseMoveSpeed;
-	DriveTimedEnemyAttackPose(Enemy, bChargeActive, EEnemyAttackPoseStyle::Lunge, Info->ChargeDuration.Get(Enemy));
 	FVector FrameOffset = (bMoving && FlatDistance > KINDA_SMALL_NUMBER) ? Direction * (Speed * DeltaSeconds) : FVector::ZeroVector;
 
 	if (FlatDistance > KINDA_SMALL_NUMBER)
@@ -1991,11 +1949,7 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		}
 	}
 
-	const bool bContactAttack = ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
-	if (bContactAttack && !bFinalBoss && Info->MidBossProperty && Info->MidBossProperty->GetPropertyValue_InContainer(Enemy))
-	{
-		TriggerEnemyAttackPose(Enemy, EEnemyAttackPoseStyle::Contact, ContactAttackPoseDuration);
-	}
+	ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
 	ClampEnemyToArena(Enemy);
 
 	TickEnemyAnim(Enemy, *Info, DeltaSeconds);

@@ -2,7 +2,7 @@
 
 ## 状态
 
-已采用，2026-12-01。Superseded by ADR-0017（2026-12-16 取消 8 波，GPT 改为 15:00 出现）。
+已采用，2026-12-01。Superseded by ADR-0017（2026-12-16 取消 8 波，GPT 改为 15:00 出现）；其中 Grok、GLM 与 `NotifyGLMDefeated` 由 ADR-0028 删除。
 
 ## 背景
 

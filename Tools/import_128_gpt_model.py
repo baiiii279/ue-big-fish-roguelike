@@ -130,20 +130,6 @@ def apply_import(mcp, manifest, source: Path):
         print("ABORT BP_Enemy_GPT has unsaved changes; save or reload it before import", flush=True)
         return 4
 
-    def sibling_bodies():
-        snap = {}
-        for name in ("Grok", "GLM"):
-            bp = "/Game/Game/Enemies/BP_Enemy_%s.BP_Enemy_%s" % (name, name)
-            template_ref = own_body_template(mcp, bp, cfg["body_template_suffix"])
-            snap[name] = get_props(mcp, {"refPath": template_ref}, ["StaticMesh", "OverrideMaterials", "CastShadow"])
-        return snap
-
-    siblings_before = sibling_bodies()
-    for name, snap in siblings_before.items():
-        if not snap or not snap.get("StaticMesh"):
-            raise RuntimeError("BP_Enemy_%s Body readback empty" % name)
-    print("SIBLINGS_BEFORE", json.dumps(siblings_before, ensure_ascii=False), flush=True)
-
     base_template = own_body_template(mcp, "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", BASE_BODY_SUFFIX)
     base_before = get_props(mcp, {"refPath": base_template}, ["StaticMesh"])
     print("BP_BASE_BEFORE", json.dumps(base_before, ensure_ascii=False), flush=True)
@@ -246,9 +232,6 @@ def apply_import(mcp, manifest, source: Path):
     base_after = get_props(mcp, {"refPath": base_template}, ["StaticMesh"])
     if json.dumps(base_after, sort_keys=True) != json.dumps(base_before, sort_keys=True):
         raise RuntimeError("BP_EnemyBase Body changed unexpectedly")
-    siblings_after = sibling_bodies()
-    if json.dumps(siblings_after, sort_keys=True) != json.dumps(siblings_before, sort_keys=True):
-        raise RuntimeError("BP_Enemy_Grok / BP_Enemy_GLM Body changed unexpectedly")
 
     call(mcp, TS_BP, "compile_blueprint", {"blueprint": {"refPath": blueprint}, "warnings_as_errors": False}, 180)
     saved = save_assets(mcp, [tex_package, mic_package, mesh_package, blueprint.split(".")[0]])
