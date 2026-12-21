@@ -5067,8 +5067,8 @@ def phase_tower(run, m):
             stt, gs = wait_panel_or_end(gm, sref, 15.0)
             opts = options_of(m, gm) if stt.get("bTowerRewardOpen") else []
             ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
-            run.record(bool(stt.get("bTowerRewardOpen")) and len(opts) == 3 and len(set(ids)) == 3 and all(0 <= i <= 4 for i in ids) and 1 in ids,
-                       "环绕刃塔奖励池：ids=%s（互异，仅 0..4，不含无模型值的进化；含攻速）第 %s 座塔击倒" % (ids, stt.get("TowerDefeated")))
+            run.record(bool(stt.get("bTowerRewardOpen")) and len(opts) == 3 and len(set(ids)) == 3 and all(0 <= i <= 5 for i in ids) and 1 in ids,
+                       "环绕刃塔奖励池：ids=%s（互异，均在 0..5，TowerBuffExtraBlades=1 后进化可用；含攻速）第 %s 座塔击倒" % (ids, stt.get("TowerDefeated")))
             hp_panel0 = {r: float(tower_hp(r).get("Health") or 0.0) for r in refs() if float(tower_hp(r).get("Health") or 0.0) > 0.0}
             el_panel0 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
             time.sleep(1.0)
@@ -5928,6 +5928,7 @@ def phase_towerhp(run, m):
             "FinalBossSpawnTime": 99999.0,
             "TowerFirstSpawnTime": 30.0, "TowerSpawnInterval": 0.0, "TowerCount": seat + 1, "TowerRandomSeed": 20261221,
             "PlayerFireInterval": interval,
+            "OpeningProjectileDamage": float(config["OpeningProjectileDamage"]),
             "OpeningProjectileRange": 1.0,
         }
         lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
@@ -5948,9 +5949,16 @@ def phase_towerhp(run, m):
                 "TowerBuffMoveSpeedStacks": int(stacks.get("move_speed", 0)),
                 "TowerSpawned": int(seat), "TowerDefeated": 0, "bTowerRewardOpen": False,
             })
-            set_props(m, gm, {"RunDamageBonus": dmg_bonus, "RunMultiShotCount": 0, "RunSpreadLevel": 0,
-                              "RunShockwaveLevel": 0, "RunSplitLevel": 0})
-            set_props(m, {"refPath": CFG}, {"TowerFirstSpawnTime": 0.05})
+            current_bonus = float(get_props(m, gm, ["RunDamageBonus"]).get("RunDamageBonus") or 0.0)
+            total_damage = float(config["OpeningProjectileDamage"]) + dmg_bonus
+            set_props(m, {"refPath": CFG}, {
+                "OpeningProjectileDamage": max(0.0, total_damage - current_bonus),
+                "TowerFirstSpawnTime": 0.05,
+            })
+            got_damage = get_props(m, {"refPath": CFG}, ["OpeningProjectileDamage"]).get("OpeningProjectileDamage")
+            run.record(abs(float(got_damage or 0.0) + current_bonus - total_damage) <= 1e-6,
+                       "towerhp 座次%d：单发伤害写为 OpeningProjectileDamage=%s + RunDamageBonus=%s = 模型 %s" % (
+                           seat + 1, got_damage, current_bonus, total_damage))
             deadline = time.time() + 6.0
             tower = None
             while time.time() < deadline and not tower:
