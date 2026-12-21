@@ -35,6 +35,7 @@
 | [0025](0025-round5-scene-boundary.md) | 改版 5：无脚影、木栅贴 ±4000 边界与不可见空气墙 |
 | [0026](0026-round5-run-timeline-boss-countdown.md) | 改版 5：12:00 出 GPT，180 秒 Boss 倒计时与 12:00 停刷 |
 | [0027](0027-round5-review-card-levels-and-presentation-exceptions.md) | 改版 5 review：卡等级显式计数与表现层例外 |
+| [0028](0028-round6-remove-grok-glm.md) | 改版 6：删除 Grok、GLM 与精英/中途头目 |
 
 ## 新增一条时
 

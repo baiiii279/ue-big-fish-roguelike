@@ -442,8 +442,7 @@ def blade_phase(m, rep):
         "EnemyMaxHealth": 4.0, "EnemyNormalHealth": 4.0, "EnemyFastHealth": 4.0, "EnemyHeavyHealth": 4.0,
         "EnemyWeightNormal": 1.0, "EnemyWeightFast": 0.0, "EnemyWeightHeavy": 0.0,
         "SpawnTierEnd1": 9999.0, "SpawnInterval1": 2.0, "SpawnBatch1": 1, "SpawnCap1": 40,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
         "OrbitBladeCount": 2, "UpgradeBladeAdd": 1, "OrbitBladeDamage": 8.0,
         "UpgradeBladeSpeedAdd": 60.0,
         "UpgradeWeightDamage": 0.0, "UpgradeWeightHealth": 0.0, "UpgradeWeightSpeed": 0.0,
@@ -631,8 +630,7 @@ def missile_phase(m, rep):
     overrides = {
         "BaseXPToLevel": 999999, "EnemyXP": 0,
         "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
         "EnemyMoveSpeed": 0.0, "EnemyNormalMoveSpeed": 0.0, "EnemyFastMoveSpeed": 0.0, "EnemyHeavyMoveSpeed": 0.0,
         "SpawnTierEnd1": 9999.0, "SpawnInterval1": 2.0, "SpawnCap1": 10,
     }

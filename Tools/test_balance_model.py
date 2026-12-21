@@ -121,8 +121,8 @@ def main() -> int:
     check(three["boss_hp_end"] > 0.0, "3/8 塔路线 Boss 残血存活")
     check(
         first["margin_s"] is not None
-        and three["boss_hp_end"] > first["boss_hp_end"] + 100.0,
-        "3/8 塔路线明显差于 4/8",
+        and three["boss_hp_end"] > first["boss_hp_end"],
+        "3/8 塔路线未击杀 Boss，4/8 已击杀",
     )
     for count in (0, 1, 2, 3):
         result = B.simulate(config, operation, route, tuple(range(count)), 112, tower_priority)

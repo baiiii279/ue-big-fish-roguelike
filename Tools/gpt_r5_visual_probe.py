@@ -13,8 +13,6 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 ROLE_CLASSES = {
-    "Grok": "/Game/Game/Enemies/BP_Enemy_Grok.BP_Enemy_Grok_C",
-    "GLM": "/Game/Game/Enemies/BP_Enemy_GLM.BP_Enemy_GLM_C",
     "GPT": "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C",
 }
 BODY_PROPS = ["StaticMesh", "OverrideMaterials", "RelativeLocation", "RelativeRotation", "RelativeScale3D", "CastShadow"]
@@ -115,7 +113,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="#128 PIE Body 姿态只读采样草稿")
     ap.add_argument("--execute", action="store_true")
     ap.add_argument("--mcp-url", default="")
-    ap.add_argument("--roles", default="Grok,GLM,GPT")
+    ap.add_argument("--roles", default="GPT")
     ap.add_argument("--seconds", type=float, default=10.0)
     ap.add_argument("--interval-ms", type=int, default=50)
     ap.add_argument("--tag", default="r5_128")

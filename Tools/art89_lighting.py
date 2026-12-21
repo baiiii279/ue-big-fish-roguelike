@@ -29,9 +29,6 @@ def overrides():
         "EnemyContactDamage": 0.0,
         "BaseXPToLevel": 999999,
         "EnemyXP": 0,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 5.0,
         "GptMaxHealth": 999999.0,
     }
