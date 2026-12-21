@@ -67,6 +67,20 @@ def object_ref(package_path: str) -> str:
     return package_path + "." + package_path.rsplit("/", 1)[-1]
 
 
+def pre_import_problems(props) -> list[str]:
+    from gpt_r5_model_check import V7_MESH_PACKAGE
+    from mcp_ue import ref_path
+
+    problems = []
+    props = props or {}
+    got_mesh = ref_path(props.get("StaticMesh")).split(".")[0]
+    if got_mesh != V7_MESH_PACKAGE:
+        problems.append("Body StaticMesh is %s, expected old V7 mesh" % (got_mesh.rsplit("/", 1)[-1] or "empty"))
+    if props.get("CastShadow") is not False:
+        problems.append("Body CastShadow must be explicitly false, got %r" % (props.get("CastShadow"),))
+    return problems
+
+
 def call(mcp, toolset, tool, args, timeout=120):
     from mcp_ue import unwrap
 
@@ -92,7 +106,7 @@ def own_body_template(mcp, blueprint: str, suffix: str) -> str:
 def apply_import(mcp, manifest, source: Path):
     from mcp_ue import (
         TS_ACTOR, TS_ASSET, TS_BP, TS_STATICMESH,
-        get_props, is_pie_running, probe_mcp, ref_path, save_assets, set_props, truthy, unwrap,
+        get_props, is_dirty, is_pie_running, probe_mcp, ref_path, save_assets, set_props, truthy, unwrap,
     )
 
     cfg = manifest["import"]
@@ -109,6 +123,24 @@ def apply_import(mcp, manifest, source: Path):
     if existing:
         print("ABORT target assets already exist; remove them in the dedicated editor before rerun:", existing, flush=True)
         return 4
+
+    if is_dirty(mcp, blueprint.split(".")[0]):
+        print("ABORT BP_Enemy_GPT has unsaved changes; save or reload it before import", flush=True)
+        return 4
+
+    def sibling_bodies():
+        snap = {}
+        for name in ("Grok", "GLM"):
+            bp = "/Game/Game/Enemies/BP_Enemy_%s.BP_Enemy_%s" % (name, name)
+            template_ref = own_body_template(mcp, bp, cfg["body_template_suffix"])
+            snap[name] = get_props(mcp, {"refPath": template_ref}, ["StaticMesh", "OverrideMaterials", "CastShadow"])
+        return snap
+
+    siblings_before = sibling_bodies()
+    for name, snap in siblings_before.items():
+        if not snap or not snap.get("StaticMesh"):
+            raise RuntimeError("BP_Enemy_%s Body readback empty" % name)
+    print("SIBLINGS_BEFORE", json.dumps(siblings_before, ensure_ascii=False), flush=True)
 
     base_template = own_body_template(mcp, "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", cfg["body_template_suffix"])
     base_before = get_props(mcp, {"refPath": base_template}, ["StaticMesh"])
@@ -178,8 +210,9 @@ def apply_import(mcp, manifest, source: Path):
     template = own_body_template(mcp, blueprint, cfg["body_template_suffix"])
     props = get_props(mcp, {"refPath": template}, ["StaticMesh", "OverrideMaterials", "RelativeScale3D", "CastShadow"])
     print("BP_GPT_BEFORE", json.dumps(props, ensure_ascii=False), flush=True)
-    if truthy((props or {}).get("CastShadow")):
-        raise RuntimeError("BP_Enemy_GPT Body must stay shadowless")
+    before_problems = pre_import_problems(props)
+    if before_problems:
+        raise RuntimeError("BP_Enemy_GPT Body preconditions failed: " + "; ".join(before_problems))
     variants = (
         {
             "StaticMesh": {"refPath": object_ref(mesh_package)},
@@ -206,16 +239,30 @@ def apply_import(mcp, manifest, source: Path):
             break
     else:
         raise RuntimeError("BP_Enemy_GPT Body readback mismatch")
-    if truthy(got.get("CastShadow")):
-        raise RuntimeError("BP_Enemy_GPT Body CastShadow changed")
+    if got.get("CastShadow") is not False:
+        raise RuntimeError("BP_Enemy_GPT Body CastShadow must stay explicitly false")
     base_after = get_props(mcp, {"refPath": base_template}, ["StaticMesh"])
     if json.dumps(base_after, sort_keys=True) != json.dumps(base_before, sort_keys=True):
         raise RuntimeError("BP_EnemyBase Body changed unexpectedly")
+    siblings_after = sibling_bodies()
+    if json.dumps(siblings_after, sort_keys=True) != json.dumps(siblings_before, sort_keys=True):
+        raise RuntimeError("BP_Enemy_Grok / BP_Enemy_GLM Body changed unexpectedly")
 
     call(mcp, TS_BP, "compile_blueprint", {"blueprint": {"refPath": blueprint}, "warnings_as_errors": False}, 180)
     saved = save_assets(mcp, [tex_package, mic_package, mesh_package, blueprint.split(".")[0]])
     print("SAVED", saved, flush=True)
-    return 0 if saved else 5
+    if not saved:
+        return 5
+    from gpt_r5_model_check import gpt_r5_model_check
+
+    problems = gpt_r5_model_check(mcp, manifest)
+    if problems:
+        for text in problems:
+            print("FAIL", text, flush=True)
+        print("GPT_IMPORT saved but readback failed; assets were not deleted.", flush=True)
+        return 6
+    print("GPT_IMPORT APPLIED and readback passed", flush=True)
+    return 0
 
 
 def main() -> int:
