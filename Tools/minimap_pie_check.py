@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import art89_lighting
 import round2_check as C
-from formal_defaults import ARENA_LEVEL, CFG_CDO, ELITE_CLASS, ENEMY_CLASSES, FINALBOSS_CLASS, GI_CDO, MENU_LEVEL, MIDBOSS_CLASS, START_WEAPON_BLADE, WAVE_CDO
+from formal_defaults import ARENA_LEVEL, CFG_CDO, ENEMY_CLASSES, FINALBOSS_CLASS, GI_CDO, MENU_LEVEL, START_WEAPON_BLADE, WAVE_CDO
 from mcp_ue import GateLock, Mcp, PropsLease, TS_ACTOR, TS_APP, TS_BP, TS_OBJECT, TS_SCENE, TS_UMG, find_actors, get_props, is_pie_running, load_level, probe_mcp, ref_path, start_pie, stop_pie, unwrap
 
 SLATE = "SlateInspectorToolset.SlateInspectorToolset"
@@ -48,14 +48,14 @@ def to_float(value, default=0.0):
 
 def kind_of(value):
     if isinstance(value, str):
-        for kind in ("Player", "Normal", "Elite", "Boss", "Tower"):
+        for kind in ("Player", "Normal", "Boss", "Tower"):
             if kind.lower() in value.lower():
                 return kind
         return None
     if isinstance(value, dict):
         value = norm_key(value, "value")
     try:
-        return {0: "Player", 1: "Normal", 2: "Elite", 3: "Boss", 4: "Tower"}.get(int(value))
+        return {0: "Player", 1: "Normal", 2: "Boss", 3: "Tower"}.get(int(value))
     except (TypeError, ValueError):
         return None
 
@@ -83,7 +83,7 @@ def parse_view(raw):
 
 
 def count_kinds(markers):
-    counts = {"Player": 0, "Normal": 0, "Elite": 0, "Boss": 0, "Tower": 0}
+    counts = {"Player": 0, "Normal": 0, "Boss": 0, "Tower": 0}
     for marker in markers:
         kind = marker.get("kind")
         if kind in counts:
@@ -162,16 +162,12 @@ def enemy_refs(m):
         items = [ref_path(a) for a in find_actors(m, actor_type=cls)]
         refs.extend(items)
         kinds[cls] = len(items)
-    elite = [ref_path(a) for a in find_actors(m, actor_type=ELITE_CLASS)]
-    mid = [ref_path(a) for a in find_actors(m, actor_type=MIDBOSS_CLASS)]
     final = [ref_path(a) for a in find_actors(m, actor_type=FINALBOSS_CLASS)]
-    refs.extend(elite)
-    refs.extend(mid)
     refs.extend(final)
     towers = [ref_path(a) for a in find_actors(m, tag="Tower")]
     normal = sum(kinds.values())
-    return {"refs": refs, "tower_refs": towers, "normal": normal, "elite": len(elite),
-            "boss": len(mid) + len(final), "tower": len(towers), "total": len(refs)}
+    return {"refs": refs, "tower_refs": towers, "normal": normal,
+            "boss": len(final), "tower": len(towers), "total": len(refs)}
 
 
 def fetch_locations(m, refs):
@@ -440,17 +436,12 @@ def main_override():
         "EnemyNormalMoveSpeed": 0.0,
         "EnemyFastMoveSpeed": 0.0,
         "EnemyHeavyMoveSpeed": 0.0,
-        "GrokMoveSpeed": 0.0,
-        "MidBossMoveSpeed": 0.0,
         "GptMoveSpeed": 0.0,
-        "GrokChargeSpeed": 0.0,
         "EnemySeparationSpeed": 0.0,
         "EnemyMaxHealth": 999999.0,
         "EnemyNormalHealth": 999999.0,
         "EnemyFastHealth": 999999.0,
         "EnemyHeavyHealth": 999999.0,
-        "GrokMaxHealth": 999999.0,
-        "MidBossMaxHealth": 999999.0,
         "GptMaxHealth": 999999.0,
         "BaseXPToLevel": 999999,
         "EnemyXP": 0,
@@ -458,10 +449,6 @@ def main_override():
         "SpawnInterval1": 1.0,
         "SpawnBatch1": 1,
         "SpawnCap1": 8,
-        "EliteSpawnStartTime": 2.0,
-        "EliteSpawnIntervalTime": 9999.0,
-        "EliteSpawnTotal": 1,
-        "MidBossSpawnTime": 3.0,
         "FinalBossSpawnTime": 4.0,
     }
     for i in range(2, 6):
@@ -491,7 +478,7 @@ def scenario_normal(run, m):
                 latest = {"sample": sample, "counts": counts, "actors": actors}
                 if first["markers"] > 0 and len(sample["view"]["markers"]) > first["markers"] and actors["total"] > first["actors"]:
                     growth_ok = True
-                if counts["Normal"] >= 1 and counts["Elite"] >= 1 and counts["Boss"] >= 2 and actors["boss"] >= 2:
+                if counts["Normal"] >= 1 and counts["Boss"] >= 1 and actors["boss"] >= 1:
                     kinds_ok = True
                     break
             time.sleep(0.2)
@@ -506,12 +493,11 @@ def scenario_normal(run, m):
                     if (
                         len(settled["view"]["markers"]) == settled_actors["total"] + settled_counts["Player"] + settled_counts["Tower"]
                         and settled_counts["Normal"] == settled_actors["normal"]
-                        and settled_counts["Elite"] == settled_actors["elite"]
                         and settled_counts["Boss"] == settled_actors["boss"]
                         and settled_counts["Tower"] == settled_actors["tower"]
                     ):
                         break
-            kinds_ok = latest["counts"]["Normal"] >= 1 and latest["counts"]["Elite"] >= 1 and latest["counts"]["Boss"] >= 2
+            kinds_ok = latest["counts"]["Normal"] >= 1 and latest["counts"]["Boss"] >= 1
         run.record(first is not None and growth_ok, "出生更新：首见标记=%s，随后标记增长且敌人数同步（first=%s，latest=%s）" % (None if first is None else first["markers"], first, None if latest is None else (len(latest["sample"]["view"]["markers"]), latest["actors"]["total"])))
         if not latest:
             run.record(False, "正常对局读不到小地图 LastView")
@@ -519,10 +505,10 @@ def scenario_normal(run, m):
         sample = latest["sample"]
         view = sample["view"]
         run.record(bool(view["visible"]) and str(sample["visibility"]) == "HitTestInvisible", "正常对局显示：LastView.bVisible=%s，Minimap Visibility=%s（要求 HitTestInvisible）" % (view["visible"], sample["visibility"]))
-        run.record(kinds_ok, "四类标记都出现：%s" % latest["counts"])
+        run.record(kinds_ok, "普通怪与 GPT 标记都出现：%s" % latest["counts"])
         counts = latest["counts"]
         actors = latest["actors"]
-        run.record(counts["Normal"] == actors["normal"] and counts["Elite"] == actors["elite"] and counts["Boss"] == actors["boss"] and counts["Tower"] == actors["tower"], "标记数量按类别与场景匹配：markers=%s，actors=Normal %d / Elite %d / Boss %d / Tower %d" % (counts, actors["normal"], actors["elite"], actors["boss"], actors["tower"]))
+        run.record(counts["Normal"] == actors["normal"] and counts["Boss"] == actors["boss"] and counts["Tower"] == actors["tower"], "标记数量按类别与场景匹配：markers=%s，actors=Normal %d / Boss %d / Tower %d" % (counts, actors["normal"], actors["boss"], actors["tower"]))
         run.record(len(view["markers"]) == actors["total"] + counts["Player"] + counts["Tower"] and counts["Player"] == 1, "标记总数=%d，场景敌人=%d，玩家标记=%d，塔标记=%d" % (len(view["markers"]), actors["total"], counts["Player"], counts["Tower"]))
         pawn = C.find_pawn(m)
         coord_ok = False
@@ -644,16 +630,14 @@ def scenario_tower(run, m):
         "SpawnInterval1": 99999.0,
         "SpawnBatch1": 1,
         "SpawnTierEnd1": 99999.0,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 14.0,
         "BossCountdownSeconds": 99999.0,
         "TowerFirstSpawnTime": 2.0,
         "TowerSpawnInterval": 1.2,
         "TowerCount": 3,
-        "TowerMaxHealth": 20.0,
+        "TowerMaxHealth1": 20.0,
+        "TowerMaxHealth2": 20.0,
+        "TowerMaxHealth3": 20.0,
         "TowerHitRadius": 120.0,
         "TowerRandomSeed": 20261224,
         "OrbitBladeRadius": 300.0,
@@ -695,8 +679,8 @@ def scenario_tower(run, m):
         actors = enemy_refs(m)
         run.record(bool(view.get("visible")) and str((sample or {}).get("visibility")) == "HitTestInvisible",
                    "塔小地图场景显示：bVisible=%s Visibility=%s" % (view.get("visible"), (sample or {}).get("visibility")))
-        run.record(counts["Player"] == 1 and counts["Tower"] == 3 and counts["Normal"] == 0 and counts["Elite"] == 0 and counts["Boss"] == 0,
-                   "5 类计数：%s（无敌人时塔不归入敌人）；塔 actor=%d" % (counts, actors["tower"]))
+        run.record(counts["Player"] == 1 and counts["Tower"] == 3 and counts["Normal"] == 0 and counts["Boss"] == 0,
+                   "4 类计数：%s（无敌人时塔不归入敌人）；塔 actor=%d" % (counts, actors["tower"]))
         run.record(len(markers) == 1 + counts["Tower"] and counts["Tower"] == actors["tower"],
                    "标记总数=%d = 玩家1 + 塔%d；场景塔=%d" % (len(markers), counts["Tower"], actors["tower"]))
         tw_refs = [ref_path(x) for x in find_actors(m, tag="Tower")]
@@ -846,9 +830,6 @@ def scenario_death(run, m):
         "SpawnInterval1": 0.4,
         "SpawnBatch1": 2,
         "SpawnCap1": 6,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
         },
         GI_CDO: {"StartWeaponId": START_WEAPON_BLADE},
@@ -873,7 +854,6 @@ def scenario_death(run, m):
                 and counts["Player"] == 1
                 and len(markers) == actors["total"] + 1 + counts["Tower"]
                 and counts["Normal"] == actors["normal"]
-                and counts["Elite"] == actors["elite"]
                 and counts["Boss"] == actors["boss"]
                 and counts["Tower"] == actors["tower"]
             )
@@ -904,9 +884,6 @@ def scenario_levelup(run, m):
         "EnemyMoveSpeed": 0,
         "EnemyContactDamage": 0,
         "PlayerMaxHealth": 99999,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
     }})
     lease.enter()
@@ -951,9 +928,6 @@ def scenario_result(run, m):
         "EnemyHeavyHealth": 999999.0,
         "BaseXPToLevel": 999999,
         "EnemyXP": 0,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
         "SpawnTierEnd1": 9999.0,
         "SpawnInterval1": 0.2,
@@ -988,9 +962,6 @@ def perf_override():
         "PlayerMaxHealth": 99999.0,
         "EnemyXP": 0,
         "BaseXPToLevel": 999999,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
     }
     for i in range(1, 6):

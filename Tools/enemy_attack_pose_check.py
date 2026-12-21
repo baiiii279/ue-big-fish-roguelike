@@ -56,17 +56,14 @@ def main() -> int:
     for name, marker in (
         ("clear", "void ClearEnemyAttackPose("),
         ("sync", "void SyncEnemyAttackPose("),
-        ("trigger", "void TriggerEnemyAttackPose("),
-        ("drive", "void DriveTimedEnemyAttackPose("),
         ("advance", "void AdvanceEnemyAttackPose("),
         ("current", "FEnemyAttackPoseSample CurrentEnemyAttackPose("),
         ("sweep", "void SweepDestroyedEnemyAttackPoses("),
     ):
         if not block(cpp, marker):
             problems.append("missing attack pose helper: " + name)
-    for marker in ("void SyncEnemyAttackPose(", "void TriggerEnemyAttackPose("):
-        if "SetRelativeScale3D" in block(cpp, marker) or "SetMaterial(" in block(cpp, marker):
-            problems.append("attack pose state must leave scale and material to the hit layer")
+    if "SetRelativeScale3D" in block(cpp, "void SyncEnemyAttackPose(") or "SetMaterial(" in block(cpp, "void SyncEnemyAttackPose("):
+        problems.append("attack pose state must leave scale and material to the hit layer")
 
     restore = block(cpp, "void RestoreHitFlash(")
     flash = block(cpp, "void UBigFishRunLibrary::BeginEnemyHitFlash(")
@@ -96,23 +93,9 @@ def main() -> int:
     if "SweepDestroyedEnemyAttackPoses();" not in tick:
         problems.append("dead actor attack pose sweep is missing")
 
-    grok_gate = "const bool bChargeActive = bMoving && BaseMoveSpeed > 0.0 && ChargeSpeed > BaseMoveSpeed && Speed > BaseMoveSpeed;"
-    grok_drive = "DriveTimedEnemyAttackPose(Enemy, bChargeActive, EEnemyAttackPoseStyle::Lunge, Info->ChargeDuration.Get(Enemy));"
-    if grok_gate not in tick_flat or grok_drive not in tick_flat:
-        problems.append("Grok elite charge window is not wired to the lunge pose")
-    if "Info.ChargeSpeed.Resolve(Class, TEXT(\"ChargeSpeed\"));" not in cpp or "Info.MoveSpeed.Resolve(Class, TEXT(\"MoveSpeed\"));" not in cpp:
-        problems.append("Grok charge pose does not use cached reflected speed fields")
-
-    contact = block(cpp, "bool ApplyGenericEnemyContact(")
-    contact_flat = flat(contact)
-    if "bool bApplied = false;" not in contact_flat or "CallApplyPlayerDamage(GameMode, ContactDamage); bApplied = true;" not in contact_flat or "return bApplied;" not in contact_flat:
-        problems.append("contact pose trigger does not prove that contact damage was actually applied")
-    glm_gate = "if (bContactAttack && !bFinalBoss && Info->MidBossProperty && Info->MidBossProperty->GetPropertyValue_InContainer(Enemy))"
-    glm_trigger = "TriggerEnemyAttackPose(Enemy, EEnemyAttackPoseStyle::Contact, ContactAttackPoseDuration);"
-    if glm_gate not in tick_flat or glm_trigger not in tick_flat:
-        problems.append("GLM contact attack is not wired to the contact pose")
-    if 'Info.MidBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bMidBoss"));' not in cpp:
-        problems.append("GLM bMidBoss flag is not cached by reflection")
+    for bad in ("Grok", "GLM", "bMidBoss", "MidBossProperty", "DriveTimedEnemyAttackPose", "TriggerEnemyAttackPose", "ContactAttackPoseDuration", "bChargeActive", "Info->ChargeSpeed", "Info->ChargeDuration"):
+        if bad in cpp:
+            problems.append("retired Grok/GLM attack pose code remains: " + bad)
 
     print("ENEMY_ATTACK_POSE_CHECK hooks=3 problems=%d" % len(problems), flush=True)
     for item in problems:

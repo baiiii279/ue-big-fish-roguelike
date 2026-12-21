@@ -279,9 +279,14 @@ class Run:
 
 def phase_hpbar_anchor(run, m):
     ov = {
-        "EliteSpawnStartTime": 1.0, "EliteSpawnIntervalTime": 1.0, "EliteSpawnTotal": 2,
-        "MidBossSpawnTime": 2.0, "FinalBossSpawnTime": 3.0,
-        "GrokMaxHealth": 999999.0, "MidBossMaxHealth": 999999.0, "GptMaxHealth": 999999.0,
+        "FinalBossSpawnTime": 3.0,
+        "GptMaxHealth": 999999.0,
+        "GptMoveSpeed": 0.0,
+        "GptChargeCooldown": 99999.0,
+        "GptFanCooldown": 99999.0,
+        "GptSummonCooldown": 99999.0,
+        "SpawnCap1": 0,
+        "SpawnInterval1": 99999.0,
         "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "EnemyXP": 0, "BaseXPToLevel": 999999,
     }
     lease = PropsLease(m, {CFG_CDO: ov})
@@ -290,13 +295,13 @@ def phase_hpbar_anchor(run, m):
         start_and_wait(m)
         time.sleep(8.0)
         elites = []
-        for cls in ("/Game/Game/Enemies/BP_Enemy_Grok.BP_Enemy_Grok_C", "/Game/Game/Enemies/BP_Enemy_GLM.BP_Enemy_GLM_C", "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C"):
+        for cls in ("/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C",):
             for a in find_actors(m, actor_type=cls):
                 props = get_props(m, a, ["HPBarActor"])
                 bar = (props.get("HPBarActor") or {}).get("refPath") if isinstance(props.get("HPBarActor"), dict) else None
                 if bar:
                     elites.append((a, {"refPath": bar}))
-        run.record(len(elites) > 0, "精英/头目带血条数=%d" % len(elites))
+        run.record(len(elites) > 0, "GPT 带血条数=%d" % len(elites))
         worst_px = 0.0
         worst_world = 0.0
         samples = 0
@@ -335,14 +340,14 @@ def phase_hpbar_anchor(run, m):
     finally:
         stop_and_settle(m)
         lease.exit()
-    run.record(lease.restored and lease.restore_ok and not lease.problems, "血条吸顶阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["GrokMaxHealth", "EliteSpawnStartTime"]), ensure_ascii=False))
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "血条吸顶阶段配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["FinalBossSpawnTime", "GptMaxHealth"]), ensure_ascii=False))
 
 
 def phase_hpbar(run, m):
     ov = {
         "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
         "EnemyMaxHealth": 999999.0, "EnemyNormalHealth": 999999.0, "EnemyFastHealth": 999999.0, "EnemyHeavyHealth": 999999.0,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
     }
     lease = PropsLease(m, {CFG_CDO: ov})
     lease.enter()
@@ -399,7 +404,7 @@ def phase_hpbar(run, m):
     finally:
         stop_and_settle(m)
         lease.exit()
-    run.record(lease.restored and lease.restore_ok and not lease.problems, "血条阶段配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["EnemyNormalHealth", "EliteSpawnStartTime"]), ensure_ascii=False))
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "血条阶段配置已还原并读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["EnemyNormalHealth", "FinalBossSpawnTime"]), ensure_ascii=False))
 
 
 def phase_hud(run, m):
@@ -748,8 +753,7 @@ def phase_perf(run, m):
     common = {
         "EnemyMaxHealth": 999999.0, "EnemyNormalHealth": 999999.0, "EnemyFastHealth": 999999.0, "EnemyHeavyHealth": 999999.0,
         "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "EnemyXP": 0, "BaseXPToLevel": 999999,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
     }
     density = dict(common)
     for i in range(1, 6):
@@ -830,7 +834,7 @@ def phase_unlimited_pool(run, m):
         "BaseXPToLevel": 1, "EnemyXP": 10, "MaxUpgradeLevel": 1,
         "EnemyMaxHealth": 1, "EnemyNormalHealth": 1, "EnemyFastHealth": 1, "EnemyHeavyHealth": 1,
         "EnemyMoveSpeed": 0, "EnemyContactDamage": 0, "PlayerMaxHealth": 99999,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
     }
     lease = PropsLease(m, {CFG_CDO: ov})
     lease.enter()
@@ -1024,7 +1028,7 @@ def phase_walls(run, m):
     pcd = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
     ov = {
         "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
     }
     for i in range(1, 6):
         ov["SpawnInterval%d" % i] = 9999.0
@@ -1130,7 +1134,7 @@ def phase_spawn_safety(run, m):
     ov = {
         "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0,
         "BaseXPToLevel": 999999.0, "EnemyXP": 0.0,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
         "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.25, "SpawnBatch1": 1, "SpawnCap1": 400,
     }
     for k in speed_keys:
@@ -1293,8 +1297,7 @@ def phase_art89(run, m, evidence_dir=None):
 def _art91_overrides():
     ov = {
         "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0, "BaseXPToLevel": 999999, "EnemyXP": 0,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
     }
     for i in range(1, 6):
         ov["SpawnInterval%d" % i] = 9999.0
@@ -1558,8 +1561,7 @@ def _hitfx_base_overrides():
         "EnemyMaxHealth": 200000.0, "EnemyNormalHealth": 200000.0, "EnemyFastHealth": 200000.0, "EnemyHeavyHealth": 200000.0,
         "EnemyNormalMoveSpeed": 0.0, "EnemyFastMoveSpeed": 0.0, "EnemyHeavyMoveSpeed": 0.0,
         "EnemyWeightNormal": 1.0, "EnemyWeightFast": 0.0, "EnemyWeightHeavy": 0.0,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
         "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.35, "SpawnBatch1": 1, "SpawnCap1": 2,
         "SpawnWeightNormalLate": 0.0, "SpawnWeightFastLate": 0.0, "SpawnWeightHeavyLate": 0.0,
         "OrbitBladeCount": 4, "OrbitBladeAngularSpeed": 720.0, "OrbitBladeHitInterval": 0.05,
@@ -2944,10 +2946,6 @@ def phase_base_growth_cards(run, m):
         "SpawnInterval1": 0.25,
         "SpawnBatch1": 2,
         "SpawnCap1": 60,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
         "TowerCount": 0,
     }
@@ -3172,10 +3170,6 @@ def _bc_run_lifesteal_session(run, m):
         "SpawnInterval1": 0.25,
         "SpawnBatch1": 2,
         "SpawnCap1": 60,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
         "TowerCount": 0,
         "UpgradeShockwaveCooldown": 0.4,
@@ -3359,10 +3353,6 @@ def _audit_base_config():
         "SpawnInterval1": 0.25,
         "SpawnBatch1": 2,
         "SpawnCap1": 60,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
         "TowerCount": 0,
         "UpgradeShockwaveCooldown": 10.0,
@@ -4422,9 +4412,6 @@ def phase_pause(run, m):
         "SpawnInterval1": 0.6,
         "SpawnBatch1": 2,
         "SpawnCap1": 200,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
     }
     lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
@@ -4772,7 +4759,8 @@ def phase_tower(run, m):
     BLADE = "/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade_C"
     WAVE = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
     TS_OBJ = "editor_toolset.toolsets.object.ObjectTools"
-    FIELDS = ["TowerCount", "TowerFirstSpawnTime", "TowerSpawnInterval", "TowerMaxHealth",
+    HEALTH_FIELDS = ["TowerMaxHealth%d" % (index + 1) for index in range(8)]
+    FIELDS = ["TowerCount", "TowerFirstSpawnTime", "TowerSpawnInterval", *HEALTH_FIELDS,
               "TowerBuffDamagePct", "TowerBuffAttackSpeedPct", "TowerBuffLifestealPct",
               "TowerBuffMoveSpeedPct", "TowerBuffHealthAdd", "TowerBuffExtraProjectiles", "TowerBuffExtraBlades",
               "TowerBuffWeightDamage", "TowerBuffWeightAttackSpeed", "TowerBuffWeightEvolution",
@@ -4793,7 +4781,7 @@ def phase_tower(run, m):
 
     def wave_now():
         ws = find_actors(m, actor_type=WAVE)
-        return get_props(m, ws[0], ["Elapsed", "TotalSpawned", "EliteSpawned"]) if ws else {}
+        return get_props(m, ws[0], ["Elapsed", "TotalSpawned"]) if ws else {}
 
     def enemy_count():
         return sum(len(find_actors(m, actor_type=c)) for c in ENEMY_CLASSES)
@@ -4864,14 +4852,13 @@ def phase_tower(run, m):
     run.record(len(cfg_vals) == len(FIELDS) and not bad_cfg,
                "塔配置正式默认读回：%d/%d 字段=FORMAL_CFG；首塔=%s 秒 数量=%s 血量=%s 距玩家=%s 边距=%s 间距=%s 半径=%s%s" % (
                    len(cfg_vals), len(FIELDS), cfg_vals.get("TowerFirstSpawnTime"), cfg_vals.get("TowerCount"),
-                   cfg_vals.get("TowerMaxHealth"), cfg_vals.get("TowerPlayerMinDistance"), cfg_vals.get("TowerEdgeMargin"),
+                   [cfg_vals.get(field) for field in HEALTH_FIELDS], cfg_vals.get("TowerPlayerMinDistance"), cfg_vals.get("TowerEdgeMargin"),
                    cfg_vals.get("TowerSpacingMin"), cfg_vals.get("TowerHitRadius"),
                    "" if not bad_cfg else " 不符=%s" % bad_cfg))
 
     quiet = {
         "SpawnInterval1": 99999.0, "SpawnCap1": 0, "SpawnBatch1": 1, "SpawnTierEnd1": 99999.0,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
         "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "BaseXPToLevel": 999999, "EnemyXP": 0,
     }
 
@@ -4917,9 +4904,10 @@ def phase_tower(run, m):
                        "首塔几何：距玩家 %.1f（>=600），距最近边 %.1f（>=300）" % (dist, edge))
             run.record(tags == ["Tower"] and tp.get("bDefeated") is False and int(tp.get("TowerIndex") or 0) == 0,
                        "首塔只带 Tower 标签且初始未击倒：tags=%s TowerIndex=%s bDefeated=%s" % (tags, tp.get("TowerIndex"), tp.get("bDefeated")))
-            run.record(abs(float(tp.get("Health") or 0.0) - 60.0) < 1e-3 and abs(float(tp.get("MaxHealth") or 0.0) - 60.0) < 1e-3
+            first_hp = float(FORMAL_CFG["TowerMaxHealth1"])
+            run.record(abs(float(tp.get("Health") or 0.0) - first_hp) < 1e-3 and abs(float(tp.get("MaxHealth") or 0.0) - first_hp) < 1e-3
                        and abs(float(tp.get("HitRadius") or 0.0) - 120.0) < 1e-3 and len(refs()) == 1,
-                       "首塔外观/数值：Health=%s MaxHealth=%s HitRadius=%s 数量=%d" % (tp.get("Health"), tp.get("MaxHealth"), tp.get("HitRadius"), len(refs())))
+                       "首塔外观/数值：Health=%s MaxHealth=%s（首座=%s）HitRadius=%s 数量=%d" % (tp.get("Health"), tp.get("MaxHealth"), first_hp, tp.get("HitRadius"), len(refs())))
             frozen = all(abs(float(pre.get(k) or 0.0) - float(post.get(k) or 0.0)) < 1e-6 for k in ("Kills", "RunGold", "Level", "XP", "XPToNext", "Health"))
             run.record(frozen and int(post_wave.get("TotalSpawned") or 0) == int(pre_wave.get("TotalSpawned") or 0)
                        and pre_enemies == 0 and post_enemies == 0,
@@ -4928,6 +4916,13 @@ def phase_tower(run, m):
                            pre_enemies, post_enemies, pre_wave.get("TotalSpawned"), post_wave.get("TotalSpawned")))
             run.record(st1.get("TowerSpawned") == 1 and not st1.get("TowerDefeated") and not st1.get("bTowerRewardOpen"),
                        "塔状态：TowerSpawned=%s TowerDefeated=%s bTowerRewardOpen=%s" % (st1.get("TowerSpawned"), st1.get("TowerDefeated"), st1.get("bTowerRewardOpen")))
+            half_hp = float(tp.get("MaxHealth") or 0.0) * 0.5
+            set_props(m, {"refPath": tower}, {"Health": half_hp})
+            time.sleep(0.7)
+            after = get_props(m, {"refPath": tower}, ["Health", "MaxHealth", "bDefeated"])
+            run.record(bool(after) and abs(float(after.get("MaxHealth") or 0.0) - first_hp) < 1e-3
+                       and float(after.get("Health") or 0.0) <= half_hp + 1e-6 and after.get("bDefeated") is False,
+                       "首塔生成后血量固定不回血：Health 设 %.2f，0.7s 后=%s MaxHealth=%s bDefeated=%s" % (half_hp, after.get("Health"), after.get("MaxHealth"), after.get("bDefeated")))
         else:
             run.record(False, "默认 45 秒内没等到 BP_TargetTower；Elapsed=%s" % get_props(m, gm, ["Elapsed"]))
     finally:
@@ -4936,8 +4931,9 @@ def phase_tower(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "默认首塔阶段配置已还原读回一致")
 
     ov = dict(quiet)
-    ov.update({"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 0.6, "TowerCount": 5, "TowerMaxHealth": 20.0,
+    ov.update({"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 0.6, "TowerCount": 5,
                "TowerBuffWeightDamage": 100000.0})
+    ov.update({"TowerMaxHealth%d" % (index + 1): 20.0 for index in range(5)})
     lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
     lease.enter()
     try:
@@ -5028,8 +5024,9 @@ def phase_tower(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "压缩导弹塔战阶段配置与武器已还原读回一致")
 
     ov = dict(quiet)
-    ov.update({"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 0.35, "TowerCount": 3, "TowerMaxHealth": 120.0,
+    ov.update({"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 0.35, "TowerCount": 3,
                "TowerBuffWeightAttackSpeed": 100000.0})
+    ov.update({"TowerMaxHealth%d" % (index + 1): 120.0 for index in range(3)})
     lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
     lease.enter()
     try:
@@ -5070,8 +5067,8 @@ def phase_tower(run, m):
             stt, gs = wait_panel_or_end(gm, sref, 15.0)
             opts = options_of(m, gm) if stt.get("bTowerRewardOpen") else []
             ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
-            run.record(bool(stt.get("bTowerRewardOpen")) and len(opts) == 3 and len(set(ids)) == 3 and all(0 <= i <= 4 for i in ids) and 1 in ids,
-                       "环绕刃塔奖励池：ids=%s（互异，仅 0..4，不含无模型值的进化；含攻速）第 %s 座塔击倒" % (ids, stt.get("TowerDefeated")))
+            run.record(bool(stt.get("bTowerRewardOpen")) and len(opts) == 3 and len(set(ids)) == 3 and all(0 <= i <= 5 for i in ids) and 1 in ids,
+                       "环绕刃塔奖励池：ids=%s（互异，均在 0..5，TowerBuffExtraBlades=1 后进化可用；含攻速）第 %s 座塔击倒" % (ids, stt.get("TowerDefeated")))
             hp_panel0 = {r: float(tower_hp(r).get("Health") or 0.0) for r in refs() if float(tower_hp(r).get("Health") or 0.0) > 0.0}
             el_panel0 = float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)
             time.sleep(1.0)
@@ -5121,7 +5118,7 @@ def phase_tower(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "压缩环绕刃塔战阶段配置与武器已还原读回一致")
 
     ov = dict(quiet)
-    ov.update({"TowerFirstSpawnTime": 0.6, "TowerSpawnInterval": 75.0, "TowerCount": 1, "TowerMaxHealth": 1000000.0,
+    ov.update({"TowerFirstSpawnTime": 0.6, "TowerSpawnInterval": 75.0, "TowerCount": 1, "TowerMaxHealth1": 1000000.0,
                "BaseXPToLevel": 100, "EnemyXP": 100, "EnemyMaxHealth": 1.0, "EnemyNormalHealth": 1.0,
                "EnemyFastHealth": 1.0, "EnemyHeavyHealth": 1.0, "EnemyMoveSpeed": 500.0, "EnemyNormalMoveSpeed": 500.0,
                "EnemyFastMoveSpeed": 500.0, "EnemyHeavyMoveSpeed": 500.0, "EnemyWeightNormal": 1.0, "EnemyWeightFast": 0.0,
@@ -5193,7 +5190,7 @@ def phase_tower(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "普通升级面板门控阶段配置已还原读回一致")
 
     ov = dict(quiet)
-    ov.update({"TowerFirstSpawnTime": 0.6, "TowerSpawnInterval": 75.0, "TowerCount": 1, "TowerMaxHealth": 1000000.0,
+    ov.update({"TowerFirstSpawnTime": 0.6, "TowerSpawnInterval": 75.0, "TowerCount": 1, "TowerMaxHealth1": 1000000.0,
                "OrbitBladeRadius": 200.0, "OrbitBladeContactRadius": 80.0, "OrbitBladeHitInterval": 0.15,
                "EnemyNormalHealth": 1000000.0, "EnemyFastHealth": 1000000.0, "EnemyHeavyHealth": 1000000.0, "EnemyMaxHealth": 1000000.0,
                "EnemyMoveSpeed": 0.0, "EnemyNormalMoveSpeed": 0.0, "EnemyFastMoveSpeed": 0.0, "EnemyHeavyMoveSpeed": 0.0,
@@ -5255,7 +5252,7 @@ def phase_tower(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "结算门控阶段配置已还原读回一致")
 
 def phase_eighttowers(run, m):
-    from formal_defaults import CFG_CDO as CFG, GI_CDO, START_WEAPON_MISSILE, START_WEAPON_BLADE
+    from formal_defaults import CFG_CDO as CFG, GI_CDO, START_WEAPON_MISSILE, START_WEAPON_BLADE, FORMAL_CFG
 
     TOWER = "/Game/Game/Towers/BP_TargetTower.BP_TargetTower_C"
     TS_OBJ = "editor_toolset.toolsets.object.ObjectTools"
@@ -5329,8 +5326,7 @@ def phase_eighttowers(run, m):
 
     quiet = {
         "SpawnInterval1": 99999.0, "SpawnCap1": 0, "SpawnBatch1": 1, "SpawnTierEnd1": 99999.0,
-        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 99999.0,
         "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "BaseXPToLevel": 999999, "EnemyXP": 0,
     }
     SEED = 20261221
@@ -5396,6 +5392,14 @@ def phase_eighttowers(run, m):
                "八塔全在时计数：TowerSpawned=%s TowerDefeated=%s TowerRunSeed=%s bTowersCleared=%s" % (
                    first["state"].get("TowerSpawned"), first["state"].get("TowerDefeated"), first["state"].get("TowerRunSeed"),
                    first["state"].get("bTowersCleared")))
+    expected_healths = [float(FORMAL_CFG["TowerMaxHealth%d" % (index + 1)]) for index in range(8)]
+    in_game_max = [first["towers"].get(index, {}).get("max") for index in range(8)]
+    in_game_hp = [first["towers"].get(index, {}).get("health") for index in range(8)]
+    max_ok = all(value is not None and abs(float(value) - expected_healths[index]) <= 1e-3 for index, value in enumerate(in_game_max))
+    hp_ok = all(value is not None and 0.0 < float(value) <= expected_healths[index] + 1e-6 for index, value in enumerate(in_game_hp))
+    run.record(max_ok and hp_ok and all(expected_healths[index] < expected_healths[index + 1] for index in range(7)),
+               "八塔生成时按座次固定血量：MaxHealth=%s 期望=%s（后一座高于前一座），当前 Health=%s" % (
+                   in_game_max, expected_healths, in_game_hp))
 
     def geometry_report(towers, player, label):
         pts = [(idx, t["x"], t["y"]) for idx, t in sorted(towers.items())]
@@ -5436,8 +5440,7 @@ def phase_eighttowers(run, m):
 
     ov = dict(quiet)
     ov.update({"TowerFirstSpawnTime": 0.8, "TowerSpawnInterval": 0.7, "TowerCount": 8, "TowerRandomSeed": 20261222,
-               "FinalBossSpawnTime": 16.0, "BossCountdownSeconds": 99999.0, "MidBossSpawnTime": 99999.0,
-               "OrbitBladeRadius": 300.0, "OrbitBladeContactRadius": 80.0, "OrbitBladeDamage": 1000.0,
+               "FinalBossSpawnTime": 16.0, "BossCountdownSeconds": 99999.0, "OrbitBladeRadius": 300.0, "OrbitBladeContactRadius": 80.0, "OrbitBladeDamage": 1000.0,
                "OrbitBladeHitInterval": 0.15})
     lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
     lease.enter()
@@ -5606,17 +5609,19 @@ def phase_timeline(run, m):
         ENEMY_CLASSES,
         FINALBOSS_CLASS,
         GI_CDO,
-        MIDBOSS_CLASS,
         START_WEAPON_BLADE,
         START_WEAPON_MISSILE,
     )
 
     WAVE = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C"
     GM_PROPS = ["bManualPaused", "GateMode", "bRunActive", "bLevelUpOpen", "bRunEnded", "bWon", "Elapsed", "Kills"]
-    SP_PROPS = ["Elapsed", "TotalSpawned", "EliteSpawned", "bMidBossSpawned", "bGptSpawned"]
+    SP_PROPS = ["Elapsed", "TotalSpawned", "bGptSpawned"]
 
     def refs(cls):
         return [ref_path(a) for a in find_actors(m, actor_type=cls) if ref_path(a)]
+
+    def retired_refs():
+        return [ref_path(a) for a in find_actors(m) if "Grok" in ref_path(a) or "GLM" in ref_path(a)]
 
     def wave_state():
         spawners = find_actors(m, actor_type=WAVE)
@@ -5664,9 +5669,7 @@ def phase_timeline(run, m):
         "BaseXPToLevel": 999999,
         "EnemyXP": 0,
         "FinalBossSpawnTime": 3.0,
-        "MidBossSpawnTime": 99999.0,
-        "EliteSpawnStartTime": 99999.0,
-    }, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+        }, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
     lease.enter()
     try:
         gm = start_and_wait(m)
@@ -5707,10 +5710,6 @@ def phase_timeline(run, m):
         "EnemyXP": 0,
         "FinalBossSpawnTime": 4.0,
         "BossCountdownSeconds": 10.0,
-        "MidBossSpawnTime": 5.0,
-        "EliteSpawnStartTime": 0.4,
-        "EliteSpawnIntervalTime": 0.4,
-        "EliteSpawnTotal": 30,
         "SpawnTierEnd1": 99999.0,
         "SpawnInterval1": 0.15,
         "SpawnBatch1": 1,
@@ -5739,25 +5738,20 @@ def phase_timeline(run, m):
         run.record(bool(spawn_sp.get("bGptSpawned")) and abs(elapsed_at_spawn - 4.0) <= 1.0
                    and not spawn_gm.get("bRunEnded"),
                    "压缩时间线：GPT 在 Elapsed=%.2f 出场（配置 4.0），出场时未提前结束" % elapsed_at_spawn)
-        run.record(int(spawn_sp.get("EliteSpawned") or 0) > 0
-                   and int(spawn_sp.get("EliteSpawned") or 0) < 30
-                   and int(spawn_sp.get("TotalSpawned") or 0) > 0,
-                   "压缩时间线：Boss 前已有普通/精英（TotalSpawned=%s、EliteSpawned=%s，上限未耗尽）" % (
-                       spawn_sp.get("TotalSpawned"), spawn_sp.get("EliteSpawned")))
+        run.record(int(spawn_sp.get("TotalSpawned") or 0) > 0,
+                   "压缩时间线：Boss 前已有普通怪在刷（TotalSpawned=%s）" % spawn_sp.get("TotalSpawned"))
         time.sleep(0.35)
         texts_b = _timeline_live_texts(m)
         boss_text_b, boss_rem_b = _timeline_boss_text(texts_b)
         view_b = _timeline_hud_countdown(m, gm)
-        run.record(boss_rem_b is not None and 0 < boss_rem_b <= 10
-                   and not refs(MIDBOSS_CLASS) and not wave_state().get("bMidBossSpawned"),
-                   "压缩时间线：Boss 倒计时上屏 %r，GLM 错过 Boss 前窗口后不再补刷（场上 %d）" % (
-                       boss_text_b or "-", len(refs(MIDBOSS_CLASS))))
+        run.record(boss_rem_b is not None and 0 < boss_rem_b <= 10 and not retired_refs(),
+                   "压缩时间线：Boss 倒计时上屏 %r，场上没有 Grok/GLM 实例" % (boss_text_b or "-"))
         if boss_rem_b is not None and view_b is not None:
             run.record(abs(float(view_b) - boss_rem_b) <= 1.05,
                        "HUDView.BossCountdown=%s 与活文本 %r 同源" % (view_b, boss_text_b))
 
         existing = []
-        for cls in ENEMY_CLASSES + [FINALBOSS_CLASS, MIDBOSS_CLASS]:
+        for cls in ENEMY_CLASSES + [FINALBOSS_CLASS]:
             existing.extend(refs(cls))
         ok_open, p1 = _timeline_toggle_pause(m, gm, True)
         run.record(ok_open and p1.get("bManualPaused") is True and p1.get("GateMode") == 1,
@@ -5777,15 +5771,14 @@ def phase_timeline(run, m):
         pause_boss2, pause_rem2 = _timeline_boss_text(pause_texts2)
         pause_view2 = _timeline_hud_countdown(m, gm)
         frozen_view = pause_view1 is not None and pause_view2 is not None and abs(float(pause_view2) - float(pause_view1)) <= 0.05
-        frozen_spawn = (int(pause_sp2.get("TotalSpawned") or 0) == int(pause_sp1.get("TotalSpawned") or 0)
-                        and int(pause_sp2.get("EliteSpawned") or 0) == int(pause_sp1.get("EliteSpawned") or 0))
+        frozen_spawn = int(pause_sp2.get("TotalSpawned") or 0) == int(pause_sp1.get("TotalSpawned") or 0)
         run.record(pause_gm2.get("bManualPaused") is True
                    and abs(float(pause_gm2.get("Elapsed") or 0.0) - float(pause_gm1.get("Elapsed") or 0.0)) <= 0.05
                    and pause_boss1 == pause_boss2 and frozen_view and frozen_spawn,
-                   "暂停冻结倒计时 1.35s：Elapsed %.2f→%.2f，活文本 %r→%r，HUDView %s→%s，TotalSpawned/EliteSpawned 不变" % (
+                   "暂停冻结倒计时 1.35s：Elapsed %.2f→%.2f，活文本 %r→%r，HUDView %s→%s，TotalSpawned 不变" % (
                        float(pause_gm1.get("Elapsed") or 0.0), float(pause_gm2.get("Elapsed") or 0.0),
                        pause_boss1 or "-", pause_boss2 or "-", pause_view1, pause_view2))
-        current_during_pause = set(refs(FINALBOSS_CLASS) + refs(MIDBOSS_CLASS))
+        current_during_pause = set(refs(FINALBOSS_CLASS))
         for cls in ENEMY_CLASSES:
             current_during_pause.update(refs(cls))
         kept = float(pause_sp2.get("TotalSpawned") or 0) > 0 and len(existing) > 0
@@ -5812,16 +5805,14 @@ def phase_timeline(run, m):
                    "恢复后续算：Elapsed %.2f→%.2f，活文本 %r→%r，HUDView %s→%s" % (
                        float(pause_gm2.get("Elapsed") or 0.0), float(resume_gm.get("Elapsed") or 0.0),
                        boss_text_b or "-", resume_boss or "-", pause_view2, resume_view))
-        run.record(int(resume_sp.get("TotalSpawned") or 0) == int(pause_sp1.get("TotalSpawned") or 0)
-                   and int(resume_sp.get("EliteSpawned") or 0) == int(pause_sp1.get("EliteSpawned") or 0),
-                   "Boss 阶段停刷：恢复后 TotalSpawned=%s（基线 %s），EliteSpawned=%s（基线 %s）" % (
-                       resume_sp.get("TotalSpawned"), pause_sp1.get("TotalSpawned"),
-                       resume_sp.get("EliteSpawned"), pause_sp1.get("EliteSpawned")))
-        current_after = set(refs(FINALBOSS_CLASS) + refs(MIDBOSS_CLASS))
+        run.record(int(resume_sp.get("TotalSpawned") or 0) == int(pause_sp1.get("TotalSpawned") or 0),
+                   "Boss 阶段停刷：恢复后 TotalSpawned=%s（基线 %s）" % (
+                       resume_sp.get("TotalSpawned"), pause_sp1.get("TotalSpawned")))
+        current_after = set(refs(FINALBOSS_CLASS))
         for cls in ENEMY_CLASSES:
             current_after.update(refs(cls))
         kept_after = all((r not in existing) or (r in current_after) for r in existing)
-        run.record(kept_after, "恢复后普通/精英/GPT 既有实例仍在场（样本 %d）" % len(existing))
+        run.record(kept_after, "恢复后普通怪与 GPT 既有实例仍在场（样本 %d）" % len(existing))
 
         deadline = time.time() + 12.0
         end_gm = {}
@@ -5858,10 +5849,6 @@ def phase_timeline(run, m):
         "EnemyXP": 0,
         "FinalBossSpawnTime": 3.0,
         "BossCountdownSeconds": 10.0,
-        "MidBossSpawnTime": 99999.0,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "EliteSpawnTotal": 0,
         "SpawnTierEnd1": 99999.0,
         "SpawnInterval1": 9.0,
         "SpawnBatch1": 1,
@@ -5897,6 +5884,269 @@ def phase_timeline(run, m):
         lease.exit()
     run.record(lease.restored and lease.restore_ok and not lease.problems,
                "压缩通关阶段配置已还原读回一致")
+
+
+def phase_towerhp(run, m):
+    import os
+
+    import balance_model as B
+    from formal_defaults import CFG_CDO as CFG, FORMAL_CFG, GI_CDO, START_WEAPON_MISSILE
+
+    TOWER = "/Game/Game/Towers/BP_TargetTower.BP_TargetTower_C"
+    TS_OBJ = "editor_toolset.toolsets.object.ObjectTools"
+
+    def refs():
+        return [ref_path(a) for a in find_actors(m, actor_type=TOWER) if ref_path(a)]
+
+    def state_ref(gm):
+        prefix = ref_path(gm).split(":PersistentLevel")[0]
+        for nm in ("BigFishRunUpgradeState_0", "BigFishRunUpgradeState", "BigFishRunUpgradeState_1", "BigFishRunUpgradeState_2"):
+            cand = prefix + ":" + nm
+            try:
+                cls = unwrap(m.call(TS_OBJ, "get_class", {"instance": {"refPath": cand}}, 30))
+            except Exception:
+                continue
+            if "BigFishRunUpgradeState" in ref_path(cls):
+                return cand
+        return ""
+
+    baselines = B.load_baseline()
+    config, operation, route, tower_priority = B.default_scenario(baselines)
+    result = B.simulate(config, operation, route, tuple(range(8)), 112, tower_priority)
+    states = B.tower_arrival_states(result)
+    seats = [int(x) for x in os.environ.get("TOWERHP_SEATS", "0,3,7").split(",") if x.strip() != ""]
+    run.notes.append("towerhp 抽样座次=%s，模型来自 Tools/balance_r5_report.md（seed 112，8/8 路线，导弹）" % seats)
+    for seat in seats:
+        state = states[seat]
+        cards = state["cards"]
+        stacks = state["stacks"]
+        interval = B.fire_interval_for_level(config, int(cards.get("attack_speed", 0)), int(stacks.get("attack_speed", 0)))
+        dmg_bonus = float(config["UpgradeRunDamageBonus"]) * int(cards.get("damage", 0))
+        ov = {
+            "SpawnCap1": 0, "SpawnInterval1": 99999.0, "SpawnBatch1": 1, "SpawnTierEnd1": 99999.0,
+            "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "BaseXPToLevel": 999999, "EnemyXP": 0,
+            "FinalBossSpawnTime": 99999.0,
+            "TowerFirstSpawnTime": 30.0, "TowerSpawnInterval": 0.0, "TowerCount": seat + 1, "TowerRandomSeed": 20261221,
+            "PlayerFireInterval": interval,
+            "OpeningProjectileDamage": float(config["OpeningProjectileDamage"]),
+            "OpeningProjectileRange": 1.0,
+        }
+        lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+        lease.enter()
+        try:
+            gm = start_and_wait(m)
+            pawn = find_pawn(m)
+            sref = state_ref(gm)
+            run.record(bool(gm and pawn and sref), "towerhp 座次%d：GameMode/玩家/子系统读得到（%s）" % (seat + 1, sref))
+            if not (gm and pawn and sref):
+                continue
+            set_props(m, {"refPath": sref}, {
+                "TowerBuffDamageStacks": int(stacks.get("damage", 0)),
+                "TowerBuffAttackSpeedStacks": 0,
+                "TowerBuffEvolutionStacks": int(stacks.get("evolution", 0)),
+                "TowerBuffLifestealStacks": int(stacks.get("lifesteal", 0)),
+                "TowerBuffHealthStacks": int(stacks.get("health", 0)),
+                "TowerBuffMoveSpeedStacks": int(stacks.get("move_speed", 0)),
+                "TowerSpawned": int(seat), "TowerDefeated": 0, "bTowerRewardOpen": False,
+            })
+            current_bonus = float(get_props(m, gm, ["RunDamageBonus"]).get("RunDamageBonus") or 0.0)
+            total_damage = float(config["OpeningProjectileDamage"]) + dmg_bonus
+            set_props(m, {"refPath": CFG}, {
+                "OpeningProjectileDamage": max(0.0, total_damage - current_bonus),
+                "TowerFirstSpawnTime": 0.05,
+            })
+            got_damage = get_props(m, {"refPath": CFG}, ["OpeningProjectileDamage"]).get("OpeningProjectileDamage")
+            run.record(abs(float(got_damage or 0.0) + current_bonus - total_damage) <= 1e-6,
+                       "towerhp 座次%d：单发伤害写为 OpeningProjectileDamage=%s + RunDamageBonus=%s = 模型 %s" % (
+                           seat + 1, got_damage, current_bonus, total_damage))
+            deadline = time.time() + 6.0
+            tower = None
+            while time.time() < deadline and not tower:
+                for r in refs():
+                    info = get_props(m, r, ["TowerIndex"])
+                    if int(info.get("TowerIndex") if info.get("TowerIndex") is not None else -1) == seat:
+                        tower = r
+                        break
+                if not tower:
+                    time.sleep(0.05)
+            run.record(bool(tower), "towerhp 座次%d：只生成该座次的塔（TowerSpawned 预置 %d）" % (seat + 1, seat))
+            if not tower:
+                continue
+            tp = get_props(m, tower, ["Health", "MaxHealth", "TowerIndex"])
+            want_hp = float(state["max_hp"])
+            run.record(abs(float(tp.get("MaxHealth") or 0.0) - want_hp) <= 1e-3
+                       and abs(float(tp.get("Health") or 0.0) - want_hp) <= 1e-3
+                       and int(tp.get("TowerIndex") if tp.get("TowerIndex") is not None else -1) == seat,
+                       "towerhp 座次%d：生成血量 Health=MaxHealth=%s（模型 %s，TowerIndex=%s）" % (
+                           seat + 1, tp.get("Health"), want_hp, tp.get("TowerIndex")))
+            _r5_pose(m, tower, 0.0, 0.0, 100.0)
+            _r5_pose(m, pawn, -300.0, 0.0, 100.0)
+            set_props(m, {"refPath": CFG}, {"OpeningProjectileRange": float(FORMAL_CFG["OpeningProjectileRange"])})
+            t0 = time.time()
+            killed = False
+            deadline = t0 + 100.0
+            while time.time() < deadline:
+                if not refs():
+                    killed = True
+                    break
+                hp = get_props(m, tower, ["Health"])
+                if not hp or float(hp.get("Health") or 0.0) <= 0.0:
+                    killed = True
+                    break
+                time.sleep(0.03)
+            wall = time.time() - t0
+            st = get_props(m, {"refPath": sref}, ["TowerDefeated"])
+            discount = float(operation["aim_uptime_boss"]) * float(operation["tower_focus_share"])
+            model_single = float(state["fight_s"]) * discount
+            tolerance = max(3.5, model_single * 0.2)
+            ok = killed and int(st.get("TowerDefeated") or 0) == 1 and abs(wall - model_single) <= tolerance
+            run.record(ok, "towerhp 座次%d：实机满命中击杀 %.2fs vs 模型 %.2fs（单目标 = 预期 %.2fs×%.2f×%.2f，容差 %.2fs）；TowerDefeated=%s，等级=%s，卡=%s，Buff=%s" % (
+                seat + 1, wall, model_single, float(state["fight_s"]), float(operation["aim_uptime_boss"]),
+                float(operation["tower_focus_share"]), tolerance, st.get("TowerDefeated"), state["level"], cards, stacks))
+        finally:
+            stop_and_settle(m)
+            lease.exit()
+        run.record(lease.restored and lease.restore_ok and not lease.problems, "towerhp 座次%d：配置与武器已还原读回一致" % (seat + 1))
+
+
+WD_MESH_OBJECT = '/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/StaticMeshes/SM_GPT_Q_Bailong_V7.SM_GPT_Q_Bailong_V7'
+WD_MESH_ASSET = '/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/StaticMeshes/SM_GPT_Q_Bailong_V7'
+WD_MATERIAL = '/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/Materials/bailong_v7_textured_material_0'
+WD_ROLES = (
+    ('Normal', '/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C'),
+    ('Fast', '/Game/Game/Enemies/BP_Enemy_Fast.BP_Enemy_Fast_C'),
+    ('Heavy', '/Game/Game/Enemies/BP_Enemy_Heavy.BP_Enemy_Heavy_C'),
+    ('GPT', '/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C'),
+)
+
+
+def _wd_vec(value):
+    if not isinstance(value, dict):
+        return None
+    low = {str(k).lower(): v for k, v in value.items()}
+    try:
+        return {axis: float(low[axis]) for axis in ('x', 'y', 'z')}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _wd_body(m, actor_ref):
+    props = get_props(m, actor_ref, ['BodyMesh', 'HPBarActor', 'Health', 'MaxHealth'])
+    body = props.get('BodyMesh')
+    body_ref = body.get('refPath') if isinstance(body, dict) else ''
+    state = {'allowed': False, 'body': body_ref or '', 'bar': '', 'props': {}}
+    bar = props.get('HPBarActor')
+    state['bar'] = bar.get('refPath') if isinstance(bar, dict) else ''
+    if body_ref:
+        state['props'] = get_props(m, {'refPath': body_ref}, [
+            'StaticMesh', 'OverrideMaterials', 'RelativeScale3D', 'CastShadow',
+            'bHiddenInGame', 'bGenerateOverlapEvents', 'RelativeLocation',
+        ])
+    return state
+
+
+def _wd_mat_pkgs(value):
+    if not isinstance(value, list):
+        return []
+    return [ref_path(item).split('.')[0] for item in value]
+
+
+def phase_whitedragon(run, m):
+    ov = {
+        'FinalBossSpawnTime': 8.0, 'GptMaxHealth': 999999.0, 'GptMoveSpeed': 0.0,
+        'EnemyContactDamage': 0.0, 'PlayerMaxHealth': 99999.0, 'EnemyXP': 0, 'BaseXPToLevel': 999999,
+        'EnemyMaxHealth': 999999.0, 'EnemyNormalHealth': 999999.0, 'EnemyFastHealth': 999999.0,
+        'EnemyHeavyHealth': 999999.0,
+        'OpeningProjectileDamage': 0.0, 'OrbitBladeDamage': 0.0, 'UpgradeShockwaveDamage': 0.0,
+        'SpawnInterval1': 0.15, 'SpawnBatch1': 1,
+        'EnemyWeightNormal': 1.0, 'EnemyWeightFast': 1.0, 'EnemyWeightHeavy': 1.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        bounds = unwrap(m.call(TS_STATICMESH, 'get_bounds', {'mesh': {'refPath': WD_MESH_OBJECT}}, 60)) or {}
+        try:
+            span = float(bounds['max']['z']) - float(bounds['min']['z'])
+        except (KeyError, TypeError, ValueError):
+            span = 111.62736511230469
+        targets = {}
+        deadline = time.time() + 30.0
+        while time.time() < deadline:
+            for role, cls in WD_ROLES:
+                if role in targets:
+                    continue
+                found = find_actors(m, actor_type=cls)
+                if found:
+                    targets[role] = found[0]
+            if len(targets) == len(WD_ROLES):
+                break
+            time.sleep(0.4)
+        missing = [role for role, _cls in WD_ROLES if role not in targets]
+        run.record(not missing, 'V7 白龙 PIE 同屏取到四类敌人：缺=%s，找到=%s' % (missing, sorted(targets)))
+        if missing:
+            return
+        heights = {}
+        for role, _cls in WD_ROLES:
+            state = _wd_body(m, targets[role])
+            for _try in range(12):
+                _props = state['props']
+                _scale = _wd_vec(_props.get('RelativeScale3D'))
+                _rest = (
+                    ref_path(_props.get('StaticMesh')).split('.')[0].endswith('SM_GPT_Q_Bailong_V7')
+                    and _wd_mat_pkgs(_props.get('OverrideMaterials')) == [WD_MATERIAL]
+                    and _scale and min(_scale.values()) > 0.0 and max(_scale.values()) - min(_scale.values()) <= 1e-3
+                )
+                if _rest:
+                    break
+                time.sleep(0.12)
+                state = _wd_body(m, targets[role])
+            props = state['props']
+            mesh_ok = ref_path(props.get('StaticMesh')).split('.')[0].endswith('SM_GPT_Q_Bailong_V7')
+            mats = _wd_mat_pkgs(props.get('OverrideMaterials'))
+            mat_ok = mats == [WD_MATERIAL]
+            scale = _wd_vec(props.get('RelativeScale3D'))
+            uniform = bool(scale) and min(scale.values()) > 0.0 and max(scale.values()) - min(scale.values()) <= 1e-3
+            height = (span * scale['z']) if uniform else 0.0
+            heights[role] = height
+            shadow_ok = props.get('CastShadow') is False
+            hidden_ok = props.get('bHiddenInGame') is False
+            overlap_ok = props.get('bGenerateOverlapEvents') is True
+            body_ok = bool(state['body']) and state['body'].rsplit('.', 1)[-1] == 'Body'
+            good = bool(mesh_ok and mat_ok and uniform and shadow_ok and hidden_ok and overlap_ok and body_ok)
+            run.record(good, 'PIE %s BodyMesh：共用=%s 网格=%s 材质=%s 三轴缩放=%.6f 世界高=%.2f 无投影=%s 隐藏=%s 重叠=%s' % (
+                role, body_ok, ref_path(props.get('StaticMesh')).rsplit('/', 1)[-1] or '空',
+                'V7' if mat_ok else mats, scale['x'] if uniform else 0.0, height, shadow_ok, hidden_ok, overlap_ok))
+            zs = []
+            for _ in range(8):
+                loc = _wd_vec(get_props(m, {'refPath': state['body']}, ['RelativeLocation']).get('RelativeLocation')) if state['body'] else None
+                if loc:
+                    zs.append(loc['z'])
+                time.sleep(0.09)
+            bob = (max(zs) - min(zs)) if len(zs) >= 2 else 0.0
+            run.record(bob > 0.1, 'PIE %s Body 程序化动画在动：采样相对 Z 摆幅 %.2fcm（%d 个样本）' % (role, bob, len(zs)))
+        mob_heights = [heights.get(role, 0.0) for role in ('Normal', 'Fast', 'Heavy')]
+        mob_ok = all(abs(h - 180.0) <= 2.0 for h in mob_heights)
+        run.record(mob_ok, 'PIE 三小怪世界高：Normal=%.2f Fast=%.2f Heavy=%.2f（应 180±2cm）' % tuple(mob_heights))
+        gpt_h = heights.get('GPT', 0.0)
+        ratio = gpt_h / mob_heights[0] if mob_heights and mob_heights[0] else 0.0
+        run.record(abs(gpt_h - 225.0) <= 4.0 and gpt_h > max(mob_heights) + 1.0, 'PIE GPT 用同一 V7 放大：世界高 %.2fcm，小怪 %.2fcm，倍率 %.3f' % (gpt_h, mob_heights[0] if mob_heights else 0.0, ratio))
+        gpt_state = _wd_body(m, targets['GPT'])
+        run.record(bool(gpt_state['bar']), 'PIE GPT 血条挂点：HPBarActor=%s' % (gpt_state['bar'].rsplit('.', 1)[-1] if gpt_state['bar'] else '空'))
+        if gpt_state['bar']:
+            try:
+                gp = actor_loc(m, targets['GPT'])
+                bp = actor_loc(m, {'refPath': gpt_state['bar']})
+                dev = max(abs(float(gp['x']) - float(bp['x'])), abs(float(gp['y']) - float(bp['y'])), abs(float(gp['z']) + 200.0 - float(bp['z'])))
+                run.record(dev <= 10.0, 'PIE GPT 血条仍贴头顶 +200cm：最大世界偏差 %.2f' % dev)
+            except Exception as exc:
+                run.record(False, 'PIE GPT 血条位置采样失败：%s' % str(exc)[:120])
+        run.notes.append('V7 白龙 PIE：heights=%s targets=%s' % (heights, {k: ref_path(v).rsplit('.', 1)[-1] for k, v in targets.items()}))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, 'V7 白龙阶段配置已还原并读回一致：%s' % json.dumps(get_props(m, {'refPath': CFG_CDO}, ['FinalBossSpawnTime', 'EnemyWeightHeavy']), ensure_ascii=False))
+
 
 
 def phase_xp_orbs(run, m):
@@ -6034,10 +6284,6 @@ def phase_xp_orbs(run, m):
         "SpawnInterval1": 0.3,
         "SpawnBatch1": 1,
         "SpawnCap1": 60,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
         "BossCountdownSeconds": FORMAL_CFG["BossCountdownSeconds"],
         "TowerFirstSpawnTime": 99999.0,
@@ -6304,6 +6550,7 @@ def phase_xp_orbs(run, m):
                    ensure_ascii=False))
 
 
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -6320,7 +6567,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,tower,eighttowers,timeline,gptskills,xp")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,tower,eighttowers,towerhp,timeline,gptskills,xp")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -6393,6 +6640,9 @@ def main():
         if "hitfx" in phases:
             phase = "hitfx"
             phase_hitfx(run, m)
+        if "whitedragon" in phases:
+            phase = "whitedragon"
+            phase_whitedragon(run, m)
         if "pause" in phases:
             phase = "pause"
             phase_pause(run, m)
@@ -6402,6 +6652,9 @@ def main():
         if "eighttowers" in phases:
             phase = "eighttowers"
             phase_eighttowers(run, m)
+        if "towerhp" in phases:
+            phase = "towerhp"
+            phase_towerhp(run, m)
         if "timeline" in phases:
             phase = "timeline"
             phase_timeline(run, m)

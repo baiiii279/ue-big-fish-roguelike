@@ -12,7 +12,6 @@ enum class EMinimapMarkerKind : uint8
 {
 	Player,
 	Normal,
-	Elite,
 	Boss,
 	Tower
 };

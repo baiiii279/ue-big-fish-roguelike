@@ -424,8 +424,8 @@ def enemy_hpbar_check(mcp):
         b_src, _ = _pin_src(by, cond_src, "B") if ">=" in str(cinfo.get("type_id") or "") else ("", "")
         a_name = _vname((by.get(a_src) or {}).get("type_id"))
         b_val = _input_value(by.get(b_src) or {}, "Value").strip().strip("'")
-        if _tail(branch.get("type_id")) != "Branch" or ">=" not in str(cinfo.get("type_id") or "") or a_name != "EnemyKind" or b_val != "4":
-            problems.append("InitEnemyData 血条生成没被 EnemyKind>=4 门控（spawn上游=%s cond=%s A=%s B=%s）" % (_tail(branch.get("type_id")), _tail(cinfo.get("type_id")), a_name, b_val))
+        if _tail(branch.get("type_id")) != "Branch" or ">=" not in str(cinfo.get("type_id") or "") or a_name != "EnemyKind" or b_val != "6":
+            problems.append("InitEnemyData 血条生成没被 EnemyKind>=6（仅 GPT）门控（spawn上游=%s cond=%s A=%s B=%s）" % (_tail(branch.get("type_id")), _tail(cinfo.get("type_id")), a_name, b_val))
     show = _by(_infos(mcp, ENEMY_BP, "ShowEnemyHPBar"))
     if not show:
         problems.append("BP_EnemyBase:ShowEnemyHPBar 读不到节点")
@@ -1886,7 +1886,14 @@ R5C_BASE_FIELDS = (
     "TowerCount",
     "TowerFirstSpawnTime",
     "TowerSpawnInterval",
-    "TowerMaxHealth",
+    "TowerMaxHealth1",
+    "TowerMaxHealth2",
+    "TowerMaxHealth3",
+    "TowerMaxHealth4",
+    "TowerMaxHealth5",
+    "TowerMaxHealth6",
+    "TowerMaxHealth7",
+    "TowerMaxHealth8",
     "TowerBuffDamagePct",
     "TowerBuffAttackSpeedPct",
     "TowerBuffLifestealPct",
@@ -2159,6 +2166,10 @@ def base_combat_check(mcp):
             problems.append("FORMAL_CFG 缺字段 %s" % field)
         elif abs(float(formal) - want) > 1e-3:
             problems.append("FORMAL_CFG.%s=%s，模型基线 %s" % (field, formal, want))
+
+    healths = [float(values.get("TowerMaxHealth%d" % (index + 1)) or 0.0) for index in range(8)]
+    if not all(healths[index] < healths[index + 1] for index in range(7)):
+        problems.append("BP_GameConfig 八塔血量未按座次严格递增：%s" % healths)
 
     spacing = FORMAL_CFG.get("TowerSpacingMin")
     if spacing is not None:
@@ -2490,7 +2501,7 @@ def timeline_countdown_check(mcp):
         problems.append("WBP_HUD.ApplyHUDView 没把 BossCountdown 转成 Boss mm:ss 写入 TxtBossTime")
 
     win_paths = []
-    for name in ("NotifyGPTDefeated", "NotifyGLMDefeated", "NotifyPlayerDead", "NotifyGPTSpawned", "EndRun", "EventGraph"):
+    for name in ("NotifyGPTDefeated", "NotifyPlayerDead", "NotifyGPTSpawned", "EndRun", "EventGraph"):
         script = read_dsl(GM, name)
         if "CallFunction|EndRun true" in script or "SetbWon true" in script:
             win_paths.append(name)
@@ -2526,7 +2537,7 @@ def timeline_countdown_check(mcp):
         return tokens, members
 
     stop_ok = {}
-    for label in ("Grok", "GLM", "GPT"):
+    for label in ("GPT",):
         found = next((r for r, i in by.items() if ("SpawnActorBPEnemy" + label) in str(i.get("type_id") or "")), "")
         if not found:
             problems.append("BP_WaveSpawner 找不到 %s 生成节点" % label)
@@ -2540,12 +2551,10 @@ def timeline_countdown_check(mcp):
                     cond_idx = conn.get("index_id")
                 break
         tokens, members = upstream(cond, cond_idx)
-        gate_ok = "GetbGptSpawned" in tokens and "NOTBoolean" in tokens
-        if label in ("Grok", "GLM"):
-            gate_ok = gate_ok and "FinalBossSpawnTime" in members
+        gate_ok = "GetbGptSpawned" in tokens and "NOTBoolean" in tokens and "FinalBossSpawnTime" in members
         stop_ok[label] = gate_ok
         if not gate_ok:
-            problems.append("%s 新刷条件没有同时受 GPT 出场和 FinalBossSpawnTime 闸门保护" % label)
+            problems.append("%s 出牌条件没有同时受 GPT 出场和 FinalBossSpawnTime 闸门保护" % label)
     stop_count = sum(1 for ok in stop_ok.values() if ok)
 
     print("TIMELINE_COUNTDOWN cfg=%s/%s state=%s hud=%s stop=%d win=%s 问题=%d" % (
@@ -2950,16 +2959,6 @@ def player_model_check(mcp):
             problems.append("共享主材质 M_Q_Char 的 Param 贴图参数丢了")
     except McpError as exc:
         problems.append("共享主材质 M_Q_Char 参数读不到：%s" % str(exc)[:120])
-    for label, mat, tex_asset in (
-        ("Grok", "/Game/Game/Characters/Grok_Q/grok_q_mat", "/Game/Game/Characters/Grok_Q/grok_q_basecolor"),
-        ("GLM", "/Game/Game/Characters/GLM_Q/glm_q_mat", "/Game/Game/Characters/GLM_Q/glm_q_basecolor"),
-    ):
-        try:
-            got_tex = ref_path(unwrap(mcp.call(MI, "get_texture_parameter", {"instance": _pm_obj(mat), "name": "Param"}, 60))).split(".")[0]
-        except McpError:
-            got_tex = ""
-        if got_tex != tex_asset:
-            problems.append("共享主材质 M_Q_Char 的 %s 实例贴图被改坏：%s" % (label, got_tex.rsplit("/", 1)[-1] or "空"))
 
     templates = []
     own = ""

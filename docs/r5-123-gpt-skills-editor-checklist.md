@@ -1,5 +1,7 @@
 # #123 GPT 技能：离线实现与编辑器验收
 
+> 历史记录（改版 5）。Grok、GLM 及其专属检查已于 #133 删除，以下仅作归档。
+
 2026-12-21 收口。主工作区 `feat/round5-gameplay`（含 #122 `e7dfbb1` 与 `0fba03c` 的 InViewPort PIE 改动）完成 Editor 接线与 PIE。Editor PID 9164 由 lead 隐藏启动并最小化；本轮 PIE 全走默认 `PlayMode_InViewPort`，主窗口保持 minimized、`isOnScreen=false`，未回退 Floating，没有可见窗口或前台操作。
 
 ## 离线部分（已合入）

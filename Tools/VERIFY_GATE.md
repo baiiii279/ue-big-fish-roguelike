@@ -1,5 +1,7 @@
 # 验证门禁（给后续 AI / 人）
 
+> 2026-12-21 #133：Grok、GLM 与精英/中途头目已整块删除（ADR-0028）。本文下方凡出现 Grok/GLM、精英/中途头目、Grok 冲锋、混元外观 T11、旧 2/4/6 秒精英时间轴的段落都是历史判据，不再执行。现行判据见文末「#133 退役判据」；时间轴只有 GPT（12:00 + 180 秒倒计时），小地图只有四类标记，敌人血条仅 GPT。
+
 改玩法或配置后，**必须先过这道门**，不要等用户口头提醒，也不要自己测自己就算过。
 
 ## 一条命令
@@ -643,7 +645,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 回归：`python Tools/playcheck.py` PASS；本轮未改 C++、未重编译，编辑器未重启（8131）。收尾 IsPIERunning=False、L_MainMenu、CUA 窗口列表空。
 - 未验证：默认配置 45→570 秒整局及默认 75 秒间隔未实跑；真实 D/W 长按与截图像素质心未验（仅静态/投影读数）；`round2_check --phases tower` 在最小化 Preview 下两次重跑都 2/39 FAIL 且失败点不同（普通升级面板 Slate 点击、环绕刃攻速奖励 Slate 点击），本次没有 tower PASS，需可见窗口重跑确认；全量 verify_gate 未跑。
 
-## 改版 5 · #128 GPT R5 外观回读门禁（opt-in）
+## 改版 5 · #128 GPT R5 外观回读门禁（历史，已被 #134 取代）
 
 - 默认 `python Tools/verify_gate.py` 不跑 GPT R5 检查，T11 的 Grok/GLM 目标与判据未改；`--gpt-r5` 才额外运行 `gpt_r5_model_check.gpt_r5_model_check(mcp)`，问题计入总判定与 summary 的 `gpt_r5_problems`。导入前或没有导入时该 opt-in 判红，默认门禁不受影响。
 - 离线：`python Tools/gpt_r5_model_check.py --offline` → `GPT_R5_OFFLINE PASS paths=4 problems=0`；`python Tools/test_gpt_r5_model_check.py` → `GPT_R5_CHECK_TEST failures=0`，覆盖缺资产、Body mesh/material/scale/CastShadow、单槽、LOD 面数/数量/阈值、贴图尺寸、MIC 父级与 Param、V7 引用者仍含 GPT、dirty、脚底等改值；`gpt_r5_visual_probe.py --self-check` → roles=3 classes=3。离线检查不连接编辑器；PIE/截图/性能仍未产生。
@@ -683,3 +685,46 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 离线：`test_balance_model` 96/0、`test_tower_loop` 212/0、`test_editor_121_script` 69/0、`test_rt_perf` 5/5、`test_eight_towers` 100/0、`test_upgrade_audit_check` OK。`round2_gate.py` → `ROUND2_STATIC PASS problems=0`（`R5_BASE 字段=30`）；`verify_gate.py --gpt-r5 --skip-pie --skip-sim --tag r5_review_static` PASS（GameConfig 174 项、成员 177 项、资产零漂移）；关闭编辑器后 `playcheck.py` PASS。未跑 PIE 与短整局，含 PIE 的全量门禁仍未跑。
 - 资产：关闭隐藏编辑器（HWND=0、MCP 8131，无残留进程）并删除本次自动保存后，`check_asset_hash.py record --force` → `backup` → `verify`：`RESULT PASS checked=37 manifest=1AC14D4099850E1BBD36A8BEBE7C25DB7B738BC24E967468C14028C0324FF050`；`BP_GameConfig.uasset` sha256 `921A24D05762C8F79CFFAC524204F509020DF7DE7BDDA8A59FC30DB716145798` / 200223 字节。
 - 文档：新增 ADR-0027 并更新索引；ADR-0019 第 5 条标 Superseded by 0027。卡等级显式计数、姿态常量与瞬时静态 FX 状态记为有意例外；缺配置回退限定为塔伤害乘区 1.0 与小地图 4000 防除零。本轮未重构这些 C++ 实现。`Tools/test_rt_perf.py` 删一行注释。
+
+## 改版 6 · #134 白龙统一到 V7 与旧白龙清理（2026-12-21）
+
+- 机制：`GPT_Q_Bailong_V7` 是唯一白龙外观。`BP_EnemyBase.Body` 为 V7 网格与材质、`RelativeScale3D=1.612513`（180cm）、`CastShadow=false`；Normal/Fast/Heavy/GPT 删除各自隐藏的 `Body_0`，只继承这一个共用 Body。`BP_EnemyBase` 新增 float `BodyScale`（默认等于 Body 模板缩放 1.612513），`InitAnimParams` 在 `SetBodyMesh` 后接 `MakeVector(BodyScale) → SetRelativeScale3D`；`BP_Enemy_GPT.BodyScale` 为小怪缩放 ×1.25（约 2.015641），世界高约 225cm。GPT 仍走 Base 的受击闪白、血条（`HPBarActor`，+200cm）、程序化动画与击杀通知；受击 `BaseScale` 首次 hit 时读到放大后的 scale。
+- 清理：删除 UE 目录 `GPT_Q_Bailong_R5`（SM/MIC/T）与 `GPT_Q_Bailong`（SM/M/3 张 T），删除旧白龙源 GLB、预览、参考图、旧截图/样张、离线包二进制与旧 MTL；文字记录移至 `设计/美术/Q版AI娘/3D/白龙文字档案/`。删除 R5 专用工具 `gpt_r5_model_check.py`、`import_128_gpt_model.py`、`gpt_r5_visual_probe.py` 及两个测试，`verify_gate` 去掉 `--gpt-r5`；`check_asset_hash.ASSETS` 去掉 R5 三件。来源、许可和生成文字档案保留。
+- 门禁：`Tools/v7_white_dragon_check.py` 默认接进 `verify_gate`（`v7_dragon_problems`，summary 同名）；`playcheck` 第 18/19 步跑 `--offline` 和 `test_v7_white_dragon_check.py`。在线部分核 V7 网格 12868 面/1 LOD/包围盒、材质槽、四类只继承唯一共用 Body、无独立 Body 组件、GPT `BodyScale` 倍率 1.25、`InitAnimParams` 接线、旧包不存在且旧路径不残留。`round2_check` 默认新增 `whitedragon` PIE 阶段：读四类活体 `BodyMesh` 的网格、材质、缩放、世界高、CastShadow、隐藏/重叠、RelativeLocation 动画摆幅，以及 GPT 血条挂点位置。
+- 造红：编辑器排队前的在线+离线输出见 `Tools/out/r6_134_red_baseline.txt`（旧 R5/Hunyuan 未删、子类独立 `Body_0`、BodyScale 缺、InitAnimParams 无 `SetRelativeScale3D` 等均报 FAIL）。`test_v7_white_dragon_check.py` 现 `failures=0`，覆盖离线临时目录与内存假 MCP 的旧资产、旧引用、独立 Body、材质槽、高度/缩放、接线与文字档案缺失负例。
+
+
+- 落地与证据（#134，2026-12-21，隐藏编辑器 8134；合并 `5a3d7ec` 后重放）：`python Tools/apply_134_v7_white_dragon.py --apply --mcp-url http://127.0.0.1:8134/mcp` → `APPLY_134 PASS problems=0`（`Tools/out/r6_134_apply_merged.log`；`GptSummonEnemyClass` 已重新绑定并读回 `/Game/Game/Enemies/BP_Enemy_Normal.Default__BP_Enemy_Normal_C`）；`python Tools/v7_white_dragon_check.py --mcp-url http://127.0.0.1:8134/mcp` → `V7_WHITE_DRAGON mesh=SM_GPT_Q_Bailong_V7 tris=12868 lods=1 body_scale=1.25 problems=0`；`python Tools/playcheck.py` → PASS（19 步）；`python Tools/round2_check.py --phases whitedragon --tag r6134_merged_whitedragon2` → **15/15 PASS**（`Tools/out/round2_check_r6134_merged_whitedragon2_20261221-192203_report.txt`：四类 BodyMesh 共用 V7，Normal/Fast/Heavy 180.00cm，GPT 225.00cm、倍率 1.250，血条贴头顶偏差 0.02cm，Body 相对 Z 摆幅 8.3–11.4cm，零蓝图运行时错误）。合并前同阶段 15/15 见 `Tools/out/round2_check_r6134_whitedragon_20261221-185913_report.txt`。`whitedragon` 阶段把玩家伤害临时置 0，并对受击闪白/挤压瞬间重试采样，避免把临时 `M_HitFlash`/非稳态缩放误判为配置错误；断言仍要求最终稳态为 V7 材质与精确倍率。
+- 截图：`Tools/out/r6_134_screenshots/v7_topdown_20261221-192255.png` 与 `-192256.png`，2580×1200 RGBA、非空（64×36 均值约 105/126/133，160×90 地块 4.6k 色）；相机俯视，三小怪与 Boss 在视口内（`WorldPosToScreenCoords` x 0.37–0.58、y 0.16–0.41）。当前模型不能读图，轮廓、比例、完整贴图与用户明确美术确认未验。
+- 全量 `verify_gate`（合并前在 8134 跑过一次，18:59–19:15，`Tools/out/r6_134_verify_gate.log`）：`playcheck` PASS；静态除 `round2_problems` 的 `GptSummonEnemyClass` 瞬时引用 1 项外全 PASS（该项已重新绑定 Normal CDO 修好）；`verify_pie --short` 246/247（唯一 FAIL：未找到 PIE 预览窗口，隐藏 InViewport 基础设施）；`round2_check` 219 项中 33 FAIL（多数为隐藏视口 Slate 活文本/几何读不到，另有 4 项时序类：R5 结算标题活文本、攻速基线采样 4 发、吸血主弹命中超时、upgradeaudit 目标 actor 已失效）；`sim_full_run --short` exit 1（隐藏窗口无法读/点结果文本 + HUD 攻击力加成读数 1 项）。按 lead 指示，合并后不再重跑完整 verify_gate，第二次日志 `Tools/out/r6_134_verify_gate_merged.log` 只保留到静态核对中途；因此**全量 verify_gate 尚未获得一次完整 PASS**，不得写成门禁全绿。
+- 资产字节基线：关闭 8134 编辑器后 `python Tools/check_asset_hash.py record --force` → `backup` → `verify`：`RESULT PASS checked=34 manifest=6B6B45FE675210D3FD7210F1A7C57E289AF9973309FF2F66036E73F3FDE19523`（`Tools/out/asset-baseline.json` 与 `Tools/out/backup/` 同步，无 R5 三件）。
+
+## #133 退役判据（2026-12-21）
+
+- `verify_gate.removed_enemy_check()`：磁盘与 AssetTools 均不存在 `BP_Enemy_Grok`、`BP_Enemy_GLM`、`Grok_Q`/`GLM_Q` 的网格、材质、贴图及专属源素材；`BP_GameConfig` 成员与 `FORMAL_CFG` 不含 Grok、MidBoss、EliteSpawn 字段；`BP_WaveSpawner` 无 Grok/GLM 生成节点与 `EliteSpawned`、`EliteNextTime`、`bMidBossSpawned`；`BP_GameMode` 无 `NotifyGLM*` 回调；敌人蓝图无 `bMidBoss` 与冲锋变量；`BigFishRunLibrary.cpp`、`BigFishMinimap.*` 无 Grok/GLM/中途头目代码。打印 `REMOVED_ENEMY assets=8 cfg=… spawner=… enemies=7 问题=0`。
+- `boss_timeline_check` 只认 GPT 生成节点（`FinalBossSpawnTime` + `GetbGptSpawned` 前置分支、置位后到）；`BOSS_CALLBACK_CALLS` 只留 `NotifyGPTSpawned`、`NotifyGPTHealth`、`NotifyGPTDefeated`；`special_enemy_check` 只核 GPT 的 `EnemyKind=6`、`bFinalBoss=True` 与 GPT 血条接线。`hunyuan_model_check`、`charge_wiring_check` 已随 Grok/GLM 删除。
+- PIE：`verify_pie.boss_timeline_segment` 压缩到 26 秒出 GPT，核 GPT 出场前普通怪在跑、出场时未结束、出场后 `TotalSpawned` 不再增长、击杀 GPT 通关、扫描 actor 无 Grok/GLM；`round2_check.phase_timeline` 同样只有 GPT 与普通怪。`round2_check.phase_hpbar_anchor` 只等 GPT 带血条；`enemy_hpbar_check` 的阈值由 4 改为 `EnemyKind>=6`；`minimap_check` 枚举只接受 `Player, Normal, Boss, Tower`，GPT 必须由 `bFinalBoss` 判为 Boss。
+- 改红记录：实现前跑 `removed_enemy_check` 报 53 条（8 个资产、两目录与源素材仍在，13 个配置字段仍在，WaveSpawner 仍有 Grok/GLM 与 3 个退役变量，GameMode 仍有 3 个 NotifyGLM 回调，EnemyBase 仍有 bMidBoss 与专属路径，C++/小地图仍有专属分支）；删完并重建后为 0 条。
+- 数值模型 `balance_r5.json` 去掉 Grok/GLM/中途头目与 `special_focus_share` 后重出报告：种子 112 的 4/8 塔 133.5 秒击杀、余量 46.5 秒；3/8 塔超时（Boss 剩 9.92 血），`test_balance_model.py` 96 项通过。
+- 未改：`设计/GameConfig数值.json` 是旧工程抄录，`docs/r5-*` 与改版 5 工作稿只作历史档案。人工外观与手感仍待用户目视/试玩。
+
+## 改版 6 · #138 目标塔按座次血量（2026-12-21，镰刀路线未满足、待人工/窗口复跑）
+
+- 数值：`BP_GameConfig` / `FORMAL_CFG` / `balance_r5.json` 用 `TowerMaxHealth1..8`（100/140/230/350/560/880/1400/2150）取代单一 `TowerMaxHealth=60`。8138 隐藏编辑器执行 `Tools/editor_138_tower_health.py --execute`：删旧字段、加 8 个 float、写正式值、编译保存读回；备份 `Tools/out/r6-138-backup-20261221-192848/`（合并后重开 8138 再迁一次，备份 `Tools/out/r6-138-backup-20261221-195906/`）。`InitializeTower` 只在未初始化时生效，生成后不回血。
+- 模型：`balance_model.py report` 重算（seed 112，8/8 路线，导弹）：八塔预期击杀 35.75/35.75/36.5/36.5/39.25/38.25/37.75/38.0 秒，达标；4/8 在 Boss 出场后 133.5 秒击杀、余量 46.5 秒，3/8 超时（Boss 408.93/4000）；20 种子 4/8 20/20、3/8 0/20；100 种子 4/8 97/100。镰刀路线同血量 9.5/6.75/6.25/5.25/4.75/3.75/3.75/4.0 秒，**未满足 30–45 秒**，报告与 `test_balance_model` 标 UNMET；不改武器数值。
+- 离线：`playcheck.py` PASS（含 `test_balance_model` 110/0、`test_tower_loop` 224/0、`test_eight_towers` 100/0、`test_editor_121_script` 78/0）；日志 `Tools/out/r6_138_playcheck.log`、`r6_138_balance.log`。
+- 静态：`round2_gate.py` `ROUND2_STATIC PASS problems=0`（`Tools/out/r6_138_round2_gate_merged.log`；`R5_BASE 字段=37`）；`verify_gate.py --skip-pie --skip-sim --tag r6_138_merged_static` PASS（168 项正式值、171 个成员、#134 V7 白龙判据在内；`Tools/out/r6_138_verify_gate_merged_static.log`）。
+- PIE（隐藏 InViewport，8138）：`round2_check --phases towerhp`（`TOWERHP_SEATS` 分两包 0..3、4..7）25/25 + 25/25 PASS；8 座塔实测满命中击杀 19.07/19.07/22.82/19.64/22.67/20.69/20.90/22.28 秒 vs 模型单目标 19.30/19.30/19.71/19.71/21.20/20.66/20.39/20.52 秒（`round2_check_r6_138_towerhp_a_20261221-195308_report.txt`、`..._b_20261221-195516...`）。合并后 3 座复测 19.31/19.59/22.31 秒 PASS（`round2_check_r6_138_merged_towerhp_20261221-200614_report.txt`）。`--phases tower` PASS 40/40（合并后复跑 `round2_check_r6_138_merged_tower_20261221-200809_report.txt`），含首塔不回血探针、强攻 1 层后单发 2.0→2.8。
+- PIE 未通过（隐藏视口基础设施）：`--phases eighttowers` 28 项中 8 FAIL（`round2_check_r6_138_eighttowers_20261221-195055_report.txt`）：5 项 Slate 活文本 `[]`，以及 `tower_text` 每次等满 3 秒把 Elapsed 拖过 16 秒造成的清场前剩余塔/清场后 2.5 秒 3 项连带失败；HUDView 数值正确（TowerDefeated 0→1→2、TowerTotal=8），八塔生成时刻/按座次血量/序号/奖励/清场逻辑 PASS。未放宽这些断言，等有 Preview 窗口的编辑器复跑。
+- 资产：关闭 8138 后 `check_asset_hash.py record --force` → `backup` → `verify`：`RESULT PASS checked=34 manifest=E4556246AB254A240A0D27635E0CABD8771DD0CCC91780DD89D0F41837D62593`，`BP_GameConfig.uasset` sha256 `DA191C2AD271D20DF284C8AE14DC527D46B840DB12C5A214D59DA56C3AB0BC1D` / 194327 字节。
+- 合并：`r6/135-136-integration` `7573c38` 已合入（`7f7225a`）；冲突为 `BP_GameConfig.uasset`（取合入版后在 8138 重迁）与 `Tools/round2_check.py`（保留 `phase_towerhp` 与 #134 `phase_whitedragon`，默认 phases 取并集）。#133/#134 断言与资产保留，`verify_gate` 静检含 #134 V7 白龙判据通过。
+- 未验/待办：镰刀路线 30–45 秒未满足（另开武器/塔平衡票）；隐藏 InViewport 的 eighttowers Slate 断言与完整 `verify_gate`（含 verify_pie / sim_full_run）未跑；人工目视/手感未验；票不写 done。
+
+## 改版 6 · #139 经验球外观、50 厘米单一入账与吸取动画（2026-12-21，自动门禁通过、待人工目视）
+
+- 资产（8139 隐藏编辑器跑 `Tools/xp_orb_setup.py`）：`BP_GameConfig` 新增 `GemPickupRadius=50.0`、`GemPickupAnimDuration=0.2`；`BP_XPGem` 加 `GemMesh`（`/Engine/BasicShapes/Sphere`，缩放 0.36，NoCollision，CastShadow=false）与 `M_XPGem`（Emissive=色×Glow，CustomPrimitiveData 0 驱动）；`EventGraph` 重写为 `IsCombatBlocked→(bPicked?动画:距离≤GemPickupRadius→ApplyPickup)`，`ApplyPickup` 先判 bPicked 再置位、SetXP→TryConsumePendingLevelUps→PlaySound2D，不再立即销毁；Tick 推进 AnimTime、收缩 StartScale、改写 AnimGlow、到配置时长后 DestroyActor。旧 150 距离比较、60 碰撞球与重叠事件删除。
+- 静态：`python Tools/xp_orb_check.py` → `XP_ORB_STATIC PASS problems=0`（`Tools/out/r6_139_static_green.log`/`r6_139_static_merged.log`）；旧图离线回放 `xp_orb_check.static_check` 报 20 项 FAIL（`Tools/out/r6_139_static_red.log`，旧节点 `Tools/out/r6_139_xpgem_before_nodes.json`）。合并前 `round2_gate.py` → `ROUND2_STATIC PASS problems=0`（`Tools/out/r6_139_round2_static2.log`）；合并后只重跑 `xp_orb_check` 通过。
+- PIE（隐藏 InViewport，8139）：`round2_check --phases xp` 25/25 PASS，合并后复跑 25/25 PASS（`Tools/out/round2_check_r6_139_merged2_20261221-202615_report.txt`；日志 `Tools/out/r6_139_pie_xp_merged2.log`）。实测：死亡掉球可见网格 Sphere/M_XPGem、CastShadow=false；150/60/52cm 不移动不入账，49cm 后 0.020s 弹选卡 XP+1 且 bPicked=true；选卡与手动暂停冻结 AnimTime/缩放/Glow，恢复后续走；0.2s 动画后自销毁且无 bPicked 残留；压缩 Boss 倒计时自然进入 EndRun(false) 后 50cm 内不入账不推进。未开局（bRunActive=false）无法用 ObjectTools 写活 PIE GM 属性，由统一 `IsCombatBlocked` 的 `combat_gate_check` 静态覆盖并在报告 notes 注明。
+- 资产基线：关闭 8139 后 `check_asset_hash.py record --force` → `backup` → `verify` → `RESULT PASS checked=36 manifest=D1D3972461D746EE1F4309FC89B8D8F9E616465C87754D5B5E9D6230C4365A61`（ASSETS 加入 `BP_XPGem.uasset`、`M_XPGem.uasset`）。
+- 合并：`r6/135-136-integration` `ec28b5b`（含 #133/#134/#138）合入。冲突处理：`BP_GameConfig.uasset` 取合入版后用 `xp_orb_setup.py` 在 8139 重加两个字段；`round2_check.py` 保留 integration 新阶段（whitedragon/towerhp）并追加 `phase_xp_orbs` 与默认 phases/xp 分派，xp 借用字段去掉已删的 Grok/GLM 配置键；`spawn_pacing_check` 指纹改为合并后 `FORMAL_CFG`（170 项）；`AGENTS.md` 合并三怪规则与经验球规则；ADR 本票由 0028 改号为 `0030-round6-xp-orb-pickup-rule.md`（0028/0029 已被 #133/#138 占用）。binaries 取 r6-138 同源最新编译产物。
+- 未验/待办：隐藏 InViewport 的完整 `verify_gate`（Slate 活文本无 Preview 窗口）与 200 怪/常规密度 perf 未在本票复跑；经验球造型/颜色/吸取动画的观感与升级界面实机截图仍需用户目视确认；票不写 done。
