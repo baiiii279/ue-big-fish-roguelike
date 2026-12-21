@@ -255,3 +255,10 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 - `mcp_ue.start_pie` 只接受 `PlayMode_InViewPort`，见 `test_pie_protocol.py`。
 - `check_ticket_done.py`：pre-commit 检查本次 staged 的票，`Status: done` 仍有 `- [ ]` 或未验词就拦截。
 - `close_done_issues.py`：堆叠基分支合并后，把本地 done 且 GitHub 仍 open 的票补关；默认 dry-run。
+
+## R6 #136 鲸尾武器候选
+
+- `gen_whale_weapon_candidates.py`：程序化生成鲸尾环绕刃与小鲸鱼弹的 OBJ、1024² 基色/自发光贴图、candidate_manifest.json 与轮廓读数。
+- `render_whale_weapon_previews.py`：离线软件渲染俯视近景/前后对照、3/4 近景、2/3/4 刃排布、鲸鱼弹大小对照与飞行示意、游戏镜头近似和总览，并回写预览元数据。
+- `whale_weapon_candidate_check.py`：离线核验资产哈希、网格闭合、包围盒与 +X 朝向、鲸尾分叉/尾柄/小鲸鱼轮廓、贴图统计、预览可读、来源记录与旧资产未变；`--write-sums` 写 SHA256SUMS.txt。
+- `test_whale_weapon_candidate_check.py`：检查器先红后绿与负例回归。覆盖用现役镰刀/子弹替换候选、缩放、错枢轴、空白贴图、缺预览、哈希篡改、旧月牙命名与校验和。全部离线，不写 Content/Config/Source。
