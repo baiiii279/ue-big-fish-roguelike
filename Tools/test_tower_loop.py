@@ -69,7 +69,7 @@ def main() -> int:
     config = B.load_config(baseline)
 
     tower_model_fields = {k: v for k, v in model_cfg.items() if k.startswith("Tower")}
-    check(len(tower_model_fields) == 17, "模型基线含 17 个塔字段")
+    check(len(tower_model_fields) == 24, "模型基线含 24 个塔字段（八座塔血量取代单一 TowerMaxHealth）")
     for field, value in sorted(tower_model_fields.items()):
         formal = FORMAL_CFG.get(field)
         check(formal is not None and abs(float(formal) - float(value)) <= 1e-9,
@@ -329,7 +329,7 @@ def main() -> int:
         "TowerFirstSpawnTime",
         "TowerSpawnInterval",
         "FinalBossSpawnTime",
-        "TowerMaxHealth",
+        "ReadConfiguredMaxHealth",
         "TowerHitRadius",
         "TowerPlayerMinDistance",
         "TowerEdgeMargin",
@@ -352,6 +352,15 @@ def main() -> int:
     ):
         check(token in timeline, "#122 八塔时间线含 %s" % token)
     check("TowerSpawned > 0" not in timeline and "TowerSpawned = 1" not in timeline, "时间线不再在首塔后早退")
+    check("ReadConfiguredMaxHealth(ConfigCDO, NextTowerIndex, TowerMaxHealth)" in flat(timeline) and "TEXT(\"TowerMaxHealth\")" not in timeline,
+          "时间线按下一座塔的座次读血量，不再读单一 TowerMaxHealth")
+    check("Tower->InitializeTower(TowerMaxHealth, static_cast<float>(TowerHitRadius));" in flat(timeline),
+          "生成时把该座次血量交给 InitializeTower")
+    check("TEXT(\"TowerMaxHealth%d\")" in TOWER_CPP and "InTowerIndex + 1" in TOWER_CPP, "目标塔按 TowerIndex+1 取名 TowerMaxHealthN")
+    init_body = cut(TOWER_CPP, "void ABigFishTargetTower::InitializeTower(double InMaxHealth, float InHitRadius)", "void ABigFishTargetTower::TakeHit(double Damage)")
+    init_flat = flat(init_body)
+    check("if (bDefeated || MaxHealth > 0.0 || Health > 0.0) { return; }" in init_flat, "InitializeTower 只允许初始化一次，已初始化或已受伤的塔不会被重置回血")
+    check("TEXT(\"TowerMaxHealth\")" not in TOWER_CPP, "目标塔不再读单一 TowerMaxHealth")
     for forbidden in ("SetTimer", "GetTimeSeconds", "TowerDefeated", "NotifyTowerDefeated"):
         check(forbidden not in timeline, "#122 时间线/清场不写 %s" % forbidden)
     check("BigFishTowerPlacement.h" in RUN_CPP, "RunLibrary 复用纯塔位置选择头")

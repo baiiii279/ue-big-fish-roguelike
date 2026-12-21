@@ -36,6 +36,7 @@
 | [0026](0026-round5-run-timeline-boss-countdown.md) | 改版 5：12:00 出 GPT，180 秒 Boss 倒计时与 12:00 停刷 |
 | [0027](0027-round5-review-card-levels-and-presentation-exceptions.md) | 改版 5 review：卡等级显式计数与表现层例外 |
 | [0028](0028-round6-remove-grok-glm.md) | 改版 6：删除 Grok、GLM 与精英/中途头目 |
+| [0029](0029-round6-tower-health.md) | 改版 6：目标塔按座次血量，镰刀路线未达标 |
 
 ## 新增一条时
 

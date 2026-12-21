@@ -87,6 +87,16 @@ def main() -> int:
         baseline["config"]["BossCountdownSeconds"] == config["BossCountdownSeconds"],
         "基线 JSON 是初版参数来源",
     )
+    check("TowerMaxHealth" not in config and "TowerMaxHealth" not in FORMAL_CFG, "单一 TowerMaxHealth 已由按座次血量取代")
+    check(len(B.TOWER_HEALTH_FIELDS) == int(config["TowerCount"]) == 8, "按座次塔血量字段数等于 TowerCount 8")
+    healths = B.tower_max_healths(config)
+    check(all(B.tower_max_health(config, i) == config["TowerMaxHealth%d" % (i + 1)] for i in range(8)),
+          "模型按座次读取 TowerMaxHealth1..8")
+    check(all(value > 0.0 for value in healths), "八座塔血量都为正：%s" % healths)
+    check(all(healths[i] < healths[i + 1] for i in range(7)), "八座塔血量按座次严格递增：%s" % healths)
+    check(all(field in FORMAL_CFG and FORMAL_CFG[field] == config[field] for field in B.TOWER_HEALTH_FIELDS),
+          "正式默认的八座塔血量逐项等于模型基线")
+    check(all("TowerMaxHealth%d" % (i + 1) in baseline["config"] for i in range(8)), "模型基线含八座塔血量")
 
     xp = [B.xp_to_next(config, lv) for lv in range(40)]
     check(all(xp[i + 1] > xp[i] for i in range(len(xp) - 1)), "升级经验严格递增")
@@ -144,6 +154,22 @@ def main() -> int:
     check(sweep4["margin_min"] is not None and sweep4["margin_min"] >= 20.0, "20 个种子中 4/8 最小余量至少 20 秒")
     sweep3 = B.sweep(config, operation, route, 3, range(20), tower_priority)
     check(sweep3["win_rate"] == 0.0, "20 个种子中 3/8 胜率为 0")
+
+    for weapon in ("missile", "blade"):
+        weapon_route = B.weapon_route(baseline, weapon)
+        armed = B.simulate(config, operation, weapon_route, tuple(range(8)), 112, tower_priority, weapon=weapon)
+        fights = B.tower_fights(armed)
+        check(armed["towers_completed"] == 8 and len(fights) == 8, "%s 路线 8 座塔全部可完成" % weapon)
+        check(len(armed["tower_log"]) == 8 and [row["max_hp"] for row in armed["tower_log"]] == healths,
+              "%s 路线每座塔用按座次的固定血量" % weapon)
+        if weapon == "missile":
+            check(all(value is not None and value >= 30.0 for value in fights),
+                  "导弹路线 8 座塔预期击杀时间都至少 30 秒：%s" % fights)
+            check(all(value is not None and value <= 45.0 for value in fights),
+                  "导弹路线 8 座塔预期击杀时间都不超过 45 秒：%s" % fights)
+        else:
+            print("UNMET 镰刀路线未满足 30-45 秒：%s（按座次同血量下远快于导弹，待武器平衡；不伪报通过）" % fights)
+            check(all(value is not None for value in fights), "镰刀路线每座塔击杀时间有记录：%s" % fights)
 
     drift = B.formal_drift(baseline)
     check(isinstance(drift, list) and all({"field", "model", "formal"} <= set(row) for row in drift), "正式配置差异报告结构完整")

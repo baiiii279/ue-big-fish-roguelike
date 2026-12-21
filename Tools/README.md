@@ -200,8 +200,8 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_web.glb 
 不依赖编辑器的离线模型，作为塔、Boss、基础战斗和升级曲线的统一校准依据。
 
 - `balance_r5.json`：改版 5 初版参数基线（与 `BP_GameConfig` 字段同名）、统一操作模型、升级路线、塔 Buff 优先级和自检目标。数值尚未写回正式配置时，模型用 `FORMAL_CFG` 叠加本文件的 `config`；末尾“与正式配置的差异”列出待同步字段。#114 已同步基础战斗 13 项（玩家/接触/无敌/射击间隔/子弹/三种杂兵）到 `BP_GameConfig` 与 `FORMAL_CFG`，其余字段仍待 #117/#118/#119 等票同步。
-- `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`load_config()` 供后续票直接引用。
-- `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算、攻速/弹速/吸血曲线与正式配置对账。
+- `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取，并可切 `weapon="missile"|"blade"`；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`tower_arrival_states()`、`load_config()` 供后续票直接引用。
+- `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算、攻速/弹速/吸血曲线与正式配置对账；#138 起再核按座次塔血量递增、导弹路线八塔 30–45 秒，镰刀路线数字照实打印并标 UNMET。
 - `test_base_growth_cards.py`：离线静态与规则自检。覆盖攻速 19 次触底、弹速加值、吸血单次/每秒上限与 AoE 封顶、0-2/10-12 显式本局计数、实际伤害入口和卡池配置读取。
 - `test_tower_loop.py`：离线静态与规则自检。覆盖塔基线字段、塔 Buff 公式、目标塔门控与统计隔离、奖励复用与三张不同、普通 4 号卡等级隔离、八塔时间线边界。
 - `editor_121_target_tower.py`：Editor MCP 脚本，默认 dry-run 不连接；`--execute` 才写 `BP_GameConfig`、`BP_TargetTower` 与 `BP_GameMode.TowerClassTemplate`，`--graphs` 才尝试 PickOption/BeginTowerReward 图接线草案。执行前备份到 `Tools/out/`，写入后读回校验。
@@ -217,6 +217,13 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 ```
 
 后续数值改动（#114/#117/#118/#119/#121/#123/#130）的顺序：把 `balance_r5.json` 的 `config` 同步到 `BP_GameConfig` 与 `Tools/formal_defaults.py`，再重跑自检并执行 `python Tools/balance_model.py report`。若同步后数值或操作假设改变，先更新基线再重算，不要手改样例报告。模型只覆盖默认导弹武器；镰刀、质变卡和具体走位未纳入，结果必须与后续 PIE 抽样一起作为证据。
+
+## 改版 6 目标塔按座次血量（#138）
+
+- `BP_GameConfig` 用 `TowerMaxHealth1..8`（100/140/230/350/560/880/1400/2150）取代单一 `TowerMaxHealth=60`；模型、`FORMAL_CFG` 与正式配置同值。`ABigFishTargetTower::InitializeTower` 只生效一次，生成后不回血。
+- `balance_model.py`：`simulate(weapon="missile"|"blade")`；`tower_arrival_states()` 输出到达时等级、卡、塔 Buff 与预期击杀时间；报告列出两条路线八座塔数字。导弹 35.75–39.25 秒达标；镰刀 3.75–9.5 秒未满足 30–45 秒，本票不改武器数值，未满足项留在报告里。
+- `editor_138_tower_health.py`：默认 dry-run；`--execute` 用 Editor MCP（专用本地端口）删除 `TowerMaxHealth`、新增 8 个 float、写入正式值、编译、保存并读回。执行前备份到 `Tools/out/r6-138-backup-*`。
+- `round2_check.py --phases towerhp`：PIE 抽样，注入模型到达状态，量满命中击杀时间与模型单目标时间（预期击杀时间×0.9×0.6）比对；`TOWERHP_SEATS=0,3,7` 选座次。
 
 ## 改版 5 无限等级与经验文本（#118）
 

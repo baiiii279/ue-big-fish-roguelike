@@ -4,19 +4,46 @@
 
 ## 结论
 
-种子 112：4/8 塔在 Boss 出场后 133.50 秒击杀，余量 46.50 秒；3/8 塔结果为超时，结束时 Boss 剩 9.92 / 4000 血。
+种子 112：4/8 塔在 Boss 出场后 133.50 秒击杀，余量 46.50 秒；3/8 塔结果为超时，结束时 Boss 剩 408.93 / 4000 血。
 
 目标：4/8 在 180 秒内击杀且余量不少于 30 秒；3/8 或更少不能稳定通关；同一输入结果完全一致。
+
+## 目标塔血量与预期击杀时间（种子 112）
+
+八塔血量按座次取 `TowerMaxHealth1..8`，生成时固定、不回血。预期击杀时间是 8/8 路线中玩家到达该塔（开始输出）到击倒的战斗秒数；普通升级与已选塔 Buff 都取自同一次模拟。
+
+| 武器 | 座次 | 塔血量 | 到达时等级 | 开始输出 s | 预期击杀时间 s | 本局结果 |
+|---|---|---|---|---|---|---|
+| missile | 1 | 100 | 2 | 50 | 35.75 | 通关 |
+| missile | 2 | 140 | 3 | 125 | 35.75 | 通关 |
+| missile | 3 | 230 | 4 | 200 | 36.5 | 通关 |
+| missile | 4 | 350 | 6 | 275 | 36.5 | 通关 |
+| missile | 5 | 560 | 8 | 350 | 39.25 | 通关 |
+| missile | 6 | 880 | 11 | 425 | 38.25 | 通关 |
+| missile | 7 | 1400 | 13 | 500 | 37.75 | 通关 |
+| missile | 8 | 2150 | 16 | 574.75 | 38 | 通关 |
+| blade | 1 | 100 | 2 | 50 | 9.5 | 通关 |
+| blade | 2 | 140 | 6 | 125 | 6.75 | 通关 |
+| blade | 3 | 230 | 9 | 200 | 6.25 | 通关 |
+| blade | 4 | 350 | 11 | 275 | 5.25 | 通关 |
+| blade | 5 | 560 | 15 | 349.75 | 4.75 | 通关 |
+| blade | 6 | 880 | 18 | 424.75 | 3.75 | 通关 |
+| blade | 7 | 1400 | 21 | 499.75 | 3.75 | 通关 |
+| blade | 8 | 2150 | 24 | 574.5 | 4 | 通关 |
+
+目标：每座塔的预期击杀时间不少于 30 秒，目标 30 到 45 秒。导弹路线为 35.75–39.25 秒，达标。
+
+未满足验收：镰刀路线在同一套按座次血量下只要 3.75–9.50 秒，低于 30 秒。镰刀对单输出远高于导弹（伤害卡每级 +5，导弹 +0.4；塔 Buff 乘算后差距更大），本票不改武器数值，需另开武器/塔平衡票。
 
 ## 单路线结果（种子 112）
 
 | 路线 | 结果 | 击杀耗时 s | 余量 s | 结束 Boss 血 | 全程承伤 | Boss 阶段承伤 | 结束 HP / Boss 出场 HP | 结束于 s | 等级 | 完成塔 | 塔 Buff |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 0/8 | 阵亡 | — | — | 4000 | 66.25 | 0 | -0.02 / — | 548 | 8 | 0 | — |
-| 2/8 | 超时 | — | — | 1434.95 | 187.37 | 87.46 | 23.86 / 23.95 | 900 | 14 | 2 | damage、attack_speed |
-| 3/8 | 超时 | — | — | 9.92 | 190.67 | 90.93 | 23.87 / 23.95 | 900 | 17 | 3 | damage、attack_speed、damage |
-| 4/8 | 通关 | 133.5 | 46.5 | 0 | 166.7 | 67.26 | 25.97 / 23.95 | 853.5 | 20 | 4 | damage、attack_speed、damage、attack_speed |
-| 8/8 | 通关 | 29 | 151 | 0 | 67.41 | 9.8 | 26 / 26 | 749 | 25 | 8 | damage、attack_speed、damage、attack_speed、damage、damage、damage、damage |
+| 2/8 | 超时 | — | — | 1434.95 | 187.1 | 87.04 | 23.86 / 23.95 | 900 | 14 | 2 | damage、attack_speed |
+| 3/8 | 超时 | — | — | 408.93 | 190.48 | 90.54 | 23.87 / 23.95 | 900 | 16 | 3 | damage、attack_speed、damage |
+| 4/8 | 通关 | 133.5 | 46.5 | 0 | 167.22 | 67.56 | 23.97 / 23.95 | 853.5 | 18 | 4 | damage、attack_speed、damage、attack_speed |
+| 8/8 | 通关 | 31.75 | 148.25 | 0 | 90.48 | 10.76 | 26 / 26 | 751.75 | 22 | 8 | damage、attack_speed、damage、attack_speed、damage、damage、damage、damage |
 
 “全程承伤”是吸血回复前的累计承伤，因此可高于最大生命；“Boss 阶段承伤”从 12:00 起算。
 
@@ -24,9 +51,9 @@
 
 | 路线 | 场次 | 通关 | 阵亡 | 超时 | 胜率 % | 击杀中位 s | 击杀 P95 s | 最小余量 s | 余量中位 s | 平均等级 | 平均承伤 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 3/8 | 20 | 0 | 0 | 20 | 0 | — | — | — | — | 17 | 190.6 |
-| 4/8 | 20 | 20 | 0 | 0 | 100 | 121.75 | 133.5 | 46.5 | 58.25 | 20 | 161.7 |
-| 8/8 | 20 | 20 | 0 | 0 | 100 | 25 | 40.75 | 139.25 | 155 | 25 | 66.6 |
+| 3/8 | 20 | 0 | 0 | 20 | 0 | — | — | — | — | 16 | 190.5 |
+| 4/8 | 20 | 20 | 0 | 0 | 100 | 121.75 | 133.5 | 46.5 | 58.25 | 18.9 | 161.8 |
+| 8/8 | 20 | 20 | 0 | 0 | 100 | 27.25 | 44.25 | 131.25 | 152.75 | 21.9 | 90.1 |
 
 P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果是判定口径，扫描用于看随机塔 Buff 抽取下的稳健性。
 
@@ -41,24 +68,22 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | 起始 | 0 | — | — | 10 |
 | 升级 | 1 | 19 | damage | 20 |
 | 升级 | 2 | 50 | attack_speed | 30 |
-| 升级 | 3 | 95 | lifesteal | 40 |
-| 升级 | 4 | 143.5 | health | 50 |
-| 升级 | 5 | 180.25 | damage | 60 |
-| 升级 | 6 | 219.5 | attack_speed | 70 |
-| 升级 | 7 | 248.75 | move_speed | 80 |
-| 升级 | 8 | 285 | projectile_speed | 90 |
-| 升级 | 9 | 312.75 | damage | 100 |
-| 升级 | 10 | 340 | attack_speed | 110 |
-| 升级 | 11 | 368.25 | lifesteal | 120 |
-| 升级 | 12 | 399.25 | health | 130 |
-| 升级 | 13 | 433 | damage | 140 |
-| 升级 | 14 | 465.5 | attack_speed | 150 |
-| 升级 | 15 | 500 | move_speed | 160 |
-| 升级 | 16 | 540 | projectile_speed | 170 |
-| 升级 | 17 | 586 | damage | 180 |
-| 升级 | 18 | 631.75 | attack_speed | 190 |
-| 升级 | 19 | 681.5 | lifesteal | 200 |
-| 升级 | 20 | 829.25 | health | 210 |
+| 升级 | 3 | 105 | lifesteal | 40 |
+| 升级 | 4 | 165 | health | 50 |
+| 升级 | 5 | 203.5 | damage | 60 |
+| 升级 | 6 | 253.75 | attack_speed | 70 |
+| 升级 | 7 | 295 | move_speed | 80 |
+| 升级 | 8 | 331.25 | projectile_speed | 90 |
+| 升级 | 9 | 359 | damage | 100 |
+| 升级 | 10 | 386.25 | attack_speed | 110 |
+| 升级 | 11 | 414.5 | lifesteal | 120 |
+| 升级 | 12 | 445.75 | health | 130 |
+| 升级 | 13 | 479.5 | damage | 140 |
+| 升级 | 14 | 513.5 | attack_speed | 150 |
+| 升级 | 15 | 552 | move_speed | 160 |
+| 升级 | 16 | 595.75 | projectile_speed | 170 |
+| 升级 | 17 | 644 | damage | 180 |
+| 升级 | 18 | 691.25 | attack_speed | 190 |
 
 升级路线按 `baseline.route` 循环：damage → attack_speed → lifesteal → health → damage → attack_speed → move_speed → projectile_speed。
 
@@ -147,7 +172,14 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | TowerCount | 8 |
 | TowerFirstSpawnTime | 45 |
 | TowerSpawnInterval | 75 |
-| TowerMaxHealth | 60 |
+| TowerMaxHealth1 | 100 |
+| TowerMaxHealth2 | 140 |
+| TowerMaxHealth3 | 230 |
+| TowerMaxHealth4 | 350 |
+| TowerMaxHealth5 | 560 |
+| TowerMaxHealth6 | 880 |
+| TowerMaxHealth7 | 1400 |
+| TowerMaxHealth8 | 2150 |
 | TowerBuffDamagePct | 0.4 |
 | TowerBuffAttackSpeedPct | 0.4 |
 | TowerBuffLifestealPct | 0.03 |
@@ -180,8 +212,13 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | charge_hit_rate | 0.15 |
 | tower_focus_share | 0.6 |
 | tower_approach_distance | 2500 |
+| blade_horde_uptime | 0.8 |
+| blade_boss_uptime | 0.6 |
+| blade_tower_share | 0.11 |
 
 含义：contact_share 为任意时刻处于接触半径内的存活敌人占全部存活敌人的比例；aim_uptime_* 为有效命中率；extra_hit_* 为每层武器进化对单体或群体 DPS 的等效增益；boss_focus_share、tower_focus_share 为对 Boss、塔的 DPS 分配比例；fan_hit_rate、charge_hit_rate 为每次扇形弹幕单弹、冲锋的期望命中率；tower_approach_distance 为每座塔的平均跑动距离。
+
+镰刀按 `blade_route` 循环选卡：伤害卡为 `UpgradeBladeDamageBonus`，另有环绕刃 +1、刃转速、刃范围；没有攻速、弹速、多重、扩散、冲击波、裂变卡。`blade_horde_uptime`、`blade_boss_uptime` 为刃对群、对 Boss 的有效输出占比；`blade_tower_share` 为打塔时刃的输出中落到塔上的占比，其余被小怪占用。
 
 ## 与正式配置的差异
 
@@ -201,7 +238,7 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 ## 限制与未验证项
 
 - 这是聚合数值模型，不是 PIE 实测；结果的正确性取决于上面的操作假设，必须与后续 PIE 抽样一起作为证据。
-- v1 只建模默认的开局导弹武器；镰刀、环绕刃、质变卡（多重、扩散、冲击波、裂变、转刃、加范围）与吸血单次上限在 AoE 下的真实表现未纳入。塔进化的镰刀加刃 `TowerBuffExtraBlades` 已进正式配置，本模型不模拟。
+- 镰刀路线是聚合近似：刃数、伤害、攻速、命中占比取期望值，不模拟逐刃轨迹、逐目标重叠顺序与走位几何；`blade_*` 操作占比是显式假设，需 PIE 抽样校准。多重、扩散、冲击波、裂变、刃转速与刃范围对走位的真实收益也未纳入。塔进化的镰刀加刃 `TowerBuffExtraBlades` 计入刃数。
 - 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GptMoveSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值；`GptFanSpreadDeg`、`GptFanProjectileSpeed`、`GptFanProjectileRange`、`GptFanProjectileRadius`、`GptSkillRecover`、`GptSummonWindup`、`GptSummonRadius` 是实现建议初值，不进入当前 DPS 聚合。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。
 - 敌人和 Boss 技能按期望 DPS 处理，没有逐弹、逐次冲锋、逐次预警与走位几何；预警时长与冲锋速度只给出初版值。
 - 普通三怪命中死亡按 `EnemyXP` 给经验；Boss 与召唤物不给经验。

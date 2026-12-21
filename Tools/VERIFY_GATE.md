@@ -707,3 +707,16 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 改红记录：实现前跑 `removed_enemy_check` 报 53 条（8 个资产、两目录与源素材仍在，13 个配置字段仍在，WaveSpawner 仍有 Grok/GLM 与 3 个退役变量，GameMode 仍有 3 个 NotifyGLM 回调，EnemyBase 仍有 bMidBoss 与专属路径，C++/小地图仍有专属分支）；删完并重建后为 0 条。
 - 数值模型 `balance_r5.json` 去掉 Grok/GLM/中途头目与 `special_focus_share` 后重出报告：种子 112 的 4/8 塔 133.5 秒击杀、余量 46.5 秒；3/8 塔超时（Boss 剩 9.92 血），`test_balance_model.py` 96 项通过。
 - 未改：`设计/GameConfig数值.json` 是旧工程抄录，`docs/r5-*` 与改版 5 工作稿只作历史档案。人工外观与手感仍待用户目视/试玩。
+
+## 改版 6 · #138 目标塔按座次血量（2026-12-21，镰刀路线未满足、待人工/窗口复跑）
+
+- 数值：`BP_GameConfig` / `FORMAL_CFG` / `balance_r5.json` 用 `TowerMaxHealth1..8`（100/140/230/350/560/880/1400/2150）取代单一 `TowerMaxHealth=60`。8138 隐藏编辑器执行 `Tools/editor_138_tower_health.py --execute`：删旧字段、加 8 个 float、写正式值、编译保存读回；备份 `Tools/out/r6-138-backup-20261221-192848/`（合并后重开 8138 再迁一次，备份 `Tools/out/r6-138-backup-20261221-195906/`）。`InitializeTower` 只在未初始化时生效，生成后不回血。
+- 模型：`balance_model.py report` 重算（seed 112，8/8 路线，导弹）：八塔预期击杀 35.75/35.75/36.5/36.5/39.25/38.25/37.75/38.0 秒，达标；4/8 在 Boss 出场后 133.5 秒击杀、余量 46.5 秒，3/8 超时（Boss 408.93/4000）；20 种子 4/8 20/20、3/8 0/20；100 种子 4/8 97/100。镰刀路线同血量 9.5/6.75/6.25/5.25/4.75/3.75/3.75/4.0 秒，**未满足 30–45 秒**，报告与 `test_balance_model` 标 UNMET；不改武器数值。
+- 离线：`playcheck.py` PASS（含 `test_balance_model` 110/0、`test_tower_loop` 224/0、`test_eight_towers` 100/0、`test_editor_121_script` 78/0）；日志 `Tools/out/r6_138_playcheck.log`、`r6_138_balance.log`。
+- 静态：`round2_gate.py` `ROUND2_STATIC PASS problems=0`（`Tools/out/r6_138_round2_gate_merged.log`；`R5_BASE 字段=37`）；`verify_gate.py --skip-pie --skip-sim --tag r6_138_merged_static` PASS（168 项正式值、171 个成员、#134 V7 白龙判据在内；`Tools/out/r6_138_verify_gate_merged_static.log`）。
+- PIE（隐藏 InViewport，8138）：`round2_check --phases towerhp`（`TOWERHP_SEATS` 分两包 0..3、4..7）25/25 + 25/25 PASS；8 座塔实测满命中击杀 19.07/19.07/22.82/19.64/22.67/20.69/20.90/22.28 秒 vs 模型单目标 19.30/19.30/19.71/19.71/21.20/20.66/20.39/20.52 秒（`round2_check_r6_138_towerhp_a_20261221-195308_report.txt`、`..._b_20261221-195516...`）。合并后 3 座复测 19.31/19.59/22.31 秒 PASS（`round2_check_r6_138_merged_towerhp_20261221-200614_report.txt`）。`--phases tower` PASS 40/40（合并后复跑 `round2_check_r6_138_merged_tower_20261221-200809_report.txt`），含首塔不回血探针、强攻 1 层后单发 2.0→2.8。
+- PIE 未通过（隐藏视口基础设施）：`--phases eighttowers` 28 项中 8 FAIL（`round2_check_r6_138_eighttowers_20261221-195055_report.txt`）：5 项 Slate 活文本 `[]`，以及 `tower_text` 每次等满 3 秒把 Elapsed 拖过 16 秒造成的清场前剩余塔/清场后 2.5 秒 3 项连带失败；HUDView 数值正确（TowerDefeated 0→1→2、TowerTotal=8），八塔生成时刻/按座次血量/序号/奖励/清场逻辑 PASS。未放宽这些断言，等有 Preview 窗口的编辑器复跑。
+- 资产：关闭 8138 后 `check_asset_hash.py record --force` → `backup` → `verify`：`RESULT PASS checked=34 manifest=E4556246AB254A240A0D27635E0CABD8771DD0CCC91780DD89D0F41837D62593`，`BP_GameConfig.uasset` sha256 `DA191C2AD271D20DF284C8AE14DC527D46B840DB12C5A214D59DA56C3AB0BC1D` / 194327 字节。
+- 合并：`r6/135-136-integration` `7573c38` 已合入（`7f7225a`）；冲突为 `BP_GameConfig.uasset`（取合入版后在 8138 重迁）与 `Tools/round2_check.py`（保留 `phase_towerhp` 与 #134 `phase_whitedragon`，默认 phases 取并集）。#133/#134 断言与资产保留，`verify_gate` 静检含 #134 V7 白龙判据通过。
+- 未验/待办：镰刀路线 30–45 秒未满足（另开武器/塔平衡票）；隐藏 InViewport 的 eighttowers Slate 断言与完整 `verify_gate`（含 verify_pie / sim_full_run）未跑；人工目视/手感未验；票不写 done。
+
