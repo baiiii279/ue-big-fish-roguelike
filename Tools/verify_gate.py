@@ -2786,7 +2786,6 @@ def main() -> int:
     ap.add_argument("--pie-seconds", type=float, default=12.0)
     ap.add_argument("--sim-wall", type=float, default=90.0)
     ap.add_argument("--tag", default="gate")
-    ap.add_argument("--gpt-r5", action="store_true", help="额外运行 #128 GPT R5 外观回读门禁（默认不跑；导入前会红）")
     args = ap.parse_args()
 
     lock = GateLock()
@@ -2911,16 +2910,15 @@ def main() -> int:
     except McpError as exc:
         hunyuan_problems = ["混元外观核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
-    gpt_r5_problems: list[str] = []
-    if args.gpt_r5:
-        try:
-            from gpt_r5_model_check import gpt_r5_model_check
+    v7_dragon_problems: list[str] = []
+    try:
+        from v7_white_dragon_check import v7_white_dragon_check
 
-            mcp_gpt_r5 = Mcp(client_name="verify-gate-gpt-r5")
-            mcp_gpt_r5.initialize()
-            gpt_r5_problems = gpt_r5_model_check(mcp_gpt_r5)
-        except Exception as exc:
-            gpt_r5_problems = ["GPT R5 外观核对连不上 MCP 或异常：%s" % str(exc)[:160]]
+        mcp_v7_dragon = Mcp(client_name="verify-gate-v7-white-dragon")
+        mcp_v7_dragon.initialize()
+        v7_dragon_problems = v7_white_dragon_check(mcp_v7_dragon)
+    except Exception as exc:
+        v7_dragon_problems = ["V7 白龙只读门禁连不上 MCP 或异常：%s" % str(exc)[:160]]
 
     anim_problems: list[str] = []
     try:
@@ -3131,17 +3129,14 @@ def main() -> int:
         print(
             "PASS T11 混元外观：Grok/GLM 的 Body_0 模板改用各自 SM_*_Q，占位 SM_GPT_Q_Bailong_V7 不再被两只引用，材质槽接得上、缩放三轴相等、世界高约 180、脚底 Z=0"
         )
-    if args.gpt_r5:
-        if gpt_r5_problems:
-            for text in gpt_r5_problems:
-                print("FAIL " + text)
-            worst = 1
-        else:
-            print(
-                "PASS T11b GPT R5 外观：Body_0 模板指向 SM_GPT_Q_Bailong_R5，唯一槽指 MIC_GPT_Q_Bailong_R5，Param=T_GPT_Q_Bailong_R5_BaseColor，LOD0 149,866 面（OBJ 149,999，UE 导入去掉 133 个近零面积三角）、3 级 LOD 与阈值正确，缩放 1.732801、世界高约 180，CastShadow=false，BP_Enemy_GPT 不再引用 V7，四件资产已保存"
-            )
+    if v7_dragon_problems:
+        for text in v7_dragon_problems:
+            print("FAIL " + text)
+        worst = 1
     else:
-        print("PENDING #128 GPT R5 外观：未加 --gpt-r5，本项未检查")
+        print(
+            "PASS #134 V7 白龙：普通/快速/重型与 GPT 只继承 BP_EnemyBase 的共用 V7 网格与材质，无独立 Body 副本；GPT 按 BodyScale=1.25 放大到约 225cm，旧 R5/Hunyuan 资产与旧白龙二进制素材已清完，来源与许可文字档案保留"
+        )
     if anim_problems:
         for text in anim_problems:
             print("FAIL " + text)
@@ -3212,10 +3207,9 @@ def main() -> int:
     lines.append("hunyuan_problems=%d" % len(hunyuan_problems))
     for text in hunyuan_problems:
         lines.append("hunyuan " + text)
-    if args.gpt_r5:
-        lines.append("gpt_r5_problems=%d" % len(gpt_r5_problems))
-        for text in gpt_r5_problems:
-            lines.append("gpt_r5 " + text)
+    lines.append("v7_dragon_problems=%d" % len(v7_dragon_problems))
+    for text in v7_dragon_problems:
+        lines.append("v7_dragon " + text)
     lines.append("anim_problems=%d" % len(anim_problems))
     for text in anim_problems:
         lines.append("anim " + text)

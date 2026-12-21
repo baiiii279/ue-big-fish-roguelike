@@ -5899,6 +5899,134 @@ def phase_timeline(run, m):
                "压缩通关阶段配置已还原读回一致")
 
 
+WD_MESH_OBJECT = '/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/StaticMeshes/SM_GPT_Q_Bailong_V7.SM_GPT_Q_Bailong_V7'
+WD_MESH_ASSET = '/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/StaticMeshes/SM_GPT_Q_Bailong_V7'
+WD_MATERIAL = '/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/Materials/bailong_v7_textured_material_0'
+WD_ROLES = (
+    ('Normal', '/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C'),
+    ('Fast', '/Game/Game/Enemies/BP_Enemy_Fast.BP_Enemy_Fast_C'),
+    ('Heavy', '/Game/Game/Enemies/BP_Enemy_Heavy.BP_Enemy_Heavy_C'),
+    ('GPT', '/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C'),
+)
+
+
+def _wd_vec(value):
+    if not isinstance(value, dict):
+        return None
+    low = {str(k).lower(): v for k, v in value.items()}
+    try:
+        return {axis: float(low[axis]) for axis in ('x', 'y', 'z')}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _wd_body(m, actor_ref):
+    props = get_props(m, actor_ref, ['BodyMesh', 'HPBarActor', 'Health', 'MaxHealth'])
+    body = props.get('BodyMesh')
+    body_ref = body.get('refPath') if isinstance(body, dict) else ''
+    state = {'allowed': False, 'body': body_ref or '', 'bar': '', 'props': {}}
+    bar = props.get('HPBarActor')
+    state['bar'] = bar.get('refPath') if isinstance(bar, dict) else ''
+    if body_ref:
+        state['props'] = get_props(m, {'refPath': body_ref}, [
+            'StaticMesh', 'OverrideMaterials', 'RelativeScale3D', 'CastShadow',
+            'bHiddenInGame', 'bGenerateOverlapEvents', 'RelativeLocation',
+        ])
+    return state
+
+
+def _wd_mat_pkgs(value):
+    if not isinstance(value, list):
+        return []
+    return [ref_path(item).split('.')[0] for item in value]
+
+
+def phase_whitedragon(run, m):
+    ov = {
+        'EliteSpawnStartTime': 99999.0, 'EliteSpawnIntervalTime': 99999.0, 'MidBossSpawnTime': 99999.0,
+        'FinalBossSpawnTime': 8.0, 'GptMaxHealth': 999999.0, 'GptMoveSpeed': 0.0,
+        'EnemyContactDamage': 0.0, 'PlayerMaxHealth': 99999.0, 'EnemyXP': 0, 'BaseXPToLevel': 999999,
+        'EnemyMaxHealth': 999999.0, 'EnemyNormalHealth': 999999.0, 'EnemyFastHealth': 999999.0,
+        'EnemyHeavyHealth': 999999.0,
+        'SpawnInterval1': 0.15, 'SpawnBatch1': 1,
+        'EnemyWeightNormal': 1.0, 'EnemyWeightFast': 1.0, 'EnemyWeightHeavy': 1.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov})
+    lease.enter()
+    try:
+        start_and_wait(m)
+        bounds = unwrap(m.call(TS_STATICMESH, 'get_bounds', {'mesh': {'refPath': WD_MESH_OBJECT}}, 60)) or {}
+        try:
+            span = float(bounds['max']['z']) - float(bounds['min']['z'])
+        except (KeyError, TypeError, ValueError):
+            span = 111.62736511230469
+        targets = {}
+        deadline = time.time() + 30.0
+        while time.time() < deadline:
+            for role, cls in WD_ROLES:
+                if role in targets:
+                    continue
+                found = find_actors(m, actor_type=cls)
+                if found:
+                    targets[role] = found[0]
+            if len(targets) == len(WD_ROLES):
+                break
+            time.sleep(0.4)
+        missing = [role for role, _cls in WD_ROLES if role not in targets]
+        run.record(not missing, 'V7 白龙 PIE 同屏取到四类敌人：缺=%s，找到=%s' % (missing, sorted(targets)))
+        if missing:
+            return
+        heights = {}
+        for role, _cls in WD_ROLES:
+            state = _wd_body(m, targets[role])
+            props = state['props']
+            mesh_ok = ref_path(props.get('StaticMesh')).split('.')[0].endswith('SM_GPT_Q_Bailong_V7')
+            mats = _wd_mat_pkgs(props.get('OverrideMaterials'))
+            mat_ok = mats == [WD_MATERIAL]
+            scale = _wd_vec(props.get('RelativeScale3D'))
+            uniform = bool(scale) and min(scale.values()) > 0.0 and max(scale.values()) - min(scale.values()) <= 1e-3
+            height = (span * scale['z']) if uniform else 0.0
+            heights[role] = height
+            shadow_ok = props.get('CastShadow') is False
+            hidden_ok = props.get('bHiddenInGame') is False
+            overlap_ok = props.get('bGenerateOverlapEvents') is True
+            body_ok = bool(state['body']) and state['body'].rsplit('.', 1)[-1] == 'Body'
+            good = bool(mesh_ok and mat_ok and uniform and shadow_ok and hidden_ok and overlap_ok and body_ok)
+            run.record(good, 'PIE %s BodyMesh：共用=%s 网格=%s 材质=%s 三轴缩放=%.6f 世界高=%.2f 无投影=%s 隐藏=%s 重叠=%s' % (
+                role, body_ok, ref_path(props.get('StaticMesh')).rsplit('/', 1)[-1] or '空',
+                'V7' if mat_ok else mats, scale['x'] if uniform else 0.0, height, shadow_ok, hidden_ok, overlap_ok))
+            zs = []
+            for _ in range(8):
+                loc = _wd_vec(get_props(m, {'refPath': state['body']}, ['RelativeLocation']).get('RelativeLocation')) if state['body'] else None
+                if loc:
+                    zs.append(loc['z'])
+                time.sleep(0.09)
+            bob = (max(zs) - min(zs)) if len(zs) >= 2 else 0.0
+            run.record(bob > 0.1, 'PIE %s Body 程序化动画在动：采样相对 Z 摆幅 %.2fcm（%d 个样本）' % (role, bob, len(zs)))
+        mob_heights = [heights.get(role, 0.0) for role in ('Normal', 'Fast', 'Heavy')]
+        mob_ok = all(abs(h - 180.0) <= 2.0 for h in mob_heights)
+        run.record(mob_ok, 'PIE 三小怪世界高：Normal=%.2f Fast=%.2f Heavy=%.2f（应 180±2cm）' % tuple(mob_heights))
+        gpt_h = heights.get('GPT', 0.0)
+        ratio = gpt_h / mob_heights[0] if mob_heights and mob_heights[0] else 0.0
+        run.record(abs(gpt_h - 225.0) <= 4.0 and gpt_h > max(mob_heights) + 1.0, 'PIE GPT 用同一 V7 放大：世界高 %.2fcm，小怪 %.2fcm，倍率 %.3f' % (gpt_h, mob_heights[0] if mob_heights else 0.0, ratio))
+        gpt_state = _wd_body(m, targets['GPT'])
+        run.record(bool(gpt_state['bar']), 'PIE GPT 血条挂点：HPBarActor=%s' % (gpt_state['bar'].rsplit('.', 1)[-1] if gpt_state['bar'] else '空'))
+        if gpt_state['bar']:
+            try:
+                gp = actor_loc(m, targets['GPT'])
+                bp = actor_loc(m, {'refPath': gpt_state['bar']})
+                dev = max(abs(float(gp['x']) - float(bp['x'])), abs(float(gp['y']) - float(bp['y'])), abs(float(gp['z']) + 200.0 - float(bp['z'])))
+                run.record(dev <= 10.0, 'PIE GPT 血条仍贴头顶 +200cm：最大世界偏差 %.2f' % dev)
+            except Exception as exc:
+                run.record(False, 'PIE GPT 血条位置采样失败：%s' % str(exc)[:120])
+        run.notes.append('V7 白龙 PIE：heights=%s targets=%s' % (heights, {k: ref_path(v).rsplit('.', 1)[-1] for k, v in targets.items()}))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, 'V7 白龙阶段配置已还原并读回一致：%s' % json.dumps(get_props(m, {'refPath': CFG_CDO}, ['FinalBossSpawnTime', 'EnemyWeightHeavy']), ensure_ascii=False))
+
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -5915,7 +6043,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,tower,eighttowers,timeline,gptskills")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,tower,eighttowers,timeline,gptskills")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -5988,6 +6116,9 @@ def main():
         if "hitfx" in phases:
             phase = "hitfx"
             phase_hitfx(run, m)
+        if "whitedragon" in phases:
+            phase = "whitedragon"
+            phase_whitedragon(run, m)
         if "pause" in phases:
             phase = "pause"
             phase_pause(run, m)

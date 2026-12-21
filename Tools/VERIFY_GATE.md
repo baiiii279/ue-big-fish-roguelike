@@ -643,7 +643,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 回归：`python Tools/playcheck.py` PASS；本轮未改 C++、未重编译，编辑器未重启（8131）。收尾 IsPIERunning=False、L_MainMenu、CUA 窗口列表空。
 - 未验证：默认配置 45→570 秒整局及默认 75 秒间隔未实跑；真实 D/W 长按与截图像素质心未验（仅静态/投影读数）；`round2_check --phases tower` 在最小化 Preview 下两次重跑都 2/39 FAIL 且失败点不同（普通升级面板 Slate 点击、环绕刃攻速奖励 Slate 点击），本次没有 tower PASS，需可见窗口重跑确认；全量 verify_gate 未跑。
 
-## 改版 5 · #128 GPT R5 外观回读门禁（opt-in）
+## 改版 5 · #128 GPT R5 外观回读门禁（历史，已被 #134 取代）
 
 - 默认 `python Tools/verify_gate.py` 不跑 GPT R5 检查，T11 的 Grok/GLM 目标与判据未改；`--gpt-r5` 才额外运行 `gpt_r5_model_check.gpt_r5_model_check(mcp)`，问题计入总判定与 summary 的 `gpt_r5_problems`。导入前或没有导入时该 opt-in 判红，默认门禁不受影响。
 - 离线：`python Tools/gpt_r5_model_check.py --offline` → `GPT_R5_OFFLINE PASS paths=4 problems=0`；`python Tools/test_gpt_r5_model_check.py` → `GPT_R5_CHECK_TEST failures=0`，覆盖缺资产、Body mesh/material/scale/CastShadow、单槽、LOD 面数/数量/阈值、贴图尺寸、MIC 父级与 Param、V7 引用者仍含 GPT、dirty、脚底等改值；`gpt_r5_visual_probe.py --self-check` → roles=3 classes=3。离线检查不连接编辑器；PIE/截图/性能仍未产生。
@@ -683,3 +683,11 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 离线：`test_balance_model` 96/0、`test_tower_loop` 212/0、`test_editor_121_script` 69/0、`test_rt_perf` 5/5、`test_eight_towers` 100/0、`test_upgrade_audit_check` OK。`round2_gate.py` → `ROUND2_STATIC PASS problems=0`（`R5_BASE 字段=30`）；`verify_gate.py --gpt-r5 --skip-pie --skip-sim --tag r5_review_static` PASS（GameConfig 174 项、成员 177 项、资产零漂移）；关闭编辑器后 `playcheck.py` PASS。未跑 PIE 与短整局，含 PIE 的全量门禁仍未跑。
 - 资产：关闭隐藏编辑器（HWND=0、MCP 8131，无残留进程）并删除本次自动保存后，`check_asset_hash.py record --force` → `backup` → `verify`：`RESULT PASS checked=37 manifest=1AC14D4099850E1BBD36A8BEBE7C25DB7B738BC24E967468C14028C0324FF050`；`BP_GameConfig.uasset` sha256 `921A24D05762C8F79CFFAC524204F509020DF7DE7BDDA8A59FC30DB716145798` / 200223 字节。
 - 文档：新增 ADR-0027 并更新索引；ADR-0019 第 5 条标 Superseded by 0027。卡等级显式计数、姿态常量与瞬时静态 FX 状态记为有意例外；缺配置回退限定为塔伤害乘区 1.0 与小地图 4000 防除零。本轮未重构这些 C++ 实现。`Tools/test_rt_perf.py` 删一行注释。
+
+## 改版 6 · #134 白龙统一到 V7 与旧白龙清理（2026-12-21）
+
+- 机制：`GPT_Q_Bailong_V7` 是唯一白龙外观。`BP_EnemyBase.Body` 为 V7 网格与材质、`RelativeScale3D=1.612513`（180cm）、`CastShadow=false`；Normal/Fast/Heavy/GPT 删除各自隐藏的 `Body_0`，只继承这一个共用 Body。`BP_EnemyBase` 新增 float `BodyScale`（默认等于 Body 模板缩放 1.612513），`InitAnimParams` 在 `SetBodyMesh` 后接 `MakeVector(BodyScale) → SetRelativeScale3D`；`BP_Enemy_GPT.BodyScale` 为小怪缩放 ×1.25（约 2.015641），世界高约 225cm。GPT 仍走 Base 的受击闪白、血条（`HPBarActor`，+200cm）、程序化动画与击杀通知；受击 `BaseScale` 首次 hit 时读到放大后的 scale。
+- 清理：删除 UE 目录 `GPT_Q_Bailong_R5`（SM/MIC/T）与 `GPT_Q_Bailong`（SM/M/3 张 T），删除旧白龙源 GLB、预览、参考图、旧截图/样张、离线包二进制与旧 MTL；文字记录移至 `设计/美术/Q版AI娘/3D/白龙文字档案/`。删除 R5 专用工具 `gpt_r5_model_check.py`、`import_128_gpt_model.py`、`gpt_r5_visual_probe.py` 及两个测试，`verify_gate` 去掉 `--gpt-r5`；`check_asset_hash.ASSETS` 去掉 R5 三件。来源、许可和生成文字档案保留。
+- 门禁：`Tools/v7_white_dragon_check.py` 默认接进 `verify_gate`（`v7_dragon_problems`，summary 同名）；`playcheck` 第 18/19 步跑 `--offline` 和 `test_v7_white_dragon_check.py`。在线部分核 V7 网格 12868 面/1 LOD/包围盒、材质槽、四类只继承唯一共用 Body、无独立 Body 组件、GPT `BodyScale` 倍率 1.25、`InitAnimParams` 接线、旧包不存在且旧路径不残留。`round2_check` 默认新增 `whitedragon` PIE 阶段：读四类活体 `BodyMesh` 的网格、材质、缩放、世界高、CastShadow、隐藏/重叠、RelativeLocation 动画摆幅，以及 GPT 血条挂点位置。
+- 造红：编辑器排队前的在线+离线输出见 `Tools/out/r6_134_red_baseline.txt`（旧 R5/Hunyuan 未删、子类独立 `Body_0`、BodyScale 缺、InitAnimParams 无 `SetRelativeScale3D` 等均报 FAIL）。`test_v7_white_dragon_check.py` 现 `failures=0`，覆盖离线临时目录与内存假 MCP 的旧资产、旧引用、独立 Body、材质槽、高度/缩放、接线与文字档案缺失负例。
+- 排队状态：按用户“后台 UE 只保留一个”的指示，本票隐藏编辑器 PID 37980 已停，端口 8134 关闭，未重启、未跑 PIE；在线应用、PIE 与全量 `verify_gate` 等 lead 通知排队，实际绿证据执行后补入本节。
