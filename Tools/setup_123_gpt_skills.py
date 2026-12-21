@@ -598,7 +598,7 @@ class Live:
         ok = self.require_prop(ref, "RelativeRotation", [{"pitch": 0.0, "yaw": 0.0, "roll": 0.0}, {"x": 0.0, "y": 0.0, "z": 0.0}], _rot_zero, label) and ok
         ok = self.require_prop(ref, "RelativeScale3D", [scale], lambda v: _vec_eq(v, scale), label) and ok
         ok = self.require_prop(ref, "CastShadow", [False], _is_false, label) and ok
-        ok = self.require_prop(ref, "GenerateOverlapEvents", [False], _is_false, label) and ok
+        ok = self.require_prop(ref, "bGenerateOverlapEvents", [False], _is_false, label) and ok
         ok = self.require_prop(ref, "bVisible", [bool(visible)], _is_true if visible else _is_false, label) and ok
         ok = self.set_body_no_collision(ref, label) and ok
         if movable:

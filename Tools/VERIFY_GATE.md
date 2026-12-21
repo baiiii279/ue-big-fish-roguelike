@@ -53,7 +53,7 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 
 ## 两条硬检查（2026-12-13 加）
 
-- `config_member_check()`：`BP_GameConfig` 的 CDO 成员集合必须**恰好等于** `formal_defaults.FORMAL_CFG` 与 `FORMAL_CLASS_CFG` 的并集，多一个少一个都 FAIL。理由：只比值看不见「多出来的成员」，2026-12-13 的悬空引脚就是多了一个成员被文件级还原抹掉、连线还指着它。输出 `MEMBERS GameConfig=N FORMAL_CFG=M FORMAL_CLASS_CFG=K 多=0 少=0`。`config_formal_check()` 仍只比较 `FORMAL_CFG` 的数值。`gpt_skill_gate.config_check(mcp)` 另查 22 个数值与 3 个对象引用默认值/类型，待接进 `round2_gate`。
+- `config_member_check()`：`BP_GameConfig` 的 CDO 成员集合必须**恰好等于** `formal_defaults.FORMAL_CFG` 与 `FORMAL_CLASS_CFG` 的并集，多一个少一个都 FAIL。理由：只比值看不见「多出来的成员」，2026-12-13 的悬空引脚就是多了一个成员被文件级还原抹掉、连线还指着它。输出 `MEMBERS GameConfig=N FORMAL_CFG=M FORMAL_CLASS_CFG=K 多=0 少=0`。`config_formal_check()` 仍只比较 `FORMAL_CFG` 的数值。`gpt_skill_gate.config_check(mcp)` 已接进 `round2_gate`，另查 22 个数值与 3 个对象引用默认值/类型；2026-12-21 `ROUND2_STATIC PASS problems=0`。
 - `changed_blueprint_check()`：`git status` 里改动的蓝图逐个跑 `compile_blueprint`，任一不过 exit 1。输出 `CHANGED uasset N 个：…`。理由：资产字节漂移为 0 不代表能编译，悬空引脚只在编译时报。
 
 两条都要能造红：插一个多余成员或让改动画布编译失败，门禁必须 exit 1，改回去再跑必须绿。

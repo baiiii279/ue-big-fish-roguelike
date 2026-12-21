@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mcp_ue
 import art89_lighting
 import rt_perf as RT
+import gpt_skill_pie
 from mcp_ue import (
     TS_SCENE,
     Mcp,
@@ -5792,7 +5793,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,tower,eighttowers,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,tower,eighttowers,timeline,gptskills")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -5877,6 +5878,9 @@ def main():
         if "timeline" in phases:
             phase = "timeline"
             phase_timeline(run, m)
+        if "gptskills" in phases:
+            phase = "gptskills"
+            gpt_skill_pie.phase_gptskills(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:

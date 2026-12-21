@@ -16,6 +16,10 @@ BACKUP_DIR = ROOT / "Tools" / "out" / "backup"
 
 ASSETS = [
     "Content/Game/Data/BP_GameConfig.uasset",
+    "Content/Game/Weapons/BP_EnemyProjectile.uasset",
+    "Content/Game/Enemies/BP_GptSkillWarning.uasset",
+    "Content/Game/Art/Env/SM_GptSkillFan.uasset",
+    "Content/Game/Art/Env/SM_GptSkillLane.uasset",
 ]
 
 EXIT_OK = 0
