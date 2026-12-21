@@ -93,6 +93,18 @@ def _set_cdo(mcp, blueprint, cdo_ref, value):
     print('SET %s.%s=%s' % (blueprint.rsplit('.', 1)[-1], C.BODY_SCALE_VAR, value), flush=True)
 
 
+def _remove_duplicate_body_scale_vars(mcp):
+    from mcp_ue import TS_BP, unwrap
+
+    names = unwrap(mcp.call(TS_BP, 'list_variables', {'blueprint': {'refPath': GPT_BP}}, 120)) or []
+    strays = [str(name) for name in names if str(name) == C.BODY_SCALE_VAR or str(name).startswith(C.BODY_SCALE_VAR + '_')]
+    for name in strays:
+        mcp.call(TS_BP, 'remove_variable', {'blueprint': {'refPath': GPT_BP}, 'name': name}, 120)
+        print('REMOVE_VAR %s.%s' % (GPT_BP.rsplit('.', 1)[-1], name), flush=True)
+    if strays:
+        _compile(mcp, GPT_BP)
+
+
 def _ensure_scale_graph(mcp):
     infos = _nodes(mcp, GRAPH)
     by_ref = {C._node_ref(info): info for info in infos if isinstance(info, dict)}
@@ -167,37 +179,64 @@ def _save(mcp, assets):
         _expect(not is_dirty(mcp, asset), '%s 保存后仍 dirty' % asset)
 
 
+def _refresh_config_class_refs(mcp, problems):
+    from mcp_ue import TS_BP, get_props, is_dirty, ref_path, save_assets, set_props, unwrap
+
+    bp = '/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal'
+    cdo = ref_path(unwrap(mcp.call(TS_BP, 'get_default_object', {'blueprint': {'refPath': bp}}, 60)))
+    cfg = '/Game/Game/Data/BP_GameConfig.Default__BP_GameConfig_C'
+    ok = set_props(mcp, {'refPath': cfg}, {'GptSummonEnemyClass': {'refPath': cdo}})
+    mcp.call(TS_BP, 'compile_blueprint', {'blueprint': {'refPath': '/Game/Game/Data/BP_GameConfig.BP_GameConfig'}, 'warnings_as_errors': False}, 120)
+    got = get_props(mcp, {'refPath': cfg}, ['GptSummonEnemyClass'])
+    if not ok or 'Default__BP_Enemy_Normal_C' not in json.dumps(got, ensure_ascii=False):
+        problems.append('BP_GameConfig.GptSummonEnemyClass 重新绑定失败: %s' % got)
+        return
+    if not save_assets(mcp, ['/Game/Game/Data/BP_GameConfig']):
+        problems.append('BP_GameConfig 保存失败')
+    if is_dirty(mcp, '/Game/Game/Data/BP_GameConfig'):
+        problems.append('BP_GameConfig 重新绑定后仍 dirty')
+    print('REFRESH GptSummonEnemyClass', cdo, flush=True)
+
+
 def _delete_old_packages(mcp, problems):
     from mcp_ue import TS_ASSET, unwrap
 
-    for asset in (
+    old_assets = {
         '/Game/Game/Characters/GPT_Q_Bailong_R5/SM_GPT_Q_Bailong_R5',
         '/Game/Game/Characters/GPT_Q_Bailong_R5/MIC_GPT_Q_Bailong_R5',
         '/Game/Game/Characters/GPT_Q_Bailong_R5/T_GPT_Q_Bailong_R5_BaseColor',
         '/Game/Game/Characters/GPT_Q_Bailong/SM_GPT_Q_Bailong_Hunyuan',
         '/Game/Game/Characters/GPT_Q_Bailong/M_GPT_Q_Bailong_Hunyuan',
-    ):
+        '/Game/Game/Characters/GPT_Q_Bailong/T_GPT_Q_Bailong_Hunyuan_BaseColor',
+        '/Game/Game/Characters/GPT_Q_Bailong/T_GPT_Q_Bailong_Hunyuan_MR',
+        '/Game/Game/Characters/GPT_Q_Bailong/T_GPT_Q_Bailong_Hunyuan_N',
+    }
+    for asset in sorted(old_assets):
+        if not unwrap(mcp.call(TS_ASSET, 'exists', {'path': asset}, 60)):
+            continue
         try:
-            refs = unwrap(mcp.call(TS_ASSET, 'get_referencers', {'asset_path': asset}, 120)) or []
+            refs = [C._pkg(item) for item in (unwrap(mcp.call(TS_ASSET, 'get_referencers', {'asset_path': asset}, 120)) or [])]
         except Exception as exc:
             problems.append('旧资产引用者读不到 %s：%s' % (asset, str(exc)[:100]))
             continue
-        if refs:
-            problems.append('旧资产仍有引用，拒绝删除 %s：%s' % (asset, [C._pkg(item).rsplit('/', 1)[-1] for item in refs]))
+        external = [item for item in refs if item not in old_assets]
+        if external:
+            problems.append('旧资产仍有外部引用，拒绝删除 %s：%s' % (asset, [item.rsplit('/', 1)[-1] for item in external]))
         else:
-            print('NO_REFS', asset.rsplit('/', 1)[-1], flush=True)
+            print('NO_EXTERNAL_REFS', asset.rsplit('/', 1)[-1], 'internal=%d' % len(refs), flush=True)
     if problems:
         return
     for folder in ('/Game/Game/Characters/GPT_Q_Bailong_R5', '/Game/Game/Characters/GPT_Q_Bailong'):
+        fs_path = ROOT / 'Content' / folder.split('/Game/', 1)[1]
+        if not unwrap(mcp.call(TS_ASSET, 'exists', {'path': folder}, 60)) and not fs_path.exists():
+            print('ALREADY_GONE', folder, flush=True)
+            continue
         try:
             ok = unwrap(mcp.call(TS_ASSET, 'delete', {'path': folder}, 180))
             print('DELETE', folder, '->', ok, flush=True)
         except Exception as exc:
             problems.append('删除旧资产目录失败 %s：%s' % (folder, str(exc)[:120]))
             continue
-        exists = unwrap(mcp.call(TS_ASSET, 'exists', {'path': folder}, 60))
-        if exists:
-            problems.append('删除后旧资产目录仍存在：%s' % folder)
     for folder in ('Content/Game/Characters/GPT_Q_Bailong_R5', 'Content/Game/Characters/GPT_Q_Bailong'):
         path = ROOT / folder
         if path.exists():
@@ -223,14 +262,19 @@ def apply(mcp):
 
     _ensure_variable(mcp, BASE_BP)
     _compile(mcp, BASE_BP)
-    _ensure_variable(mcp, GPT_BP)
+    _remove_duplicate_body_scale_vars(mcp)
     _set_cdo(mcp, BASE_BP, BASE_CDO, base_scale)
     _set_cdo(mcp, GPT_BP, GPT_CDO, base_scale * C.BOSS_BODY_SCALE)
+    for _label, asset in C.MOB_ASSETS:
+        mob_bp = asset + '.' + asset.rsplit('/', 1)[-1]
+        mob_cdo = asset + '.Default__' + asset.rsplit('/', 1)[-1] + '_C'
+        _set_cdo(mcp, mob_bp, mob_cdo, base_scale)
     _ensure_scale_graph(mcp)
     changed = _remove_own_bodies(mcp, problems)
     _expect(not problems, '; '.join(problems))
     assets = [C.ENEMY_BASE_ASSET, C.GPT_ASSET] + [asset for _label, asset in C.MOB_ASSETS]
     _save(mcp, assets)
+    _refresh_config_class_refs(mcp, problems)
     _delete_old_packages(mcp, problems)
     _expect(not problems, '; '.join(problems))
     left = C.online_problems(mcp) + C.offline_problems(ROOT)
