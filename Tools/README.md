@@ -173,17 +173,17 @@ python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/o
 
 `round2_check.py --phases upgradeaudit,shockwavefx,basecards` 承接 #120：真实三选一验证 0–12 号逐卡、扩散门槛、攻速与吸血饱和退出、吸血上限，以及冲击波四槽环池的寿命/峰值/暂停冻结/范围伤害。需要按工作树专用端口设置 `UE_MCP_URL`，不要连用户编辑器。
 
-`enemy_attack_pose_check.py` 只读源码核 #128 攻击姿态接线：GPT 前摇/冲锋/收招按技能状态同步，Grok 在真实高速窗口写入，GLM 仅在接触伤害实际触发后写入，攻击层不写缩放或材质。`test_enemy_attack_pose.py` 用本机 C++ 编译器把纯函数求值器编成临时可执行文件并跑断点、峰值和曲线测试，不启动引擎。`docs/r5-128-pie-screenshot-perf-checklist.md` 是 #128 的历史清单；它的 R5 资产、导入脚本与只读门禁已在 #134 删除，来源与许可文字档案见 `docs/r5-128-gpt-model-license-and-import.md` 与 `设计/美术/Q版AI娘/3D/白龙文字档案/`。
+`enemy_attack_pose_check.py` 只读源码核 #128 攻击姿态接线：GPT 前摇/冲锋/收招按技能状态同步，攻击层不写缩放或材质。`test_enemy_attack_pose.py` 用本机 C++ 编译器把纯函数求值器编成临时可执行文件并跑断点、峰值和曲线测试，不启动引擎。`docs/r5-128-pie-screenshot-perf-checklist.md` 是 #128 的历史清单；它的 R5 资产、导入脚本与只读门禁已在 #134 删除，来源与许可文字档案见 `docs/r5-128-gpt-model-license-and-import.md` 与 `设计/美术/Q版AI娘/3D/白龙文字档案/`。
 
 #134 V7 白龙：`v7_white_dragon_check.py` 是只读门禁，`--offline` 核盘上只剩 V7 资产与源 GLB、旧 R5/Hunyuan 二进制和专用脚本已删、来源/许可文字档案仍在；在线必须显式 `--mcp-url`，核三小怪与 GPT 只继承 `BP_EnemyBase` 的共用 V7 Body、无独立 Body 副本、GPT `BodyScale=1.25` 放大到约 225cm、InitAnimParams 的 MakeVector→SetRelativeScale3D 接线、旧包在编辑器里不存在。已接进 `verify_gate` 默认统计与 `playcheck` 第 18/19 步；`round2_check` 默认新增 `whitedragon` PIE 阶段读四类活体 BodyMesh 的网格、材质、缩放、世界高、动画与 GPT 血条挂点。`apply_134_v7_white_dragon.py` 默认 dry-run；只有 `--apply --mcp-url <专用后台编辑器 MCP>` 才改蓝图/删旧资产；受单编辑器限制排队未执行前不得当作已应用。`test_v7_white_dragon_check.py` 用临时目录与内存假 MCP 覆盖旧资产、旧引用、独立 Body、高度/缩放、材质槽、接线与文字档案缺失等负例。
 
 `glb_to_obj.py` 把外部 GLB 转成 UE 能导的 OBJ：
 
 ```
-python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DIR
+python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_web.glb OUT_DIR
 ```
 
-一个 GLB 配一个输出目录，可给多组。顶点按 `x*100 / -z*100 / y*100` 换成 UE 坐标系（GLB 是 Y 朝上、UE 是 Z 朝上），材质名取文件名加 `_mat`，贴图另存 `<名>_basecolor.jpg`，同时写 `.mtl`。末尾打印 `模型高` 与 `缩放 = 180/模型高`，这个缩放就是换外观时 `RelativeScale3D` 要填的值。实测与手写转换结果字节一致（`grok_q` 58416D49…、`glm_q` 162DA262…）。
+一个 GLB 配一个输出目录，可给多组。顶点按 `x*100 / -z*100 / y*100` 换成 UE 坐标系（GLB 是 Y 朝上、UE 是 Z 朝上），材质名取文件名加 `_mat`，贴图另存 `<名>_basecolor.jpg`，同时写 `.mtl`。末尾打印 `模型高` 与 `缩放 = 180/模型高`，这个缩放就是换外观时 `RelativeScale3D` 要填的值。实测与手写转换结果字节一致。
 
 旧工程的 `verify_pie.py` / `sim_full_run.py` / `sim_probe.py` 只作模式参考；本工程已按新资产路径自备对应脚本，不改旧工程文件。
 

@@ -1,5 +1,7 @@
 # 验证门禁（给后续 AI / 人）
 
+> 2026-12-21 #133：Grok、GLM 与精英/中途头目已整块删除（ADR-0028）。本文下方凡出现 Grok/GLM、精英/中途头目、Grok 冲锋、混元外观 T11、旧 2/4/6 秒精英时间轴的段落都是历史判据，不再执行。现行判据见文末「#133 退役判据」；时间轴只有 GPT（12:00 + 180 秒倒计时），小地图只有四类标记，敌人血条仅 GPT。
+
 改玩法或配置后，**必须先过这道门**，不要等用户口头提醒，也不要自己测自己就算过。
 
 ## 一条命令
@@ -690,4 +692,12 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 清理：删除 UE 目录 `GPT_Q_Bailong_R5`（SM/MIC/T）与 `GPT_Q_Bailong`（SM/M/3 张 T），删除旧白龙源 GLB、预览、参考图、旧截图/样张、离线包二进制与旧 MTL；文字记录移至 `设计/美术/Q版AI娘/3D/白龙文字档案/`。删除 R5 专用工具 `gpt_r5_model_check.py`、`import_128_gpt_model.py`、`gpt_r5_visual_probe.py` 及两个测试，`verify_gate` 去掉 `--gpt-r5`；`check_asset_hash.ASSETS` 去掉 R5 三件。来源、许可和生成文字档案保留。
 - 门禁：`Tools/v7_white_dragon_check.py` 默认接进 `verify_gate`（`v7_dragon_problems`，summary 同名）；`playcheck` 第 18/19 步跑 `--offline` 和 `test_v7_white_dragon_check.py`。在线部分核 V7 网格 12868 面/1 LOD/包围盒、材质槽、四类只继承唯一共用 Body、无独立 Body 组件、GPT `BodyScale` 倍率 1.25、`InitAnimParams` 接线、旧包不存在且旧路径不残留。`round2_check` 默认新增 `whitedragon` PIE 阶段：读四类活体 `BodyMesh` 的网格、材质、缩放、世界高、CastShadow、隐藏/重叠、RelativeLocation 动画摆幅，以及 GPT 血条挂点位置。
 - 造红：编辑器排队前的在线+离线输出见 `Tools/out/r6_134_red_baseline.txt`（旧 R5/Hunyuan 未删、子类独立 `Body_0`、BodyScale 缺、InitAnimParams 无 `SetRelativeScale3D` 等均报 FAIL）。`test_v7_white_dragon_check.py` 现 `failures=0`，覆盖离线临时目录与内存假 MCP 的旧资产、旧引用、独立 Body、材质槽、高度/缩放、接线与文字档案缺失负例。
-- 排队状态：按用户“后台 UE 只保留一个”的指示，本票隐藏编辑器 PID 37980 已停，端口 8134 关闭，未重启、未跑 PIE；在线应用、PIE 与全量 `verify_gate` 等 lead 通知排队，实际绿证据执行后补入本节。
+
+## #133 退役判据（2026-12-21）
+
+- `verify_gate.removed_enemy_check()`：磁盘与 AssetTools 均不存在 `BP_Enemy_Grok`、`BP_Enemy_GLM`、`Grok_Q`/`GLM_Q` 的网格、材质、贴图及专属源素材；`BP_GameConfig` 成员与 `FORMAL_CFG` 不含 Grok、MidBoss、EliteSpawn 字段；`BP_WaveSpawner` 无 Grok/GLM 生成节点与 `EliteSpawned`、`EliteNextTime`、`bMidBossSpawned`；`BP_GameMode` 无 `NotifyGLM*` 回调；敌人蓝图无 `bMidBoss` 与冲锋变量；`BigFishRunLibrary.cpp`、`BigFishMinimap.*` 无 Grok/GLM/中途头目代码。打印 `REMOVED_ENEMY assets=8 cfg=… spawner=… enemies=7 问题=0`。
+- `boss_timeline_check` 只认 GPT 生成节点（`FinalBossSpawnTime` + `GetbGptSpawned` 前置分支、置位后到）；`BOSS_CALLBACK_CALLS` 只留 `NotifyGPTSpawned`、`NotifyGPTHealth`、`NotifyGPTDefeated`；`special_enemy_check` 只核 GPT 的 `EnemyKind=6`、`bFinalBoss=True` 与 GPT 血条接线。`hunyuan_model_check`、`charge_wiring_check` 已随 Grok/GLM 删除。
+- PIE：`verify_pie.boss_timeline_segment` 压缩到 26 秒出 GPT，核 GPT 出场前普通怪在跑、出场时未结束、出场后 `TotalSpawned` 不再增长、击杀 GPT 通关、扫描 actor 无 Grok/GLM；`round2_check.phase_timeline` 同样只有 GPT 与普通怪。`round2_check.phase_hpbar_anchor` 只等 GPT 带血条；`enemy_hpbar_check` 的阈值由 4 改为 `EnemyKind>=6`；`minimap_check` 枚举只接受 `Player, Normal, Boss, Tower`，GPT 必须由 `bFinalBoss` 判为 Boss。
+- 改红记录：实现前跑 `removed_enemy_check` 报 53 条（8 个资产、两目录与源素材仍在，13 个配置字段仍在，WaveSpawner 仍有 Grok/GLM 与 3 个退役变量，GameMode 仍有 3 个 NotifyGLM 回调，EnemyBase 仍有 bMidBoss 与专属路径，C++/小地图仍有专属分支）；删完并重建后为 0 条。
+- 数值模型 `balance_r5.json` 去掉 Grok/GLM/中途头目与 `special_focus_share` 后重出报告：种子 112 的 4/8 塔 133.5 秒击杀、余量 46.5 秒；3/8 塔超时（Boss 剩 9.92 血），`test_balance_model.py` 96 项通过。
+- 未改：`设计/GameConfig数值.json` 是旧工程抄录，`docs/r5-*` 与改版 5 工作稿只作历史档案。人工外观与手感仍待用户目视/试玩。
