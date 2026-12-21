@@ -263,6 +263,28 @@ FORMAL_CFG: dict[str, Any] = {
     "GptMoveSpeed": 130.0,
     "FinalBossSpawnTime": 720.0,
     "BossCountdownSeconds": 180.0,
+    "GptFanVolley": 5,
+    "GptFanCooldown": 6.0,
+    "GptFanDamage": 2.0,
+    "GptFanWindup": 0.8,
+    "GptChargeCooldown": 9.0,
+    "GptChargeDamage": 3.0,
+    "GptChargeSpeed": 900.0,
+    "GptChargeWindup": 0.8,
+    "GptChargeDuration": 0.5,
+    "GptSummonCooldown": 12.0,
+    "GptSummonCount": 2,
+    "GptSummonTotal": 6,
+    "GptSummonHealth": 6.0,
+    "GptEnrageHealthRatio": 0.4,
+    "GptEnrageCooldownScale": 0.75,
+    "GptFanSpreadDeg": 60.0,
+    "GptFanProjectileSpeed": 550.0,
+    "GptFanProjectileRange": 1800.0,
+    "GptFanProjectileRadius": 30.0,
+    "GptSkillRecover": 0.4,
+    "GptSummonWindup": 0.8,
+    "GptSummonRadius": 180.0,
     # 受击无敌与出生保护（ADR-0016 追加裁定）
     "PlayerHurtInvuln": 0.35,
     "SpawnProtectSeconds": 3.0,
@@ -340,6 +362,12 @@ FORMAL_CFG: dict[str, Any] = {
     "AnimWalkSpeedRef": 40.0,
     # 音频（#51）：BGM 音量
     "BgmVolume": 0.65,
+}
+
+FORMAL_CLASS_CFG: dict[str, str] = {
+    "GptFanProjectileClass": "/Game/Game/Weapons/BP_EnemyProjectile.Default__BP_EnemyProjectile_C",
+    "GptSummonEnemyClass": "/Game/Game/Enemies/BP_Enemy_Normal.Default__BP_Enemy_Normal_C",
+    "GptWarningActorClass": "/Game/Game/Enemies/BP_GptSkillWarning.Default__BP_GptSkillWarning_C",
 }
 
 FORMAL_WAVE: dict[str, Any] = {

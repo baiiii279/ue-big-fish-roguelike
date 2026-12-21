@@ -141,6 +141,13 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | GptSummonHealth | 6 |
 | GptEnrageHealthRatio | 0.4 |
 | GptEnrageCooldownScale | 0.75 |
+| GptFanSpreadDeg | 60 |
+| GptFanProjectileSpeed | 550 |
+| GptFanProjectileRange | 1800 |
+| GptFanProjectileRadius | 30 |
+| GptSkillRecover | 0.4 |
+| GptSummonWindup | 0.8 |
+| GptSummonRadius | 180 |
 
 ### 目标塔与强 Buff
 
@@ -192,22 +199,7 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 
 | 字段 | 基线值 | 当前正式值 |
 |---|---|---|
-| GptChargeCooldown | 9 | — |
-| GptChargeDamage | 3 | — |
-| GptChargeDuration | 0.5 | — |
-| GptChargeSpeed | 900 | — |
-| GptChargeWindup | 0.8 | — |
-| GptEnrageCooldownScale | 0.75 | — |
-| GptEnrageHealthRatio | 0.4 | — |
-| GptFanCooldown | 6 | — |
-| GptFanDamage | 2 | — |
-| GptFanVolley | 5 | — |
-| GptFanWindup | 0.8 | — |
 | GptMaxHealth | 4000 | 2400 |
-| GptSummonCooldown | 12 | — |
-| GptSummonCount | 2 | — |
-| GptSummonHealth | 6 | — |
-| GptSummonTotal | 6 | — |
 | GrokChargeDamage | 2 | 25 |
 | GrokMaxHealth | 40 | 240 |
 | MidBossMaxHealth | 140 | 1200 |
@@ -227,7 +219,7 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 
 - 这是聚合数值模型，不是 PIE 实测；结果的正确性取决于上面的操作假设，必须与后续 PIE 抽样一起作为证据。
 - v1 只建模默认的开局导弹武器；镰刀、环绕刃、质变卡（多重、扩散、冲击波、裂变、转刃、加范围）与吸血单次上限在 AoE 下的真实表现未纳入。
-- 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GrokMoveSpeed`、`GptMoveSpeed`、`GrokChargeSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。
+- 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GrokMoveSpeed`、`GptMoveSpeed`、`GrokChargeSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值；`GptFanSpreadDeg`、`GptFanProjectileSpeed`、`GptFanProjectileRange`、`GptFanProjectileRadius`、`GptSkillRecover`、`GptSummonWindup`、`GptSummonRadius` 是实现建议初值，不进入当前 DPS 聚合。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。
 - 敌人和 Boss 技能按期望 DPS 处理，没有逐弹、逐次冲锋、逐次预警与走位几何；预警时长与冲锋速度只给出初版值。
 - 精英与 GLM 命中死亡按 `EnemyXP` 给经验；Boss 与召唤物不给经验。
 - 塔 Buff 的三选一用可复现的加权无放回抽样；操作路线固定优先伤害、攻速、进化。随机种子不同可能得到不同 Buff 组合，扫描表已展示离散程度。
