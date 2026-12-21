@@ -1,0 +1,320 @@
+{
+  "schema": "bigfish-r6-135-candidate-v1",
+  "ticket": "135",
+  "branch": "r6/135-q-dafeiyu",
+  "status": "pending_user_visual_review",
+  "generated_on": "2026-12-21",
+  "timezone": "Asia/Shanghai",
+  "engine_imported": false,
+  "active_assets_modified": false,
+  "review_gate": "用户明确通过前不得导入、替换或删除现役大肥鱼资产",
+  "model": {
+    "name": "大肥鱼 Q 版 3D 候选",
+    "raw": "raw/dafeiyu_q_r6_raw.glb",
+    "normalized_180cm": "candidate/dafeiyu_q_r6_candidate_180cm.glb",
+    "raw_height_m": 0.8982291221618652,
+    "uniform_scale": 2.0039430425811013,
+    "normalized_height_m": 1.8,
+    "world_bounds_min_m": [
+      -0.679186045400518,
+      -1.1124118529554646e-16,
+      -0.5230291489247623
+    ],
+    "world_bounds_max_m": [
+      0.8043100551408036,
+      1.8,
+      0.4780055108951794
+    ],
+    "width_height": 0.8241645003007341,
+    "depth_height": 0.5561303665666341
+  },
+  "geometry": {
+    "vertices": 1187886,
+    "triangles": 1999892,
+    "bones": 0,
+    "animations": 0,
+    "materials": 1,
+    "textures": 3
+  },
+  "provenance": {
+    "source_sheet": {
+      "path": "设计/美术/Q版AI娘/参考/dafeiyu_sheet_user_ref.jpg",
+      "bytes": 500052,
+      "sha256": "b07e81a6cf3ca6ea88a63742472cb555830ca6c6e1a1eca011077d33639c1407",
+      "dimensions": [
+        1259,
+        839
+      ],
+      "note": "初始提交已有，文件名带 user_ref；原始生成记录缺失，商用授权待确认"
+    },
+    "crop_boxes": {
+      "front": [
+        65,
+        80,
+        439,
+        525
+      ],
+      "left": [
+        432,
+        78,
+        745,
+        525
+      ],
+      "back": [
+        739,
+        78,
+        1104,
+        525
+      ]
+    },
+    "upscale": "3x Lanczos",
+    "uploaded_views": {
+      "front": "输入/ref_q_front_3x.png",
+      "left": "输入/ref_q_left_3x.png",
+      "back": "输入/ref_q_back_3x.png"
+    },
+    "unused_adult_reference": "设计/美术/Q版AI娘/3D/ref_dafeiyu_whale_q_front.png"
+  },
+  "site": {
+    "url": "https://3d.hunyuan.tencent.com/studio/creation/model/high",
+    "mode": "高模生成 / 图生3D / 多视图",
+    "model_label": "3D生成 - V3.6",
+    "face_count": 2000000,
+    "texture_enabled": true,
+    "texture_resolution": "4K",
+    "texture_format": "jpeg",
+    "remove_lighting": true,
+    "seamless": false,
+    "prompt": "",
+    "quota_before": 5,
+    "quota_after": 4,
+    "submitted_local": "2026-12-21T18:03:39+08:00",
+    "result_file_timestamp_local": "2026-12-21T18:09:59+08:00",
+    "result_observed_local": "2026-12-21T18:10:27+08:00",
+    "works_id": null,
+    "works_id_note": "未取得；旧标签关闭后未保留可读任务号，本记录不编造。",
+    "result_urls": {
+      "textured_glb": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261221180959_6060546e.glb",
+      "preview_png": "https://tts-1258344706.cos.ap-guangzhou.myqcloud.com/3DGameStudio/1757c5a86f3c234c6c2242ff0ca03b18/20261221181000_cd1c2276.png"
+    }
+  },
+  "offline_validation": {
+    "ok": true,
+    "report": "记录/离线验证.json",
+    "command": "python Tools/r6_135_dafeiyu_candidate_check.py",
+    "tests": "python -m unittest Tools.test_r6_135_dafeiyu_candidate_check -v",
+    "tests_passed": 6,
+    "checks": [
+      {
+        "name": "模型可读",
+        "ok": true,
+        "detail": "GLB 2.0，1187886 顶点，1999892 三角面"
+      },
+      {
+        "name": "贴图材质",
+        "ok": true,
+        "detail": "BaseColor 4096x4096"
+      },
+      {
+        "name": "涂色完整",
+        "ok": true,
+        "detail": "painted 0.727, std 0.223"
+      },
+      {
+        "name": "UV 覆盖",
+        "ok": true,
+        "detail": "span 1.000"
+      },
+      {
+        "name": "世界高度",
+        "ok": true,
+        "detail": "1.8000 m"
+      },
+      {
+        "name": "脚底落地",
+        "ok": true,
+        "detail": "minY -0.0000 m"
+      },
+      {
+        "name": "轮廓比例",
+        "ok": true,
+        "detail": "宽高比 0.824，深高比 0.556"
+      }
+    ]
+  },
+  "comparison": {
+    "v7_source": {
+      "path": "设计/美术/Q版AI娘/3D/bailong_v7_textured.glb",
+      "sha256": "73965806fb7db00a9041f168e92a9e49f11ab3767049378bdc4c66674a4739a3",
+      "width_height": 0.8924722409761147,
+      "depth_height": 0.5154790184346788
+    },
+    "old_dafeiyu_source": {
+      "path": "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_web.glb",
+      "sha256": "8066041a86cc1c901c0a027a026d110e06db2a113e28232a07a6f034f1ae8412",
+      "width_height": 0.548312,
+      "depth_height": 0.314055,
+      "note": "旧源模型，未改动；本轮检查明确拒绝为候选"
+    },
+    "normalization_note": "预览三列统一按 180 cm 等高归一；旧资产引擎内实际约 140 cm，仅用于同高比例对照。"
+  },
+  "files": [
+    {
+      "path": "candidate/dafeiyu_q_r6_candidate_180cm.glb",
+      "bytes": 69221072,
+      "sha256": "2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c",
+      "role": "归一化 180 cm 候选模型"
+    },
+    {
+      "path": "raw/dafeiyu_q_r6_raw.glb",
+      "bytes": 69221008,
+      "sha256": "2cc8753a8f6bb509b617a484d8461f2fe7795ea2cc879003b551edce0fe55432",
+      "role": "混元原样下载源模型"
+    },
+    {
+      "path": "raw/hunyuan_preview.png",
+      "bytes": 1516184,
+      "sha256": "d9284036ad9aa57372eb47ca49fdafc0baa834dce952d8ebeb5da5db3a31a0d8",
+      "role": "混元结果页官方预览"
+    },
+    {
+      "path": "README.md",
+      "bytes": 745,
+      "sha256": "7bdc934ccc64ecc9e9bcee8fe889f96b806ccb115e79237b4d17fd74ae3bea45",
+      "role": "候选说明"
+    },
+    {
+      "path": "source/dafeiyu_q_r6_basecolor.jpg",
+      "bytes": 4321670,
+      "sha256": "11cdd4ddf5617bb7856c591edf0ef36f876768512420e99a76fb31962a6e0374",
+      "role": "源 GLB 内嵌贴图"
+    },
+    {
+      "path": "source/dafeiyu_q_r6_metallic_roughness.jpg",
+      "bytes": 980636,
+      "sha256": "0d188775856abe0a6d9a4cb8ff9f8e983576e866e10d4bf758d07aa8b62d0a64",
+      "role": "源 GLB 内嵌贴图"
+    },
+    {
+      "path": "source/dafeiyu_q_r6_normal.jpg",
+      "bytes": 1905527,
+      "sha256": "04699aea5e730290dfce3c0bc71bae2eb0836757c5e8ce78bd238bfdb29579e5",
+      "role": "源 GLB 内嵌贴图"
+    },
+    {
+      "path": "记录/hunyuan_after_submit_click.png",
+      "bytes": 543773,
+      "sha256": "10245cf9ce6df3e5864d9c10ce6537b3cdf1de78a35aaaf02777de3a57b5a199",
+      "role": "生成记录或离线证据"
+    },
+    {
+      "path": "记录/hunyuan_multiview_setup.png",
+      "bytes": 1035677,
+      "sha256": "5db933312337ab4a99bf6927f3482d86937ff76f1d8d5be4c5ccd2f0fa525bb2",
+      "role": "生成记录或离线证据"
+    },
+    {
+      "path": "记录/hunyuan_result_page.png",
+      "bytes": 927188,
+      "sha256": "c53ffafd07b4f3cd5ce8a96aa21df846a090451f42f1e000faddd38b5f890a14",
+      "role": "生成记录或离线证据"
+    },
+    {
+      "path": "记录/原样GLB离线检查.json",
+      "bytes": 1743,
+      "sha256": "f84b24569921d69a726c5089b52facf77b9a515c46f51f83ace5bd455128f137",
+      "role": "生成记录或离线证据"
+    },
+    {
+      "path": "记录/旧版对照离线检查.json",
+      "bytes": 1949,
+      "sha256": "485db740021d461eab6993f4ca8ef60d9354de56b374a295a6884b2404b56f3c",
+      "role": "生成记录或离线证据"
+    },
+    {
+      "path": "记录/生成记录.md",
+      "bytes": 6313,
+      "sha256": "22eaa431d33f58db20fe3716fabbafe1a53076a9a91394f8971cd51567453e57",
+      "role": "生成记录或离线证据"
+    },
+    {
+      "path": "记录/离线验证.json",
+      "bytes": 1685,
+      "sha256": "62fe5c0a10b4df1fc7aef282fc15a4a12fe68e8488b5312c8060f655743fccb9",
+      "role": "生成记录或离线证据"
+    },
+    {
+      "path": "输入/ref_q_back_3x.png",
+      "bytes": 789035,
+      "sha256": "887ae4456698f2b0c2fda522722e503ef136ecdfe21613ee3ce85477779d4dce",
+      "role": "本次上传参考裁片"
+    },
+    {
+      "path": "输入/ref_q_front_3x.png",
+      "bytes": 985237,
+      "sha256": "80a2f48df700214be3d66001e75abd27db37739ac18ca1a4f733b3596b487b17",
+      "role": "本次上传参考裁片"
+    },
+    {
+      "path": "输入/ref_q_left_3x.png",
+      "bytes": 777315,
+      "sha256": "a61baced000db9e68db91428c7c37e08abdd7e4766c847b42717ccea6253406c",
+      "role": "本次上传参考裁片"
+    },
+    {
+      "path": "预览/01_正面.png",
+      "bytes": 1061611,
+      "sha256": "761ac5da0b981f86c512dc4fcfeacf7072d88b8940da7591a63741f7c9e9ed95",
+      "role": "离线候选预览"
+    },
+    {
+      "path": "预览/02_侧面.png",
+      "bytes": 733588,
+      "sha256": "d50984cfc01580d74b7bb25a3dcff2a4a14cb6228c1f8c3f890c7d3bc28b277c",
+      "role": "离线候选预览"
+    },
+    {
+      "path": "预览/03_背面.png",
+      "bytes": 952035,
+      "sha256": "7ca307f9550a150855433dcaa8ac27a6839a714153b776d6889e5ba9aac71047",
+      "role": "离线候选预览"
+    },
+    {
+      "path": "预览/04_俯视.png",
+      "bytes": 814680,
+      "sha256": "d3a0926eb0d8adf0a548257aadcf7a3e8c0cb33ef5282a056208a88cb238c8a3",
+      "role": "离线候选预览"
+    },
+    {
+      "path": "预览/05_四向一览.png",
+      "bytes": 1426222,
+      "sha256": "6073293ba2e5b8f541f5b6a08e06f287c14de19cd371c864912fa60d10dfefe1",
+      "role": "离线候选预览"
+    },
+    {
+      "path": "预览/06_与V7旧版对照.png",
+      "bytes": 1868830,
+      "sha256": "acd43d654dc8adad4f70ab9111ef6e41bd3059b9124534d0a6cc6938174caec8",
+      "role": "离线候选预览"
+    },
+    {
+      "path": "预览/07_输入参考裁片.png",
+      "bytes": 1515524,
+      "sha256": "fb2ae329ab861e4286d547d082752fe8f76f0085ee0a4d613839facd8c2ca3e8",
+      "role": "离线候选预览"
+    }
+  ],
+  "tooling": [
+    {
+      "path": "Tools/r6_135_dafeiyu_candidate_check.py",
+      "bytes": 12522,
+      "sha256": "593d379d892a8e11b64fc08e2a44772758dbdd7aa46b52beff181a659cef683d"
+    },
+    {
+      "path": "Tools/test_r6_135_dafeiyu_candidate_check.py",
+      "bytes": 5658,
+      "sha256": "252e0cc00815574ed3e0ce19e9a520598cc58e8cf351c78fc2ba9e8bb61291ac"
+    }
+  ],
+  "sha256sums_file": "SHA256SUMS.txt"
+}

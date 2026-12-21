@@ -1,0 +1,69 @@
+{
+  "model": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-135\\设计\\美术\\Q版AI娘\\3D\\R6_Dafeiyu_Q_Candidate\\raw\\dafeiyu_q_r6_raw.glb",
+  "checks": [
+    {
+      "name": "模型可读",
+      "ok": true,
+      "detail": "GLB 2.0，1187886 顶点，1999892 三角面"
+    },
+    {
+      "name": "贴图材质",
+      "ok": true,
+      "detail": "BaseColor 4096x4096"
+    },
+    {
+      "name": "涂色完整",
+      "ok": true,
+      "detail": "painted 0.727, std 0.223"
+    },
+    {
+      "name": "UV 覆盖",
+      "ok": true,
+      "detail": "span 1.000"
+    },
+    {
+      "name": "世界高度",
+      "ok": false,
+      "detail": "0.8982 m"
+    },
+    {
+      "name": "脚底落地",
+      "ok": true,
+      "detail": "minY -0.0000 m"
+    },
+    {
+      "name": "轮廓比例",
+      "ok": true,
+      "detail": "宽高比 0.824，深高比 0.556"
+    }
+  ],
+  "problems": [
+    "世界高度 0.8982 m，不在 1.80±0.02 m。"
+  ],
+  "metrics": {
+    "vertices": 1187886,
+    "triangles": 1999892,
+    "bounds_min": [
+      -0.3389248251914978,
+      -5.551115123125783e-17,
+      -0.26100000739097595
+    ],
+    "bounds_max": [
+      0.401363730430603,
+      0.8982291221618652,
+      0.23853248357772827
+    ],
+    "height": 0.8982291221618652,
+    "width_height": 0.8241645003007343,
+    "depth_height": 0.5561303665666343,
+    "uv_span": 0.9996366500854492,
+    "texture_width": 4096,
+    "texture_height": 4096,
+    "texture_bytes": 4321670,
+    "texture_luma_std": 0.22312238026942635,
+    "painted_fraction": 0.7273905833031677
+  },
+  "bytes": 69221008,
+  "sha256": "2cc8753a8f6bb509b617a484d8461f2fe7795ea2cc879003b551edce0fe55432",
+  "ok": false
+}
