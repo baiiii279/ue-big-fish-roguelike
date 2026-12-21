@@ -532,8 +532,14 @@ namespace
 				return false;
 			}
 			const int32 Level = ReadCardLevel(World, GameMode, 10);
-			const double Current = FMath::Max(MinInterval, BaseInterval / (1.0 + FireRateAdd * Level));
-			const double Next = FMath::Max(MinInterval, BaseInterval / (1.0 + FireRateAdd * (Level + 1)));
+			const UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
+			double TowerPct = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("TowerBuffAttackSpeedPct"), TowerPct);
+			const double TowerFactor = TowerPct > 0.0 && State && State->TowerBuffAttackSpeedStacks > 0
+				? FMath::Pow(1.0 + TowerPct, static_cast<double>(State->TowerBuffAttackSpeedStacks))
+				: 1.0;
+			const double Current = FMath::Max(MinInterval, BaseInterval / ((1.0 + FireRateAdd * Level) * TowerFactor));
+			const double Next = FMath::Max(MinInterval, BaseInterval / ((1.0 + FireRateAdd * (Level + 1)) * TowerFactor));
 			return Next < Current - 1e-9;
 		}
 		case 11:
@@ -547,8 +553,14 @@ namespace
 				return false;
 			}
 			const int32 Level = ReadCardLevel(World, GameMode, 12);
-			const double Current = LifestealPerSecondForFraction(World, GameMode, ConfigCDO, LifestealAdd * Level);
-			const double Next = LifestealPerSecondForFraction(World, GameMode, ConfigCDO, LifestealAdd * (Level + 1));
+			const UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
+			double TowerPct = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("TowerBuffLifestealPct"), TowerPct);
+			const double TowerFraction = State && State->TowerBuffLifestealStacks > 0
+				? FMath::Max(0.0, TowerPct) * FMath::Max(0, State->TowerBuffLifestealStacks)
+				: 0.0;
+			const double Current = LifestealPerSecondForFraction(World, GameMode, ConfigCDO, LifestealAdd * Level + TowerFraction);
+			const double Next = LifestealPerSecondForFraction(World, GameMode, ConfigCDO, LifestealAdd * (Level + 1) + TowerFraction);
 			return Next > Current + 1e-9;
 		}
 		default:

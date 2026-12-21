@@ -136,6 +136,13 @@ def main() -> int:
     frac_body = cut(CPP, "double UBigFishWeaponLibrary::GetRunLifestealFraction", "double UBigFishWeaponLibrary::DealPlayerDamage")
     for token in ("TowerBuffLifestealPct", "TowerBuffLifestealStacks"):
         check(token in frac_body, "吸血比例含 %s" % token)
+    benefit_body = cut(CPP, "bool CardStillProvidesBenefit(", "bool IsCardAvailable(")
+    fire_benefit = cut(benefit_body, "case 10:", "case 11:")
+    check(all(token in fire_benefit for token in ("TowerBuffAttackSpeedPct", "TowerBuffAttackSpeedStacks", "TowerFactor")),
+          "普通攻速卡饱和判定计入塔攻速乘区")
+    heal_benefit = cut(benefit_body, "case 12:", "default:")
+    check(all(token in heal_benefit for token in ("TowerBuffLifestealPct", "TowerBuffLifestealStacks", "TowerFraction")),
+          "普通吸血卡饱和判定计入塔吸血层数")
 
     damage_body = cut(CPP, "double UBigFishWeaponLibrary::DealPlayerDamage", "double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage")
     check("IsCombatBlocked" in damage_body, "统一伤害入口受战斗门控")

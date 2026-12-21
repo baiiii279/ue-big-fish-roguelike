@@ -2795,7 +2795,10 @@ def _bc_drain_open(run, m, gm, dummy_id, title_seen):
         p = get_props(m, gm, GM_SAMPLE)
         if not p.get("bLevelUpOpen"):
             break
-        got = _bc_pick(run, m, gm, dummy_id, "排空额外面板", title_seen)
+        opts = options_of(m, gm)
+        ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+        pick_id = dummy_id if dummy_id in ids else next((i for i in ids if i >= 0), dummy_id)
+        got = _bc_pick(run, m, gm, pick_id, "排空额外面板", title_seen)
         if not got:
             break
         picked.append(int(got["chosen"].get("CurrentLv") or 0) + 1)
@@ -2841,6 +2844,7 @@ def phase_base_growth_cards(run, m):
         "EliteSpawnTotal": 0,
         "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
+        "TowerCount": 0,
     }
     overrides.update({field: float(FORMAL_CFG.get(field, 0.0)) for field in BC_WEIGHT_FIELDS})
     overrides.update(_bc_weight_overrides(0, (1, 2)))
@@ -3058,6 +3062,7 @@ def _bc_run_lifesteal_session(run, m):
         "EliteSpawnTotal": 0,
         "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
+        "TowerCount": 0,
         "UpgradeShockwaveCooldown": 0.4,
         "UpgradeShockwaveDamage": float(FORMAL_CFG["UpgradeShockwaveDamage"]),
         "UpgradeLifestealAdd": 0.0,
@@ -3244,6 +3249,7 @@ def _audit_base_config():
         "EliteSpawnTotal": 0,
         "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
+        "TowerCount": 0,
         "UpgradeShockwaveCooldown": 10.0,
     }
 
@@ -3367,7 +3373,7 @@ def _audit_missile_cards(run, m):
         opts = options_of(m, gm) if panel.get("bLevelUpOpen") else []
         ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
         run.record(
-            panel.get("bLevelUpOpen") and ids == [0, 1, 2],
+            panel.get("bLevelUpOpen") and len(ids) == 3 and len(set(ids)) == 3 and set(ids) == {0, 1, 2},
             "扩散在 MultiShot=0 时退出候选，面板仅剩三张有效基础卡：ids=%s" % ids,
         )
         if panel.get("bLevelUpOpen") and ids:
@@ -3424,6 +3430,7 @@ def _audit_missile_cards(run, m):
         after_level = int(get_props(m, gm, ["RunShockwaveLevel"]).get("RunShockwaveLevel") or 0)
         run.record(after_level >= 1, "冲击波卡真实生效：RunShockwaveLevel→%d 标题=%s" % (
             after_level, got_shock["chosen"].get("Title")))
+        _bc_drain_open(run, m, gm, 0, titles)
         set_props(m, gm, {"RunShockwaveReadyTime": 0.0})
         after_fx = before_fx
         active = 0
