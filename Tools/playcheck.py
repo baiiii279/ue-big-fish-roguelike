@@ -117,6 +117,21 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
+    print("step 21 r6_135_dafeiyu_candidate_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "r6_135_dafeiyu_candidate_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 22 r6_135_dafeiyu_candidate_records")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "r6_135_dafeiyu_candidate_check.py"), "--records"], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 23 test_r6_135_dafeiyu_candidate_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_r6_135_dafeiyu_candidate_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("playcheck PASS")
     return 0
 

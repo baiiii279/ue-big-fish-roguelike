@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import struct
@@ -104,6 +105,61 @@ class CandidateCheckTests(unittest.TestCase):
             self.assertNotEqual(code, 0)
             self.assertTrue(out.exists())
             self.assertFalse(json.loads(out.read_text(encoding='utf-8'))['ok'])
+
+
+def _write_records_dir(directory, status='approved_for_import'):
+    d = Path(directory)
+    blob = b'candidate'
+    (d / 'README.md').write_text('readme', encoding='utf-8')
+    (d / 'a.bin').write_bytes(blob)
+    manifest = {
+        'status': status,
+        'user_visual_approval': {
+            'candidate_commit': 'e5009883f078c3b56762e50cc22fb586d01348dd',
+            'approved_on': '2026-12-21',
+        },
+        'files': [{'path': 'a.bin', 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest()}],
+        'tooling': [],
+    }
+    (d / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+    names = ('manifest.json', 'README.md', 'a.bin')
+    lines = ['%s  %s' % (hashlib.sha256((d / name).read_bytes()).hexdigest(), name) for name in names]
+    (d / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    return manifest
+
+
+class CandidateRecordTests(unittest.TestCase):
+    def test_consistent_records_and_approval_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            _write_records_dir(d)
+            self.assertEqual(candidate_check.records_problems(Path(d)), [])
+
+    def test_hash_mismatch_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            _write_records_dir(d)
+            (Path(d) / 'a.bin').write_bytes(b'changed')
+            problems = candidate_check.records_problems(Path(d))
+            self.assertTrue(any('a.bin' in p for p in problems), problems)
+
+    def test_pending_visual_review_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            _write_records_dir(d, status='pending_user_visual_review')
+            problems = candidate_check.records_problems(Path(d))
+            self.assertTrue(any('approved_for_import' in p for p in problems), problems)
+
+    def test_missing_approval_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            manifest = _write_records_dir(d)
+            manifest.pop('user_visual_approval')
+            (Path(d) / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+            problems = candidate_check.records_problems(Path(d))
+            self.assertTrue(any('user_visual_approval' in p or '批准' in p for p in problems), problems)
+
+    def test_playcheck_wires_candidate_check_and_tests(self):
+        text = (TOOLS.parent / 'Tools' / 'playcheck.py').read_text(encoding='utf-8')
+        self.assertIn('r6_135_dafeiyu_candidate_check.py', text)
+        self.assertIn('test_r6_135_dafeiyu_candidate_check.py', text)
+        self.assertIn('--records', text)
 
 
 if __name__ == '__main__':
