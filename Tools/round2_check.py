@@ -5926,7 +5926,7 @@ def phase_towerhp(run, m):
             "SpawnCap1": 0, "SpawnInterval1": 99999.0, "SpawnBatch1": 1, "SpawnTierEnd1": 99999.0,
             "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "BaseXPToLevel": 999999, "EnemyXP": 0,
             "FinalBossSpawnTime": 99999.0,
-            "TowerFirstSpawnTime": 30.0, "TowerSpawnInterval": 0.01, "TowerCount": 8, "TowerRandomSeed": 20261221,
+            "TowerFirstSpawnTime": 30.0, "TowerSpawnInterval": 0.0, "TowerCount": seat + 1, "TowerRandomSeed": 20261221,
             "PlayerFireInterval": interval,
             "OpeningProjectileRange": 1.0,
         }
@@ -5950,7 +5950,7 @@ def phase_towerhp(run, m):
             })
             set_props(m, gm, {"RunDamageBonus": dmg_bonus, "RunMultiShotCount": 0, "RunSpreadLevel": 0,
                               "RunShockwaveLevel": 0, "RunSplitLevel": 0})
-            set_props(m, {"refPath": CFG}, {"TowerFirstSpawnTime": 0.3})
+            set_props(m, {"refPath": CFG}, {"TowerFirstSpawnTime": 0.05})
             deadline = time.time() + 6.0
             tower = None
             while time.time() < deadline and not tower:
