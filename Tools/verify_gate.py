@@ -42,9 +42,7 @@ from formal_defaults import (  # noqa: E402
     CFG_ASSET,
     CFG_CDO,
     CHARGE_NODE_MARKERS,
-    CHARGE_OWNER_ASSET,
     CHARGE_VARS,
-    ELITE_CLASS,
     ENEMY_ALL_ASSETS,
     ENEMY_BASE_ASSET,
     ENEMY_BASE_CLASS,
@@ -56,10 +54,10 @@ from formal_defaults import (  # noqa: E402
     FORMAL_CFG,
     FORMAL_CLASS_CFG,
     FORMAL_WAVE,
-    MIDBOSS_CLASS,
     MOVE_SPEED_FUNC,
     ORBIT_BLADE_PROPS,
     PAWN_CLASS,
+    RETIRED_ENEMY_CFG_FIELDS,
     RETIRED_ENEMY_FLAGS,
     SPECIAL_ENEMY_ASSETS,
     WAVE_ASSET,
@@ -208,6 +206,7 @@ def config_member_check() -> list[str]:
 
 
 WAVE_BP = WAVE_ASSET + "." + WAVE_ASSET.rsplit("/", 1)[-1]
+ENEMY_BASE_BP = ENEMY_BASE_ASSET + "." + ENEMY_BASE_ASSET.rsplit("/", 1)[-1]
 
 
 def enemy_tree_check() -> list[str]:
@@ -611,17 +610,9 @@ def _upstream_facts(by_ref, ref, index_id=None, depth=4):
 
 
 BOSS_TIME_SLOTS = (
-    (ELITE_CLASS, "精英", "", ()),
-    (MIDBOSS_CLASS, "中途头目", "MidBossSpawnTime", ("GetbMidBossSpawned",)),
     (FINALBOSS_CLASS, "最终头目", "FinalBossSpawnTime", ("GetbGptSpawned",)),
 )
-BOSS_CFG_FIELDS = (
-    "EliteSpawnStartTime",
-    "EliteSpawnIntervalTime",
-    "EliteSpawnTotal",
-    "MidBossSpawnTime",
-    "FinalBossSpawnTime",
-)
+BOSS_CFG_FIELDS = ("FinalBossSpawnTime",)
 RUN_END_TOKENS = ("EndRun", "GetRunDuration")
 
 
@@ -667,47 +658,14 @@ def boss_timeline_check(mcp, wave_infos) -> list[str]:
         for flag in flags:
             if flag not in tails:
                 problems.append("%s出场条件没读 |%s（会重复生成）" % (label, flag))
-        if label == "精英":
-            for term in ("GetEliteSpawned", "GetEliteNextTime"):
-                if term not in tails:
-                    problems.append("精英出场条件没读 |%s" % term)
-            if "EliteSpawnTotal" not in members:
-                problems.append("精英出场条件没读 BP_GameConfig.EliteSpawnTotal（只数不看上限）")
-        marker = {"中途头目": "SetbMidBossSpawned", "最终头目": "SetbGptSpawned"}.get(label)
-        if marker:
-            marks = [r for r, i in by_ref.items() if _tail(i.get("type_id")) == marker]
-            if not marks:
-                problems.append("%s生成后没有置位 %s（会重复生成）" % (label, marker))
-            else:
-                exec_src = _pin_source(by_ref, marks[0], "execute")
-                if _tail((by_ref.get(exec_src) or {}).get("type_id")) != _tail(by_ref[ref].get("type_id")):
-                    problems.append("%s的 %s 没接在生成节点之后" % (label, marker))
-    seed_ok = incr_ok = counter_ok = elite_step_ok = False
-    for ref, info in by_ref.items():
-        tail = _tail(info.get("type_id"))
-        if tail == "SetEliteNextTime":
-            src, idx = _pin_ref_index(by_ref, ref, "EliteNextTime")
-            tails, members = _upstream_facts(by_ref, src, idx, 3)
-            if "EliteSpawnStartTime" in members:
-                seed_ok = True
-            if "EliteSpawnIntervalTime" in members and "GetEliteNextTime" in tails and any("+" in t for t in tails):
-                incr_ok = True
-        elif tail == "SetEliteSpawned":
-            src, idx = _pin_ref_index(by_ref, ref, "EliteSpawned")
-            tails, _members = _upstream_facts(by_ref, src, idx, 3)
-            if "GetEliteSpawned" in tails and any("+" in t for t in tails):
-                counter_ok = True
-            exec_src = _pin_source(by_ref, ref, "execute")
-            if _is_spawn_actor((by_ref.get(exec_src) or {}).get("type_id")):
-                elite_step_ok = True
-    if not seed_ok:
-        problems.append("EliteNextTime 没有按 BP_GameConfig.EliteSpawnStartTime 播种（首只精英时间不可调）")
-    if not incr_ok:
-        problems.append("EliteNextTime 没有按 BP_GameConfig.EliteSpawnIntervalTime 递增（间隔不可调）")
-    if not counter_ok:
-        problems.append("EliteSpawned 没有自增（GetEliteSpawned+1）")
-    if not elite_step_ok:
-        problems.append("EliteSpawned 自增没接在精英生成之后（计数与出场脱节）")
+        marker = "SetbGptSpawned"
+        marks = [r for r, i in by_ref.items() if _tail(i.get("type_id")) == marker]
+        if not marks:
+            problems.append("%s生成后没有置位 %s（会重复生成）" % (label, marker))
+        else:
+            exec_src = _pin_source(by_ref, marks[0], "execute")
+            if _tail((by_ref.get(exec_src) or {}).get("type_id")) != _tail(by_ref[ref].get("type_id")):
+                problems.append("%s的 %s 没接在生成节点之后" % (label, marker))
     stop_gate = False
     for ref, info in by_ref.items():
         if not _is_branch(info) or ref in boss_gates.values():
@@ -731,72 +689,9 @@ def boss_timeline_check(mcp, wave_infos) -> list[str]:
     missing = [n for n in BOSS_CFG_FIELDS if n not in cfg]
     if missing:
         problems.append("BP_GameConfig 缺时间轴字段：%s" % "、".join(missing))
-    elif cfg:
-        start = float(cfg["EliteSpawnStartTime"])
-        interval = float(cfg["EliteSpawnIntervalTime"])
-        total = float(cfg["EliteSpawnTotal"])
-        mid = float(cfg["MidBossSpawnTime"])
-        final = float(cfg["FinalBossSpawnTime"])
-        if start <= 0:
-            problems.append("BP_GameConfig.EliteSpawnStartTime=%s，应大于 0" % start)
-        if interval <= 0:
-            problems.append("BP_GameConfig.EliteSpawnIntervalTime=%s，应大于 0" % interval)
-        if total < 1:
-            problems.append("BP_GameConfig.EliteSpawnTotal=%s，至少 1 只" % total)
-        if not start < mid < final:
-            problems.append(
-                "时间轴顺序错：精英 %s / 中途头目 %s / 最终头目 %s，应严格递增" % (start, mid, final)
-            )
+    elif cfg and float(cfg["FinalBossSpawnTime"]) <= 0:
+        problems.append("BP_GameConfig.FinalBossSpawnTime=%s，应大于 0" % cfg["FinalBossSpawnTime"])
     print("BOSS_TIMELINE 生成节点=%d 停刷闸门=%s 问题=%d" % (len(spawn_refs), stop_gate, len(problems)), flush=True)
-    return problems
-
-
-def charge_wiring_check(mcp) -> list[str]:
-    grok = CHARGE_OWNER_ASSET + "." + CHARGE_OWNER_ASSET.rsplit("/", 1)[-1]
-    label = "BP_Enemy_Grok:" + MOVE_SPEED_FUNC
-    try:
-        infos = _graph_infos(mcp, grok, MOVE_SPEED_FUNC)
-    except McpError as exc:
-        return ["%s 节点读不到：%s" % (label, str(exc)[:120])]
-    by_ref = {str(i.get("node", {}).get("refPath", "")): i for i in infos}
-    if not by_ref:
-        return ["%s 读不到节点，冲锋判据无法核对（读不到不兜底）" % label]
-    problems: list[str] = []
-    sel = ""
-    for ref, info in by_ref.items():
-        if _tail(info.get("type_id")) != "SelectFloat":
-            continue
-        if _pin_type(by_ref, ref, "A") == "|GetChargeSpeed":
-            sel = ref
-            break
-    if not sel:
-        return ["%s 找不到 A←|GetChargeSpeed 的 SelectFloat（精英冲锋速度源断）" % label]
-    if _pin_type(by_ref, sel, "B") != "|GetMoveSpeed":
-        problems.append("BP_Enemy_Grok 冲锋 SelectFloat 的 B 没接 |GetMoveSpeed（窗口外该走基速）")
-    pick_type = _pin_type(by_ref, sel, "bPickA")
-    if _tail(pick_type) != "InRange(Float)":
-        problems.append(
-            "BP_Enemy_Grok 冲锋 SelectFloat 的 bPickA 接的是 %s，应接 InRange(Float)（窗口判据）"
-            % (pick_type or "空")
-        )
-        return problems
-    rng = _pin_source(by_ref, sel, "bPickA")
-    if _pin_type(by_ref, rng, "Max") != "|GetChargeDuration":
-        problems.append("BP_Enemy_Grok 冲锋 InRange 的 Max 没接 |GetChargeDuration")
-    if _tail(_pin_type(by_ref, rng, "Value")) != "%(Float)":
-        problems.append("BP_Enemy_Grok 冲锋 InRange 的 Value 没接 %(Float)")
-        return problems
-    mod = _pin_source(by_ref, rng, "Value")
-    if _pin_type(by_ref, mod, "A") != "Actor|GetGameTimeSinceCreation":
-        problems.append("BP_Enemy_Grok 冲锋 %(Float) 的 A 没接 Actor|GetGameTimeSinceCreation（节拍源）")
-    if _pin_type(by_ref, mod, "B") != "|GetChargeCooldown":
-        got = _pin_source(by_ref, mod, "B")
-        problems.append(
-            "BP_Enemy_Grok 冲锋 %(Float) 的 B 接的是 %s，应接 |GetChargeCooldown"
-            % (got.rsplit(".", 1)[-1] if got else "空")
-        )
-    if not any(_tail(t) in RETURN_NODE_TIDS for t in _downstream_types(by_ref, sel)):
-        problems.append("BP_Enemy_Grok:%s 的 SelectFloat 输出没接返回节点（冲锋速度没出口）" % MOVE_SPEED_FUNC)
     return problems
 
 
@@ -804,10 +699,10 @@ def base_charge_free_check(mcp, eb, base_names, eb_types, eb_infos) -> list[str]
     problems: list[str] = []
     for name in CHARGE_VARS:
         if name in base_names:
-            problems.append("BP_EnemyBase 还有冲锋变量 %s（冲锋归精英子类）" % name)
+            problems.append("BP_EnemyBase 还有退役的 Grok 冲锋变量 %s" % name)
     for name in RETIRED_ENEMY_FLAGS:
         if name in base_names:
-            problems.append("BP_EnemyBase 还有身份标记 %s（身份由类决定，不靠标记）" % name)
+            problems.append("BP_EnemyBase 还有旧的精英/中途头目标记 %s" % name)
     for marker in CHARGE_NODE_MARKERS:
         if any(marker in t for t in eb_types):
             problems.append("BP_EnemyBase:EventGraph 还有 %s（冲锋节点回流基类）" % marker)
@@ -860,9 +755,6 @@ def base_charge_free_check(mcp, eb, base_names, eb_types, eb_infos) -> list[str]
 
 
 BOSS_CALLBACK_CALLS = (
-    ("NotifyGLMSpawned", "ShowBossHP", ("HideBossHP",)),
-    ("NotifyGLMHealth", "UpdateBossHP", ("HideBossHP",)),
-    ("NotifyGLMDefeated", "HideBossHP", ("ShowBossHP", "UpdateBossHP")),
     ("NotifyGPTSpawned", "ShowBossHP", ("HideBossHP",)),
     ("NotifyGPTHealth", "UpdateBossHP", ("HideBossHP",)),
     ("NotifyGPTDefeated", None, ("ShowBossHP", "UpdateBossHP")),
@@ -895,7 +787,7 @@ def boss_hp_chain_check(mcp) -> list[str]:
                 problems.append("BP_GameMode:%s 的 EndRun bWon 不是 true（会判负）" % graph)
             continue
         if not any(t.endswith("|" + call) for t in types):
-            problems.append("BP_GameMode:%s 里没有调用 %s（头目血条回调断）" % (graph, call))
+            problems.append("BP_GameMode:%s 里没有调用 %s（GPT 血条回调断）" % (graph, call))
             continue
         for bad in forbidden:
             if any(t.endswith("|" + bad) for t in types):
@@ -939,7 +831,7 @@ def special_enemy_check() -> list[str]:
         mcp = Mcp(client_name="verify-gate-special-enemy")
         mcp.initialize()
     except McpError as exc:
-        return problems + ["精英/头目核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+        return problems + ["GPT 头目核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
     for asset, kind, on_flags, off_flags in SPECIAL_ENEMY_ASSETS:
         short = asset.rsplit("/", 1)[-1]
@@ -960,7 +852,7 @@ def special_enemy_check() -> list[str]:
                 problems.append("%s CDO %s=%r，应为 True" % (short, name, props.get(name)))
         for name in off_flags:
             if props.get(name):
-                problems.append("%s CDO %s=%r，应为 False（标记互斥）" % (short, name, props.get(name)))
+                problems.append("%s CDO %s=%r，应为 False" % (short, name, props.get(name)))
 
     eb = ENEMY_BASE_ASSET + "." + ENEMY_BASE_ASSET.rsplit("/", 1)[-1]
     try:
@@ -969,20 +861,10 @@ def special_enemy_check() -> list[str]:
         problems.append("BP_EnemyBase 成员集合读不到：%s" % str(exc)[:120])
         base_names = []
     base_names = [n if isinstance(n, str) else str(n.get("name", "")) for n in base_names]
-    grok_bp = CHARGE_OWNER_ASSET + "." + CHARGE_OWNER_ASSET.rsplit("/", 1)[-1]
-    try:
-        grok_names = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": grok_bp}}, 120)) or []
-    except McpError as exc:
-        problems.append("BP_Enemy_Grok 成员集合读不到：%s" % str(exc)[:120])
-        grok_names = []
-    grok_names = [n if isinstance(n, str) else str(n.get("name", "")) for n in grok_names]
-    for name in CHARGE_VARS:
-        if name not in grok_names:
-            problems.append("BP_Enemy_Grok 缺变量 %s（冲锋是精英子类的招式）" % name)
 
     graph_calls = (
-        ("EventGraph", ("NotifyGLMSpawned", "NotifyGPTSpawned")),
-        ("TakeHit", ("NotifyGLMHealth", "NotifyGLMDefeated", "NotifyGPTHealth", "NotifyGPTDefeated")),
+        ("EventGraph", ("NotifyGPTSpawned",)),
+        ("TakeHit", ("NotifyGPTHealth", "NotifyGPTDefeated")),
     )
     eb_types: set[str] = set()
     eb_infos: list[dict] = []
@@ -1000,7 +882,6 @@ def special_enemy_check() -> list[str]:
             if not any(t.endswith("|" + call) for t in types):
                 problems.append("BP_EnemyBase:%s 缺 %s 调用" % (graph, call))
     problems.extend(base_charge_free_check(mcp, eb, base_names, eb_types, eb_infos))
-    problems.extend(charge_wiring_check(mcp))
     problems.extend(boss_hp_chain_check(mcp))
 
     wave_bp = WAVE_ASSET + "." + WAVE_ASSET.rsplit("/", 1)[-1]
@@ -1016,7 +897,7 @@ def special_enemy_check() -> list[str]:
                 val = pin.get("value")
                 if isinstance(val, str) and val:
                     spawn_classes.add(val)
-    for want in (ELITE_CLASS, MIDBOSS_CLASS, FINALBOSS_CLASS):
+    for want in (FINALBOSS_CLASS,):
         if not BOSS_TIMELINE_IMPLEMENTED:
             print(
                 "PENDING T2: 刷怪器头目出场节点（票 #40），本轮跳过 Class=%s 检查" % want.rsplit(".", 1)[-1],
@@ -1041,7 +922,7 @@ def special_enemy_check() -> list[str]:
             names = []
         names = [n if isinstance(n, str) else str(n.get("name", "")) for n in names]
         if var not in names:
-            problems.append("%s 缺变量 %s（头目血条接线）" % (label, var))
+            problems.append("%s 缺变量 %s（GPT 血条接线）" % (label, var))
         try:
             gnames = _bp_graph_names(mcp, bp)
         except McpError as exc:
@@ -1049,11 +930,162 @@ def special_enemy_check() -> list[str]:
             gnames = []
         for graph in graphs:
             if graph not in gnames:
-                problems.append("%s 缺函数图 %s（头目血条接线）" % (label, graph))
+                problems.append("%s 缺函数图 %s（GPT 血条接线）" % (label, graph))
 
     print(
         "SPECIAL_ENEMY 资产=%d CDO=%d 刷怪生成类=%d 问题=%d"
         % (len(want_assets), len(SPECIAL_ENEMY_ASSETS), len(spawn_classes), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
+REMOVED_ENEMY_ASSET_PATHS = (
+    "/Game/Game/Enemies/BP_Enemy_Grok",
+    "/Game/Game/Enemies/BP_Enemy_GLM",
+    "/Game/Game/Characters/Grok_Q/SM_Grok_Q",
+    "/Game/Game/Characters/Grok_Q/grok_q_mat",
+    "/Game/Game/Characters/Grok_Q/grok_q_basecolor",
+    "/Game/Game/Characters/GLM_Q/SM_GLM_Q",
+    "/Game/Game/Characters/GLM_Q/glm_q_mat",
+    "/Game/Game/Characters/GLM_Q/glm_q_basecolor",
+)
+REMOVED_ENEMY_FOLDERS = (
+    "Content/Game/Characters/Grok_Q",
+    "Content/Game/Characters/GLM_Q",
+)
+REMOVED_ENEMY_SOURCE_FILES = (
+    "设计/美术/Q版AI娘/3D/hunyuan_grok_q_web.glb",
+    "设计/美术/Q版AI娘/3D/hunyuan_grok_q_lowpoly.glb",
+    "设计/美术/Q版AI娘/3D/hunyuan_glm_q_web.glb",
+    "设计/美术/Q版AI娘/3D/hunyuan_glm_q_lowpoly.glb",
+    "设计/美术/Q版AI娘/3D/grok_q_textured.glb",
+    "设计/美术/Q版AI娘/3D/glm_q_textured.glb",
+    "设计/美术/Q版AI娘/3D/ref_grok_q.png",
+    "设计/美术/Q版AI娘/3D/ref_glm_q.png",
+    "设计/美术/Q版AI娘/生成记录/hunyuan_submit_grok.json",
+    "设计/美术/Q版AI娘/生成记录/hunyuan_submit_glm.json",
+)
+REMOVED_ENEMY_GRAPH_TOKENS = (
+    "Grok",
+    "GLM",
+    "EliteSpawned",
+    "EliteNextTime",
+    "bMidBossSpawned",
+    "MidBossSpawnTime",
+    "EliteSpawnStartTime",
+    "EliteSpawnIntervalTime",
+    "EliteSpawnTotal",
+)
+REMOVED_ENEMY_CPP_TOKENS = (
+    "Grok",
+    "GLM",
+    "bMidBoss",
+    "MidBossProperty",
+    "MidBossGold",
+    "DriveTimedEnemyAttackPose",
+    "TriggerEnemyAttackPose",
+    "ContactAttackPoseDuration",
+    "Info->ChargeSpeed",
+    "Info->ChargeDuration",
+    "Info.ChargeSpeed",
+    "Info.ChargeDuration",
+    "bChargeActive",
+)
+
+
+def _var_names(mcp, bp: str) -> list[str]:
+    names = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": bp}}, 120)) or []
+    return [n if isinstance(n, str) else str(n.get("name", "")) for n in names]
+
+
+def _graph_token_hits(infos: list[dict], tokens: tuple[str, ...]) -> set[str]:
+    hits: set[str] = set()
+    for info in infos:
+        parts = [str(info.get("type_id") or "")]
+        for pin in (info.get("input_pins") or []) + (info.get("output_pins") or []):
+            parts.append(str(pin.get("value") or ""))
+            parts.append(str(pin.get("name") or ""))
+        text = " ".join(parts)
+        hits.update(token for token in tokens if token in text)
+    return hits
+
+
+def removed_enemy_check() -> list[str]:
+    problems: list[str] = []
+    for asset in REMOVED_ENEMY_ASSET_PATHS:
+        rel = "Content" + asset.split("/Game", 1)[1] + ".uasset"
+        if (ROOT / rel).exists():
+            problems.append("Grok/GLM 退役资产仍在盘上：%s" % rel)
+    for folder in REMOVED_ENEMY_FOLDERS:
+        if (ROOT / folder).exists():
+            problems.append("Grok/GLM 专属目录仍在：%s" % folder)
+    for rel in REMOVED_ENEMY_SOURCE_FILES:
+        if (ROOT / rel).exists():
+            problems.append("Grok/GLM 专属源素材仍在：%s" % rel)
+    for name in RETIRED_ENEMY_CFG_FIELDS:
+        if name in FORMAL_CFG:
+            problems.append("formal_defaults.FORMAL_CFG 还留着退役字段 %s" % name)
+    cpp_sources = (
+        "Source/BigFishRoguelike/Private/BigFishRunLibrary.cpp",
+        "Source/BigFishRoguelike/Private/BigFishMinimap.cpp",
+        "Source/BigFishRoguelike/Public/BigFishMinimap.h",
+    )
+    for rel in cpp_sources:
+        text = (ROOT / rel).read_text(encoding="utf-8-sig", errors="replace")
+        hits = [token for token in REMOVED_ENEMY_CPP_TOKENS if token in text]
+        if hits:
+            problems.append("%s 还留着 Grok/GLM 专属代码：%s" % (rel.rsplit("/", 1)[-1], "、".join(hits)))
+    try:
+        mcp = Mcp(client_name="verify-gate-removed-enemy")
+        mcp.initialize()
+    except McpError as exc:
+        return problems + ["Grok/GLM 退役核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+    for asset in REMOVED_ENEMY_ASSET_PATHS:
+        try:
+            if unwrap(mcp.call(TS_ASSET, "exists", {"path": asset}, 120)):
+                problems.append("AssetTools 仍能加载退役资产：%s" % asset)
+        except McpError as exc:
+            problems.append("%s 存在性读不到：%s" % (asset.rsplit("/", 1)[-1], str(exc)[:120]))
+    cfg_names = set(_var_names(mcp, CFG_BP))
+    for name in RETIRED_ENEMY_CFG_FIELDS:
+        if name in cfg_names:
+            problems.append("BP_GameConfig 还留着退役字段 %s" % name)
+    wave_names = _var_names(mcp, WAVE_BP)
+    for name in wave_names:
+        if name in ("EliteNextTime", "EliteSpawned", "bMidBossSpawned") or name.startswith("Elite"):
+            problems.append("BP_WaveSpawner 还留着退役状态变量 %s" % name)
+    wave_infos = _graph_infos(mcp, WAVE_BP, "EventGraph")
+    hits = _graph_token_hits(wave_infos, REMOVED_ENEMY_GRAPH_TOKENS)
+    if hits:
+        problems.append("BP_WaveSpawner:EventGraph 还有 Grok/GLM 生成或计数节点：%s" % "、".join(sorted(hits)))
+    gm_bp = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    try:
+        gm_funcs = unwrap(mcp.call(TS_BP, "list_functions", {"blueprint": {"refPath": gm_bp}}, 300)) or []
+    except McpError as exc:
+        gm_funcs = []
+        problems.append("BP_GameMode 函数列表读不到：%s" % str(exc)[:120])
+    for item in gm_funcs:
+        name = str(item.get("name") if isinstance(item, dict) else item)
+        if any(token in name for token in ("Grok", "GLM", "MidBoss")):
+            problems.append("BP_GameMode 还留着退役回调 %s" % name)
+    for name in _var_names(mcp, gm_bp):
+        if any(token in name for token in ("Grok", "GLM", "MidBoss", "Elite")):
+            problems.append("BP_GameMode 还留着退役变量 %s" % name)
+    for asset in ENEMY_ALL_ASSETS:
+        short = asset.rsplit("/", 1)[-1]
+        names = _var_names(mcp, asset + "." + short)
+        for name in names:
+            if name in RETIRED_ENEMY_FLAGS or name in CHARGE_VARS:
+                problems.append("%s 还留着退役变量 %s" % (short, name))
+    for graph in ("EventGraph", "TakeHit"):
+        infos = _graph_infos(mcp, ENEMY_BASE_BP, graph)
+        hits = _graph_token_hits(infos, REMOVED_ENEMY_GRAPH_TOKENS)
+        if hits:
+            problems.append("BP_EnemyBase:%s 还调用 Grok/GLM 专属路径：%s" % (graph, "、".join(sorted(hits))))
+    print(
+        "REMOVED_ENEMY assets=%d cfg=%d spawner=%d enemies=%d 问题=%d"
+        % (len(REMOVED_ENEMY_ASSET_PATHS), len(cfg_names), len(wave_names), len(ENEMY_ALL_ASSETS), len(problems)),
         flush=True,
     )
     return problems
@@ -1895,18 +1927,16 @@ def enemy_hitfx_check(mcp) -> list[str]:
             problems.append("InitEnemyData 的挂接父对象不是敌人自己（血条不跟随）")
     setups = with_tail(init_by, "Setup")
     if init_by and not setups:
-        problems.append("InitEnemyData 没调血条 Setup（精英/头目常显没传进去）")
+        problems.append("InitEnemyData 没调血条 Setup（GPT 常显没传进去）")
     for ref in setups:
         _, st, _ = src(init_by, ref, "Always")
         if st != "integer>=integer":
             problems.append("血条 Setup 的 Always 不是 EnemyKind 阈值比较（%s）" % (st or "空"))
             continue
         if src(init_by, src(init_by, ref, "Always")[0], "A")[1] != "GetEnemyKind":
-            problems.append("血条 Setup 的 Always 比较项不是 EnemyKind（精英/头目判错）")
+            problems.append("血条 Setup 的 Always 比较项不是 EnemyKind（GPT 判定错）")
     if init_by and not with_tail(init_by, "SetbBarReady"):
         problems.append("InitEnemyData 没置 bBarReady（血条就绪标记丢了）")
-    if init_by and not with_tail(init_by, "InitEnemyChargeData"):
-        problems.append("InitEnemyData 没调 InitEnemyChargeData（子类玩法初始化没有入口）")
 
     for asset in ENEMY_ALL_ASSETS:
         if asset == ENEMY_BASE_ASSET:
@@ -1928,16 +1958,6 @@ def enemy_hitfx_check(mcp) -> list[str]:
         for info in events:
             if _tail(info.get("type_id")) == "EventInitEnemyData":
                 problems.append("%s 用 EventInitEnemyData 顶掉了基类 InitEnemyData（血条段不执行）" % name)
-
-    charge_asset = CHARGE_OWNER_ASSET
-    charge_name = charge_asset.rsplit("/", 1)[-1]
-    try:
-        charge_events = _graph_infos(mcp, charge_asset + "." + charge_name, "EventGraph")
-    except McpError as exc:
-        problems.append("%s:EventGraph 读不到：%s" % (charge_name, str(exc)[:100]))
-        charge_events = []
-    if not any(_tail(i.get("type_id")) == "EventInitEnemyChargeData" for i in charge_events):
-        problems.append("%s 没实现 InitEnemyChargeData（冲锋参数读不到配置）" % charge_name)
 
     show_by = table(HITFX_ENEMY_BP, "ShowEnemyHPBar")
     spawns = [r for r in with_tail(show_by, "Show")]
@@ -2054,154 +2074,6 @@ def enemy_hitfx_check(mcp) -> list[str]:
         % (len(hit_calls), len(begin_calls), len(with_tail(bar_by, "ApplyEnemyHPBarView")), len(text_applies), len(problems)),
         flush=True,
     )
-    return problems
-
-
-HUNYUAN_PLACEHOLDER_MESH = (
-    "/Game/Game/Characters/GPT_Q_Bailong_V7/bailong_v7_textured/StaticMeshes/SM_GPT_Q_Bailong_V7"
-)
-HUNYUAN_TARGETS = (
-    ("/Game/Game/Enemies/BP_Enemy_Grok", "/Game/Game/Characters/Grok_Q"),
-    ("/Game/Game/Enemies/BP_Enemy_GLM", "/Game/Game/Characters/GLM_Q"),
-)
-HUNYUAN_TEMPLATE_SUFFIX = ":Body_0_GEN_VARIABLE"
-HUNYUAN_WORLD_HEIGHT = 180.0
-HUNYUAN_HEIGHT_TOLERANCE = 2.0
-HUNYUAN_MAX_LOD0_TRIS = 200000
-HUNYUAN_MIN_LODS = 3
-HUNYUAN_SOURCE_DIR = ROOT / "设计" / "美术" / "Q版AI娘" / "3D"
-
-
-def hunyuan_model_check(mcp) -> list[str]:
-    problems: list[str] = []
-    pairs = 0
-
-    def referencers(asset: str) -> list:
-        try:
-            got = mcp.call(TS_ASSET, "get_referencers", {"asset_path": asset}, 120)
-        except McpError as exc:
-            problems.append("%s 引用者读不到：%s" % (asset.rsplit("/", 1)[-1], str(exc)[:120]))
-            return []
-        return [ref_path(item) for item in got] if isinstance(got, list) else []
-
-    def mesh_ref(mesh: str) -> dict:
-        return {"refPath": mesh + "." + mesh.rsplit("/", 1)[-1]}
-
-    blocked = referencers(HUNYUAN_PLACEHOLDER_MESH)
-    for bp_asset, folder in HUNYUAN_TARGETS:
-        short = bp_asset.rsplit("/", 1)[-1]
-        folder_name = folder.rsplit("/", 1)[-1]
-        mesh = folder + "/SM_" + folder_name
-        mesh_name = mesh.rsplit("/", 1)[-1]
-
-        if bp_asset in blocked:
-            problems.append("%s 还引用占位模型 SM_GPT_Q_Bailong_V7（外观没换）" % short)
-        if not (CONTENT / "Game" / "Characters" / folder_name / "README.md").is_file():
-            problems.append("%s 目录缺 README.md" % folder_name)
-        source = HUNYUAN_SOURCE_DIR / ("hunyuan_" + folder_name.lower() + "_web.glb")
-        if not source.is_file() or source.stat().st_size <= 0:
-            problems.append("%s 缺模型源文件 %s" % (folder_name, source.name))
-
-        try:
-            kept = bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": mesh}, 120)))
-        except McpError as exc:
-            kept = False
-            problems.append("%s 存在性读不到：%s" % (mesh_name, str(exc)[:120]))
-        if not kept:
-            problems.append("%s 不存在（模型没导入或没保存）" % mesh_name)
-            continue
-
-        try:
-            slots = mcp.call(TS_STATICMESH, "get_material_slots", {"mesh": mesh_ref(mesh)}, 120)
-        except McpError as exc:
-            slots = []
-            problems.append("%s 材质槽读不到：%s" % (mesh_name, str(exc)[:120]))
-        slots = [str(item) for item in slots] if isinstance(slots, list) else []
-        if not slots:
-            problems.append("%s 没有材质槽（白模上阵）" % mesh_name)
-        for slot in slots:
-            try:
-                has_mat = bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": folder + "/" + slot}, 120)))
-            except McpError:
-                has_mat = False
-            if not has_mat:
-                problems.append("%s 的材质 %s 不在 %s" % (mesh_name, slot, folder_name))
-
-        try:
-            tris = int(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": mesh_ref(mesh)}, 120))
-        except (McpError, TypeError, ValueError) as exc:
-            tris = 0
-            problems.append("%s 三角面数读不到：%s" % (mesh_name, str(exc)[:120]))
-        if tris <= 0:
-            problems.append("%s 没有三角面（空网格）" % mesh_name)
-        if tris > HUNYUAN_MAX_LOD0_TRIS:
-            problems.append("%s LOD0 面数 %d，超过 %d（没降面）" % (mesh_name, tris, HUNYUAN_MAX_LOD0_TRIS))
-
-        try:
-            lod_count = int(mcp.call(TS_STATICMESH, "get_lod_count", {"mesh": mesh_ref(mesh)}, 120))
-        except (McpError, TypeError, ValueError) as exc:
-            lod_count = 0
-            problems.append("%s LOD 数读不到：%s" % (mesh_name, str(exc)[:120]))
-        if lod_count < HUNYUAN_MIN_LODS:
-            problems.append("%s LOD 只有 %d 级，应至少 %d 级" % (mesh_name, lod_count, HUNYUAN_MIN_LODS))
-
-        try:
-            bounds = mcp.call(TS_STATICMESH, "get_bounds", {"mesh": mesh_ref(mesh)}, 120)
-        except McpError as exc:
-            bounds = {}
-            problems.append("%s 包围盒读不到：%s" % (mesh_name, str(exc)[:120]))
-        bounds = bounds if isinstance(bounds, dict) else {}
-        try:
-            z_lo = float((bounds.get("min") or {}).get("z"))
-            z_hi = float((bounds.get("max") or {}).get("z"))
-        except (TypeError, ValueError):
-            z_lo = z_hi = 0.0
-            problems.append("%s 包围盒 Z 轴缺数据" % mesh_name)
-        if abs(z_lo) > 0.5:
-            problems.append("%s 脚底不在 Z=0（min.z=%.3f）" % (mesh_name, z_lo))
-
-        try:
-            comps = mcp.call(
-                TS_ACTOR, "get_components", {"actor": {"refPath": bp_asset + ".Default__" + short + "_C"}}, 120
-            )
-        except McpError as exc:
-            problems.append("%s 组件读不到：%s" % (short, str(exc)[:120]))
-            continue
-        templates = [ref_path(item) for item in comps if isinstance(item, dict)] if isinstance(comps, list) else []
-        own = [item for item in templates if item.startswith(bp_asset) and item.endswith(HUNYUAN_TEMPLATE_SUFFIX)]
-        if not own:
-            problems.append("%s 没有 %s 组件模板" % (short, HUNYUAN_TEMPLATE_SUFFIX.lstrip(":")))
-            continue
-        props = get_props(mcp, own[0], ["StaticMesh", "RelativeScale3D"])
-        if not props:
-            problems.append("%s 的 Body 模板属性读不到" % short)
-            continue
-        got_mesh = ref_path(props.get("StaticMesh"))
-        if got_mesh.split(".")[0] != mesh:
-            problems.append(
-                "%s 外观模型是 %s，应为 %s" % (short, got_mesh.rsplit("/", 1)[-1] or "空", mesh_name)
-            )
-        scale = props.get("RelativeScale3D") or {}
-        try:
-            sx = float(scale.get("x"))
-            sy = float(scale.get("y"))
-            sz = float(scale.get("z"))
-        except (TypeError, ValueError):
-            sx = sy = sz = 0.0
-            problems.append("%s 缩放读不到" % short)
-        if max(abs(sx - sy), abs(sy - sz), abs(sx - sz)) > 1e-3:
-            problems.append("%s 三轴缩放不等（%.4f/%.4f/%.4f）" % (short, sx, sy, sz))
-        if sx <= 0.0:
-            problems.append("%s 缩放非正（模型看不到）" % short)
-        height = (z_hi - z_lo) * sx
-        if abs(height - HUNYUAN_WORLD_HEIGHT) > HUNYUAN_HEIGHT_TOLERANCE:
-            problems.append("%s 世界高度 %.2f，应约 %.0f" % (short, height, HUNYUAN_WORLD_HEIGHT))
-
-        if bp_asset not in referencers(mesh):
-            problems.append("%s 没引用 %s（敌人没用上新模型）" % (short, mesh_name))
-        pairs += 1
-
-    print("HUNYUAN 外观 %d/%d 对，问题=%d" % (pairs, len(HUNYUAN_TARGETS), len(problems)), flush=True)
     return problems
 
 
@@ -2632,8 +2504,16 @@ def audio_check(mcp) -> list[str]:
         destroy = [i["node"]["refPath"] for i in infos if str(i.get("type_id") or "") == "Actor|DestroyActor"]
         if not consume or not _exec_reachable(edges, consume[0], pickup):
             problems.append("拾取音效不在 TryConsumePendingLevelUps 之后")
-        if not destroy or not _exec_reachable(edges, pickup, destroy[0]):
-            problems.append("拾取音效没接回 DestroyActor（经验球不会消失）")
+        if destroy:
+            if not _exec_reachable(edges, pickup, destroy[0]):
+                problems.append("拾取音效没接回 DestroyActor（经验球不会消失）")
+        else:
+            ev_infos = infos_of(xg, "EventGraph")
+            ev_edges = _exec_edges(ev_infos)
+            ev_roots = _exec_roots(ev_infos)
+            ev_destroy = [i["node"]["refPath"] for i in ev_infos if str(i.get("type_id") or "") == "Actor|DestroyActor"]
+            if not ev_destroy or not any(_exec_reachable(ev_edges, r, d) for r in ev_roots for d in ev_destroy):
+                problems.append("经验球没有销毁出口（ApplyPickup 无 DestroyActor，EventGraph 动画结束也没接 DestroyActor）")
 
     eg = infos_of(gm, "EventGraph")
     spawn_nodes = [i for i in eg if "SpawnSound2D" in str(i.get("type_id") or "")]
@@ -2786,7 +2666,6 @@ def main() -> int:
     ap.add_argument("--pie-seconds", type=float, default=12.0)
     ap.add_argument("--sim-wall", type=float, default=90.0)
     ap.add_argument("--tag", default="gate")
-    ap.add_argument("--gpt-r5", action="store_true", help="额外运行 #128 GPT R5 外观回读门禁（默认不跑；导入前会红）")
     args = ap.parse_args()
 
     lock = GateLock()
@@ -2856,6 +2735,7 @@ def main() -> int:
     cdo_problems = enemy_cdo_zero_check()
     weapon_problems = weapon_tree_check()
     special_problems = special_enemy_check()
+    removed_enemy_problems = removed_enemy_check()
     compile_problems, compile_checked = changed_blueprint_check()
     fold_problems: list[str] = []
     save_problems: list[str] = []
@@ -2903,24 +2783,15 @@ def main() -> int:
     except McpError as exc:
         hitfx_problems = ["受击反馈核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
-    hunyuan_problems: list[str] = []
+    v7_dragon_problems: list[str] = []
     try:
-        mcp_hunyuan = Mcp(client_name="verify-gate-hunyuan")
-        mcp_hunyuan.initialize()
-        hunyuan_problems = hunyuan_model_check(mcp_hunyuan)
-    except McpError as exc:
-        hunyuan_problems = ["混元外观核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
+        from v7_white_dragon_check import v7_white_dragon_check
 
-    gpt_r5_problems: list[str] = []
-    if args.gpt_r5:
-        try:
-            from gpt_r5_model_check import gpt_r5_model_check
-
-            mcp_gpt_r5 = Mcp(client_name="verify-gate-gpt-r5")
-            mcp_gpt_r5.initialize()
-            gpt_r5_problems = gpt_r5_model_check(mcp_gpt_r5)
-        except Exception as exc:
-            gpt_r5_problems = ["GPT R5 外观核对连不上 MCP 或异常：%s" % str(exc)[:160]]
+        mcp_v7_dragon = Mcp(client_name="verify-gate-v7-white-dragon")
+        mcp_v7_dragon.initialize()
+        v7_dragon_problems = v7_white_dragon_check(mcp_v7_dragon)
+    except Exception as exc:
+        v7_dragon_problems = ["V7 白龙只读门禁连不上 MCP 或异常：%s" % str(exc)[:160]]
 
     anim_problems: list[str] = []
     try:
@@ -3079,8 +2950,14 @@ def main() -> int:
         worst = 1
     else:
         print(
-            "PASS 精英/头目：Grok(kind=4)/GLM(kind=5) CDO 标记互斥、冲锋拉取链在、刷怪器两生成类、头目血条四处接线齐全"
+            "PASS GPT 头目：CDO EnemyKind=6 且 bFinalBoss=True，刷怪器只有 GPT 生成节点，血条四处接线齐全"
         )
+    if removed_enemy_problems:
+        for text in removed_enemy_problems:
+            print("FAIL " + text)
+        worst = 1
+    else:
+        print("PASS Grok/GLM 已整块移除：资产、配置字段、生成节点、Notify 回调与 C++ 分支都不存在")
     if compile_problems:
         for text in compile_problems:
             print("FAIL " + text)
@@ -3122,26 +2999,15 @@ def main() -> int:
             print("FAIL " + text)
         worst = 1
     else:
-        print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，精英头目按 EnemyKind>=4 常显，FlashBody/FlashBodyEnd 调 C++ BeginEnemyHitFlash/EndEnemyHitFlash（0.15s 硬上限+0.12s 冷却+恢复原材质），控件只吃 Apply*View 的派生值")
-    if hunyuan_problems:
-        for text in hunyuan_problems:
+        print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，GPT 按 EnemyKind 阈值常显，FlashBody/FlashBodyEnd 调 C++ BeginEnemyHitFlash/EndEnemyHitFlash（0.15s 硬上限+0.12s 冷却+恢复原材质），控件只吃 Apply*View 的派生值")
+    if v7_dragon_problems:
+        for text in v7_dragon_problems:
             print("FAIL " + text)
         worst = 1
     else:
         print(
-            "PASS T11 混元外观：Grok/GLM 的 Body_0 模板改用各自 SM_*_Q，占位 SM_GPT_Q_Bailong_V7 不再被两只引用，材质槽接得上、缩放三轴相等、世界高约 180、脚底 Z=0"
+            "PASS #134 V7 白龙：普通/快速/重型与 GPT 只继承 BP_EnemyBase 的共用 V7 网格与材质，无独立 Body 副本；GPT 按 BodyScale=1.25 放大到约 225cm，旧 R5/Hunyuan 资产与旧白龙二进制素材已清完，来源与许可文字档案保留"
         )
-    if args.gpt_r5:
-        if gpt_r5_problems:
-            for text in gpt_r5_problems:
-                print("FAIL " + text)
-            worst = 1
-        else:
-            print(
-                "PASS T11b GPT R5 外观：Body_0 模板指向 SM_GPT_Q_Bailong_R5，唯一槽指 MIC_GPT_Q_Bailong_R5，Param=T_GPT_Q_Bailong_R5_BaseColor，LOD0 149,866 面（OBJ 149,999，UE 导入去掉 133 个近零面积三角）、3 级 LOD 与阈值正确，缩放 1.732801、世界高约 180，CastShadow=false，BP_Enemy_GPT 不再引用 V7，四件资产已保存"
-            )
-    else:
-        print("PENDING #128 GPT R5 外观：未加 --gpt-r5，本项未检查")
     if anim_problems:
         for text in anim_problems:
             print("FAIL " + text)
@@ -3209,13 +3075,12 @@ def main() -> int:
     lines.append("hitfx_problems=%d" % len(hitfx_problems))
     for text in hitfx_problems:
         lines.append("hitfx " + text)
-    lines.append("hunyuan_problems=%d" % len(hunyuan_problems))
-    for text in hunyuan_problems:
-        lines.append("hunyuan " + text)
-    if args.gpt_r5:
-        lines.append("gpt_r5_problems=%d" % len(gpt_r5_problems))
-        for text in gpt_r5_problems:
-            lines.append("gpt_r5 " + text)
+    lines.append("removed_enemy_problems=%d" % len(removed_enemy_problems))
+    for text in removed_enemy_problems:
+        lines.append("removed_enemy " + text)
+    lines.append("v7_dragon_problems=%d" % len(v7_dragon_problems))
+    for text in v7_dragon_problems:
+        lines.append("v7_dragon " + text)
     lines.append("anim_problems=%d" % len(anim_problems))
     for text in anim_problems:
         lines.append("anim " + text)

@@ -38,9 +38,11 @@ def source_problems(header, cpp, header_exists=True, cpp_exists=True):
     if not enum_match:
         problems.append("BigFishMinimap.h 缺 EMinimapMarkerKind 枚举")
     else:
-        for kind in ("Player", "Normal", "Elite", "Boss", "Tower"):
+        for kind in ("Player", "Normal", "Boss", "Tower"):
             if not re.search(r"\b%s\b" % kind, enum_match.group(1)):
                 problems.append("EMinimapMarkerKind 缺 %s" % kind)
+        if re.search(r"\bElite\b", enum_match.group(1)):
+            problems.append("EMinimapMarkerKind 还留着退役的 Elite 分类")
     if not re.search(r"UPROPERTY\s*\([^)]*BlueprintReadOnly[^)]*\)\s*FMinimapView\s+LastView", header):
         problems.append("LastView 不是可只读抽样的 BlueprintReadOnly UPROPERTY")
     if "ApplyMinimapView" not in cpp:
@@ -75,16 +77,21 @@ def source_problems(header, cpp, header_exists=True, cpp_exists=True):
         problems.append("控件隐藏状态未使用 Collapsed")
     if re.search(r"ESlateVisibility::Visible(?:\b|_)", cpp):
         problems.append("控件出现可命中/可点击的 Visible 可见性")
-    for kind in ("Player", "Normal", "Elite", "Boss", "Tower"):
+    for kind in ("Player", "Normal", "Boss", "Tower"):
         if "EMinimapMarkerKind::%s" % kind not in cpp:
             problems.append("绘制/分类缺 %s 标记" % kind)
+    if "EMinimapMarkerKind::Elite" in cpp or "EliteColor" in cpp:
+        problems.append("小地图还留着退役的精英标记绘制")
     if "ActorHasTag(TowerTag)" not in cpp or "EMinimapMarkerKind::Tower" not in cpp:
         problems.append("快照没有把 Tower 标签作为独立标记采集")
-    for token in ("TEXT(\"Enemy\")", "ActorHasTag", "bMidBoss", "bFinalBoss", "EnemyKind"):
+    for token in ("TEXT(\"Enemy\")", "ActorHasTag", "bFinalBoss"):
         if token not in cpp:
             problems.append("快照没有从权威敌人状态读取 %s" % token)
-    if "EnemyKind == 4" not in cpp or not re.search(r"EnemyKind\s*>=\s*5", cpp):
-        problems.append("精英/头目分类判据缺失（Grok=4，GLM/GPT>=5）")
+    for bad in ("bMidBoss", "EnemyKind == 4", "EnemyKind >= 5"):
+        if bad in cpp:
+            problems.append("小地图还留着退役的精英/中途头目分类：%s" % bad)
+    if "bFinalBoss" not in cpp or "EMinimapMarkerKind::Boss" not in cpp or "EMinimapMarkerKind::Normal" not in cpp:
+        problems.append("小地图没有按 bFinalBoss 区分普通怪与 GPT")
     if "BuildMinimapSnapshot" not in cpp or "View.bVisible = bVisible" not in cpp:
         problems.append("BuildMinimapSnapshot 不存在或没有携带可见性")
     if "if (!bVisible)" not in cpp:
@@ -227,7 +234,8 @@ def red_cases():
     record("missing_apply", source_problems(header.replace("ApplyMinimapView", "ApplySomething"), cpp))
     record("hittest_visible", source_problems(header, cpp.replace("ESlateVisibility::HitTestInvisible", "ESlateVisibility::Visible")))
     record("wrong_extent", source_problems(header, cpp.replace("MinimapHalfExtent = 4000.0", "MinimapHalfExtent = 2000.0")))
-    record("missing_elite_rule", source_problems(header, cpp.replace("EnemyKind == 4", "EnemyKind == 999")))
+    record("missing_boss_rule", source_problems(header, cpp.replace("bFinalBoss", "bNotBoss")))
+    record("retired_elite_kind", source_problems(header.replace("\tNormal,\n\tBoss,", "\tNormal,\n\tElite,\n\tBoss,"), cpp))
     record("missing_player_kind", source_problems(header, cpp.replace("EMinimapMarkerKind::Player", "EMinimapMarkerKind::Normal")))
     record("missing_tower_kind", source_problems(header.replace("Tower", "Normal"), cpp))
     record("paint_reads_world_position", source_problems(header, cpp.replace("Marker.MapPosition", "Marker.WorldPosition")))

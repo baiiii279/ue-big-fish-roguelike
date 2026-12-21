@@ -77,6 +77,11 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
+    print("step 12b test_balance_model")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_balance_model.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("step 13 test_rt_perf")
     result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_rt_perf.py")], cwd=str(ROOT))
     if result.returncode != 0:
@@ -91,13 +96,27 @@ def main() -> int:
         (15, "test_pie_protocol.py"),
         (16, "test_check_ticket_done.py"),
         (17, "test_close_done_issues.py"),
-        (18, "test_fence_gate.py"),
     ):
         print("step %d %s" % (step, script))
         result = subprocess.run([sys.executable, str(ROOT / "Tools" / script)], cwd=str(ROOT))
         if result.returncode != 0:
             print("playcheck FAIL")
             return 1
+    print("step 18 v7_white_dragon_check offline")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "v7_white_dragon_check.py"), "--offline"], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 19 test_v7_white_dragon_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_v7_white_dragon_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 20 test_fence_gate")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_fence_gate.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("playcheck PASS")
     return 0
 

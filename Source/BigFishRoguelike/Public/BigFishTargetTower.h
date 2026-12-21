@@ -37,6 +37,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower")
 	void InitializeTower(double InMaxHealth, float InHitRadius);
 
+	static bool ReadConfiguredMaxHealth(const UObject* ConfigCDO, int32 InTowerIndex, double& OutHealth);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower")
 	void TakeHit(double Damage);
 

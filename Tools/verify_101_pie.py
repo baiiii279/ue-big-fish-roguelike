@@ -214,10 +214,6 @@ def main():
         "SpawnCap1": 20,
         "OpeningProjectileSpeed": 80.0,
         "OpeningProjectileDamage": 20.0,
-        "EliteSpawnStartTime": 99999.0,
-        "EliteSpawnIntervalTime": 99999.0,
-        "EliteSpawnTotal": 0,
-        "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
     }
     for i in range(2, 6):

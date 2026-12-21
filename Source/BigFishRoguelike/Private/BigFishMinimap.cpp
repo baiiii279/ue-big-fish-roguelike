@@ -23,43 +23,11 @@ namespace
 		return false;
 	}
 
-	int32 ReadObjectInteger(const UObject* Object, const TCHAR* Field)
-	{
-		const FProperty* Property = FindFProperty<FProperty>(Object->GetClass(), Field);
-		if (const FIntProperty* IntProperty = CastField<FIntProperty>(Property))
-		{
-			return IntProperty->GetPropertyValue_InContainer(Object);
-		}
-		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
-		{
-			return static_cast<int32>(ByteProperty->GetPropertyValue_InContainer(Object));
-		}
-		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-		{
-			if (const FNumericProperty* Underlying = EnumProperty->GetUnderlyingProperty())
-			{
-				return static_cast<int32>(Underlying->GetSignedIntPropertyValue(EnumProperty->ContainerPtrToValuePtr<void>(Object)));
-			}
-		}
-		return 0;
-	}
-
 	EMinimapMarkerKind ClassifyEnemy(const AActor* Enemy)
 	{
-		bool bMidBoss = false;
 		bool bFinalBoss = false;
-		ReadObjectBool(Enemy, TEXT("bMidBoss"), bMidBoss);
 		ReadObjectBool(Enemy, TEXT("bFinalBoss"), bFinalBoss);
-		const int32 EnemyKind = ReadObjectInteger(Enemy, TEXT("EnemyKind"));
-		if (bMidBoss || bFinalBoss || EnemyKind >= 5)
-		{
-			return EMinimapMarkerKind::Boss;
-		}
-		if (EnemyKind == 4)
-		{
-			return EMinimapMarkerKind::Elite;
-		}
-		return EMinimapMarkerKind::Normal;
+		return bFinalBoss ? EMinimapMarkerKind::Boss : EMinimapMarkerKind::Normal;
 	}
 }
 
@@ -150,7 +118,6 @@ int32 UMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 	};
 
 	const FLinearColor NormalColor(0.35f, 0.86f, 1.0f, 0.95f);
-	const FLinearColor EliteColor(1.0f, 0.62f, 0.12f, 1.0f);
 	const FLinearColor BossColor(1.0f, 0.22f, 0.26f, 1.0f);
 	const FLinearColor PlayerColor(1.0f, 0.92f, 0.35f, 1.0f);
 	const FLinearColor TowerColor(0.3f, 1.0f, 0.45f, 1.0f);
@@ -163,11 +130,6 @@ int32 UMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 		if (Marker.Kind == EMinimapMarkerKind::Normal)
 		{
 			DrawSquare(ToPaint(Marker.MapPosition), 3.0, Layer, NormalColor, 0.0f);
-		}
-		else if (Marker.Kind == EMinimapMarkerKind::Elite)
-		{
-			DrawSquare(ToPaint(Marker.MapPosition), 8.0, Layer, OutlineColor, DiamondAngle);
-			DrawSquare(ToPaint(Marker.MapPosition), 6.0, Layer, EliteColor, DiamondAngle);
 		}
 	}
 

@@ -24,7 +24,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from formal_defaults import (
     ARENA_LEVEL,
     CFG_CDO,
-    ELITE_CLASS,
     ENEMY_CLASSES,
     ENEMY_KINDS,
     FINALBOSS_CLASS,
@@ -35,7 +34,6 @@ from formal_defaults import (
     GI_CDO,
     GM_CLASS,
     MENU_LEVEL,
-    MIDBOSS_CLASS,
     ORBIT_BLADE_CLASS,
     ORBIT_BLADE_PROPS,
     PAWN_CLASS,
@@ -536,9 +534,6 @@ def spawn_clear_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_re
 BOSS_SAMPLE_PROPS = [
     "Elapsed",
     "TotalSpawned",
-    "EliteSpawned",
-    "EliteNextTime",
-    "bMidBossSpawned",
     "bGptSpawned",
 ]
 BOSS_GM_PROPS = ["bRunEnded", "bWon", "bRunActive", "Kills"]
@@ -551,15 +546,17 @@ BOSS_OVERRIDE = {
     "SpawnInterval1": 0.2,
     "SpawnBatch1": 1,
     "SpawnCap1": 4,
-    "EliteSpawnStartTime": 2.0,
-    "EliteSpawnIntervalTime": 2.0,
-    "EliteSpawnTotal": 3,
-    "MidBossSpawnTime": 9.0,
     "FinalBossSpawnTime": 26.0,
-    "GrokMaxHealth": 60.0,
-    "MidBossMaxHealth": 60.0,
     "GptMaxHealth": 120.0,
 }
+
+
+def _retired_actor_refs(mcp: Mcp) -> list[str]:
+    return [
+        ref_path(actor)
+        for actor in find_actors(mcp)
+        if "Grok" in ref_path(actor) or "GLM" in ref_path(actor)
+    ]
 
 
 def _boss_sample(mcp: Mcp) -> dict | None:
@@ -571,13 +568,14 @@ def _boss_sample(mcp: Mcp) -> dict | None:
         return None
     gms = find_actors(mcp, actor_type=GM_CLASS)
     sample["gm"] = get_props(mcp, gms[0], BOSS_GM_PROPS) if gms else {}
-    for label, cls in (("Grok", ELITE_CLASS), ("GLM", MIDBOSS_CLASS), ("GPT", FINALBOSS_CLASS)):
-        sample[label] = len(find_actors(mcp, actor_type=cls))
+    sample["GPT"] = len(find_actors(mcp, actor_type=FINALBOSS_CLASS))
+    if sample.get("bGptSpawned"):
+        sample["retired"] = _retired_actor_refs(mcp)
     return sample
 
 
 def boss_timeline_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_restore) -> None:
-    """压缩时间轴：精英 2/4/6 秒、GLM 9 秒、GPT 16 秒，击杀 GPT 进通关结算。"""
+    """压缩时间轴：GPT 在 26 秒出场，击杀 GPT 进通关结算。"""
     override = dict(BOSS_OVERRIDE)
     override["OrbitBladeDamage"] = 999.0
     lease = PropsLease(mcp, {CFG_CDO: override, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}}, GATE_SAVE_ASSETS)
@@ -617,55 +615,13 @@ def boss_timeline_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_
         record(False, "头目时间轴：没有读到刷怪器样本")
         return
 
-    want_start = float(override["EliteSpawnStartTime"])
-    want_interval = float(override["EliteSpawnIntervalTime"])
-    want_total = int(override["EliteSpawnTotal"])
-    want_mid = float(override["MidBossSpawnTime"])
     want_final = float(override["FinalBossSpawnTime"])
-
-    elite_max = max(int(s.get("EliteSpawned") or 0) for s in series)
-    record(elite_max == want_total,
-           "精英：EliteSpawned 峰值 %d，配置 EliteSpawnTotal=%d" % (elite_max, want_total))
-    first_elite = next((s for s in series if int(s.get("EliteSpawned") or 0) >= 1), None)
-    ok_first = first_elite is not None and abs((_num(first_elite, "Elapsed") or -99.0) - want_start) <= 2.0
-    record(ok_first,
-           "精英：首只出现在 Elapsed=%s，配置起点 %s"
-           % (_num(first_elite or {}, "Elapsed"), want_start))
-    next_ok = True
-    next_seen = []
-    for count in range(1, want_total + 1):
-        hit = next((s for s in series if int(s.get("EliteSpawned") or 0) == count), None)
-        if hit is None:
-            next_ok = False
-            break
-        want_next = want_start + count * want_interval
-        got_next = _num(hit, "EliteNextTime")
-        next_seen.append("%s→%s" % (count, got_next))
-        if got_next is None or abs(got_next - want_next) > 0.01:
-            next_ok = False
-    record(next_ok,
-           "精英：EliteNextTime 按间隔 %s 递增，期望 %s，实读 %s"
-           % (want_interval,
-              "-".join(str(want_start + i * want_interval) for i in range(1, want_total + 1)),
-              "-".join(next_seen)))
-    record(max(int(s.get("Grok") or 0) for s in series) >= 1, "精英：Grok 场上出现过")
-
-    mid_sample = next((s for s in series if s.get("bMidBossSpawned")), None)
-    ok_mid_time = mid_sample is not None and abs((_num(mid_sample, "Elapsed") or -99.0) - want_mid) <= 2.0
-    record(ok_mid_time,
-           "中途头目：bMidBossSpawned 翻真于 Elapsed=%s，配置 MidBossSpawnTime=%s"
-           % (_num(mid_sample or {}, "Elapsed"), want_mid))
-    record(max(int(s.get("GLM") or 0) for s in series) >= 1, "中途头目：GLM 场上出现过")
-    glm_alive = [i for i, s in enumerate(series) if int(s.get("GLM") or 0) >= 1]
-    after_mid = [s for s in series[glm_alive[-1] + 1:] if not s.get("bGptSpawned")] if glm_alive else []
-    ok_continue = bool(after_mid) and not any((s.get("gm") or {}).get("bRunEnded") for s in after_mid)
-    grown = bool(after_mid) and max(int(s.get("TotalSpawned") or 0) for s in after_mid) > int(
-        series[glm_alive[-1]].get("TotalSpawned") or 0) if glm_alive else False
-    record(ok_continue and grown,
-           "中途头目：GLM 消失后对局未结束，普通刷怪继续（样本 %d 条，TotalSpawned 继续增长 %s）"
-           % (len(after_mid), "是" if grown else "否"))
-
     gpt_first = next((i for i, s in enumerate(series) if s.get("bGptSpawned")), None)
+    before = series[:gpt_first] if gpt_first is not None else series
+    record(any(int(s.get("TotalSpawned") or 0) > 0 for s in before)
+           and not any((s.get("gm") or {}).get("bRunEnded") for s in before),
+           "GPT 出场前普通刷怪在跑且对局未结束（样本 %d 条，最高 TotalSpawned=%s）" % (
+               len(before), max([int(s.get("TotalSpawned") or 0) for s in before] or [0])))
     gpt_sample = series[gpt_first] if gpt_first is not None else None
     ok_gpt_time = gpt_sample is not None and abs((_num(gpt_sample, "Elapsed") or -99.0) - want_final) <= 2.0
     record(ok_gpt_time,
@@ -683,6 +639,9 @@ def boss_timeline_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_
     record(ok_stop,
            "最终头目：GPT 出现后普通刷怪停止（TotalSpawned %s→%s，样本 %d 条）"
            % (totals[0] if totals else "-", max(totals) if totals else "-", len(totals)))
+    retired_seen = [ref for s in series for ref in (s.get("retired") or [])]
+    record(not retired_seen,
+           "退役敌人：GPT 出场后扫描全部 actor，Grok/GLM 实例=%d" % len(retired_seen))
 
     ended = bool(gm_last.get("bRunEnded"))
     won = bool(gm_last.get("bWon"))
@@ -696,9 +655,8 @@ def boss_timeline_segment(mcp: Mcp, record, notes, enemy_classes: list[str], do_
                "通关：PIE 结算界面标题含「通关成功」（活文本 %d 条）" % len(live))
     ok_copy, msg = assert_result_copy(collect_widget_texts(mcp, gm_last) + live, gm_last)
     record(ok_copy and ended, msg)
-    notes.append("头目时间轴：样本 %d 条，精英 %d 只，GLM 于 Elapsed=%s，GPT 于 Elapsed=%s，结束于 %s"
-                 % (len(series), elite_max, _num(mid_sample or {}, "Elapsed"),
-                    _num(gpt_sample or {}, "Elapsed"), gm_last.get("bWon")))
+    notes.append("头目时间轴：样本 %d 条，GPT 于 Elapsed=%s，结束于 %s"
+                 % (len(series), _num(gpt_sample or {}, "Elapsed"), gm_last.get("bWon")))
 
 
 def main() -> int:
