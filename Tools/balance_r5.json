@@ -52,7 +52,14 @@
     "TowerCount": 8,
     "TowerFirstSpawnTime": 45.0,
     "TowerSpawnInterval": 75.0,
-    "TowerMaxHealth": 60.0,
+    "TowerMaxHealth1": 100.0,
+    "TowerMaxHealth2": 140.0,
+    "TowerMaxHealth3": 230.0,
+    "TowerMaxHealth4": 350.0,
+    "TowerMaxHealth5": 560.0,
+    "TowerMaxHealth6": 880.0,
+    "TowerMaxHealth7": 1400.0,
+    "TowerMaxHealth8": 2150.0,
     "TowerBuffDamagePct": 0.4,
     "TowerBuffAttackSpeedPct": 0.4,
     "TowerBuffLifestealPct": 0.03,
@@ -77,7 +84,10 @@
     "fan_hit_rate": 0.15,
     "charge_hit_rate": 0.15,
     "tower_focus_share": 0.6,
-    "tower_approach_distance": 2500.0
+    "tower_approach_distance": 2500.0,
+    "blade_horde_uptime": 0.8,
+    "blade_boss_uptime": 0.6,
+    "blade_tower_share": 0.11
   },
   "route": [
     "damage",
@@ -88,6 +98,16 @@
     "attack_speed",
     "move_speed",
     "projectile_speed"
+  ],
+  "blade_route": [
+    "damage",
+    "blade",
+    "lifesteal",
+    "health",
+    "damage",
+    "blade_speed",
+    "move_speed",
+    "blade_radius"
   ],
   "tower_priority": [
     "damage",

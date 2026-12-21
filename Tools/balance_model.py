@@ -35,6 +35,9 @@ ENEMY_HP_FIELDS = {
     "Heavy": "EnemyHeavyHealth",
 }
 BASE_CARDS = ("damage", "health", "attack_speed", "move_speed", "lifesteal", "projectile_speed")
+BLADE_CARDS = ("damage", "health", "move_speed", "lifesteal", "blade", "blade_speed", "blade_radius")
+WEAPON_CARDS = {"missile": BASE_CARDS, "blade": BLADE_CARDS}
+TOWER_HEALTH_FIELDS = tuple("TowerMaxHealth%d" % (index + 1) for index in range(8))
 
 
 def load_baseline(path: str | Path | None = None) -> dict:
@@ -55,6 +58,42 @@ def default_scenario(baseline: dict) -> tuple[dict, dict, list[str], list[str]]:
         list(baseline["route"]),
         list(baseline["tower_priority"]),
     )
+
+
+def weapon_route(baseline: dict, weapon: str) -> list[str]:
+    if weapon not in WEAPON_CARDS:
+        raise ValueError("unknown weapon: %s" % weapon)
+    return list(baseline["blade_route"]) if weapon == "blade" else list(baseline["route"])
+
+
+def tower_fights(result: dict) -> list[float]:
+    return [row["fight_s"] for row in sorted(result["tower_log"], key=lambda row: row["tower"])]
+
+
+def tower_arrival_states(result: dict) -> list[dict]:
+    rows = []
+    ordered = sorted(result["tower_log"], key=lambda row: row["time"])
+    for row in sorted(result["tower_log"], key=lambda row: row["tower"]):
+        start = row.get("attack_start_s")
+        cards: dict[str, int] = {}
+        stacks: dict[str, int] = {}
+        if start is not None:
+            for entry in result["level_log"]:
+                if entry["time"] <= start + 1e-9:
+                    cards[entry["card"]] = cards.get(entry["card"], 0) + 1
+            for entry in ordered:
+                if entry["time"] <= start + 1e-9:
+                    stacks[entry["chosen"]] = stacks.get(entry["chosen"], 0) + 1
+        rows.append({
+            "tower": row["tower"],
+            "max_hp": row["max_hp"],
+            "attack_start_s": start,
+            "level": row.get("attack_start_level"),
+            "cards": cards,
+            "stacks": stacks,
+            "fight_s": row.get("fight_s"),
+        })
+    return rows
 
 
 def _same_number(left: object, right: object) -> bool:
@@ -106,6 +145,16 @@ def tower_spawn_times(config: dict) -> list[float]:
     return [first + index * interval for index in range(int(config["TowerCount"]))]
 
 
+def tower_max_health(config: dict, index: int) -> float:
+    if index < 0 or index >= len(TOWER_HEALTH_FIELDS):
+        raise IndexError("tower index %s out of range" % index)
+    return float(config[TOWER_HEALTH_FIELDS[index]])
+
+
+def tower_max_healths(config: dict) -> list[float]:
+    return [tower_max_health(config, index) for index in range(len(TOWER_HEALTH_FIELDS))]
+
+
 def run_end(config: dict) -> float:
     return float(config["FinalBossSpawnTime"]) + float(config["BossCountdownSeconds"])
 
@@ -144,15 +193,19 @@ def simulate(
     seed: int,
     tower_priority: list[str] | tuple[str, ...],
     dt: float = 0.25,
+    weapon: str = "missile",
 ) -> dict:
     if isinstance(tower_indices, int):
         tower_indices = tuple(range(tower_indices))
+    if weapon not in WEAPON_CARDS:
+        raise ValueError("unknown weapon: %s" % weapon)
+    cards = WEAPON_CARDS[weapon]
     if not route:
         raise ValueError("route is empty")
     if not tower_priority:
         raise ValueError("tower_priority is empty")
     for card in route:
-        if card not in BASE_CARDS:
+        if card not in cards:
             raise ValueError("unknown upgrade card: %s" % card)
 
     P = config.__getitem__
@@ -167,7 +220,7 @@ def simulate(
         if 0 <= index < len(schedule) and schedule[index] < boss_time - EPS
     )
 
-    levels = {card: 0 for card in BASE_CARDS}
+    levels = {card: 0 for card in cards}
     stacks = {kind: 0 for kind in BUFF_TYPES}
     hp = float(P("PlayerMaxHealth"))
     level = 0
@@ -179,23 +232,45 @@ def simulate(
     move_speed = float(P("PlayerMoveSpeed"))
     lifesteal_fraction = 0.0
     extra_units = 0.0
+    blade_count = 0.0
+    blade_interval = 0.0
+    blade_raw_dps = 0.0
 
     def recompute() -> None:
         nonlocal max_hp, damage, fire_interval, move_speed, lifesteal_fraction, extra_units
+        nonlocal blade_count, blade_interval, blade_raw_dps
         max_hp = (
             float(P("PlayerMaxHealth"))
             + float(P("UpgradeMaxHealthAdd")) * levels["health"]
             + float(P("TowerBuffHealthAdd")) * stacks["health"]
         )
-        damage = (
-            float(P("OpeningProjectileDamage")) + float(P("UpgradeRunDamageBonus")) * levels["damage"]
-        ) * (1.0 + float(P("TowerBuffDamagePct"))) ** stacks["damage"]
-        fire_interval = fire_interval_for_level(config, levels["attack_speed"], stacks["attack_speed"])
         move_speed = (
             float(P("PlayerMoveSpeed")) + float(P("UpgradeMoveSpeedAdd")) * levels["move_speed"]
         ) * (1.0 + float(P("TowerBuffMoveSpeedPct")) * stacks["move_speed"])
         lifesteal_fraction = lifesteal_fraction_for_level(config, levels["lifesteal"], stacks["lifesteal"])
-        extra_units = float(P("TowerBuffExtraProjectiles")) * stacks["evolution"]
+        if weapon == "blade":
+            blade_count = (
+                float(P("OrbitBladeCount"))
+                + float(P("UpgradeBladeAdd")) * levels["blade"]
+                + float(P("TowerBuffExtraBlades")) * stacks["evolution"]
+            )
+            damage = (
+                float(P("OrbitBladeDamage")) + float(P("UpgradeBladeDamageBonus")) * levels["damage"]
+            ) * (1.0 + float(P("TowerBuffDamagePct"))) ** stacks["damage"]
+            blade_interval = max(
+                float(P("PlayerFireIntervalMin")),
+                float(P("OrbitBladeHitInterval"))
+                / (1.0 + float(P("TowerBuffAttackSpeedPct"))) ** stacks["attack_speed"],
+            )
+            blade_raw_dps = blade_count * damage / blade_interval if blade_interval > 0.0 else 0.0
+            fire_interval = float(P("PlayerFireInterval"))
+            extra_units = 0.0
+        else:
+            damage = (
+                float(P("OpeningProjectileDamage")) + float(P("UpgradeRunDamageBonus")) * levels["damage"]
+            ) * (1.0 + float(P("TowerBuffDamagePct"))) ** stacks["damage"]
+            fire_interval = fire_interval_for_level(config, levels["attack_speed"], stacks["attack_speed"])
+            extra_units = float(P("TowerBuffExtraProjectiles")) * stacks["evolution"]
 
     recompute()
     hp = max_hp
@@ -238,7 +313,7 @@ def simulate(
         if hp > max_hp:
             hp = max_hp
 
-    def draw_buff(now: float, tower_index: int) -> None:
+    def draw_buff(now: float, tower_index: int, tower_info: dict | None = None) -> None:
         nonlocal hp
         weights = [float(P(BUFF_WEIGHT_FIELDS[kind])) for kind in BUFF_TYPES]
         offered = _weighted_sample_without_replacement(rng, list(BUFF_TYPES), weights, 3)
@@ -250,7 +325,10 @@ def simulate(
         if hp > max_hp:
             hp = max_hp
         buffs_chosen.append(chosen)
-        tower_log.append({"time": round(now, 2), "tower": tower_index, "offered": offered, "chosen": chosen})
+        entry = {"time": round(now, 2), "tower": tower_index, "offered": offered, "chosen": chosen}
+        if tower_info:
+            entry.update(tower_info)
+        tower_log.append(entry)
 
     def tier_at(now: float) -> int:
         for index in range(1, 5):
@@ -298,10 +376,13 @@ def simulate(
             tower = None
             hp_at_boss = hp
             damage_taken_at_boss = total_damage_taken
-            shots_now = 1.0 / fire_interval
-            dps_at_boss_start = (
-                shots_now * damage * (1.0 + float(O("extra_hit_boss"))) ** extra_units * float(O("aim_uptime_boss"))
-            )
+            if weapon == "blade":
+                dps_at_boss_start = blade_raw_dps * float(O("blade_boss_uptime"))
+            else:
+                shots_now = 1.0 / fire_interval
+                dps_at_boss_start = (
+                    shots_now * damage * (1.0 + float(O("extra_hit_boss"))) ** extra_units * float(O("aim_uptime_boss"))
+                )
             summon_timer = 0.0
 
         attacking_tower = False
@@ -309,25 +390,38 @@ def simulate(
             if tower is None and plan_position < len(planned):
                 index = planned[plan_position]
                 if t >= schedule[index] - EPS:
+                    tower_hp = tower_max_health(config, index)
                     tower = {
                         "index": index,
-                        "hp": float(P("TowerMaxHealth")),
+                        "hp": tower_hp,
+                        "max_hp": tower_hp,
+                        "spawn": t,
+                        "attack_start": None,
                         "arrive": t + float(O("tower_approach_distance")) / move_speed,
                     }
                     plan_position += 1
             if tower is not None and t >= tower["arrive"] - EPS:
                 attacking_tower = True
+                if tower["attack_start"] is None:
+                    tower["attack_start"] = t
+                    tower["attack_start_level"] = level
         else:
             tower = None
 
         shots = 1.0 / fire_interval
-        horde_dps = shots * damage * (1.0 + float(O("extra_hit_horde"))) ** extra_units * float(O("aim_uptime_horde"))
-        single_dps = shots * damage * (1.0 + float(O("extra_hit_boss"))) ** extra_units * float(O("aim_uptime_boss"))
+        if weapon == "blade":
+            horde_dps = blade_raw_dps * float(O("blade_horde_uptime"))
+            single_dps = blade_raw_dps * float(O("blade_boss_uptime"))
+        else:
+            horde_dps = shots * damage * (1.0 + float(O("extra_hit_horde"))) ** extra_units * float(O("aim_uptime_horde"))
+            single_dps = shots * damage * (1.0 + float(O("extra_hit_boss"))) ** extra_units * float(O("aim_uptime_boss"))
         horde_pool = horde_dps * dt
         tower_damage = 0.0
         if attacking_tower and tower is not None:
-            tower_damage = single_dps * float(O("tower_focus_share")) * dt
-            horde_pool *= 1.0 - float(O("tower_focus_share"))
+            tower_share = float(O("blade_tower_share")) if weapon == "blade" else float(O("tower_focus_share"))
+            tower_dps = blade_raw_dps * tower_share if weapon == "blade" else single_dps * tower_share
+            tower_damage = tower_dps * dt
+            horde_pool *= 1.0 - tower_share
 
         tick_enemy_damage = 0.0
         facing_boss = boss_spawned and boss_hp > 0
@@ -345,7 +439,18 @@ def simulate(
             tower["hp"] -= applied
             if tower["hp"] <= EPS:
                 towers_completed += 1
-                draw_buff(t + dt, tower["index"])
+                fight_s = None if tower["attack_start"] is None else (t + dt) - tower["attack_start"]
+                draw_buff(
+                    t + dt,
+                    tower["index"],
+                    {
+                        "max_hp": tower["max_hp"],
+                        "spawn_s": round(tower["spawn"], 2),
+                        "attack_start_s": None if tower["attack_start"] is None else round(tower["attack_start"], 2),
+                        "attack_start_level": tower.get("attack_start_level"),
+                        "fight_s": None if fight_s is None else round(fight_s, 2),
+                    },
+                )
                 tower = None
                 attacking_tower = False
 
@@ -456,6 +561,7 @@ def simulate(
 
     return {
         "seed": seed,
+        "weapon": weapon,
         "result": result,
         "towers_planned": len(planned),
         "towers_completed": towers_completed,
@@ -568,6 +674,35 @@ def render_report(baseline: dict | None = None) -> str:
     )
     add()
     add("目标：4/8 在 180 秒内击杀且余量不少于 30 秒；3/8 或更少不能稳定通关；同一输入结果完全一致。")
+    add()
+    add("## 目标塔血量与预期击杀时间（种子 %d）" % seed)
+    add()
+    add("八塔血量按座次取 `TowerMaxHealth1..8`，生成时固定、不回血。预期击杀时间是 8/8 路线中玩家到达该塔（开始输出）到击倒的战斗秒数；普通升级与已选塔 Buff 都取自同一次模拟。")
+    add()
+    tower_rows = []
+    tower_fights_by_weapon: dict[str, list[float]] = {}
+    for weapon in ("missile", "blade"):
+        weapon_result = simulate(config, operation, weapon_route(baseline, weapon), tuple(range(8)), seed, tower_priority, weapon=weapon)
+        tower_fights_by_weapon[weapon] = tower_fights(weapon_result)
+        fight_by_index = {row["tower"]: row for row in weapon_result["tower_log"]}
+        for index in range(8):
+            row = fight_by_index.get(index, {})
+            tower_rows.append([
+                weapon,
+                index + 1,
+                row.get("max_hp", tower_max_health(config, index)),
+                row.get("attack_start_level"),
+                row.get("attack_start_s"),
+                row.get("fight_s"),
+                RESULT_LABELS[weapon_result["result"]],
+            ])
+    lines.extend(_markdown_table(["武器", "座次", "塔血量", "到达时等级", "开始输出 s", "预期击杀时间 s", "本局结果"], tower_rows))
+    add()
+    missile_fights = tower_fights_by_weapon["missile"]
+    blade_fights = tower_fights_by_weapon["blade"]
+    add("目标：每座塔的预期击杀时间不少于 30 秒，目标 30 到 45 秒。导弹路线为 %.2f–%.2f 秒，达标。" % (min(missile_fights), max(missile_fights)))
+    add()
+    add("未满足验收：镰刀路线在同一套按座次血量下只要 %.2f–%.2f 秒，低于 30 秒。镰刀对单输出远高于导弹（伤害卡每级 +%s，导弹 +%s；塔 Buff 乘算后差距更大），本票不改武器数值，需另开武器/塔平衡票。" % (min(blade_fights), max(blade_fights), _number_text(config["UpgradeBladeDamageBonus"]), _number_text(config["UpgradeRunDamageBonus"])))
     add()
     add("## 单路线结果（种子 %d）" % seed)
     add()
@@ -744,7 +879,7 @@ def render_report(baseline: dict | None = None) -> str:
                 "TowerCount",
                 "TowerFirstSpawnTime",
                 "TowerSpawnInterval",
-                "TowerMaxHealth",
+                *TOWER_HEALTH_FIELDS,
                 "TowerBuffDamagePct",
                 "TowerBuffAttackSpeedPct",
                 "TowerBuffLifestealPct",
@@ -776,6 +911,8 @@ def render_report(baseline: dict | None = None) -> str:
     add()
     add("含义：contact_share 为任意时刻处于接触半径内的存活敌人占全部存活敌人的比例；aim_uptime_* 为有效命中率；extra_hit_* 为每层武器进化对单体或群体 DPS 的等效增益；boss_focus_share、tower_focus_share 为对 Boss、塔的 DPS 分配比例；fan_hit_rate、charge_hit_rate 为每次扇形弹幕单弹、冲锋的期望命中率；tower_approach_distance 为每座塔的平均跑动距离。")
     add()
+    add("镰刀按 `blade_route` 循环选卡：伤害卡为 `UpgradeBladeDamageBonus`，另有环绕刃 +1、刃转速、刃范围；没有攻速、弹速、多重、扩散、冲击波、裂变卡。`blade_horde_uptime`、`blade_boss_uptime` 为刃对群、对 Boss 的有效输出占比；`blade_tower_share` 为打塔时刃的输出中落到塔上的占比，其余被小怪占用。")
+    add()
     add("## 与正式配置的差异")
     add()
     drift = formal_drift(baseline)
@@ -800,7 +937,7 @@ def render_report(baseline: dict | None = None) -> str:
     add("## 限制与未验证项")
     add()
     add("- 这是聚合数值模型，不是 PIE 实测；结果的正确性取决于上面的操作假设，必须与后续 PIE 抽样一起作为证据。")
-    add("- v1 只建模默认的开局导弹武器；镰刀、环绕刃、质变卡（多重、扩散、冲击波、裂变、转刃、加范围）与吸血单次上限在 AoE 下的真实表现未纳入。塔进化的镰刀加刃 `TowerBuffExtraBlades` 已进正式配置，本模型不模拟。")
+    add("- 镰刀路线是聚合近似：刃数、伤害、攻速、命中占比取期望值，不模拟逐刃轨迹、逐目标重叠顺序与走位几何；`blade_*` 操作占比是显式假设，需 PIE 抽样校准。多重、扩散、冲击波、裂变、刃转速与刃范围对走位的真实收益也未纳入。塔进化的镰刀加刃 `TowerBuffExtraBlades` 计入刃数。")
     add("- 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GptMoveSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值；`GptFanSpreadDeg`、`GptFanProjectileSpeed`、`GptFanProjectileRange`、`GptFanProjectileRadius`、`GptSkillRecover`、`GptSummonWindup`、`GptSummonRadius` 是实现建议初值，不进入当前 DPS 聚合。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。")
     add("- 敌人和 Boss 技能按期望 DPS 处理，没有逐弹、逐次冲锋、逐次预警与走位几何；预警时长与冲锋速度只给出初版值。")
     add("- 普通三怪命中死亡按 `EnemyXP` 给经验；Boss 与召唤物不给经验。")

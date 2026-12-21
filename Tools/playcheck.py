@@ -77,6 +77,11 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
+    print("step 12b test_balance_model")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_balance_model.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("step 13 test_rt_perf")
     result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_rt_perf.py")], cwd=str(ROOT))
     if result.returncode != 0:

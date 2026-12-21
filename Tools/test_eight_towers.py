@@ -165,7 +165,7 @@ def main() -> int:
         "TowerFirstSpawnTime",
         "TowerSpawnInterval",
         "FinalBossSpawnTime",
-        "TowerMaxHealth",
+        "ReadConfiguredMaxHealth",
         "TowerHitRadius",
         "TowerPlayerMinDistance",
         "TowerEdgeMargin",

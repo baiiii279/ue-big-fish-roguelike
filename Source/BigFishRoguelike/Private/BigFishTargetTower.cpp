@@ -68,18 +68,29 @@ void ABigFishTargetTower::BeginPlay()
 		double ConfigHealth = 0.0;
 		double ConfigRadius = 0.0;
 		const UObject* ConfigCDO = ReadTowerConfig(this);
-		if (ReadTowerDouble(ConfigCDO, TEXT("TowerMaxHealth"), ConfigHealth)
+		if (ReadConfiguredMaxHealth(ConfigCDO, TowerIndex, ConfigHealth)
 			&& ReadTowerDouble(ConfigCDO, TEXT("TowerHitRadius"), ConfigRadius)
-			&& ConfigHealth > 0.0 && ConfigRadius > 0.0)
+			&& ConfigRadius > 0.0)
 		{
 			InitializeTower(ConfigHealth, static_cast<float>(ConfigRadius));
 		}
 	}
 }
 
+bool ABigFishTargetTower::ReadConfiguredMaxHealth(const UObject* ConfigCDO, int32 InTowerIndex, double& OutHealth)
+{
+	if (!ConfigCDO || InTowerIndex < 0)
+	{
+		return false;
+	}
+
+	const FString Field = FString::Printf(TEXT("TowerMaxHealth%d"), InTowerIndex + 1);
+	return ReadTowerDouble(ConfigCDO, *Field, OutHealth) && OutHealth > 0.0;
+}
+
 void ABigFishTargetTower::InitializeTower(double InMaxHealth, float InHitRadius)
 {
-	if (bDefeated)
+	if (bDefeated || MaxHealth > 0.0 || Health > 0.0)
 	{
 		return;
 	}

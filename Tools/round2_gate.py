@@ -1883,7 +1883,14 @@ R5C_BASE_FIELDS = (
     "TowerCount",
     "TowerFirstSpawnTime",
     "TowerSpawnInterval",
-    "TowerMaxHealth",
+    "TowerMaxHealth1",
+    "TowerMaxHealth2",
+    "TowerMaxHealth3",
+    "TowerMaxHealth4",
+    "TowerMaxHealth5",
+    "TowerMaxHealth6",
+    "TowerMaxHealth7",
+    "TowerMaxHealth8",
     "TowerBuffDamagePct",
     "TowerBuffAttackSpeedPct",
     "TowerBuffLifestealPct",
@@ -2156,6 +2163,10 @@ def base_combat_check(mcp):
             problems.append("FORMAL_CFG 缺字段 %s" % field)
         elif abs(float(formal) - want) > 1e-3:
             problems.append("FORMAL_CFG.%s=%s，模型基线 %s" % (field, formal, want))
+
+    healths = [float(values.get("TowerMaxHealth%d" % (index + 1)) or 0.0) for index in range(8)]
+    if not all(healths[index] < healths[index + 1] for index in range(7)):
+        problems.append("BP_GameConfig 八塔血量未按座次严格递增：%s" % healths)
 
     spacing = FORMAL_CFG.get("TowerSpacingMin")
     if spacing is not None:

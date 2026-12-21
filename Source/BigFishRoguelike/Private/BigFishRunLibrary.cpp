@@ -2274,7 +2274,6 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 
 	double TowerFirstSpawnTime = 0.0;
 	double TowerSpawnInterval = 0.0;
-	double TowerMaxHealth = 0.0;
 	double TowerHitRadius = 0.0;
 	double TowerPlayerMinDistance = 0.0;
 	double TowerEdgeMargin = 0.0;
@@ -2283,7 +2282,6 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	int32 TowerRandomSeed = 0;
 	if (!ReadActorDouble(ConfigCDO, TEXT("TowerFirstSpawnTime"), TowerFirstSpawnTime)
 		|| !ReadActorDouble(ConfigCDO, TEXT("TowerSpawnInterval"), TowerSpawnInterval)
-		|| !ReadActorDouble(ConfigCDO, TEXT("TowerMaxHealth"), TowerMaxHealth)
 		|| !ReadActorDouble(ConfigCDO, TEXT("TowerHitRadius"), TowerHitRadius)
 		|| !ReadActorDouble(ConfigCDO, TEXT("TowerPlayerMinDistance"), TowerPlayerMinDistance)
 		|| !ReadActorDouble(ConfigCDO, TEXT("TowerEdgeMargin"), TowerEdgeMargin)
@@ -2292,7 +2290,7 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	{
 		return false;
 	}
-	if (TowerCount <= 0 || TowerMaxHealth <= 0.0 || TowerHitRadius <= 0.0
+	if (TowerCount <= 0 || TowerHitRadius <= 0.0
 		|| TowerSpawnInterval < 0.0 || Elapsed < TowerFirstSpawnTime
 		|| State->TowerSpawned >= TowerCount)
 	{
@@ -2345,8 +2343,15 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	const FVector PlayerLocation = Pawn->GetActorLocation();
 	while (State->TowerSpawned < TowerCount)
 	{
+		const int32 NextTowerIndex = State->TowerSpawned;
 		const double NextSpawnTime = TowerFirstSpawnTime + State->TowerSpawned * TowerSpawnInterval;
 		if (Elapsed < NextSpawnTime)
+		{
+			break;
+		}
+
+		double TowerMaxHealth = 0.0;
+		if (!ABigFishTargetTower::ReadConfiguredMaxHealth(ConfigCDO, NextTowerIndex, TowerMaxHealth))
 		{
 			break;
 		}
