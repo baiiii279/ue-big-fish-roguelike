@@ -11,7 +11,11 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODEL = ROOT / '设计' / '美术' / 'Q版AI娘' / '3D' / 'R6_Dafeiyu_Q_Candidate' / 'candidate' / 'dafeiyu_q_r6_candidate_180cm.glb'
+CANDIDATE_DIR = ROOT / '设计' / '美术' / 'Q版AI娘' / '3D' / 'R6_Dafeiyu_Q_Candidate'
+DEFAULT_MODEL = CANDIDATE_DIR / 'candidate' / 'dafeiyu_q_r6_candidate_180cm.glb'
+APPROVED_COMMIT = 'e5009883f078c3b56762e50cc22fb586d01348dd'
+APPROVED_STATUS = 'approved_for_import'
+APPROVED_ON = '2026-12-21'
 OLD_DAFEIYU_SHA256 = '8066041a86cc1c901c0a027a026d110e06db2a113e28232a07a6f034f1ae8412'
 V7_SHA256 = '73965806fb7db00a9041f168e92a9e49f11ab3767049378bdc4c66674a4739a3'
 TARGET_HEIGHT_M = 1.8
@@ -115,8 +119,16 @@ def _image_bytes(gltf, binary, texture_index):
     return binary[start:start + int(view['byteLength'])]
 
 
+def _display_path(path):
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
 def _base_report(path):
-    return {'model': str(Path(path).resolve()), 'checks': [], 'problems': [], 'metrics': {}}
+    return {'model': _display_path(path), 'checks': [], 'problems': [], 'metrics': {}}
 
 
 def check_candidate(path, target_height=TARGET_HEIGHT_M, height_tolerance=HEIGHT_TOLERANCE_M):
@@ -231,13 +243,85 @@ def check_candidate(path, target_height=TARGET_HEIGHT_M, height_tolerance=HEIGHT
     return report
 
 
+def _sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def records_problems(candidate_dir=CANDIDATE_DIR):
+    candidate_dir = Path(candidate_dir)
+    problems = []
+    manifest_path = candidate_dir / 'manifest.json'
+    sums_path = candidate_dir / 'SHA256SUMS.txt'
+    sums = {}
+    if not sums_path.is_file():
+        problems.append('缺 SHA256SUMS.txt')
+    else:
+        for line in sums_path.read_text(encoding='utf-8').splitlines():
+            if not line.strip():
+                continue
+            parts = line.split('  ', 1)
+            if len(parts) != 2 or len(parts[0]) != 64:
+                problems.append('SHA256SUMS 行格式不对：%s' % line[:80])
+                continue
+            digest, rel = parts
+            target = (candidate_dir / rel).resolve()
+            if candidate_dir.resolve() not in target.parents:
+                problems.append('SHA256SUMS 路径越出候选目录：%s' % rel)
+                continue
+            sums[rel] = digest
+            if not target.is_file():
+                problems.append('SHA256SUMS 列出的文件缺失：%s' % rel)
+            elif _sha256(target) != digest:
+                problems.append('SHA256SUMS 哈希不符：%s' % rel)
+    manifest = None
+    if not manifest_path.is_file():
+        problems.append('缺 manifest.json')
+    else:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        except Exception as exc:
+            problems.append('manifest.json 读不出：%s' % exc)
+    if manifest is None:
+        return problems
+    if manifest.get('status') != APPROVED_STATUS:
+        problems.append('manifest.status=%s，应为 %s（用户 2026-12-21 已通过候选）' % (manifest.get('status'), APPROVED_STATUS))
+    approval = manifest.get('user_visual_approval')
+    if not isinstance(approval, dict):
+        problems.append('manifest 缺 user_visual_approval（用户 2026-12-21 通过候选 %s）' % APPROVED_COMMIT[:7])
+    elif approval.get('candidate_commit') != APPROVED_COMMIT or approval.get('approved_on') != APPROVED_ON:
+        problems.append('manifest.user_visual_approval 应记录 candidate_commit=%s approved_on=%s' % (APPROVED_COMMIT, APPROVED_ON))
+    for section, base in (('files', candidate_dir), ('tooling', ROOT)):
+        for item in manifest.get(section) or []:
+            rel = str(item.get('path') or '')
+            target = base / rel
+            if not rel or not target.is_file():
+                problems.append('manifest.%s 列出的文件缺失：%s' % (section, rel))
+                continue
+            if target.stat().st_size != item.get('bytes'):
+                problems.append('manifest.%s 字节数不符：%s' % (section, rel))
+            if _sha256(target) != item.get('sha256'):
+                problems.append('manifest.%s 哈希不符：%s' % (section, rel))
+            if section == 'files' and rel not in sums:
+                problems.append('SHA256SUMS 漏列 %s' % rel)
+    if 'manifest.json' not in sums:
+        problems.append('SHA256SUMS 漏列 manifest.json')
+    return problems
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='R6 #135 大肥鱼候选离线技术检查')
     ap.add_argument('model', nargs='?', default=str(DEFAULT_MODEL))
     ap.add_argument('--json', dest='json_path', default='')
+    ap.add_argument('--records', action='store_true', help='核对候选记录、用户通过与 SHA256SUMS')
     ap.add_argument('--target-height', type=float, default=TARGET_HEIGHT_M)
     ap.add_argument('--height-tolerance', type=float, default=HEIGHT_TOLERANCE_M)
     args = ap.parse_args(argv)
+    if args.records:
+        problems = records_problems()
+        print('R6 #135 候选记录检查：%s' % ('通过' if not problems else '未通过'))
+        for item in problems:
+            print('  问题：' + item)
+        return 0 if not problems else 1
     report = check_candidate(args.model, args.target_height, args.height_tolerance)
     text = json.dumps(report, ensure_ascii=False, indent=2)
     if args.json_path:

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import hashlib
 import json
 import math
 import re
@@ -2905,22 +2906,24 @@ def hit_feedback_check(mcp):
     return problems
 
 
-PLAYER_MODEL_FOLDER = "/Game/Game/Player/Dafeiyu_Q"
-PLAYER_MODEL_MESH = PLAYER_MODEL_FOLDER + "/SM_Player_Dafeiyu_Q"
-PLAYER_MODEL_MIC = PLAYER_MODEL_FOLDER + "/dafeiyu_q_mat"
-PLAYER_MODEL_TEXTURE = PLAYER_MODEL_FOLDER + "/dafeiyu_q_basecolor"
+PLAYER_MODEL_FOLDER = "/Game/Game/Player/Dafeiyu_Q_R6"
+PLAYER_MODEL_MESH = PLAYER_MODEL_FOLDER + "/SM_Player_Dafeiyu_Q_R6"
+PLAYER_MODEL_MIC = PLAYER_MODEL_FOLDER + "/dafeiyu_q_r6_mat"
+PLAYER_MODEL_TEXTURE = PLAYER_MODEL_FOLDER + "/dafeiyu_q_r6_basecolor"
 PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 PLAYER_CDO = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
 PLAYER_OLD_MESH = "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan"
 PLAYER_OLD_MIC = "/Game/Game/Player/M_Player_Dafeiyu_Hunyuan"
-PLAYER_MODEL_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "hunyuan_dafeiyu_q_web.glb"
-PLAYER_MODEL_README = ROOT / "Content" / "Game" / "Player" / "Dafeiyu_Q" / "README.md"
-PLAYER_WORLD_HEIGHT = 140.0
+PLAYER_MODEL_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "R6_Dafeiyu_Q_Candidate" / "candidate" / "dafeiyu_q_r6_candidate_180cm.glb"
+PLAYER_MODEL_SOURCE_SHA256 = "2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c"
+PLAYER_MODEL_README = ROOT / "Content" / "Game" / "Player" / "Dafeiyu_Q_R6" / "README.md"
+PLAYER_WORLD_HEIGHT = 180.0
 PLAYER_HEIGHT_TOLERANCE = 2.0
 PLAYER_STAND_Z = 100.0
 PLAYER_FOOT_TOLERANCE = 1.5
 PLAYER_MAX_LOD0_TRIS = 200000
 PLAYER_MIN_LODS = 3
+PLAYER_BODY_SCALE = 1.0
 
 
 def _pm_obj(asset):
@@ -2946,7 +2949,9 @@ def player_model_check(mcp):
             return []
 
     if not PLAYER_MODEL_SOURCE.is_file() or PLAYER_MODEL_SOURCE.stat().st_size <= 0:
-        problems.append("缺 #126 源模型 %s" % PLAYER_MODEL_SOURCE.name)
+        problems.append("缺 #135 候选源模型 %s" % PLAYER_MODEL_SOURCE.name)
+    elif hashlib.sha256(PLAYER_MODEL_SOURCE.read_bytes()).hexdigest() != PLAYER_MODEL_SOURCE_SHA256:
+        problems.append("玩家源模型不是用户 2026-12-21 通过的候选（sha256 不符）")
     if not PLAYER_MODEL_README.is_file():
         problems.append("缺玩家模型目录 README.md（源模型/导入参数/许可来源未记录）")
 
@@ -2974,7 +2979,7 @@ def player_model_check(mcp):
             except McpError:
                 assigned = ""
             if assigned != PLAYER_MODEL_MIC:
-                problems.append("%s 槽 %s 的材质是 %s，应为 dafeiyu_q_mat" % (mesh_name, slot, assigned.rsplit("/", 1)[-1] or "空"))
+                problems.append("%s 槽 %s 的材质是 %s，应为 dafeiyu_q_r6_mat" % (mesh_name, slot, assigned.rsplit("/", 1)[-1] or "空"))
         try:
             tris = int(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": mesh_ref}, 120))
         except (McpError, TypeError, ValueError) as exc:
@@ -3015,16 +3020,16 @@ def player_model_check(mcp):
         except McpError:
             tex = ""
         if tex != PLAYER_MODEL_TEXTURE:
-            problems.append("%s 的 Param 贴图是 %s，应为 dafeiyu_q_basecolor" % (mi_name, tex.rsplit("/", 1)[-1] or "空"))
+            problems.append("%s 的 Param 贴图是 %s，应为 dafeiyu_q_r6_basecolor" % (mi_name, tex.rsplit("/", 1)[-1] or "空"))
         if not exists(PLAYER_MODEL_TEXTURE):
-            problems.append("缺玩家基础贴图 dafeiyu_q_basecolor")
+            problems.append("缺玩家基础贴图 dafeiyu_q_r6_basecolor")
         else:
             try:
                 size = unwrap(mcp.call(TI, "get_size", {"texture": _pm_obj(PLAYER_MODEL_TEXTURE)}, 60)) or {}
                 if int(size.get("x") or 0) != 4096 or int(size.get("y") or 0) != 4096:
-                    problems.append("dafeiyu_q_basecolor 尺寸 %sx%s，应为导入的 4096x4096" % (size.get("x"), size.get("y")))
+                    problems.append("dafeiyu_q_r6_basecolor 尺寸 %sx%s，应为导入的 4096x4096" % (size.get("x"), size.get("y")))
             except McpError as exc:
-                problems.append("dafeiyu_q_basecolor 尺寸读不到：%s" % str(exc)[:120])
+                problems.append("dafeiyu_q_r6_basecolor 尺寸读不到：%s" % str(exc)[:120])
 
     try:
         params = mcp.call(MI, "list_parameters", {"material": _pm_obj("/Game/Game/Characters/M_Q_Char")}, 60) or []
@@ -3062,6 +3067,8 @@ def player_model_check(mcp):
             problems.append("BP_PlayerCharacter BodyMesh 三轴缩放不等（%.4f/%.4f/%.4f）" % (sx, sy, sz))
         if sx <= 0.0:
             problems.append("BP_PlayerCharacter BodyMesh 缩放非正（模型看不到）")
+        if abs(sx - PLAYER_BODY_SCALE) > 1e-3:
+            problems.append("BP_PlayerCharacter BodyMesh 缩放 %.4f，应为 %.4f（R6 网格已按 %.0fcm 高归一，不再放大）" % (sx, PLAYER_BODY_SCALE, PLAYER_WORLD_HEIGHT))
         if bounds_ok and sx > 0.0:
             height = (z_hi - z_lo) * sx
             if abs(height - PLAYER_WORLD_HEIGHT) > PLAYER_HEIGHT_TOLERANCE:
@@ -3074,7 +3081,7 @@ def player_model_check(mcp):
         if isinstance(overrides, list) and overrides:
             got_mat = ref_path(overrides[0]).split(".")[0]
             if got_mat != PLAYER_MODEL_MIC:
-                problems.append("BP_PlayerCharacter BodyMesh overrideMaterials[0] 是 %s，应为 dafeiyu_q_mat" % (got_mat.rsplit("/", 1)[-1] or "空"))
+                problems.append("BP_PlayerCharacter BodyMesh overrideMaterials[0] 是 %s，应为 dafeiyu_q_r6_mat" % (got_mat.rsplit("/", 1)[-1] or "空"))
         elif slots and not problems:
             problems.append("BP_PlayerCharacter BodyMesh 没有指定新材质实例")
 

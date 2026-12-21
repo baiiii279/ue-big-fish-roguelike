@@ -2,12 +2,12 @@
   "schema": "bigfish-r6-135-candidate-v1",
   "ticket": "135",
   "branch": "r6/135-q-dafeiyu",
-  "status": "pending_user_visual_review",
+  "status": "approved_for_import",
   "generated_on": "2026-12-21",
   "timezone": "Asia/Shanghai",
-  "engine_imported": false,
-  "active_assets_modified": false,
-  "review_gate": "用户明确通过前不得导入、替换或删除现役大肥鱼资产",
+  "engine_imported": true,
+  "active_assets_modified": true,
+  "review_gate": "用户 2026-12-21 已通过候选 e500988，可导入并替换玩家外观；旧大肥鱼资产须待用户看过实机截图并再次确认后才能删除。",
   "model": {
     "name": "大肥鱼 Q 版 3D 候选",
     "raw": "raw/dafeiyu_q_r6_raw.glb",
@@ -179,8 +179,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 745,
-      "sha256": "7bdc934ccc64ecc9e9bcee8fe889f96b806ccb115e79237b4d17fd74ae3bea45",
+      "bytes": 1103,
+      "sha256": "a6b0849e0ebdedfe2829e8b5082ef2f5b1a43ecbd0c3274b831e38d95f9d25ae",
       "role": "候选说明"
     },
     {
@@ -221,14 +221,14 @@
     },
     {
       "path": "记录/原样GLB离线检查.json",
-      "bytes": 1743,
-      "sha256": "f84b24569921d69a726c5089b52facf77b9a515c46f51f83ace5bd455128f137",
+      "bytes": 1618,
+      "sha256": "a7a84980a04b4b002d854d3ea2058e504badc7767876d75cc50b00f41f67bc81",
       "role": "生成记录或离线证据"
     },
     {
       "path": "记录/旧版对照离线检查.json",
-      "bytes": 1949,
-      "sha256": "485db740021d461eab6993f4ca8ef60d9354de56b374a295a6884b2404b56f3c",
+      "bytes": 1824,
+      "sha256": "9ac7a2db7c3e0ce32e3ab016740dab6addaf42fe7f2ea840ef0614e4b31d7f75",
       "role": "生成记录或离线证据"
     },
     {
@@ -239,8 +239,8 @@
     },
     {
       "path": "记录/离线验证.json",
-      "bytes": 1685,
-      "sha256": "62fe5c0a10b4df1fc7aef282fc15a4a12fe68e8488b5312c8060f655743fccb9",
+      "bytes": 1562,
+      "sha256": "9b0f48d04736f6b91b67ccadbb75e9de2cac45978a1ccb6c073521d7743a88a9",
       "role": "生成记录或离线证据"
     },
     {
@@ -307,14 +307,24 @@
   "tooling": [
     {
       "path": "Tools/r6_135_dafeiyu_candidate_check.py",
-      "bytes": 12522,
-      "sha256": "593d379d892a8e11b64fc08e2a44772758dbdd7aa46b52beff181a659cef683d"
+      "bytes": 16354,
+      "sha256": "da37667bccecb359b584d628696f99d28978dd8387cf002279d7e656b32c46bb"
     },
     {
       "path": "Tools/test_r6_135_dafeiyu_candidate_check.py",
-      "bytes": 5658,
-      "sha256": "252e0cc00815574ed3e0ce19e9a520598cc58e8cf351c78fc2ba9e8bb61291ac"
+      "bytes": 8255,
+      "sha256": "49ec581b0dd167860c509b0b059a074e9f470bd5ef7e519102653ce15b72707f"
     }
   ],
-  "sha256sums_file": "SHA256SUMS.txt"
+  "sha256sums_file": "SHA256SUMS.txt",
+  "user_visual_approval": {
+    "candidate_commit": "e5009883f078c3b56762e50cc22fb586d01348dd",
+    "approved_on": "2026-12-21",
+    "timezone": "Asia/Shanghai",
+    "scope": "候选预览目视通过，批准导入游戏并在实机截图后再次确认",
+    "old_asset_deletion_approved": false
+  },
+  "import_target": "/Game/Game/Player/Dafeiyu_Q_R6",
+  "import_record": "docs/r6-135-dafeiyu-import.md",
+  "in_game_visual_review": "pending_user_confirmation"
 }

@@ -1,0 +1,38 @@
+# R6 #135 大肥鱼 Q 版候选入库记录
+
+## 结果
+
+用户 2026-12-21 目视通过候选 `e5009883f078c3b56762e50cc22fb586d01348dd`（`设计/美术/Q版AI娘/3D/R6_Dafeiyu_Q_Candidate/candidate/dafeiyu_q_r6_candidate_180cm.glb`，SHA-256 `2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c`）。本轮把候选降面并导入新目录 `/Game/Game/Player/Dafeiyu_Q_R6`，`BP_PlayerCharacter.BodyMesh` 改指新网格、新材质。世界高 179.99cm，静止脚底世界 Z≈0。旧 `/Game/Game/Player/Dafeiyu_Q` 不动，等用户看过实机图后二次确认再删。
+
+## 资产
+
+| 资产 | 读回 |
+| --- | --- |
+| `SM_Player_Dafeiyu_Q_R6` | 槽 `dafeiyu_q_r6_mat`；LOD0 149,996 三角面，3 级 LOD，阈值 `[1, 0.3, 0.1]`；包围盒 Z -100..79.99 |
+| `dafeiyu_q_r6_basecolor` | 4096×4096；材质实例 `Param` |
+| `dafeiyu_q_r6_mat` | `M_Q_Char` 的 MaterialInstanceConstant，`Param=dafeiyu_q_r6_basecolor` |
+| `BP_PlayerCharacter.BodyMesh` | StaticMesh / OverrideMaterials 指新资产；RelativeScale3D=(1,1,1)，RelativeLocation=(0,0,0) |
+
+uasset 当前字节数 / SHA-256：`SM_Player_Dafeiyu_Q_R6.uasset` 6,985,161 / `619ae95d8bd1d9da4f761e8a37293bc4de0559c304573a826b3771f5e7c94aa8`；`dafeiyu_q_r6_basecolor.uasset` 4,354,067 / `c78bd366486532b7fc71bc51cbabfac19e8464a8febcea29b32072f88568ad9e`；`dafeiyu_q_r6_mat.uasset` 16,128 / `c63f667c935c32489e8522037725129153acf41d82d18d16d94827467eb4a7ec`；`BP_PlayerCharacter.uasset` 1,234,783 / `61c0be691308d33ceb042bf352c57ed19ed8c55259dd91f4cf68d66e885ef481`。
+
+## 转换与导入
+
+- `python Tools/import_135_dafeiyu_r6.py --prepare`：套候选根节点缩放 2.003943，转 UE 厘米坐标（Z 向上），整体下移 100cm。1,999,892 三角面经 pymeshlab `meshing_decimation_quadric_edge_collapse_with_texture(targetfacenum=150000, planarquadric=True)` 降为 149,999 面 OBJ（144,183 顶点、144,180 UV、144,183 法线），保存开顶点法线与 wedge UV，清未引用顶点并归一化法线。材质名 `dafeiyu_q_r6_mat`，基色取候选 `source/dafeiyu_q_r6_basecolor.jpg`，法线取同目录 normal 图。中间 OBJ/MTL、贴图和 `prepare.json` 在 `Tools/out/art-20261221/135_dafeiyu/`，不入库。日志 `Tools/out/r6_135_prepare.log`。
+- `python Tools/import_135_dafeiyu_r6.py --apply --replace --mcp-url http://127.0.0.1:8135/mcp`：导入贴图、创建 MIC、导入网格、挂材质、生成 LOD、改指 BP 并保存。`--replace` 只删新目录三件。日志 `Tools/out/r6_135_apply4.log`（`IMPORT_135 PASS tris=149996 lods=3 height=179.99 foot_z=0.00`）。
+- 第一次导入在 `set_lod_thresholds` 时 MCP 连接被重置、编辑器退出；在网格导入、挂材质、`generate_lods` 后加等待再重导成功。该过程未改资产语义。
+
+## 门禁与证据
+
+- `python Tools/playcheck.py` → PASS（新增第 21–23 步：离线候选检查、记录/SHA256SUMS 检查、候选单测）。日志 `Tools/out/r6_135_playcheck.log`。
+- 候选记录修复：manifest 状态由 `pending_user_visual_review` 改为 `approved_for_import`，补 `user_visual_approval`（候选 e500988，2026-12-21，旧资产删除未批准）；三份离线检查 JSON 的 `model` 由绝对路径改为仓库相对路径，重跑生成，其余数值不变；README、manifest、tooling 与记录哈希按实际文件重发。`SHA256SUMS.txt` 与 manifest 的哈希由 `r6_135_dafeiyu_candidate_check.py --records` 核对。
+- `round2_gate.player_model_check` 改核 `/Game/Game/Player/Dafeiyu_Q_R6` 三件、候选源哈希、4096 基色、LOD0≤200000 且≥3 级 LOD、世界高 180±2、脚底≈0、`BodyMesh` 缩放 1.0、无 PlayerShadow。`round2_check` 默认阶段新增 `playermodel`。
+- 静态总门：`UE_MCP_URL=http://127.0.0.1:8135/mcp python Tools/verify_gate.py --skip-pie --skip-sim --tag r6_135_import_static` → PASS；日志 `Tools/out/r6_135_verify_gate_static.log`。
+- 定向 PIE：`round2_check.py --phases playermodel --tag r6_135_import2` → PASS 14/14。日志 `Tools/out/r6_135_pie_playermodel2.log`，报告 `Tools/out/round2_check_r6_135_import2_20261221-215614_report.txt`。读数：BodyMesh 新网格/新材质/可见/缩放 1.0/世界高 179.99；待机 16 样本 Z 摆幅 11.69cm、pitch 3.16°、roll 9.03°，脚底世界 Z -5.85..5.84；EnemyContactDamage=1 掉血 99999→99998，受击时外观仍正确，之后弹跳 Z 摆幅 9.73cm；CharacterMovement 速度驱动下位移 185.6cm，19 样本相对待机姿势最大变化 9.03。
+- 夹具说明：第一版 PIE 阶段在受击前用 ObjectTools 改 CameraBoom 拍近景，PIE 实例的 `AnimIdleBobAmp/Freq/NodAngle` 被清零，造成「受击后弹跳」假红；移掉改相机后恢复。移动项不能按 Z 峰值断言：`UpdateRunAnim` 的 `BobFrequency=7`、`BobFreqSpeedScale=0.15`，采样率不足会混叠；改回旧判据「相对待机姿势变化>0.2°」并通过。两项都不是模型或动画图回归。隐藏 InViewport 无真实按键，移动项以 CharacterMovement 速度驱动，输入映射仍由 `input_facing_check` 静态检查覆盖。
+- 实机画面：`Tools/out/r6_135_screenshots/r6_135_pie_viewport.png`（从 Slate 主窗口截图 `probe11_root_pie.png` 裁出的 2586×1206 PIE 视口，含新玩家与 HUD；原窗口图保留）。实机图已交用户查看。隐藏 InViewport 下 `CaptureViewport` 带 identity captureTransform 抓的不是 PIE 视图，不能当玩家实机图。
+- 未跑全量 `verify_gate`：隐藏 InViewport 没有 Preview 窗口，已知 Slate 活文本等项会红；本次按要求只跑定向静态/PIE。
+
+## 待用户确认
+
+1. 游戏内截图是否接受新外观。自动检查通过不等于用户验收。
+2. 实机截图通过后，另开步骤删除旧 `Dafeiyu_Q` 三件并处理旧源与记录。本轮不删旧资产，不写 issue，不合并集成分支。
