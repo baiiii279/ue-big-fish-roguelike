@@ -1205,6 +1205,115 @@ def lighting_check(mcp):
     return problems
 
 
+FENCE_MESH_REF = "/Game/Game/Art/Env/SM_Fence_Simple.SM_Fence_Simple"
+
+
+def _fence_plane(transform, name):
+    p = (transform or {}).get(name) or {}
+    return float(p.get("x", 0.0)), float(p.get("y", 0.0)), float(p.get("z", 0.0))
+
+
+def fence_instance_bounds(row, bounds, offset=(0.0, 0.0)):
+    transform = (row or {}).get("transform") or {}
+    xa, ya, za, w = (_fence_plane(transform, n) for n in ("xPlane", "yPlane", "zPlane", "wPlane"))
+    lo = bounds[:3]
+    hi = bounds[3:]
+    xs = []
+    ys = []
+    for lx in (lo[0], hi[0]):
+        for ly in (lo[1], hi[1]):
+            for lz in (lo[2], hi[2]):
+                xs.append(w[0] + offset[0] + lx * xa[0] + ly * ya[0] + lz * za[0])
+                ys.append(w[1] + offset[1] + lx * xa[1] + ly * ya[1] + lz * za[1])
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def fence_geometry_problems(rows, bounds, boundary=4000.0, tol=0.05, offset=(0.0, 0.0)):
+    problems = []
+    sides = {"north": [], "south": [], "east": [], "west": []}
+    outside = []
+    max_abs = 0.0
+    for index, row in enumerate(rows):
+        x0, y0, x1, y1 = fence_instance_bounds(row, bounds, offset)
+        max_abs = max(max_abs, abs(x0), abs(x1), abs(y0), abs(y1))
+        if x0 < -boundary - tol or x1 > boundary + tol or y0 < -boundary - tol or y1 > boundary + tol:
+            outside.append((index, x0, y0, x1, y1))
+        cx = (x0 + x1) / 2.0
+        cy = (y0 + y1) / 2.0
+        if abs(cy) >= abs(cx):
+            sides["north" if cy > 0 else "south"].append((x0, y0, x1, y1))
+        else:
+            sides["east" if cx > 0 else "west"].append((x0, y0, x1, y1))
+    if outside:
+        worst = max(outside, key=lambda b: max(abs(b[1]), abs(b[2]), abs(b[3]), abs(b[4])))
+        problems.append("木栅几何越出边界 ±%.0f：%d/%d 段，最远 %.2f（x[%.2f,%.2f] y[%.2f,%.2f]）" % (
+            boundary, len(outside), len(rows), max(abs(worst[1]), abs(worst[2]), abs(worst[3]), abs(worst[4])),
+            worst[1], worst[3], worst[2], worst[4]))
+    for side, boxes in sides.items():
+        if len(boxes) != 40:
+            problems.append("木栅 %s 段数=%d 应为 40" % (side, len(boxes)))
+        if not boxes:
+            continue
+        if side == "north":
+            outer = max(b[3] for b in boxes)
+            along = sorted((b[0], b[2]) for b in boxes)
+        elif side == "south":
+            outer = -min(b[1] for b in boxes)
+            along = sorted((b[0], b[2]) for b in boxes)
+        elif side == "east":
+            outer = max(b[2] for b in boxes)
+            along = sorted((b[1], b[3]) for b in boxes)
+        else:
+            outer = -min(b[0] for b in boxes)
+            along = sorted((b[1], b[3]) for b in boxes)
+        if abs(outer - boundary) > 0.5:
+            problems.append("木栅 %s 外沿=%.2f 未贴齐边界 ±%.0f" % (side, outer, boundary))
+        if abs(along[0][0] + boundary) > 0.5 or abs(along[-1][1] - boundary) > 0.5:
+            problems.append("木栅 %s 沿墙 %.2f..%.2f 未覆盖到边界 ±%.0f" % (side, along[0][0], along[-1][1], boundary))
+        gaps = []
+        centers = []
+        for i, (lo, hi) in enumerate(along):
+            centers.append((lo + hi) / 2.0)
+            if i:
+                gap = lo - along[i - 1][1]
+                if abs(gap) > tol:
+                    gaps.append(round(gap, 2))
+        if gaps:
+            problems.append("木栅 %s 段间有缝或重叠：%s" % (side, gaps[:6]))
+        steps = [round(b - a, 2) for a, b in zip(centers, centers[1:]) if abs((b - a) - 200.0) > 0.5]
+        if steps:
+            problems.append("木栅 %s 间距不一致：%s" % (side, steps[:6]))
+    metrics = {
+        "count": len(rows),
+        "sides": {k: len(v) for k, v in sides.items()},
+        "max_abs": round(max_abs, 2),
+        "outside": len(outside),
+    }
+    return problems, metrics
+
+
+def _fence_geometry(mcp, props, skin_transform):
+    rows = props.get("perInstanceSMData")
+    if not isinstance(rows, list):
+        rows = []
+    skin_loc = (skin_transform or {}).get("location") or {}
+    skin_rel = props.get("relativeLocation") or {}
+    offset = (
+        float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0)),
+        float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0)),
+    )
+    try:
+        raw = unwrap(mcp.call(TS_STATICMESH, "get_bounds", {"mesh": {"refPath": FENCE_MESH_REF}}, 60)) or {}
+        lo = raw.get("min") or {}
+        hi = raw.get("max") or {}
+        bounds = tuple(float(v) for v in (lo["x"], lo["y"], lo["z"], hi["x"], hi["y"], hi["z"])) if raw.get("isValid") else None
+    except Exception:
+        bounds = None
+    if bounds is None:
+        return None, ["木栅网格 SM_Fence_Simple 包围盒读不到或无效"]
+    return fence_geometry_problems(rows, bounds, offset=offset)
+
+
 def walls_check(mcp):
     import time
 
@@ -1256,6 +1365,7 @@ def walls_check(mcp):
     for name, face in air_faces.items():
         if abs(abs(face) - boundary) > 1.0:
             problems.append("空气墙 %s 内表面=%.1f 与木栅线 ±%.0f 不重合" % (name, face, boundary))
+    fence_metrics = None
     skin = next((a for a in find_actors(mcp) if "BP_ArenaWallSkin" in _decor_ref(a)), None)
     if not skin:
         problems.append("L_Arena 缺 BP_ArenaWallSkin，空气墙没有木栅线可对")
@@ -1269,35 +1379,8 @@ def walls_check(mcp):
             if not isinstance(instances, list):
                 instances = []
             skin_transform = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
-            skin_loc = skin_transform.get("location") or {}
-            skin_rel = props.get("relativeLocation") or {}
-            ox = float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0))
-            oy = float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0))
-            sides = {"north": [], "south": [], "east": [], "west": []}
-            for row in instances:
-                x, y, _ = _decor_instance_pos(row)
-                x += ox
-                y += oy
-                if abs(y - boundary) <= 1.0 and abs(x) <= 3900.5:
-                    sides["north"].append(x)
-                elif abs(y + boundary) <= 1.0 and abs(x) <= 3900.5:
-                    sides["south"].append(x)
-                elif abs(x - boundary) <= 1.0 and abs(y) <= 3900.5:
-                    sides["east"].append(y)
-                elif abs(x + boundary) <= 1.0 and abs(y) <= 3900.5:
-                    sides["west"].append(y)
-            if sum(len(v) for v in sides.values()) != len(instances):
-                problems.append("木栅有 %d 段不在 ±%.0f 木栅线上" % (len(instances) - sum(len(v) for v in sides.values()), boundary))
-            for side, vals in sides.items():
-                vals.sort()
-                if len(vals) != 40:
-                    problems.append("木栅 %s 段数=%d 应为 40（沿墙连续、中心 ±%.0f）" % (side, len(vals), boundary))
-                    continue
-                if abs(vals[0] + 3900.0) > 1.0 or abs(vals[-1] - 3900.0) > 1.0:
-                    problems.append("木栅 %s 端点 %.1f..%.1f 未贴齐边界 ±%.0f" % (side, vals[0], vals[-1], boundary))
-                gaps = [round(b - a, 1) for a, b in zip(vals, vals[1:]) if abs((b - a) - 200.0) > 1.0]
-                if gaps:
-                    problems.append("木栅 %s 有缺口或不等距：%s" % (side, gaps[:5]))
+            fence_problems, fence_metrics = _fence_geometry(mcp, props, skin_transform)
+            problems.extend(fence_problems)
     WS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner"
     by = _by(_infos(mcp, WS, "EventGraph"))
     clamps = [r for r, i in by.items() if _tail(i.get("type_id")) == "Clamp(Float)"]
@@ -1360,7 +1443,8 @@ def walls_check(mcp):
         wired.add(vout)
     if wired != {"X", "Y"}:
         problems.append("刷怪位置夹紧未覆盖 X/Y 两轴（已接=%s）" % sorted(wired))
-    print("WALLS walls=%d visible=%d air=%s fence=±%.0f clamp_axes=%d 问题=%d" % (len(walls), len(visible_walls), json.dumps(air_faces, ensure_ascii=False), boundary, len(wired), len(problems)), flush=True)
+    fence_max = (fence_metrics or {}).get("max_abs", 0.0)
+    print("WALLS walls=%d visible=%d air=%s fence=±%.0f fence_max=%.2f clamp_axes=%d 问题=%d" % (len(walls), len(visible_walls), json.dumps(air_faces, ensure_ascii=False), boundary, fence_max, len(wired), len(problems)), flush=True)
     return problems
 
 
@@ -1606,10 +1690,6 @@ def decor_check(mcp):
         else:
             props = _decor_hism_props(mcp, comp)
             skin_transform = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
-            skin_loc = skin_transform.get("location") or {}
-            skin_rel = props.get("relativeLocation") or {}
-            skin_offset_x = float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0))
-            skin_offset_y = float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0))
             instances = props.get("perInstanceSMData")
             if not isinstance(instances, list):
                 problems.append("BP_ArenaWallSkin.WallFence perInstanceSMData 读不到")
@@ -1631,18 +1711,11 @@ def decor_check(mcp):
                 problems.append("BP_ArenaWallSkin CollisionEnabled=%s 应为 NoCollision" % collision)
             if any("enemy" in str(t).lower() for t in (props.get("componentTags") or [])):
                 problems.append("BP_ArenaWallSkin 带 Enemy 标签：%s" % (props.get("componentTags") or []))
-            for row in instances:
-                x, y, _ = _decor_instance_pos(row)
-                x += skin_offset_x
-                y += skin_offset_y
-                if abs(y - 4000.0) <= 1.0 and abs(x) <= 3900.5:
-                    wall_sides["north"] += 1
-                elif abs(y + 4000.0) <= 1.0 and abs(x) <= 3900.5:
-                    wall_sides["south"] += 1
-                elif abs(x - 4000.0) <= 1.0 and abs(y) <= 3900.5:
-                    wall_sides["east"] += 1
-                elif abs(x + 4000.0) <= 1.0 and abs(y) <= 3900.5:
-                    wall_sides["west"] += 1
+            fence_problems, fence_metrics = _fence_geometry(mcp, props, skin_transform)
+            if fence_metrics is None:
+                problems.extend(fence_problems)
+            else:
+                wall_sides = dict(fence_metrics["sides"])
             if any(count != 40 for count in wall_sides.values()):
                 problems.append("BP_ArenaWallSkin 四面段数不是各 40：%s" % wall_sides)
     wall_proxies = 0

@@ -195,6 +195,8 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 
 `round2_check.py --phases art91 --evidence-dir Tools/out/art-20261219` 在 PIE 下让玩家移动，读引擎 `ProjectWorldLocationToScreen` 的玩家屏幕偏移、相机俯角、前瞻最大值、BodyMesh 实际前倾、尘圈出现间隔/寿命，并把带 Slate 层的 PIE Preview 截图、Slate 快照、指标 JSON 与摘要按 `art91_after_<时间戳>*` 落盘。`--phases perf` 仍复用原 #74 性能阶段，阈值未改。
 
+#140 围栏收进边界：`round2_gate.walls_check/decor_check` 用 `StaticMeshTools.get_bounds(SM_Fence_Simple)` 与 HISM `perInstanceSMData` 矩阵求每段世界 AABB，核 160 段几何全在 ±4000 内、四面各 40、外沿贴 ±4000、沿墙连续无缺口、间距 200。`round2_check.py --phases walls` 在 PIE 复核同一几何；默认阶段 `fence` 在四角截图并核亮度/过曝（可见窗口抓带 Slate HUD 的 Preview 图，隐藏 InViewport 退到 CaptureViewport）。离线自检 `Tools/test_fence_gate.py` 在 `playcheck.py` 第 18 步。证据与造红见 `Tools/VERIFY_GATE.md`。
+
 ## 改版 5 数值模型（#112）
 
 不依赖编辑器的离线模型，作为塔、Boss、基础战斗和升级曲线的统一校准依据。

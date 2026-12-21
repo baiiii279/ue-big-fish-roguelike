@@ -91,6 +91,7 @@ def main() -> int:
         (15, "test_pie_protocol.py"),
         (16, "test_check_ticket_done.py"),
         (17, "test_close_done_issues.py"),
+        (18, "test_fence_gate.py"),
     ):
         print("step %d %s" % (step, script))
         result = subprocess.run([sys.executable, str(ROOT / "Tools" / script)], cwd=str(ROOT))

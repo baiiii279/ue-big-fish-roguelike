@@ -683,3 +683,11 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 离线：`test_balance_model` 96/0、`test_tower_loop` 212/0、`test_editor_121_script` 69/0、`test_rt_perf` 5/5、`test_eight_towers` 100/0、`test_upgrade_audit_check` OK。`round2_gate.py` → `ROUND2_STATIC PASS problems=0`（`R5_BASE 字段=30`）；`verify_gate.py --gpt-r5 --skip-pie --skip-sim --tag r5_review_static` PASS（GameConfig 174 项、成员 177 项、资产零漂移）；关闭编辑器后 `playcheck.py` PASS。未跑 PIE 与短整局，含 PIE 的全量门禁仍未跑。
 - 资产：关闭隐藏编辑器（HWND=0、MCP 8131，无残留进程）并删除本次自动保存后，`check_asset_hash.py record --force` → `backup` → `verify`：`RESULT PASS checked=37 manifest=1AC14D4099850E1BBD36A8BEBE7C25DB7B738BC24E967468C14028C0324FF050`；`BP_GameConfig.uasset` sha256 `921A24D05762C8F79CFFAC524204F509020DF7DE7BDDA8A59FC30DB716145798` / 200223 字节。
 - 文档：新增 ADR-0027 并更新索引；ADR-0019 第 5 条标 Superseded by 0027。卡等级显式计数、姿态常量与瞬时静态 FX 状态记为有意例外；缺配置回退限定为塔伤害乘区 1.0 与小地图 4000 防除零。本轮未重构这些 C++ 实现。`Tools/test_rt_perf.py` 删一行注释。
+
+## 改版 6 · #140 围栏全部收进地图边界（2026-12-21）
+
+- 实现：`AArenaWallSkin::OnConstruction` 四面段中心线从 ±4000 收到 ±3900（`HalfExtent - 100`），沿墙 -3900..3900 步长 200 不变；东/西边 yaw 改为 -90/90，让厚度侧 86..100 朝外。`SM_Fence_Simple` 本地包围盒 x±5、y 4.3..5、z -0.5..2.95，×20 后每段沿墙 ±100，从中心线向外的厚度 86..100。新布局四边外沿都贴 ±4000、内沿 ∓3986，160 段 AABB 全在边界内。空气墙位置与缩放、敌人 ±3950、导弹 ±3960、刷怪反射/夹紧 ±3850 都没动。
+- 静态：`round2_gate.py` 新增 `fence_instance_bounds` / `fence_geometry_problems` / `_fence_geometry`：用 `StaticMeshTools.get_bounds` 与 `perInstanceSMData` 的 xPlane/yPlane/zPlane/wPlane 求每段世界 AABB。`walls_check` 核 160 段全在 ±4000 内、四面各 40、外沿贴 ±4000、沿墙覆盖 -4000..4000、相邻段间隙绝对值 ≤0.05、中心步长 200±0.5；`decor_check` 的四面计数改用同一几何结果。输出带 `fence=±4000 fence_max=4000.00`。
+- 造红：旧资产（`Tools/out/fence140_red_walls_before.txt`）跑 `walls_check` → `WALLS ... fence_max=4100.00 ... 问题=5`；north/south 的 y 范围为 4086..4100，80/160 段越界；east/west 外沿 3914 未贴齐。离线 `test_fence_gate.py` 用同一网格包围盒与矩阵复算，旧布局判 80 段越界，缺段、错位、内移都报红；已接 `playcheck.py` 第 18 步。
+- 运行期：`round2_check.py --phases walls` 新增 PIE 木栅几何判据（同一 `_fence_geometry`，读 PIE 里的 BP_ArenaWallSkin）。新增默认阶段 `fence`：在四角站位截图并核亮度 70–170、过曝 <2%；有可见 PIE Preview 窗口时抓带 Slate HUD 的窗口图，隐藏 InViewport 没有 Preview 窗口时回退 `CaptureViewport(bShowUI=true)`（无 Slate HUD），只作视口几何证据。
+- 状态：C++ 与检查已改，编辑器被 lead 要求让出（PID 37104 / 8140 已关）；重编译、重存 `BP_ArenaWallSkin`、PIE、改动前后带 Slate 的实机截图与用户目视都待排队，见文末进展。
