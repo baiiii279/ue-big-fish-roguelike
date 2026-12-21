@@ -1712,9 +1712,26 @@ def hud_stats_check(mcp) -> list[str]:
             continue
         if move_ref not in _pin_downstream(gm_by, ref, "then"):
             problems.append("%s 的 then 没接 SetMoveSpeed（移到移速那步断了）" % short)
-        tails = [_tail((gm_by.get(r) or {}).get("type_id")) for r in _pin_downstream(gm_by, move_ref, "then")]
-        if not any(t in RETURN_NODE_TIDS for t in tails):
-            problems.append("%s 的 then 没接返回节点（HUD 视图没交回调用方）" % short)
+        seen = set()
+        stack = [move_ref]
+        reaches_return = False
+        while stack and len(seen) < 32:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            if g_tail(cur) in RETURN_NODE_TIDS:
+                reaches_return = True
+                break
+            for pin in (gm_by.get(cur) or {}).get("output_pins") or []:
+                if str(pin.get("type_id") or "") not in ("Exec", "执行"):
+                    continue
+                for conn in pin.get("connected_pins") or []:
+                    nxt = str((conn.get("node") or {}).get("refPath", ""))
+                    if nxt:
+                        stack.append(nxt)
+        if not reaches_return:
+            problems.append("%s 的 then 下游 exec 链没到返回节点（HUD 视图没交回调用方）" % short)
 
     try:
         w_infos = _graph_infos(mcp, HUD_WIDGET_BP, "ApplyHUDView")

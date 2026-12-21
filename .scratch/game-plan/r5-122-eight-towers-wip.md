@@ -33,3 +33,9 @@
 - 真实 D/W 长按移动与截图像素质心未验；只有静态投影回归、live MapPosition 投影和相机 yaw 链读数。
 - `round2_check --phases tower` 在最小化 Preview 窗口下两次重跑：39 中均 2 项 FAIL，失败点不同（一次普通升级面板 Slate 点击，一次环绕刃攻速奖励 Slate 点击）。#121 的可见窗口 39/39 保留；本次没有 tower 阶段 PASS，疑似最小化干扰或旧 Slate 点击易碎，需可见窗口重跑确认。
 - 全量 verify_gate 未跑。
+
+## 2026-12-21 回归修复：HUD_STATS
+
+- 续跑时 `verify_gate --gpt-r5 --skip-pie --skip-sim` 报 HUD_STATS 2 项（VariableSet_26/37 的 then 没接返回节点）。live 图两条分支的链是 `SetRunGold → SetAttackPower → SetMoveSpeed → SetBossCountdown → SetTowerDefeated → SetTowerTotal → ReturnNode`，资产没问题；`hud_stats_check` 原先只认 SetMoveSpeed.then 的直接后继是 ReturnNode。
+- 改 `Tools/verify_gate.py`：从 SetMoveSpeed.then 沿 exec 输出 BFS，能到 ReturnNode 即通过（最多 32 节点）。未改资产，未开 PIE。
+- 复验：round2_gate `--tag r5_122_hudfix` → ROUND2_STATIC PASS problems=0；verify_gate `--gpt-r5 --skip-pie --skip-sim --tag r5_122_hudfix` → verify_gate PASS，HUD_STATS 问题=0。
