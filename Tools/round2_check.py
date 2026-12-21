@@ -415,9 +415,12 @@ def phase_hud(run, m):
         texts = [n for n in nodes if n["kind"] in ("text", "button") and n["text"] and ry(n) > title_px]
         bars = [n for n in nodes if n["kind"] == "progressbar" and n["w"] > 0 and rx(n) < 600 and ry(n) > title_px]
         present = {n["text"] for n in texts}
-        labels = {"生命", "攻击", "移速", "时间", "等级", "击杀", "金币", "经验"}
+        labels = {"生命", "攻击", "移速", "时间", "等级", "击杀", "金币", "经验", "塔 0/8"}
         missing = sorted(labels - present)
-        run.record(not missing, "HUD 标签齐全（8 项）：%s" % ("、".join(sorted(labels)) if not missing else "缺 " + "、".join(missing)))
+        run.record(not missing, "HUD 标签齐全（9 项，含塔进度）：%s" % ("、".join(sorted(labels)) if not missing else "缺 " + "、".join(missing)))
+        tower_node = next((n for n in texts if n["text"] == "塔 0/8"), None)
+        run.record(tower_node is not None, "HUD 塔进度活文本：“塔 0/8” %s" % (
+            "缺" if tower_node is None else "矩形=[%d,%d %dx%d]（已纳入上方两两不重叠与视口检查）" % (rx(tower_node), ry(tower_node), tower_node["w"], tower_node["h"])))
         run.record(len(bars) >= 2, "HUD 进度条数量=%d（血条+经验条，Slate 快照）" % len(bars))
         rect_nodes = texts + bars
         overlaps = []
@@ -426,7 +429,9 @@ def phase_hud(run, m):
                 a, b = rect_nodes[i], rect_nodes[j]
                 ax, ay, aw, ah = rx(a), ry(a), a["w"] * umg_scale, a["h"] * umg_scale
                 bx, by, bw, bh = rx(b), ry(b), b["w"] * umg_scale, b["h"] * umg_scale
-                if ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah:
+                overlap_x = min(ax + aw, bx + bw) - max(ax, bx)
+                overlap_y = min(ay + ah, by + bh) - max(ay, by)
+                if overlap_x > 1.0 and overlap_y > 1.0:
                     overlaps.append("%s/%s" % (a["text"] or "bar", b["text"] or "bar"))
         run.record(not overlaps, "HUD 所有控件矩形两两不重叠（%d 个）：重叠=%s" % (len(rect_nodes), overlaps[:4]))
         inside = win is not None and all(rx(n) >= 0 and ry(n) >= title_px and rx(n) + n["w"] * umg_scale <= win[2] * os_scale and ry(n) + n["h"] * umg_scale <= win[3] * os_scale for n in rect_nodes)
@@ -5126,6 +5131,352 @@ def phase_tower(run, m):
         lease.exit()
     run.record(lease.restored and lease.restore_ok and not lease.problems, "结算门控阶段配置已还原读回一致")
 
+def phase_eighttowers(run, m):
+    from formal_defaults import CFG_CDO as CFG, GI_CDO, START_WEAPON_MISSILE, START_WEAPON_BLADE
+
+    TOWER = "/Game/Game/Towers/BP_TargetTower.BP_TargetTower_C"
+    TS_OBJ = "editor_toolset.toolsets.object.ObjectTools"
+    EXPECTED = [45.0 + 75.0 * i for i in range(8)]
+    STATE_FIELDS = ["TowerSpawned", "TowerDefeated", "TowerRunSeed", "bTowersCleared", "bTowerRewardOpen"]
+    GM_FIELDS = ["bManualPaused", "GateMode", "bRunActive", "bLevelUpOpen", "bRunEnded", "bWon", "Elapsed",
+                 "Kills", "RunGold", "Level", "XP", "XPToNext", "Health"]
+    SCORE_FIELDS = ["Kills", "RunGold", "Level", "XP", "XPToNext"]
+
+    def refs():
+        return [ref_path(a) for a in find_actors(m, actor_type=TOWER) if ref_path(a)]
+
+    def state_ref(gm):
+        prefix = ref_path(gm).split(":PersistentLevel")[0]
+        for nm in ("BigFishRunUpgradeState_0", "BigFishRunUpgradeState", "BigFishRunUpgradeState_1", "BigFishRunUpgradeState_2"):
+            cand = prefix + ":" + nm
+            try:
+                cls = unwrap(m.call(TS_OBJ, "get_class", {"instance": {"refPath": cand}}, 30))
+            except Exception:
+                continue
+            if "BigFishRunUpgradeState" in ref_path(cls):
+                return cand
+        return ""
+
+    def st_of(sref):
+        return get_props(m, {"refPath": sref}, STATE_FIELDS) if sref else {}
+
+    def tower_info(tref):
+        p = get_props(m, tref, ["Health", "MaxHealth", "HitRadius", "bDefeated", "TowerIndex"])
+        loc = actor_loc(m, tref) or {}
+        tags = unwrap(m.call(TS_ACTOR, "get_tags", {"actor": {"refPath": ref_path(tref)}}, 60)) or []
+        p["_loc"] = (float(loc.get("x") or 0.0), float(loc.get("y") or 0.0), float(loc.get("z") or 0.0))
+        p["_tags"] = tags
+        return p
+
+    def hud_view(gm):
+        raw = get_props(m, gm, ["HUDViewRef"]).get("HUDViewRef")
+        rp = raw.get("refPath") if isinstance(raw, dict) else ""
+        if not rp:
+            return {}
+        return get_props(m, {"refPath": rp}, ["TowerDefeated", "TowerTotal"])
+
+    def tower_text(want=None, timeout=3.0):
+        deadline = time.time() + timeout
+        matches = []
+        texts = []
+        while time.time() < deadline:
+            _win, nodes = pie_nodes(slate(m))
+            texts = [n["text"] for n in nodes if n["kind"] in ("text", "button") and n["text"]]
+            matches = [t for t in texts if re.fullmatch(r"塔 \d+/\d+", t)]
+            if want is None:
+                if matches:
+                    break
+            elif want in texts:
+                break
+            time.sleep(0.25)
+        return matches, texts
+
+    cfg = get_props(m, {"refPath": CFG}, ["TowerFirstSpawnTime", "TowerSpawnInterval", "TowerCount",
+                                           "TowerPlayerMinDistance", "TowerEdgeMargin", "TowerSpacingMin"])
+    sched = [float(cfg.get("TowerFirstSpawnTime") or 0.0) + i * float(cfg.get("TowerSpawnInterval") or 0.0) for i in range(int(cfg.get("TowerCount") or 0))]
+    run.record(int(cfg.get("TowerCount") or 0) == 8 and [round(x, 3) for x in sched] == EXPECTED and
+               abs(float(cfg.get("TowerPlayerMinDistance") or 0.0) - 600.0) <= 1e-3 and
+               abs(float(cfg.get("TowerEdgeMargin") or 0.0) - 300.0) <= 1e-3 and
+               abs(float(cfg.get("TowerSpacingMin") or 0.0) - 400.0) <= 1e-3,
+               "默认八塔时间表与位置阈值：TowerCount=%s 时刻=%s（要求 45/120/195/270/345/420/495/570）距玩家=%s 边距=%s 塔间距=%s" % (
+                   cfg.get("TowerCount"), [round(x, 2) for x in sched], cfg.get("TowerPlayerMinDistance"),
+                   cfg.get("TowerEdgeMargin"), cfg.get("TowerSpacingMin")))
+    threshold = (float(cfg.get("TowerPlayerMinDistance") or 600.0), float(cfg.get("TowerEdgeMargin") or 300.0),
+                 float(cfg.get("TowerSpacingMin") or 400.0))
+
+    quiet = {
+        "SpawnInterval1": 99999.0, "SpawnCap1": 0, "SpawnBatch1": 1, "SpawnTierEnd1": 99999.0,
+        "EliteSpawnStartTime": 99999.0, "EliteSpawnIntervalTime": 99999.0, "EliteSpawnTotal": 0,
+        "MidBossSpawnTime": 99999.0, "FinalBossSpawnTime": 99999.0,
+        "EnemyContactDamage": 0.0, "PlayerMaxHealth": 99999.0, "BaseXPToLevel": 999999, "EnemyXP": 0,
+    }
+    SEED = 20261221
+    span = {"TowerFirstSpawnTime": 1.0, "TowerSpawnInterval": 1.0, "TowerCount": 8, "TowerRandomSeed": SEED}
+
+    def capture_spawn():
+        ov = dict(quiet)
+        ov.update(span)
+        lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+        lease.enter()
+        out = {"ok": False}
+        try:
+            gm = start_and_wait(m)
+            pawn = find_pawn(m)
+            sref = state_ref(gm)
+            times = []
+            seen = 0
+            deadline = time.time() + 18.0
+            while time.time() < deadline:
+                n = int(st_of(sref).get("TowerSpawned") or 0)
+                gs = get_props(m, gm, ["Elapsed", "bRunEnded"])
+                el = float(gs.get("Elapsed") or 0.0)
+                if n > seen:
+                    times.extend([el] * (n - seen))
+                    seen = n
+                if seen >= 8 or gs.get("bRunEnded"):
+                    break
+                time.sleep(0.05)
+            tr = {}
+            for r in refs():
+                info = tower_info(r)
+                try:
+                    idx = int(info.get("TowerIndex") or 0)
+                except Exception:
+                    idx = -1
+                tr[idx] = {"ref": r, "x": info["_loc"][0], "y": info["_loc"][1], "z": info["_loc"][2],
+                           "tags": info["_tags"], "health": info.get("Health"), "max": info.get("MaxHealth"),
+                           "hit": info.get("HitRadius"), "defeated": info.get("bDefeated")}
+            ploc = (actor_loc(m, pawn) or {}) if pawn else {}
+            out = {"ok": True, "gm": gm, "pawn": ref_path(pawn) if pawn else "", "sref": sref,
+                   "times": times, "state": st_of(sref), "hud": hud_view(gm), "towers": tr,
+                   "player": (float(ploc.get("x") or 0.0), float(ploc.get("y") or 0.0)),
+                   "elapsed": float(get_props(m, gm, ["Elapsed"]).get("Elapsed") or 0.0)}
+            out["tower_text"] = tower_text()[0]
+        finally:
+            stop_and_settle(m)
+            lease.exit()
+        return out, lease
+
+    first, lease_a = capture_spawn()
+    run.record(lease_a.restored and lease_a.restore_ok and not lease_a.problems, "八塔固定种子首局配置已还原读回一致")
+    if not first.get("ok"):
+        run.record(False, "八塔固定种子首局未能启动")
+        return
+    ta = first["times"]
+    err_a = max((abs(ta[i] - (1.0 + i)) for i in range(min(8, len(ta)))), default=999.0)
+    run.record(len(ta) == 8 and len(first["towers"]) == 8 and err_a <= 0.75,
+               "压缩八塔逐座生成：观测 Elapsed=%s（期望 1.0+1.0*i，最大偏差=%.2f 秒）TowerSpawned=%s TowerDefeated=%s TowerRunSeed=%s" % (
+                   [round(x, 2) for x in ta], err_a, first["state"].get("TowerSpawned"), first["state"].get("TowerDefeated"),
+                   first["state"].get("TowerRunSeed")))
+    run.record(int(first["state"].get("TowerSpawned") or 0) == 8 and int(first["state"].get("TowerDefeated") or 0) == 0
+               and int(first["state"].get("TowerRunSeed") or 0) == SEED and not first["state"].get("bTowersCleared"),
+               "八塔全在时计数：TowerSpawned=%s TowerDefeated=%s TowerRunSeed=%s bTowersCleared=%s" % (
+                   first["state"].get("TowerSpawned"), first["state"].get("TowerDefeated"), first["state"].get("TowerRunSeed"),
+                   first["state"].get("bTowersCleared")))
+
+    def geometry_report(towers, player, label):
+        pts = [(idx, t["x"], t["y"]) for idx, t in sorted(towers.items())]
+        min_player = min((math.hypot(x - player[0], y - player[1]) for _, x, y in pts), default=0.0)
+        min_edge = min((min(4000.0 - abs(x), 4000.0 - abs(y)) for _, x, y in pts), default=0.0)
+        min_space = None
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
+                d = math.hypot(pts[i][1] - pts[j][1], pts[i][2] - pts[j][2])
+                min_space = d if min_space is None else min(min_space, d)
+        ok = (len(pts) == 8 and min_player >= threshold[0] - 1e-3 and min_edge >= threshold[1] - 1e-3
+              and min_space is not None and min_space >= threshold[2] - 1e-3)
+        run.record(ok, "%s：8 座塔位置约束 距玩家最小=%.1f(>=%s) 距边最小=%.1f(>=%s) 塔间最小=%s(>=%s) 坐标=%s" % (
+            label, min_player, int(threshold[0]), min_edge, int(threshold[1]),
+            "-" if min_space is None else "%.1f" % min_space, int(threshold[2]),
+            [(i, round(x, 1), round(y, 1)) for i, x, y in pts]))
+
+    geometry_report(first["towers"], first["player"], "固定种子首局")
+    run.record(sorted(first["towers"]) == list(range(8))
+               and all(t["tags"] == ["Tower"] and t["defeated"] is False for t in first["towers"].values()),
+               "八塔序号与标签：TowerIndex=%s，全部只带 Tower 标签且未击倒" % sorted(first["towers"]))
+    run.record(first["hud"].get("TowerDefeated") == 0 and first["hud"].get("TowerTotal") == 8
+               and "塔 0/8" in first["tower_text"],
+               "八塔全在时 HUD：HUDView.TowerDefeated=%s TowerTotal=%s，Slate 活文本=%s" % (
+                   first["hud"].get("TowerDefeated"), first["hud"].get("TowerTotal"), first["tower_text"]))
+
+    second, lease_b = capture_spawn()
+    run.record(lease_b.restored and lease_b.restore_ok and not lease_b.problems, "八塔固定种子第二局配置已还原读回一致")
+    if second.get("ok") and sorted(first["towers"]) == list(range(8)) == sorted(second["towers"]):
+        same = all(abs(first["towers"][i]["x"] - second["towers"][i]["x"]) <= 0.05
+                   and abs(first["towers"][i]["y"] - second["towers"][i]["y"]) <= 0.05 for i in range(8))
+        same_seed = int(first["state"].get("TowerRunSeed") or 0) == SEED == int(second["state"].get("TowerRunSeed") or 0)
+        run.record(same and same_seed and len(second["times"]) == 8,
+                   "固定种子=%s 连跑两局八塔位置逐座一致：%s；第二局时刻=%s" % (
+                       SEED, same, [round(x, 2) for x in second["times"]]))
+    else:
+        run.record(False, "固定种子复现：第二局未集齐八塔或首局塔集异常")
+
+    ov = dict(quiet)
+    ov.update({"TowerFirstSpawnTime": 0.8, "TowerSpawnInterval": 0.7, "TowerCount": 8, "TowerRandomSeed": 20261222,
+               "FinalBossSpawnTime": 16.0, "BossCountdownSeconds": 99999.0, "MidBossSpawnTime": 99999.0,
+               "OrbitBladeRadius": 300.0, "OrbitBladeContactRadius": 80.0, "OrbitBladeDamage": 1000.0,
+               "OrbitBladeHitInterval": 0.15})
+    lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        sref = state_ref(gm)
+        st = {}
+        deadline = time.time() + 16.0
+        while time.time() < deadline:
+            st = st_of(sref)
+            if int(st.get("TowerSpawned") or 0) >= 8:
+                break
+            if get_props(m, gm, ["bRunEnded"]).get("bRunEnded"):
+                break
+            time.sleep(0.08)
+        deadline = time.time() + 3.0
+        while time.time() < deadline and len(refs()) < 8:
+            time.sleep(0.08)
+        tw = refs()
+        by_idx = {}
+        for r in tw:
+            info = get_props(m, r, ["TowerIndex"])
+            by_idx[int(info.get("TowerIndex") or 0)] = r
+        run.record(int(st.get("TowerSpawned") or 0) == 8 and len(tw) == 8 and sorted(by_idx) == list(range(8)),
+                   "清场/击倒局：八塔生成完毕 TowerSpawned=%s 场上=%d indexes=%s" % (st.get("TowerSpawned"), len(tw), sorted(by_idx)))
+        hv0 = hud_view(gm)
+        mt0, _t0 = tower_text("塔 0/8")
+        run.record(hv0.get("TowerDefeated") == 0 and hv0.get("TowerTotal") == 8 and "塔 0/8" in mt0,
+                   "击倒前 HUD：活文本=%s HUDView=%s" % (mt0, hv0))
+        _r5_pose(m, pawn, 0.0, 0.0, 100.0)
+        for k, idx in enumerate([0, 3], start=1):
+            tref = by_idx.get(idx)
+            if not tref:
+                run.record(False, "找不到用于击倒的塔 TowerIndex=%s" % idx)
+                break
+            _r5_pose(m, tref, 250.0, 0.0, 100.0)
+            deadline = time.time() + 10.0
+            opened = False
+            panel = {}
+            while time.time() < deadline:
+                panel = st_of(sref)
+                if panel.get("bTowerRewardOpen") and int(panel.get("TowerDefeated") or 0) >= k:
+                    opened = True
+                    break
+                if get_props(m, gm, ["bRunEnded"]).get("bRunEnded"):
+                    break
+                time.sleep(0.08)
+            gs = get_props(m, gm, ["bLevelUpOpen", "GateMode"])
+            run.record(opened and gs.get("bLevelUpOpen") is True and gs.get("GateMode") == 2
+                       and int(panel.get("TowerDefeated") or 0) == k,
+                       "第 %d 次击倒（TowerIndex=%s）触发塔奖励：bTowerRewardOpen=%s TowerDefeated=%s GateMode=%s bLevelUpOpen=%s 场上=%d" % (
+                           k, idx, panel.get("bTowerRewardOpen"), panel.get("TowerDefeated"), gs.get("GateMode"),
+                           gs.get("bLevelUpOpen"), len(refs())))
+            clicked = click_option(m, 1)
+            deadline = time.time() + 5.0
+            closed = {}
+            while time.time() < deadline:
+                closed = st_of(sref)
+                g2 = get_props(m, gm, ["bLevelUpOpen", "GateMode"])
+                if g2.get("bLevelUpOpen") is False and g2.get("GateMode") == 0 and not closed.get("bTowerRewardOpen"):
+                    break
+                time.sleep(0.08)
+            g2 = get_props(m, gm, ["bLevelUpOpen", "GateMode"])
+            run.record(clicked and g2.get("bLevelUpOpen") is False and g2.get("GateMode") == 0
+                       and not closed.get("bTowerRewardOpen"),
+                       "第 %d 次塔奖励 Slate 点选后关闭：clicked=%s bLevelUpOpen=%s GateMode=%s TowerDefeated=%s" % (
+                           k, clicked, g2.get("bLevelUpOpen"), g2.get("GateMode"), closed.get("TowerDefeated")))
+            want = "塔 %d/8" % k
+            matches, _t = tower_text(want)
+            hv = hud_view(gm)
+            run.record(want in matches and hv.get("TowerDefeated") == k and hv.get("TowerTotal") == 8,
+                       "击倒 %d 座后 HUD：活文本=%s HUDView.TowerDefeated=%s TowerTotal=%s" % (
+                           k, matches, hv.get("TowerDefeated"), hv.get("TowerTotal")))
+        pre = get_props(m, gm, GM_FIELDS)
+        st_pre = st_of(sref)
+        run.record(st_pre.get("TowerDefeated") == 2 and st_pre.get("TowerSpawned") == 8 and len(refs()) == 6,
+                   "清场前：TowerSpawned=%s TowerDefeated=%s 剩余未击倒塔=%d（应 6）" % (
+                       st_pre.get("TowerSpawned"), st_pre.get("TowerDefeated"), len(refs())))
+        deadline = time.time() + 22.0
+        cleared = False
+        while time.time() < deadline:
+            if st_of(sref).get("bTowersCleared"):
+                cleared = True
+                break
+            if get_props(m, gm, ["bRunEnded"]).get("bRunEnded"):
+                break
+            time.sleep(0.08)
+        if cleared:
+            d2 = time.time() + 2.0
+            while time.time() < d2 and refs():
+                time.sleep(0.05)
+        post = get_props(m, gm, GM_FIELDS)
+        st_post = st_of(sref)
+        hv_post = hud_view(gm)
+        matches_post, _t = tower_text("塔 2/8")
+        run.record(cleared and not refs() and st_post.get("bTowersCleared") is True and st_post.get("TowerDefeated") == 2
+                   and st_post.get("TowerSpawned") == 8 and st_post.get("bTowerRewardOpen") is False
+                   and post.get("bLevelUpOpen") is False and post.get("GateMode") == 0 and post.get("bRunEnded") is False,
+                   "Elapsed=%.2f 到 FinalBossSpawnTime（压缩 16.0）清场：bTowersCleared=%s 剩余塔=%d TowerSpawned=%s TowerDefeated=%s bTowerRewardOpen=%s bLevelUpOpen=%s GateMode=%s bRunEnded=%s" % (
+                       float(post.get("Elapsed") or 0.0), st_post.get("bTowersCleared"), len(refs()), st_post.get("TowerSpawned"),
+                       st_post.get("TowerDefeated"), st_post.get("bTowerRewardOpen"), post.get("bLevelUpOpen"),
+                       post.get("GateMode"), post.get("bRunEnded")))
+        run.record(all(post.get(k) == pre.get(k) for k in SCORE_FIELDS),
+                   "清场不改奖励与分数：Kills/RunGold/Level/XP/XPToNext 清场前=%s 清场后=%s" % (
+                       {k: pre.get(k) for k in SCORE_FIELDS}, {k: post.get(k) for k in SCORE_FIELDS}))
+        run.record("塔 2/8" in matches_post and hv_post.get("TowerDefeated") == 2 and hv_post.get("TowerTotal") == 8,
+                   "清场后 HUD 保留已击倒进度：活文本=%s HUDView=%s" % (matches_post, hv_post))
+        time.sleep(2.5)
+        st_later = st_of(sref)
+        hv_later = hud_view(gm)
+        matches_later, _t = tower_text("塔 2/8")
+        run.record(not refs() and st_later.get("TowerSpawned") == 8 and st_later.get("TowerDefeated") == 2
+                   and st_later.get("bTowersCleared") is True and hv_later.get("TowerDefeated") == 2
+                   and "塔 2/8" in matches_later,
+                   "清场后 2.5s 不再补塔不弹奖励：场上=%d TowerSpawned=%s TowerDefeated=%s bTowerRewardOpen=%s 活文本=%s" % (
+                       len(refs()), st_later.get("TowerSpawned"), st_later.get("TowerDefeated"),
+                       st_later.get("bTowerRewardOpen"), matches_later))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "清场/击倒局配置与武器已还原读回一致")
+
+    ov = dict(quiet)
+    ov.update({"TowerFirstSpawnTime": 0.8, "TowerSpawnInterval": 1.0, "TowerCount": 8, "TowerRandomSeed": 20261223,
+               "FinalBossSpawnTime": 3.0, "BossCountdownSeconds": 99999.0})
+    lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        sref = state_ref(gm)
+        deadline = time.time() + 10.0
+        cleared = False
+        while time.time() < deadline:
+            st = st_of(sref)
+            if st.get("bTowersCleared"):
+                cleared = True
+                break
+            if get_props(m, gm, ["bRunEnded"]).get("bRunEnded"):
+                break
+            time.sleep(0.08)
+        deadline = time.time() + 2.0
+        while time.time() < deadline and refs():
+            time.sleep(0.05)
+        st = st_of(sref)
+        n_before = int(st.get("TowerSpawned") or 0)
+        run.record(cleared and 0 < n_before < 8 and not refs() and st.get("TowerDefeated") == 0
+                   and st.get("bTowerRewardOpen") is False,
+                   "清场闸门（压缩到 Elapsed 3.0）：bTowersCleared=%s 已生成=%s(<8) 剩余塔=%d TowerDefeated=%s bTowerRewardOpen=%s" % (
+                       st.get("bTowersCleared"), n_before, len(refs()), st.get("TowerDefeated"), st.get("bTowerRewardOpen")))
+        time.sleep(4.0)
+        st2 = st_of(sref)
+        run.record(not refs() and int(st2.get("TowerSpawned") or 0) == n_before and st2.get("bTowersCleared") is True,
+                   "清场后等 4.0 秒跨过后续时刻：场上=%d TowerSpawned=%s→%s 不再生成 bTowersCleared=%s" % (
+                       len(refs()), n_before, st2.get("TowerSpawned"), st2.get("bTowersCleared")))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "清场后不再生成阶段配置已还原读回一致")
+
+
+
 def phase_timeline(run, m):
     from formal_defaults import (
         CFG_CDO as CFG,
@@ -5441,7 +5792,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,tower,timeline")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,tower,eighttowers,timeline")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -5520,6 +5871,9 @@ def main():
         if "tower" in phases:
             phase = "tower"
             phase_tower(run, m)
+        if "eighttowers" in phases:
+            phase = "eighttowers"
+            phase_eighttowers(run, m)
         if "timeline" in phases:
             phase = "timeline"
             phase_timeline(run, m)

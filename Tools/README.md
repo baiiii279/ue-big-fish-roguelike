@@ -44,6 +44,7 @@ python Tools/verify_gate.py
 - Editor 脚本静态自检：`python Tools/test_editor_121_script.py`（`playcheck.py` 第 11 步自动跑），覆盖默认 dry-run、显式执行参数、图规划纯函数与备份/校验契约；脚本说明见 `Tools/EDITOR_121_TARGET_TOWER.md`
 - 八塔与小地图方向离线自检：`python Tools/test_eight_towers.py`（`playcheck.py` 第 12 步自动跑），覆盖 8 个时刻、放置约束、清场不奖励、HUD 格式、Tower 标记与相机投影方向；找到 MSVC 时直接编译 `Tools/offline/` 的两个纯函数测试
 - `minimap_check.py --red-cases` 保留旧世界轴公式、N 标签、缺 Tower 等造红样例；`test_eight_towers.py` 也会跑这组静态红绿样例
+- #122 运行期：八塔/清场/HUD 进默认阶段 `round2_check.py --phases eighttowers`（约 70 秒，4 场 PIE）；小地图塔标记与相机投影用 `minimap_pie_check.py --only tower --skip-perf`（可重复，需专用本地 MCP 端口）
 - 实时帧采样自检：`python Tools/test_rt_perf.py`（`playcheck.py` 第 13 步自动跑），覆盖 C++ 日志分块解析、p50/p95/p99/最大尖峰/平均 FPS/有效时长统计和 120 秒门槛
 - 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 0.8/1/30、0.65/2/80、0.55/3/150、0.5/4/150、0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 10，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局

@@ -2549,6 +2549,147 @@ def timeline_countdown_check(mcp):
     return problems
 
 
+def tower_hud_check(mcp):
+    problems = []
+    GM = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    HUD = "/Game/Game/UI/WBP_HUD.WBP_HUD"
+    STRUCT = "/Game/Game/Data/S_HUDView.S_HUDView"
+
+    vars_ = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": STRUCT}}, 120)) or []
+    for name in ("TowerDefeated", "TowerTotal"):
+        if name not in vars_:
+            problems.append("S_HUDView 缺塔进度字段 %s" % name)
+    defaults = get_props(mcp, {"refPath": "/Game/Game/Data/S_HUDView.Default__S_HUDView_C"}, ["TowerDefeated", "TowerTotal"])
+    if "TowerDefeated" not in defaults or "TowerTotal" not in defaults:
+        problems.append("S_HUDView 塔进度字段读不到默认值：%s" % defaults)
+
+    try:
+        build = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": GM + ":BuildHUDView"}}, 180)) or ""
+    except Exception as exc:
+        build = ""
+        problems.append("BP_GameMode:BuildHUDView 读不到：%s" % str(exc)[:120])
+    for token, want in (("BigFish|Tower|GetTowerDefeatedCount", 2), ("BigFish|Tower|GetTowerTotalCount", 2),
+                        ("SetTowerDefeated", 2), ("SetTowerTotal", 2)):
+        got = build.count(token)
+        if got != want:
+            problems.append("BuildHUDView 的 %s 出现=%d，应为 %d（复用/新建两条分支各一处）" % (token, got, want))
+
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD}}, 120)) or {}
+    entries = widgets.get("widgets") or []
+    tower_entry = next((w for w in entries if w.get("widgetName") == "TxtTower"), None)
+    txt_ok = False
+    if tower_entry is None:
+        problems.append("WBP_HUD 缺 TxtTower 控件")
+    else:
+        if not tower_entry.get("bIsVariable"):
+            problems.append("TxtTower 没暴露为变量，ApplyHUDView 读不到")
+        cls = str((tower_entry.get("widgetClassPath") or {}).get("refPath") or "")
+        if cls != "/Script/UMG.TextBlock":
+            problems.append("TxtTower 不是 TextBlock：%s" % cls)
+        wpath = (tower_entry.get("widget") or {}).get("refPath") or (HUD + ":WidgetTree.TxtTower")
+        slot = tower_entry.get("slot") or {}
+        slot_path = slot.get("refPath") if isinstance(slot, dict) else None
+        wprops = get_props(mcp, {"refPath": wpath}, ["text", "font", "colorAndOpacity", "visibility", "justification"])
+        if wprops.get("text") != "塔 0/8":
+            problems.append("TxtTower 初始文本=%r，应为 塔 0/8（未 Apply 时也要可见）" % wprops.get("text"))
+        if str(wprops.get("visibility")) in ("Collapsed", "Hidden", ""):
+            problems.append("TxtTower visibility=%s，应正常显示" % wprops.get("visibility"))
+        if str(wprops.get("justification")) != "Right":
+            problems.append("TxtTower justification=%s，应与地图右对齐（Right）" % wprops.get("justification"))
+        font = wprops.get("font") or {}
+        if int(font.get("size") or 0) < 16:
+            problems.append("TxtTower 字号=%s 太小" % font.get("size"))
+        mini_entry = next((w for w in entries if w.get("widgetName") == "Minimap"), None)
+        if not slot_path or mini_entry is None:
+            problems.append("TxtTower 或 Minimap 缺 slot，无法核对右对齐/地图下方布局")
+        else:
+            t_layout = (get_props(mcp, {"refPath": slot_path}, ["layoutData", "bAutoSize"]) or {}).get("layoutData") or {}
+            m_slot = mini_entry.get("slot") or {}
+            m_layout = (get_props(mcp, {"refPath": (m_slot or {}).get("refPath", "")}, ["layoutData"]) or {}).get("layoutData") or {}
+            ta = t_layout.get("anchors") or {}
+            tmin = ta.get("minimum") or {}
+            tmax = ta.get("maximum") or {}
+            tpos = t_layout.get("offsets") or {}
+            malign = m_layout.get("alignment") or {}
+            toff = t_layout.get("alignment") or {}
+            mpos = m_layout.get("offsets") or {}
+            manch = m_layout.get("anchors") or {}
+            anchored_right = (abs(float(tmin.get("x") or 0.0) - 1.0) < 1e-4 and abs(float(tmax.get("x") or 0.0) - 1.0) < 1e-4
+                             and abs(float(tmin.get("y") or 0.0)) < 1e-4 and abs(float(tmax.get("y") or 0.0)) < 1e-4
+                             and abs(float(toff.get("x") or 0.0) - 1.0) < 1e-4 and abs(float(toff.get("y") or 0.0)) < 1e-4)
+            same_column = abs(float(tpos.get("left") or 0.0) - float(mpos.get("left") or 0.0)) < 0.5 and \
+                           abs(float(tpos.get("right") or 0.0) - float(mpos.get("right") or 0.0)) < 0.5
+            map_bottom = float(mpos.get("top") or 0.0) + float(mpos.get("bottom") or 0.0)
+            below = float(tpos.get("top") or 0.0) >= map_bottom and 16.0 <= float(tpos.get("bottom") or 0.0) <= 80.0
+            if not (anchored_right and same_column and below):
+                problems.append("TxtTower 未在右侧 Minimap 下方右对齐：anchors=%s/%s alignment=%s offsets=%s（Minimap 下沿=%s，要求 top>=该值且高度=%s 合理）；Minimap anchors=%s offsets=%s" % (
+                    tmin, tmax, toff, tpos, map_bottom, tpos.get("bottom"), manch.get("minimum"), mpos))
+            txt_ok = anchored_right and same_column and below
+
+    apply_dsl = ""
+    try:
+        apply_dsl = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": HUD + ":ApplyHUDView"}}, 180)) or ""
+    except Exception as exc:
+        problems.append("WBP_HUD:ApplyHUDView 读不到：%s" % str(exc)[:120])
+    apply_by = _by(_infos(mcp, HUD, "ApplyHUDView"))
+    fmt_nodes = [r for r, i in apply_by.items() if _tail(i.get("type_id")) == "FormatTowerProgress"]
+    if len(fmt_nodes) != 1:
+        problems.append("ApplyHUDView 的 FormatTowerProgress 节点数=%d，应为 1" % len(fmt_nodes))
+    elif "SetText(Text)" not in apply_dsl or "GetTxtTower" not in apply_dsl:
+        problems.append("ApplyHUDView 未见 TxtTower 的 SetText 接线")
+    else:
+        fmt = fmt_nodes[0]
+        fi = apply_by[fmt]
+        def src_of(info, direction, pname):
+            for p in info.get(direction + "_pins") or []:
+                if p.get("name") == pname:
+                    for c in p.get("connected_pins") or []:
+                        return str((c.get("node") or {}).get("refPath") or ""), c.get("index_id")
+            return "", None
+        dsrc, didx = src_of(fi, "input", "Defeated")
+        tsrc, tidx = src_of(fi, "input", "Total")
+        di = apply_by.get(dsrc) or {}
+        ti = apply_by.get(tsrc) or {}
+        def field_of(info, index, want_name, want_self):
+            if _tail(info.get("type_id")) != want_name:
+                return False
+            for p in info.get("output_pins") or []:
+                if (p.get("pin_id") or {}).get("index_id") == index and p.get("name") == want_self:
+                    break
+            else:
+                return False
+            for p in info.get("input_pins") or []:
+                if p.get("name") == "self":
+                    return "S HUDView" in str(p.get("type_id") or "")
+            return False
+        if not field_of(di, didx, "GetTowerDefeated", "TowerDefeated"):
+            problems.append("FormatTowerProgress.Defeated 没接 S_HUDView.TowerDefeated（来源=%s）" % str(di.get("type_id"))[:80])
+        if not field_of(ti, tidx, "GetTowerTotal", "TowerTotal"):
+            problems.append("FormatTowerProgress.Total 没接 S_HUDView.TowerTotal（来源=%s）" % str(ti.get("type_id"))[:80])
+        out_ref = ""
+        for p in fi.get("output_pins") or []:
+            if p.get("name") == "ReturnValue":
+                for c in p.get("connected_pins") or []:
+                    out_ref = str((c.get("node") or {}).get("refPath") or "")
+        oi = apply_by.get(out_ref) or {}
+        if _tail(oi.get("type_id")) != "SetText(Text)":
+            problems.append("FormatTowerProgress.ReturnValue 没直接接 SetText（接到 %s）" % _tail(oi.get("type_id")))
+        else:
+            ssrc, _si = src_of(oi, "input", "self")
+            si = apply_by.get(ssrc) or {}
+            if _tail(si.get("type_id")) != "GetTxtTower":
+                problems.append("FormatTowerProgress 后的 SetText 目标不是 TxtTower（self 来源=%s）" % _tail(si.get("type_id")))
+    if "FormatTowerProgress" in apply_dsl:
+        line = next((l for l in apply_dsl.splitlines() if "FormatTowerProgress" in l), "")
+        if "GetTxtTower" not in line or not line.strip().startswith("(Widget|SetText(Text) (Variables|WBP_HUD|GetTxtTower)"):
+            problems.append("ApplyHUDView 的塔进度应只经 FormatTowerProgress 直接 SetText：%s" % line.strip()[:200])
+
+    print("TOWER_HUD fields=%s defaults=%s build_def=%d build_total=%d txt=%s problems=%d" % (
+        [v for v in vars_ if v in ("TowerDefeated", "TowerTotal")], defaults,
+        build.count("GetTowerDefeatedCount"), build.count("GetTowerTotalCount"), txt_ok, len(problems)), flush=True)
+    return problems
+
+
 def minimap_wiring_check(mcp):
     import minimap_check
 
@@ -2891,7 +3032,7 @@ def upgrade_audit_static_check(_mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("玩家新模型与落地", player_model_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("八塔进度HUD", tower_hud_check), ("玩家新模型与落地", player_model_check)):
         try:
             got = fn(mcp)
         except McpError as exc:
