@@ -312,9 +312,17 @@ def build_dsl(mcp):
         "SetRelativeScale3D": pick(mcp, ev, "SetRelativeScale3D", ("Transformation|", "|")),
         "SetCustomPrimitiveDataFloat": pick(mcp, ev, "SetCustomPrimitiveDataFloat", ("Rendering|Material|", "|")),
         "GetClassDefaults": pick(mcp, ev, "GetClassDefaults", ("Class|", "|")),
-        "GetGameConfigClass": pick(mcp, ev, "GetGameConfigClass", ("Class|BPMenuGameMode|", "|")),
+        "GetGameConfigClass": pick(mcp, ev, "GetGameConfigClass", ("Class|BPGameMode|", "Class|")),
         "MakeVector": pick(mcp, ev, "MakeVector", ("Math|Vector|", "|")),
     }
+    picked_cands = type_candidates(mcp, ev, "Picked")
+    for c in picked_cands:
+        if tail(c) == "GetPicked":
+            ids["GetbPicked"] = c
+        elif tail(c) == "SetPicked":
+            ids["SetbPicked"] = c
+    if not ids["GetbPicked"].endswith("GetPicked") or not ids["SetbPicked"].endswith("SetPicked"):
+        raise RuntimeError("找不到 bPicked 的 GetPicked/SetPicked 节点类型：%s" % picked_cands[:12])
     log("resolved ids", json.dumps(ids, ensure_ascii=False))
 
     beginplay = """(event EventBeginPlay
@@ -385,7 +393,7 @@ def wire_config_defaults(mcp):
     gd_ref = ref_path(gd.get("node"))
     le = next((i for i in ev if "<=" in str(i.get("type_id") or "")), None)
     ge = next((i for i in ev if ">=" in str(i.get("type_id") or "")), None)
-    div = next((i for i in ev if "Divide" in str(i.get("type_id") or "")), None)
+    div = next((i for i in ev if "float/float" in str(i.get("type_id") or "") or "Divide" in str(i.get("type_id") or "")), None)
     setxp = next((i for i in ev if str(i.get("type_id") or "").endswith("SetXPAmount")), None)
     if le is None or ge is None or div is None or setxp is None:
         raise RuntimeError("EventGraph 定位不到比较/除法/SetXPAmount 节点 le=%s ge=%s div=%s setxp=%s" % (bool(le), bool(ge), bool(div), bool(setxp)))
@@ -422,7 +430,7 @@ def verify_wiring(mcp):
     if gd is None:
         return ["缺 GetClassDefaults"]
     gd_ref = ref_path(gd.get("node"))
-    for needle, field, pin_name in (("<=", RADIUS_FIELD, "B"), (">=", DURATION_FIELD, "B"), ("Divide", DURATION_FIELD, "B")):
+    for needle, field, pin_name in (("<=", RADIUS_FIELD, "B"), (">=", DURATION_FIELD, "B"), ("float/float", DURATION_FIELD, "B")):
         node = next((i for i in ev if needle in str(i.get("type_id") or "")), None)
         if node is None:
             problems.append("缺 %s 节点" % needle)

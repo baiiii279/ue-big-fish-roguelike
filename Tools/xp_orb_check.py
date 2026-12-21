@@ -338,13 +338,14 @@ def static_check(mcp):
         if _tail(info.get("type_id")) != "Branch":
             continue
         cond_src, _ = _pin_ref(_pin(info, "Condition", "input"))
-        if "bPicked" not in str((ap_by.get(cond_src) or {}).get("type_id") or ""):
+        cond_tid = str((ap_by.get(cond_src) or {}).get("type_id") or "")
+        if "bPicked" not in cond_tid and _tail(cond_tid) not in ("GetPicked", "GetbPicked"):
             continue
         then_reach = _reachable(ap_by, _exec_targets(info, "then"))
         else_reach = _reachable(ap_by, _exec_targets(info, "else"))
         then_xp = [r for r in then_reach if _tail(ap_by[r].get("type_id")) == "SetXP"]
         else_xp = [r for r in else_reach if _tail(ap_by[r].get("type_id")) == "SetXP"]
-        has_flag = any(_tail(ap_by[r].get("type_id")) == "SetbPicked" for r in else_reach)
+        has_flag = any(_tail(ap_by[r].get("type_id")) in ("SetbPicked", "SetPicked") for r in else_reach)
         if not then_xp and else_xp and has_flag:
             guard_ok = True
             break

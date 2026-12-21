@@ -5900,7 +5900,7 @@ def phase_timeline(run, m):
 
 
 def phase_xp_orbs(run, m):
-    from formal_defaults import GI_CDO, START_WEAPON_BLADE
+    from formal_defaults import FORMAL_CFG, GI_CDO, START_WEAPON_BLADE
 
     GEM = "/Game/Game/Pickups/BP_XPGem.BP_XPGem_C"
     XP_PROPS = ["XP", "Level", "XPToNext", "bLevelUpOpen", "bManualPaused", "bRunEnded", "bRunActive", "GateMode"]
@@ -6039,6 +6039,7 @@ def phase_xp_orbs(run, m):
         "EliteSpawnTotal": 0,
         "MidBossSpawnTime": 99999.0,
         "FinalBossSpawnTime": 99999.0,
+        "BossCountdownSeconds": FORMAL_CFG["BossCountdownSeconds"],
         "TowerFirstSpawnTime": 99999.0,
         "TowerSpawnInterval": 99999.0,
         "SpawnProtectSeconds": 0.0,
@@ -6226,16 +6227,17 @@ def phase_xp_orbs(run, m):
         if not gem3:
             run.record(False, "经验球 PIE：暂停拦截段没拿到新经验球")
             return
+        st_before_p3 = get_props(m, gm_ref, XP_PROPS)
         ok_pause3, st_pause3 = _timeline_toggle_pause(m, gm_ref, True)
         place(gem3, pl, 40.0)
         time.sleep(0.45)
         gs3 = gem_state(gem3)
         st_mid3 = get_props(m, gm_ref, XP_PROPS)
         run.record(ok_pause3 and bool(st_pause3.get("bManualPaused")) and gs3.get("bPicked") is not True
-                   and abs(float(gs3.get("AnimTime") or 0.0)) < 1e-6 and st_mid3.get("XP") == st_pause3.get("XP")
+                   and abs(float(gs3.get("AnimTime") or 0.0)) < 1e-6 and st_mid3.get("XP") == st_before_p3.get("XP")
                    and gem3 in gems(),
                    "暂停中进入 50cm 不入账也不推进：XP=%s→%s bPicked=%s AnimTime=%s" % (
-                       st_pause3.get("XP"), st_mid3.get("XP"), gs3.get("bPicked"), gs3.get("AnimTime")))
+                       st_before_p3.get("XP"), st_mid3.get("XP"), gs3.get("bPicked"), gs3.get("AnimTime")))
         ok_resume3, st_resume3 = _timeline_toggle_pause(m, gm_ref, False)
         t0 = time.time()
         st_pick3 = None
@@ -6245,9 +6247,9 @@ def phase_xp_orbs(run, m):
                 st_pick3 = st
                 break
             time.sleep(0.01)
-        run.record(ok_resume3 and st_pick3 is not None and st_pick3.get("XP") == int(st_pause3.get("XP") or 0) + 1,
+        run.record(ok_resume3 and st_pick3 is not None and st_pick3.get("XP") == int(st_before_p3.get("XP") or 0) + 1,
                    "继续后立即入账并弹选卡：XP %s→%s bLevelUpOpen=%s" % (
-                       st_pause3.get("XP"), (st_pick3 or {}).get("XP"), (st_pick3 or {}).get("bLevelUpOpen")))
+                       st_before_p3.get("XP"), (st_pick3 or {}).get("XP"), (st_pick3 or {}).get("bLevelUpOpen")))
         st_after3 = dismiss_levelup()
         want3 = int((st_pick3 or {}).get("Level") or 0) + 1
         for _ in range(30):
@@ -6265,34 +6267,34 @@ def phase_xp_orbs(run, m):
         known = set(gems())
         gem4 = spawn_gem(known)
         if not gem4:
-            run.record(False, "经验球 PIE：门控段没拿到新经验球")
+            run.record(False, "经验球 PIE：结算锁段没拿到新经验球")
             return
-        set_props(m, gm_ref, {"bRunActive": False})
-        time.sleep(0.1)
-        st_ns = get_props(m, gm_ref, XP_PROPS)
-        place(gem4, pl, 40.0)
-        time.sleep(0.4)
-        gs4 = gem_state(gem4)
-        st_ns2 = get_props(m, gm_ref, XP_PROPS)
-        run.record(st_ns.get("bRunActive") is False and gs4.get("bPicked") is not True
-                   and abs(float(gs4.get("AnimTime") or 0.0)) < 1e-6 and st_ns2.get("XP") == st_ns.get("XP"),
-                   "未开局（bRunActive=false）进入 50cm 不入账：XP=%s→%s bPicked=%s" % (
-                       st_ns.get("XP"), st_ns2.get("XP"), gs4.get("bPicked")))
         place(gem4, pl, 150.0)
         time.sleep(0.12)
-        set_props(m, gm_ref, {"bRunActive": True})
-        time.sleep(0.1)
-        set_props(m, gm_ref, {"bRunEnded": True})
-        time.sleep(0.1)
+        gs_pre_end = gem_state(gem4)
+        set_cfg({"FinalBossSpawnTime": 0.01, "BossCountdownSeconds": 0.01})
+        ended = False
+        t_end = time.time()
+        while time.time() - t_end < 4.0:
+            st = get_props(m, gm_ref, XP_PROPS)
+            if st.get("bRunEnded"):
+                ended = True
+                break
+            time.sleep(0.05)
         st_end = get_props(m, gm_ref, XP_PROPS)
+        run.record(bool(ended) and st_end.get("bRunEnded") is True and gs_pre_end.get("bPicked") is not True,
+                   "压缩 Boss 倒计时进入结算锁：bRunEnded=%s GateMode=%s bPicked(球前)=%s" % (
+                       st_end.get("bRunEnded"), st_end.get("GateMode"), gs_pre_end.get("bPicked")))
         place(gem4, pl, 40.0)
         time.sleep(0.4)
         gs4b = gem_state(gem4)
         st_end2b = get_props(m, gm_ref, XP_PROPS)
-        run.record(st_end.get("bRunEnded") is True and gs4b.get("bPicked") is not True
-                   and abs(float(gs4b.get("AnimTime") or 0.0)) < 1e-6 and st_end2b.get("XP") == st_end.get("XP"),
-                   "结算锁（bRunEnded=true）进入 50cm 不入账不推进：XP=%s→%s bPicked=%s AnimTime=%s" % (
-                       st_end.get("XP"), st_end2b.get("XP"), gs4b.get("bPicked"), gs4b.get("AnimTime")))
+        run.record(bool(ended) and gs4b.get("bPicked") is not True
+                   and abs(float(gs4b.get("AnimTime") or 0.0)) < 1e-6 and st_end2b.get("XP") == st_end.get("XP")
+                   and gem4 in gems(),
+                   "结算锁（自然 EndRun(false)）进入 50cm 不入账不推进：XP=%s→%s bPicked=%s AnimTime=%s 仍在场=%s" % (
+                       st_end.get("XP"), st_end2b.get("XP"), gs4b.get("bPicked"), gs4b.get("AnimTime"), gem4 in gems()))
+        run.notes.append("未开局(bRunActive=false)无法用 ObjectTools 写活 PIE GameMode 属性；由统一 IsCombatBlocked 静态 combat_gate_check 与 xp_orb_check 门控接线覆盖")
     finally:
         stop_and_settle(m)
         lease.exit()
