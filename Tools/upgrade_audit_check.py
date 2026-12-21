@@ -44,9 +44,17 @@ def _block(text: str, marker: str) -> str:
     return ""
 
 
-def attack_speed_interval(cfg: dict, level: int) -> float:
+def attack_speed_interval(cfg: dict, level: int, tower_attack_speed_stacks: int = 0) -> float:
+    pct = float(cfg.get("TowerBuffAttackSpeedPct", 0.0))
+    factor = (1.0 + pct) ** tower_attack_speed_stacks if pct > 0.0 and tower_attack_speed_stacks > 0 else 1.0
     return max(float(cfg["PlayerFireIntervalMin"]),
-               float(cfg["PlayerFireInterval"]) / (1.0 + float(cfg["UpgradeFireRateAdd"]) * level))
+               float(cfg["PlayerFireInterval"]) / ((1.0 + float(cfg["UpgradeFireRateAdd"]) * level) * factor))
+
+
+def attack_speed_still_benefits(cfg: dict, level: int, tower_attack_speed_stacks: int = 0) -> bool:
+    current = attack_speed_interval(cfg, level, tower_attack_speed_stacks)
+    nxt = attack_speed_interval(cfg, level + 1, tower_attack_speed_stacks)
+    return nxt < current - 1e-9
 
 
 def effective_lifesteal(cfg: dict, fraction: float, hits: list[dict]) -> float:
@@ -58,27 +66,35 @@ def effective_lifesteal(cfg: dict, fraction: float, hits: list[dict]) -> float:
     return min(per_second, total)
 
 
-def lifesteal_saturation_level(cfg: dict, hits: list[dict]) -> int | None:
+def tower_lifesteal_fraction(cfg: dict, tower_lifesteal_stacks: int = 0) -> float:
+    return max(0.0, float(cfg.get("TowerBuffLifestealPct", 0.0))) * max(0, tower_lifesteal_stacks)
+
+
+def lifesteal_saturation_level(cfg: dict, hits: list[dict], tower_lifesteal_stacks: int = 0) -> int | None:
     add = float(cfg["UpgradeLifestealAdd"])
+    tower_fraction = tower_lifesteal_fraction(cfg, tower_lifesteal_stacks)
     for level in range(0, 1000):
-        current = effective_lifesteal(cfg, add * level, hits)
-        nxt = effective_lifesteal(cfg, add * (level + 1), hits)
+        current = effective_lifesteal(cfg, add * level + tower_fraction, hits)
+        nxt = effective_lifesteal(cfg, add * (level + 1) + tower_fraction, hits)
         if nxt <= current + 1e-9:
             return level
     return None
 
 
-def missile_hits(cfg: dict, damage_bonus: float = 0.0, multi_shot: int = 0, fire_level: int = 0) -> list[dict]:
-    interval = attack_speed_interval({**cfg, "UpgradeFireRateAdd": cfg["UpgradeFireRateAdd"]}, fire_level)
+def missile_hits(cfg: dict, damage_bonus: float = 0.0, multi_shot: int = 0, fire_level: int = 0,
+                 tower_attack_speed_stacks: int = 0) -> list[dict]:
+    interval = attack_speed_interval(cfg, fire_level, tower_attack_speed_stacks)
     return [{
         "damage": float(cfg["OpeningProjectileDamage"]) + damage_bonus,
         "rate": (1.0 + multi_shot) / interval,
     }]
 
 
-def blade_hits(cfg: dict, damage_bonus: float = 0.0) -> list[dict]:
+def blade_hits(cfg: dict, damage_bonus: float = 0.0, tower_attack_speed_stacks: int = 0) -> list[dict]:
     damage = float(cfg["OrbitBladeDamage"]) + damage_bonus
-    interval = float(cfg["OrbitBladeHitInterval"])
+    pct = float(cfg.get("TowerBuffAttackSpeedPct", 0.0))
+    factor = (1.0 + pct) ** tower_attack_speed_stacks if pct > 0.0 and tower_attack_speed_stacks > 0 else 1.0
+    interval = max(float(cfg["PlayerFireIntervalMin"]), float(cfg["OrbitBladeHitInterval"]) / factor)
     return [{"damage": damage, "rate": float(cfg["OrbitBladeCount"]) / interval}]
 
 
@@ -107,18 +123,21 @@ def source_problems(root: Path = ROOT) -> list[str]:
             break
     fire = benefit[benefit.find("case10:"):benefit.find("case11:")]
     for token in ("PlayerFireInterval", "UpgradeFireRateAdd", "PlayerFireIntervalMin",
-                  "constdoubleCurrent=FMath::Max(MinInterval,BaseInterval/(1.0+FireRateAdd*Level));",
-                  "constdoubleNext=FMath::Max(MinInterval,BaseInterval/(1.0+FireRateAdd*(Level+1)));",
+                  "TowerBuffAttackSpeedPct", "TowerBuffAttackSpeedStacks", "FMath::Pow",
+                  "constdoubleTowerFactor=TowerPct>0.0&&State&&State->TowerBuffAttackSpeedStacks>0",
+                  "constdoubleCurrent=FMath::Max(MinInterval,BaseInterval/((1.0+FireRateAdd*Level)*TowerFactor));",
+                  "constdoubleNext=FMath::Max(MinInterval,BaseInterval/((1.0+FireRateAdd*(Level+1))*TowerFactor));",
                   "returnNext<Current-1e-9;"):
         if token not in fire:
-            problems.append("攻速卡未按当前/下一级间隔比较并在触底时退出")
+            problems.append("攻速卡未计入塔攻速乘区，或未按当前/下一级间隔比较并在触底时退出")
             break
     heal = benefit[benefit.find("case12:"):benefit.find("default:")]
-    for token in ("UpgradeLifestealAdd", "LifestealAdd*Level", "LifestealAdd*(Level+1)",
+    for token in ("UpgradeLifestealAdd", "TowerBuffLifestealPct", "TowerBuffLifestealStacks",
+                  "LifestealAdd*Level+TowerFraction", "LifestealAdd*(Level+1)+TowerFraction",
                   "LifestealPerSecondForFraction(World,GameMode,ConfigCDO,",
                   "returnNext>Current+1e-9;"):
         if token not in heal:
-            problems.append("吸血卡未按当前/下一级有效回复比较并在饱和时退出")
+            problems.append("吸血卡未计入塔吸血比例，或未按当前/下一级有效回复比较并在饱和时退出")
             break
     for token, message in (
         ("LifestealPerHitCap", "吸血潜力未读取单次上限"),

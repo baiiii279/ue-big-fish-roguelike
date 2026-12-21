@@ -63,6 +63,34 @@ class UpgradeAuditCheckTest(unittest.TestCase):
         self.assertEqual(upgrade_audit_check.lifesteal_saturation_level(
             FORMAL_CFG, upgrade_audit_check.missile_hits(FORMAL_CFG, damage_bonus=18.0)), 2)
 
+    def test_tower_attack_speed_saturation(self) -> None:
+        self.assertTrue(upgrade_audit_check.attack_speed_still_benefits(FORMAL_CFG, 0))
+        self.assertTrue(upgrade_audit_check.attack_speed_still_benefits(FORMAL_CFG, 0, 2))
+        self.assertFalse(upgrade_audit_check.attack_speed_still_benefits(FORMAL_CFG, 0, 3))
+        self.assertEqual(upgrade_audit_check.attack_speed_interval(FORMAL_CFG, 0, 3), 0.2)
+        self.assertEqual(upgrade_audit_check.attack_speed_interval(FORMAL_CFG, 1, 3), 0.2)
+
+    def test_tower_lifesteal_saturation(self) -> None:
+        self.assertEqual(upgrade_audit_check.lifesteal_saturation_level(
+            FORMAL_CFG, upgrade_audit_check.missile_hits(FORMAL_CFG), tower_lifesteal_stacks=9), 0)
+        self.assertEqual(upgrade_audit_check.lifesteal_saturation_level(
+            FORMAL_CFG, upgrade_audit_check.missile_hits(FORMAL_CFG), tower_lifesteal_stacks=5), 5)
+        self.assertEqual(upgrade_audit_check.lifesteal_saturation_level(
+            FORMAL_CFG, upgrade_audit_check.blade_hits(FORMAL_CFG), tower_lifesteal_stacks=1), 0)
+        self.assertEqual(upgrade_audit_check.lifesteal_saturation_level(
+            FORMAL_CFG, upgrade_audit_check.missile_hits(FORMAL_CFG, tower_attack_speed_stacks=1)), 9)
+
+    def test_missing_tower_attack_speed_factor_fails(self) -> None:
+        self._replace("const double TowerFactor = TowerPct > 0.0 && State && State->TowerBuffAttackSpeedStacks > 0",
+                      "const double TowerFactor = 1.0")
+        problems = upgrade_audit_check.source_problems(self.root)
+        self.assertTrue(any("塔攻速" in problem for problem in problems), problems)
+
+    def test_missing_tower_lifesteal_factor_fails(self) -> None:
+        self._replace("LifestealAdd * Level + TowerFraction", "LifestealAdd * Level")
+        problems = upgrade_audit_check.source_problems(self.root)
+        self.assertTrue(any("塔吸血" in problem for problem in problems), problems)
+
     def test_attack_speed_floor(self) -> None:
         self.assertGreater(upgrade_audit_check.attack_speed_interval(FORMAL_CFG, 18), 0.2)
         self.assertEqual(upgrade_audit_check.attack_speed_interval(FORMAL_CFG, 19), 0.2)
