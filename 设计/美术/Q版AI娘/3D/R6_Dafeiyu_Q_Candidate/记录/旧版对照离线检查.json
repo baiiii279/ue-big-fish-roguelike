@@ -1,0 +1,71 @@
+{
+  "model": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-135\\设计\\美术\\Q版AI娘\\3D\\hunyuan_dafeiyu_q_web.glb",
+  "checks": [
+    {
+      "name": "模型可读",
+      "ok": true,
+      "detail": "GLB 2.0，1292635 顶点，1970038 三角面"
+    },
+    {
+      "name": "贴图材质",
+      "ok": true,
+      "detail": "BaseColor 4096x4096"
+    },
+    {
+      "name": "涂色完整",
+      "ok": true,
+      "detail": "painted 0.514, std 0.262"
+    },
+    {
+      "name": "UV 覆盖",
+      "ok": true,
+      "detail": "span 1.000"
+    },
+    {
+      "name": "世界高度",
+      "ok": false,
+      "detail": "1.1570 m"
+    },
+    {
+      "name": "脚底落地",
+      "ok": true,
+      "detail": "minY 0.0000 m"
+    },
+    {
+      "name": "轮廓比例",
+      "ok": false,
+      "detail": "宽高比 0.548，深高比 0.314"
+    }
+  ],
+  "problems": [
+    "哈希命中旧版大肥鱼或 V7 源模型，不得当作新候选。",
+    "世界高度 1.1570 m，不在 1.80±0.02 m。",
+    "轮廓比例 宽高比 0.548，深高比 0.314 不在对齐范围（宽高比 0.75–1.05，深高比 0.45–0.65）；旧版成年比例模型会在此失败。"
+  ],
+  "metrics": {
+    "vertices": 1292635,
+    "triangles": 1970038,
+    "bounds_min": [
+      -0.2968657314777374,
+      0.0,
+      -0.2196597307920456
+    ],
+    "bounds_max": [
+      0.3375079333782196,
+      1.1570299863815308,
+      0.14370782673358917
+    ],
+    "height": 1.1570299863815308,
+    "width_height": 0.5482776352580825,
+    "depth_height": 0.3140519794668608,
+    "uv_span": 0.9996774196624756,
+    "texture_width": 4096,
+    "texture_height": 4096,
+    "texture_bytes": 5326844,
+    "texture_luma_std": 0.26215808413295044,
+    "painted_fraction": 0.5139806906795396
+  },
+  "bytes": 73637084,
+  "sha256": "8066041a86cc1c901c0a027a026d110e06db2a113e28232a07a6f034f1ae8412",
+  "ok": false
+}
