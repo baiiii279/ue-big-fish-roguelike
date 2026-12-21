@@ -15,12 +15,19 @@ class FakeMcp:
     def call(self, toolset, tool, args, timeout):
         self.calls.append((toolset, tool, args, timeout))
         if tool == "get_default_object":
-            return {"refPath": "/Game/Game/Enemies/BP_Enemy_GPT.Default__BP_Enemy_GPT_C"}
+            blueprint = args["blueprint"]["refPath"]
+            package = blueprint.split(".")[0]
+            return {"refPath": package + ".Default__" + package.rsplit("/", 1)[-1] + "_C"}
         if tool == "get_components":
+            if "BP_EnemyBase" in args["actor"]["refPath"]:
+                return [
+                    {"refPath": "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase_C:DefaultSceneRoot_GEN_VARIABLE"},
+                    {"refPath": "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase_C:Body_GEN_VARIABLE"},
+                ]
             return [
                 {"refPath": "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C:Body_0_GEN_VARIABLE"},
                 {"refPath": "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C:Root"},
-                {"refPath": "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase_C:Body_0_GEN_VARIABLE"},
+                {"refPath": "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase_C:Body_GEN_VARIABLE"},
             ]
         raise AssertionError("unexpected MCP call: %s %s" % (toolset, tool))
 
@@ -48,6 +55,10 @@ def main():
     expect("selects only the BP_Enemy_GPT own Body template", template.endswith("BP_Enemy_GPT.BP_Enemy_GPT_C:Body_0_GEN_VARIABLE"))
     expect("never returns the BP_EnemyBase template", "BP_EnemyBase" not in template)
     expect("reads the target CDO", mcp.calls[0][2]["blueprint"]["refPath"] == "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT")
+
+    base_template = importer.own_body_template(mcp, "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", importer.BASE_BODY_SUFFIX)
+    expect("selects the BP_EnemyBase own Body template", base_template.endswith("BP_EnemyBase.BP_EnemyBase_C:Body_GEN_VARIABLE"))
+    expect("Base Body suffix differs from the GPT own Body suffix", importer.BASE_BODY_SUFFIX != manifest["import"]["body_template_suffix"])
 
     old_props = {"StaticMesh": {"refPath": r5.V7_MESH_PACKAGE + ".SM_GPT_Q_Bailong_V7"}, "CastShadow": False}
     expect("preflight accepts the old V7 Body with shadow off", importer.pre_import_problems(old_props) == [])

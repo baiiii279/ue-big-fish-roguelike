@@ -38,24 +38,24 @@ Grok、GLM、GPT 共用一层短时程序化姿态。纯数学求值器在 `Sour
 
 OBJ 已转成 UE 的 Z 向上厘米坐标，包围盒 Z 为 -0.0181 到 103.8599 cm。按 180 世界高换算，统一缩放约 1.732801。降面使用 pymeshlab 2025.7.post1 的 `meshing_decimation_quadric_edge_collapse_with_texture(targetfacenum=150000, planarquadric=True)`，实际参数、UV/法线检查和 pymeshlab 版本取舍见离线降面报告。
 
-未来导入参数草稿：
+导入参数（2026-12-21 已执行）：
 
 - 目标目录 `/Game/Game/Characters/GPT_Q_Bailong_R5`。网格 `SM_GPT_Q_Bailong_R5`，基色贴图 `T_GPT_Q_Bailong_R5_BaseColor`，材质实例 `MIC_GPT_Q_Bailong_R5`。
 - `TextureTools.import_file` 单独导入 baseColor。材质实例父级 `/Game/Game/Characters/M_Q_Char.M_Q_Char`，参数 `Param` 指基色贴图。当前主材质只接 BaseColor。
 - `StaticMeshTools.import_file(import_materials=false, import_textures=false, combine_meshes=true)` 导网格。MTL 仍随包提供以固定槽名；导入后要求只有一个材质槽，并把该槽设为上面的材质实例。参数沿用 #127 导入脚本已验证过的调用，实际返回的槽名由导入后查询；槽数不是 1 就报错，不静默跳过。
-- `generate_lods(triangle_percents=[0.25, 0.08])`，`set_lod_thresholds([1.0, 0.3, 0.1])`。期望 LOD0 仍是 149,999 三角面、3 级 LOD、单槽，脚底在 0.5 cm 内。脚本从导入后包围盒重算统一缩放，并拒绝偏离清单值超过 0.005 的结果。
+- `generate_lods(triangle_percents=[0.25, 0.08])`，`set_lod_thresholds([1.0, 0.3, 0.1])`。OBJ 有 149,999 三角面，但 UE 实际导入后 `get_triangle_count` 读回 LOD0 为 149,866，少 133 个；离线按叉积模长统计 ≤1e-4 的三角恰为 133 个，与 UE 日志的 nearly zero tangents/bi-normals `Tolerance of 1E-4` 警告一致，记录为 UE 导入构建去掉近零面积三角，不写成 149,999 已导入。实际 LOD 3 级、单槽，脚底在 0.5 cm 内。脚本从导入后包围盒重算统一缩放，并拒绝偏离清单值超过 0.005 的结果。
 - normal 和 metallicRoughness 不接入当前材质。normal 保留在离线包中；metallicRoughness 只有源 GLB 内嵌 JPEG，asset-prep-128 没提取。不把它们说成已导入或已生效。
 - 原 MTL 的材质名是 `hunyuan_gpt_q_bailong_r5_150k_mat`。脚本实际不导入 MTL 材质资产，而是把唯一槽重指向 MIC；若编辑器导入器改成别的槽名，脚本按返回的槽名设置。
 
-`Tools/import_128_gpt_model.py` 默认只做离线预检：校验清单中的大小、SHA-256、OBJ 的 v/vt/vn/f 计数、`mtllib`/`usemtl` 和 MTL 贴图引用。只有同时传 `--apply --mcp-url` 才连接指定地址，连接后先读 PIE 状态，PIE 在跑就退出。它检查目标资产是否已存在、`BP_Enemy_GPT` 是否 dirty，任一成立就拒绝；失败或中断留下的部分资产要在专用编辑器里清掉再重跑，不自动删资产。改前要求 GPT 自己的 Body 的 `StaticMesh` 仍是 V7 网格且 `CastShadow` 显式为 false，并快照 `BP_Enemy_Grok`/`BP_Enemy_GLM` 的 Body；改后只核对 `BP_Enemy_GPT` 自己的 `Body_0_GEN_VARIABLE` 的 StaticMesh、OverrideMaterials、RelativeScale3D，并确认 Base、Grok、GLM 的 Body 未变，`CastShadow` 仍显式为 false。保存四件包后用 `gpt_r5_model_check` 回读，失败返回 6，不回滚。脚本仍没有在编辑器执行过，MCP 工具参数是否与该分支 UModel 的返回格式完全一致仍待首次运行确认。
+`Tools/import_128_gpt_model.py` 默认只做离线预检：校验清单中的大小、SHA-256、OBJ 的 v/vt/vn/f 计数、`mtllib`/`usemtl` 和 MTL 贴图引用。只有同时传 `--apply --mcp-url` 才连接指定地址，连接后先读 PIE 状态，PIE 在跑就退出。它检查目标资产是否已存在、`BP_Enemy_GPT` 是否 dirty，任一成立就拒绝；失败或中断留下的部分资产要在专用编辑器里清掉再重跑，不自动删资产。改前要求 GPT 自己的 Body 的 `StaticMesh` 仍是 V7 网格且 `CastShadow` 显式为 false，并快照 `BP_Enemy_Grok`/`BP_Enemy_GLM` 的 Body；改后只核对 `BP_Enemy_GPT` 自己的 `Body_0_GEN_VARIABLE` 的 StaticMesh、OverrideMaterials、RelativeScale3D，并确认 Base、Grok、GLM 的 Body 未变，`CastShadow` 仍显式为 false。保存四件包后用 `gpt_r5_model_check` 回读，失败返回 6，不回滚。2026-12-21 在专用编辑器实跑通过；首次失败修正了两处假设：BP_EnemyBase 自己的 Body 模板实际是 `:Body_GEN_VARIABLE`（Grok/GLM/GPT 自己的是 `:Body_0_GEN_VARIABLE`），LOD0 实际为 149,866 面。
 
 ## GPT R5 独立门禁与 #123 接线核对
 
-`Tools/gpt_r5_model_check.py` 只读检查 R5 导入结果：三件资产路径与 `BP_Enemy_GPT` 存在且不 dirty；baseColor 4096×4096；MIC 是 `MaterialInstanceConstant`、父级 `M_Q_Char`、`Param` 指 baseColor；网格只有 1 个材质槽且 `get_material` 返回 `MIC_GPT_Q_Bailong_R5`；LOD0 149,999、3 级 LOD、阈值 `[1.0, 0.3, 0.1]`、min.z 不超 0.5、缩放 1.732801±0.005、世界高 180±2；Body 的 mesh、override material、scale、`CastShadow=false`；`SM_GPT_Q_Bailong_V7` 的引用者不含 `BP_Enemy_GPT`（不检查其他旧引用者）。`--offline` 只核对 manifest、期望路径、README 和行内数值，不连编辑器；在线检查需要显式 `--mcp-url`。
+`Tools/gpt_r5_model_check.py` 只读检查 R5 导入结果：三件资产路径与 `BP_Enemy_GPT` 存在且不 dirty；baseColor 4096×4096；MIC 是 `MaterialInstanceConstant`、父级 `M_Q_Char`、`Param` 指 baseColor；网格只有 1 个材质槽且 `get_material` 返回 `MIC_GPT_Q_Bailong_R5`；LOD0 149,866（UE 导入读回；OBJ 149,999）、3 级 LOD、阈值 `[1.0, 0.3, 0.1]`、min.z 不超 0.5、缩放 1.732801±0.005、世界高 180±2；Body 的 mesh、override material、scale、`CastShadow=false`；`SM_GPT_Q_Bailong_V7` 的引用者不含 `BP_Enemy_GPT`（不检查其他旧引用者）。`--offline` 只核对 manifest、期望路径、README 和行内数值，不连编辑器；在线检查需要显式 `--mcp-url`。
 
 `verify_gate.py` 新增 opt-in `--gpt-r5`，只在传入时运行上面的检查并计入汇总；不传时保留原 T11 的 Grok/GLM 目标、源名、材质槽判据和 PASS 文案原样，默认门禁不会因 GPT 尚未导入而变红。现有 `hunyuan_model_check` 的 `HUNYUAN_TARGETS` 未改。`Content/Game/Characters/GPT_Q_Bailong_R5/README.md` 已先放好，说明来源、导入参数与待确认许可。
 
-与 #123 的接线核对：本分支 #123 只把 `mcp_ue.start_pie` 默认改为 `PlayMode_InViewPort` 并新增技能源码/脚本，没有改导入脚本用到的 `is_pie_running`、`save_assets`、`get_props`、`set_props`、`probe_mcp`，也没有写过 `/Game/Game/Characters/GPT_Q_Bailong_R5`、`BP_Enemy_GPT` 的 Body 或 `M_Q_Char`。脚本的写目标是 R5 目录三件新资产加 `BP_Enemy_GPT` 自己的 Body 模板，与 Grok/GLM 目录和 `M_Q_Char` 不相交；在线检查只读。当前磁盘上 `BP_Enemy_GPT.uasset` 仍含 V7 字符串，`GPT_Q_Bailong_R5` 还没有 uasset；其他旧资产引用 V7 的现状未变，不能声称全工程无 V7。另注意 `start_pie` 改回/改为内部视口后，依赖 Slate Preview 窗口的旧截图函数可能找不到窗口，见新清单。
+与 #123 的接线核对：本分支 #123 只把 `mcp_ue.start_pie` 默认改为 `PlayMode_InViewPort` 并新增技能源码/脚本，没有改导入脚本用到的 `is_pie_running`、`save_assets`、`get_props`、`set_props`、`probe_mcp`，也没有写过 `/Game/Game/Characters/GPT_Q_Bailong_R5`、`BP_Enemy_GPT` 的 Body 或 `M_Q_Char`。脚本的写目标是 R5 目录三件新资产加 `BP_Enemy_GPT` 自己的 Body 模板，与 Grok/GLM 目录和 `M_Q_Char` 不相交；在线检查只读。导入前磁盘上 `BP_Enemy_GPT.uasset` 仍含 V7 字符串，`GPT_Q_Bailong_R5` 还没有 uasset；导入后在线引用者读回为 `BP_Enemy_Normal`、`BP_EnemyBase`、`BP_Enemy_Boss`、`BP_Enemy_Fast`、`BP_Enemy_Heavy`，已不含 `BP_Enemy_GPT`，其他旧引用保留。另注意 `start_pie` 改为内部视口后，依赖 Slate Preview 窗口的旧截图函数在最小化编辑器下不可用，见新清单。
 
 ## 源模型许可审查
 
@@ -63,17 +63,17 @@ OBJ 已转成 UE 的 Z 向上厘米坐标，包围盒 Z 为 -0.0181 到 103.8599
 
 #125 生成记录 `设计/美术/Q版AI娘/3D/R5_GPT白龙娘_生成记录.md` 记录的是用户在腾讯混元 3D 网页端自己的账号生成，含 worksId、taskId、模型版本、提交时间、实际上传的单张参考图哈希、网页选项、输出 GLB 哈希与结构检查。它没有记录任何许可证名称、条款链接、账号协议版本或用户明确取得可再分发素材的书面确认。“用户账号生成”“不是第三方下载”只能说明来源路径，不等于确认了许可。`模型生成记录.md` 中“归本项目使用”的措辞仅出现在 #127 的玩家模型段落，不应挪作 #125 GPT 的授权证据。用户可补网页/账号的适用条款、生成时点的授权文本和是否允许商用、再分发、修改的明确答复；在此之前导入包许可状态记为待确认，最终素材许可验收不能勾选。现有 Grok/GLM 记录未见许可条款全文，本票只做了措辞审查，没有替它们补证。
 
-## 编辑器阶段必须做的事
+## Editor 阶段结果与剩余项（2026-12-21）
 
-当前工作树只含离线源码与文档；以下全部未做。
+2026-12-21 在主工作区专用编辑器（PID 30448，MCP 8131，窗口保持最小化，PIE=False）完成导入、保存和在线回读。以下 1–5 项已执行，6–7 项仍未完成。
 
-1. 在专用 r5-128 编辑器空闲时合并最新集成分支，确认只打开一个编辑器，且不是用户的 r5-119。仅在专用 MCP 上运行 `python Tools/import_128_gpt_model.py --apply --mcp-url http://127.0.0.1:<专用端口>/mcp`。不带 `--apply` 的连接数为零，可直接复跑预检。先在编辑器里确认旧 Body 的 CastShadow 为关闭、目标目录没有同名资产。
-2. 核对新目录落盘资产：`SM_GPT_Q_Bailong_R5` 唯一材质槽指 `MIC_GPT_Q_Bailong_R5`，MIC 父级与 `Param` 正确；LOD0 149,999 面、LOD 3 级、脚底和统一缩放读回正确。截图记录材质槽、LOD 数量和参数。
-3. 只改 `BP_Enemy_GPT` 的 `Body_0_GEN_VARIABLE`，不要改 `BP_EnemyBase` 或旧 `BP_Enemy_Boss`。模型高度维持 180，血条挂点沿用 Owner +200 cm。保留 CastShadow=false，不改碰撞、材质 0 的受击闪白链、TakeHit、Boss 血条和击杀通知。
-4. 查看旧 V7 引用现状后再决定本票收口，不删除二进制资产。上一轮只读扫描敌方 uasset 的字符串，含 `SM_GPT_Q_Bailong_V7` 的有 `BP_EnemyBase`、`BP_Enemy_Normal`、`BP_Enemy_Fast`、`BP_Enemy_Heavy`、`BP_Enemy_Boss`、`BP_Enemy_GPT`；Grok、GLM、训练木桩不含（本轮没有重新跑编辑器引用图）。现有 `verify_gate.hunyuan_model_check` 的 `HUNYUAN_TARGETS` 不含 GPT，不能直接把它扩进去：它还会按旧源名检查文件并要求旧占位网格无引用，当前普通怪与旧 Boss 会让它红。本轮没有改它，新增的是独立 `gpt_r5_model_check`/`--gpt-r5`，仅断言 GPT 自己不再引用 V7；不检查小怪和旧 Boss 的合法引用。导入脚本只核对 GPT 自己的指针和 Base/Grok/GLM 的 Body 未变，不把“GPT 已换”写成“V7 全工程无引用”。旧 Boss 是否退役、普通怪是否迁移另立范围。
-5. 运行 `python Tools/verify_gate.py` 前确认专用编辑器空闲且 MCP 已开；本轮没运行它。先跑默认 `python Tools/verify_gate.py` 确认既有 Grok/GLM T11 等项不受影响；导入后跑 `python Tools/verify_gate.py --gpt-r5`（或独立 `python Tools/gpt_r5_model_check.py --mcp-url http://127.0.0.1:<专用端口>/mcp`）核 GPT R5。不传 `--gpt-r5` 时默认门禁不检查 GPT；导入前传 `--gpt-r5` 会因缺资产判红，这是预期待办。
-6. #123 现在只有离线 C++，此分支 `BP_GameConfig` 仍缺技能字段、敌弹/预警蓝图和召唤类引用。要看到 GPT 三类攻击姿态和受击叠加，先完成 #123 编辑器清单；否则 GPT 技能状态不进非 Idle，姿态不会出现。不能把这当成姿态代码未触发还是配置未接的混合故障。
-7. 目视和性能都必须在专用编辑器完成，细目见 `docs/r5-128-pie-screenshot-perf-checklist.md`，只读采样草稿是 `Tools/gpt_r5_visual_probe.py`。角色截图至少包含 Grok、GLM、GPT 的待机、移动、攻击、受击，GPT 的正侧背/俯视、翅尾配件、贴图颜色与接地，旧 V7 小怪不回归。测试攻击中命中时同时看到倾摆、挤压与闪白；持续受击后材质恢复、攻击结束恢复原相对姿势、死亡不残留白模。无投影、血条、击杀通知保持。最后在空闲编辑器跑 200 怪门槛和 3 分钟 Boss 战的帧时间/显存记录；本轮没有性能数字，也不能以 200 杂兵通过代替 Boss 弹幕性能结论。注意最新 HEAD 把 `start_pie` 默认改为 `PlayMode_InViewPort`，旧 Slate Preview 截图函数可能找不到窗口，需在编辑器先确认截图来源。
+1. 已执行导入：`python Tools/import_128_gpt_model.py --apply --mcp-url http://127.0.0.1:8131/mcp`。首次失败两处：BP_EnemyBase 的 Body 模板是 `:Body_GEN_VARIABLE` 而非 `:Body_0_GEN_VARIABLE`；UE 导入后 LOD0 读回 149,866 而非 OBJ 的 149,999。已删除本次未保存的三件半成品（T/MIC/SM），修正脚本后重跑成功。导入前 BP_Enemy_GPT Body 是 V7、CastShadow=false、目标目录无同名资产。
+2. 已执行并读回：`SM_GPT_Q_Bailong_R5` 唯一槽 `hunyuan_gpt_q_bailong_r5_150k_mat` 的 `get_material` 返回 `MIC_GPT_Q_Bailong_R5`；MIC 类型 `MaterialInstanceConstant`、父级 `M_Q_Char`、`Param` 为 `T_GPT_Q_Bailong_R5_BaseColor`；贴图 4096×4096；LOD0 149,866、LOD 3 级、阈值约 `[1.0, 0.3, 0.1]`、min.z=-0.0181、max.z=103.8599、缩放 1.732801112874183；四件资产 dirty=false。截图仍缺。
+3. 已执行：只改 `BP_Enemy_GPT` 自己的 `Body_0_GEN_VARIABLE`；改后 `StaticMesh` 是 R5、`OverrideMaterials` 是 `[MIC_GPT_Q_Bailong_R5]`、`RelativeScale3D`=1.732801112874183、`CastShadow=false`；`BP_EnemyBase` 的 Body `StaticMesh` 与 Grok/GLM Body 导入前后相同；未改 `BP_Enemy_Boss` 或受击、血条、通知链。
+4. 已执行引用者回读：导入后 `SM_GPT_Q_Bailong_V7` 的引用者为 `BP_Enemy_Normal`、`BP_EnemyBase`、`BP_Enemy_Boss`、`BP_Enemy_Fast`、`BP_Enemy_Heavy`，已不含 `BP_Enemy_GPT`；这些旧引用保留，不能声称全工程无 V7。`hunyuan_model_check` 未改；默认 T11 仍只查 Grok/GLM。
+5. 已执行 `UE_MCP_URL=http://127.0.0.1:8131/mcp python Tools/verify_gate.py --gpt-r5 --skip-pie --skip-sim --tag r5_128_static`：T11b PASS，T11 Grok/GLM PASS，`GPT_R5_CHECK ... problems=0`，其余静态项除下述问题外均绿；总退出 1，因既有 HUD_STATS 2 项（K2Node_VariableSet_26/37 的 then 没接返回节点）与 GPT_SKILL_GATE 1 项（BP_GameConfig.GptWarningActorClass 读回 None）红。没有运行 verify_pie/sim_full_run，也没有运行默认无 `--gpt-r5` 的独立全门禁。
+6. 未完成：#123 编辑器 wiring 已在 873d75b 合入，但当前 GPT_SKILL_GATE 的 `GptWarningActorClass` 读回 None；GPT 技能姿态 PIE 和受击叠加未做。需要 #123/lead 先确认该字段和 HUD 静态红是否另有修复，再跑 gptskills/姿态采样。
+7. 未完成：编辑器窗口保持最小化，未做 PIE、截图、四态/受击/暂停、200 怪 perf、3 分钟 Boss RT_PERF 或显存读数；没有为截图恢复窗口。细目见 `docs/r5-128-pie-screenshot-perf-checklist.md`。许可仍待用户确认，ticket 仍未 done。
 
 ## 上一轮离线验证（历史）
 
@@ -101,3 +101,12 @@ OBJ 已转成 UE 的 Z 向上厘米坐标，包围盒 Z 为 -0.0181 到 103.8599
 - `python -m py_compile`：新门禁、测试、采样草稿、导入脚本、姿态检查/测试与 `verify_gate.py` 退出 0。
 - `python Tools/verify_gate.py --help`：只解析参数，输出含 `--gpt-r5`，没有连接 MCP。默认 verify_gate 与 `--gpt-r5` 的在线检查本轮都没有实际运行。
 - 未运行 playcheck、UBT、编辑器或 MCP。许可仍为 `pending-confirmation`，ticket 仍未改状态。
+
+## Editor 阶段验证（2026-12-21，主工作区）
+
+- 编辑器：PID 30448，`D:/Projects/BigFishRoguelike/BigFishRoguelike.uproject`，MCP `127.0.0.1:8131`，窗口最小化，PIE=False，关卡 `L_MainMenu`。本轮没有恢复或激活窗口，没有改 C++。
+- 导入：`python Tools/import_128_gpt_model.py --apply --mcp-url http://127.0.0.1:8131/mcp` 成功，`SAVED True`，`GPT_R5_CHECK mesh=SM_GPT_Q_Bailong_R5 slots=['hunyuan_gpt_q_bailong_r5_150k_mat'] tris=149866 lods=3 problems=0`，`GPT_IMPORT APPLIED and readback passed`。失败尝试留下的三件半成品（T/MIC/SM，均 dirty=true）已用 `AssetTools.delete` 删除并确认 exists=False，磁盘目录只有 README。
+- 读回：`python Tools/gpt_r5_model_check.py --mcp-url http://127.0.0.1:8131/mcp` → `GPT_R5_CHECK PASS problems=0`。逐项值见上一节。
+- `python Tools/verify_gate.py --gpt-r5 --skip-pie --skip-sim --tag r5_128_static`：`PASS T11b GPT R5 外观`、`PASS T11 混元外观`，但总判定 `verify_gate FAIL`（exit 1）。红项是 2 个 HUD_STATS：`K2Node_VariableSet_26`、`K2Node_VariableSet_37` 的 then 没接返回节点（HUD 视图没交回调用方）；以及 1 个 GPT_SKILL_GATE：`BP_GameConfig.GptWarningActorClass` 默认对象不含 `Default__BP_GptSkillWarning_C`，读回 `None`。这次运行日志的 T11b PASS 文案还是旧的 149,999，代码已改成 149,866，但没有重跑全静态门禁。日志在 `Tools/out/_tmp_128_verify_gate_static.log`，是临时件，不提交。
+- 离线复跑：`IMPORT_128_UNIT failures=0`、`GPT_R5_CHECK_TEST failures=0`、`GPT_R5_OFFLINE PASS paths=4 problems=0`、`py_compile` 通过。新增 Base Body 模板选择（`:Body_GEN_VARIABLE`）测试；离线期望仍是 OBJ 149,999，在线期望改为 UE 读回 149,866。
+- 未验证：PIE、截图、四态、受击、暂停、200 怪 perf、3 分钟 Boss、显存；`round2_check.py`、`verify_pie.py`、`sim_full_run.py` 本轮均未运行。许可仍为 pending-confirmation；ticket 保持 ready-for-agent。

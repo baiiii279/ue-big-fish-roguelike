@@ -1,23 +1,23 @@
-# #128 PIE、截图与性能证据清单（离线准备）
+# #128 PIE、截图与性能证据清单
 
-本轮只写清单和草稿。没有连接编辑器，没有 PIE，没有截图，也没有新的性能读数。下面全部待专用编辑器执行；导入、#123 编辑器接线、许可确认、目视和读数都完成前，不勾选验收。
+2026-12-21 更新：GPT R5 已导入并通过在线模型回读；编辑器保持最小化，没有 PIE、截图或性能读数。截图、四态、性能、许可确认和目视完成前，不勾选验收。
 
 ## 已有读数与缺口
 
-以下历史读数来自 explorer-128 的只读记录，本轮没有重连复核。
+Grok/GLM 读数是 explorer-128 的历史只读记录，本轮没有重连复核视觉；GPT 读数来自 2026-12-21 导入后的在线回读。
 
 | 角色 | 网格与材质 | 历史读数 | 还需要 |
 | --- | --- | --- | --- |
 | Grok | `SM_Grok_Q`；槽 `grok_q_mat`；父级 `M_Q_Char`；`Param` → `grok_q_basecolor` | LOD0 149,666 面，3 级 LOD，缩放约 1.5942，世界高约 180；历史 T11 为 2/2、问题 0 | 新模型并排截图、四态、受击恢复、新性能读数 |
 | GLM | `SM_GLM_Q`；槽 `glm_q_mat`；父级 `M_Q_Char`；`Param` → `glm_q_basecolor` | LOD0 149,592 面，3 级 LOD，缩放约 1.6332，世界高约 180；历史 T11 为 2/2、问题 0 | 同上 |
-| GPT | 仍是 `SM_GPT_Q_Bailong_V7`，材质 `bailong_v7_textured_material*`；R5 资产不存在 | R5 离线 OBJ 149,999 面，缩放 1.732801，包围盒 Z -0.0181..103.8599，baseColor 4096² | 导入与回读、全部新截图、新性能读数 |
+| GPT | 已导入 `SM_GPT_Q_Bailong_R5`；槽 `hunyuan_gpt_q_bailong_r5_150k_mat` 的 `get_material` → `MIC_GPT_Q_Bailong_R5`；父级 `M_Q_Char`；`Param` → `T_GPT_Q_Bailong_R5_BaseColor` | LOD0 149,866（OBJ 149,999，UE 导入去掉 133 个近零面积三角），3 级 LOD、阈值 `[1.0,0.3,0.1]`，缩放 1.732801112874183，包围盒 Z -0.0181..103.8599，baseColor 4096²，Body CastShadow=false、四资产不 dirty | 全部新截图、PIE 四态、受击恢复、新性能读数 |
 
 补充事实：
 
-- 当前 `Content/Game/Enemies/BP_Enemy_GPT.uasset` 仍含 `SM_GPT_Q_Bailong_V7`；`Content/Game/Characters/GPT_Q_Bailong_R5/` 只有 README 和离线包，没有新资产。
-- 当前 `BP_GameConfig.uasset` 没有 `Gpt*` 字段，`BP_GptSkillWarning.uasset`、`BP_EnemyProjectile.uasset` 不存在。#123 的编辑器接线完成前，GPT 技能状态不进非 Idle，看不到前摇/冲锋/收招姿态。
+- 导入后 `BP_Enemy_GPT` 自己的 Body 已指向 `SM_GPT_Q_Bailong_R5` + `MIC_GPT_Q_Bailong_R5`；`SM_GPT_Q_Bailong_V7` 的引用者只剩 `BP_Enemy_Normal`、`BP_EnemyBase`、`BP_Enemy_Boss`、`BP_Enemy_Fast`、`BP_Enemy_Heavy`。新目录已有三件 uasset 和 README。
+- #123 的编辑器 wiring 已在 873d75b 合入，但本次 `verify_gate --gpt-r5` 的 `GPT_SKILL_GATE` 读回 `BP_GameConfig.GptWarningActorClass=None`（1 项红）。修复前不能认为 GPT 技能状态和姿态已可验。
 - `verify_gate.py` 的默认 T11 只查 Grok/GLM；不计入 `--gpt-r5` 时不会检查 GPT。默认门禁全绿不能证明 #128 通过。
-- 最新 HEAD `0fba03c` 把 `mcp_ue.start_pie` 默认改成 `PlayMode_InViewPort`。`round2_check`、`art89_lighting` 里找 Slate 「Preview」窗口的截图函数可能因此找不到窗口；截图前必须先在专用编辑器确认可用来源，失败就记录为夹具问题，不伪造截图。
+- 当前编辑器窗口保持最小化，Slate Snapshot 基本为空；`start_pie` 默认已改为 `PlayMode_InViewPort`。`round2_check`、`art89_lighting` 里依赖 Slate Preview 窗口的截图函数在最小化下不可用；没有为截图恢复窗口，截图和文本读取留未验证。
 - `hitfx` 阶段只取 Normal/Fast/Heavy；`perf` 阶段也只取这三类；`timeline` 不采样外观或姿态。它们都不能代替 Grok/GLM/GPT 的证据。
 
 ## 1. 编辑器前置与导入回读
@@ -25,11 +25,11 @@
 1. 确认专用编辑器打开的是本 worktree（用 `Saved` 标记加 `AssetTools.read_file` 核对），`IsPIERunning=False`，没有别人的未保存改动；先编译最新代码。
 2. 离线复跑：`python Tools/gpt_r5_model_check.py --offline`、`python Tools/test_gpt_r5_model_check.py`、`python Tools/import_128_gpt_model.py`。
 3. 仅对专用端口导入：`python Tools/import_128_gpt_model.py --apply --mcp-url http://127.0.0.1:<专用端口>/mcp`。脚本现在要求导入前 GPT 自己的 Body 仍是 V7 且 `CastShadow` 显式为 false；导入前后核对 Base、Grok、GLM 的 Body 静态属性不变；保存后自动跑 R5 回读。
-4. 导入后再读回：`python Tools/gpt_r5_model_check.py --mcp-url http://127.0.0.1:<专用端口>/mcp`，或在空闲编辑器跑 `python Tools/verify_gate.py --gpt-r5`。单独跑默认 `verify_gate.py` 仍会执行未改动的 Grok/GLM T11 回归。
+4. 已执行在线读回：`python Tools/gpt_r5_model_check.py --mcp-url http://127.0.0.1:8131/mcp` → `GPT_R5_CHECK PASS problems=0`。`verify_gate --gpt-r5 --skip-pie --skip-sim` 的 T11b PASS，但总退出 1（HUD_STATS 2 项、GPT_SKILL_GATE 1 项红，非模型门禁）；默认 Grok/GLM T11 仍 PASS。
 5. 记录回读值并截图：
    - `SM_GPT_Q_Bailong_R5`、`MIC_GPT_Q_Bailong_R5`、`T_GPT_Q_Bailong_R5_BaseColor` 存在，连同 `BP_Enemy_GPT` 四件资产 `is_dirty=false`。
    - 贴图 4096×4096；MIC 类型为 `MaterialInstanceConstant`，父级 `M_Q_Char`，`Param` 指向 `T_GPT_Q_Bailong_R5_BaseColor`。
-   - 网格恰好 1 个材质槽，槽的 `get_material` 返回 `MIC_GPT_Q_Bailong_R5`；LOD0 149,999 面，LOD 3 级，阈值 `[1.0, 0.3, 0.1]`；min.z 在 0.5 内，按包围盒和 Body 缩放算出的世界高在 180±2。
+   - 网格恰好 1 个材质槽，槽的 `get_material` 返回 `MIC_GPT_Q_Bailong_R5`；LOD0 149,866 面（OBJ 149,999，UE 导入去掉 133 个近零面积三角），LOD 3 级，阈值 `[1.0, 0.3, 0.1]`；min.z 在 0.5 内，按包围盒和 Body 缩放算出的世界高在 180±2。
    - `BP_Enemy_GPT` 自己的 `Body_0_GEN_VARIABLE`：`StaticMesh` 为 R5 网格，`OverrideMaterials` 为 `[MIC_GPT_Q_Bailong_R5]`，三轴缩放相等且约 1.732801，`CastShadow=false`。
    - `SM_GPT_Q_Bailong_V7` 的引用者不再含 `BP_Enemy_GPT`。Base、Normal、Fast、Heavy、旧 Boss 仍可合法引用 V7；不要断言全工程没有 V7。
    - `BP_EnemyBase` 的 Body `StaticMesh` 导入前后相同；`BP_Enemy_Grok`、`BP_Enemy_GLM` 的 Body 未变；旧 `BP_Enemy_Boss` 与普通怪外观不回归。

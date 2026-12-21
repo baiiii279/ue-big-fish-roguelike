@@ -60,7 +60,7 @@ class FakeMcp:
         if tool == "get_material":
             return MIC_REF
         if tool == "get_triangle_count":
-            return 149999
+            return 149866
         if tool == "get_lod_count":
             return 3
         if tool == "get_lod_thresholds":
@@ -130,6 +130,8 @@ def main():
     expect("expected asset paths come from manifest", PATHS == want_paths)
     expect("targets do not touch Grok, GLM or V7", all(not any(token in path for token in ("Grok_Q", "GLM_Q", "Bailong_V7")) for path in PATHS.values()))
     expect("offline manifest check passes", check.offline_problems(MANIFEST) == [])
+    expect("offline manifest keeps 149999 OBJ faces", check.EXPECTED_TRIANGLES == 149999)
+    expect("UE readback expects 149866 LOD0 triangles", check.IMPORTED_LOD0_TRIANGLES == 149866)
     tampered = copy.deepcopy(MANIFEST)
     tampered["import"]["folder"] = "/Game/Game/Characters/Grok_Q"
     expect("offline manifest check rejects a foreign folder", bool(check.offline_problems(tampered)))
@@ -153,7 +155,7 @@ def main():
         ("body cast shadow enabled", {"get_properties": body_props({"CastShadow": True})}, "CastShadow"),
         ("body cast shadow missing", {"get_properties": body_props(drop=("CastShadow",))}, "CastShadow"),
         ("lod count not three", {"get_lod_count": 2}, "LOD"),
-        ("lod0 triangle count changed", {"get_triangle_count": 150000}, "LOD0 面数"),
+        ("lod0 triangle count is still the offline OBJ count", {"get_triangle_count": 149999}, "LOD0 面数"),
         ("lod thresholds changed", {"get_lod_thresholds": [1.0, 0.3, 0.2]}, "LOD 阈值"),
         ("texture size changed", {"get_size": {"x": 2048, "y": 4096}}, "尺寸"),
         ("mesh still on old material", {"get_material": {"refPath": OLD_MATERIAL}}, "的材质是"),

@@ -22,3 +22,7 @@ Grok、GLM、GPT 使用可区分、带纹理的正式外观，至少能看出待
 - #125
 
 **Status:** ready-for-agent
+
+## Editor 进展 2026-12-21
+
+GPT R5 已导入并保存，在线 `gpt_r5_model_check` PASS，Body 指向 `SM_GPT_Q_Bailong_R5`（LOD0 149,866、3 级 LOD、CastShadow=false、四资产不 dirty），V7 引用者只剩 Normal、Base、Boss、Fast、Heavy。`verify_gate --gpt-r5 --skip-pie --skip-sim` 的 T11b PASS，但总判定仍被 HUD_STATS 2 项与 GPT_SKILL_GATE 1 项（`GptWarningActorClass`=None）挡住。编辑器窗口最小化，PIE、截图、四态、200 怪、3 分钟 Boss、显存均未验；许可待用户确认，所以上面四项都不勾选。

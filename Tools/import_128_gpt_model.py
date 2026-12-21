@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "GPT_Q_Bailong_R5"
+BASE_BODY_SUFFIX = ":Body_GEN_VARIABLE"
 TS_TEX = "editor_toolset.toolsets.texture.TextureTools"
 TS_MI = "editor_toolset.toolsets.material_instance.MaterialInstanceTools"
 
@@ -104,6 +105,7 @@ def own_body_template(mcp, blueprint: str, suffix: str) -> str:
 
 
 def apply_import(mcp, manifest, source: Path):
+    from gpt_r5_model_check import IMPORTED_LOD0_TRIANGLES
     from mcp_ue import (
         TS_ACTOR, TS_ASSET, TS_BP, TS_STATICMESH,
         get_props, is_dirty, is_pie_running, probe_mcp, ref_path, save_assets, set_props, truthy, unwrap,
@@ -142,7 +144,7 @@ def apply_import(mcp, manifest, source: Path):
             raise RuntimeError("BP_Enemy_%s Body readback empty" % name)
     print("SIBLINGS_BEFORE", json.dumps(siblings_before, ensure_ascii=False), flush=True)
 
-    base_template = own_body_template(mcp, "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", cfg["body_template_suffix"])
+    base_template = own_body_template(mcp, "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", BASE_BODY_SUFFIX)
     base_before = get_props(mcp, {"refPath": base_template}, ["StaticMesh"])
     print("BP_BASE_BEFORE", json.dumps(base_before, ensure_ascii=False), flush=True)
 
@@ -195,8 +197,8 @@ def apply_import(mcp, manifest, source: Path):
     tris = int(call(mcp, TS_STATICMESH, "get_triangle_count", {"mesh": {"refPath": object_ref(mesh_package)}}, 60))
     lod_count = int(call(mcp, TS_STATICMESH, "get_lod_count", {"mesh": {"refPath": object_ref(mesh_package)}}, 60))
     bounds = call(mcp, TS_STATICMESH, "get_bounds", {"mesh": {"refPath": object_ref(mesh_package)}}, 60)
-    if tris != manifest["mesh"]["triangles"]:
-        raise RuntimeError("LOD0 triangle count mismatch: %d" % tris)
+    if tris != IMPORTED_LOD0_TRIANGLES:
+        raise RuntimeError("LOD0 triangle count mismatch: %d (expected %d)" % (tris, IMPORTED_LOD0_TRIANGLES))
     if lod_count != cfg["lod_count"]:
         raise RuntimeError("LOD count mismatch: %d" % lod_count)
     z_lo = float(bounds["min"]["z"])

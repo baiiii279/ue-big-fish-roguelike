@@ -27,6 +27,7 @@ EXPECTED_IMPORT = {
     "world_height": 180.0,
 }
 EXPECTED_TRIANGLES = 149999
+IMPORTED_LOD0_TRIANGLES = 149866
 HEIGHT_TOLERANCE = 2.0
 SCALE_TOLERANCE = 0.005
 FOOT_TOLERANCE = 0.5
@@ -191,8 +192,8 @@ def gpt_r5_model_check(mcp, manifest=None, source=DEFAULT_SOURCE):
             tris = int(unwrap(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": mesh_ref}, 120)))
         except (McpError, TypeError, ValueError) as exc:
             problems.append("%s 三角面数读不到：%s" % (names["mesh"], str(exc)[:120]))
-        if tris is not None and tris != EXPECTED_TRIANGLES:
-            problems.append("%s LOD0 面数 %d，应为 %d" % (names["mesh"], tris, EXPECTED_TRIANGLES))
+        if tris is not None and tris != IMPORTED_LOD0_TRIANGLES:
+            problems.append("%s LOD0 面数 %d，应为 %d" % (names["mesh"], tris, IMPORTED_LOD0_TRIANGLES))
         try:
             lods = int(unwrap(mcp.call(TS_STATICMESH, "get_lod_count", {"mesh": mesh_ref}, 120)))
         except (McpError, TypeError, ValueError) as exc:

@@ -3121,7 +3121,7 @@ def main() -> int:
             worst = 1
         else:
             print(
-                "PASS T11b GPT R5 外观：Body_0 模板指向 SM_GPT_Q_Bailong_R5，唯一槽指 MIC_GPT_Q_Bailong_R5，Param=T_GPT_Q_Bailong_R5_BaseColor，LOD0 149,999 面、3 级 LOD 与阈值正确，缩放 1.732801、世界高约 180，CastShadow=false，BP_Enemy_GPT 不再引用 V7，四件资产已保存"
+                "PASS T11b GPT R5 外观：Body_0 模板指向 SM_GPT_Q_Bailong_R5，唯一槽指 MIC_GPT_Q_Bailong_R5，Param=T_GPT_Q_Bailong_R5_BaseColor，LOD0 149,866 面（OBJ 149,999，UE 导入去掉 133 个近零面积三角）、3 级 LOD 与阈值正确，缩放 1.732801、世界高约 180，CastShadow=false，BP_Enemy_GPT 不再引用 V7，四件资产已保存"
             )
     else:
         print("PENDING #128 GPT R5 外观：未加 --gpt-r5，本项未检查")
