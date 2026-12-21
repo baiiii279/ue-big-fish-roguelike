@@ -233,6 +233,13 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 
 2026-12-21 #130 收口：合并后的 `round2_check.py` 已无 `xpdefault` / `rtperf` 阶段（只剩 `import rt_perf`），驱动脚本待后续补回；C++ 采集、`rt_perf.py`、`test_rt_perf.py` 仍在，实测帧时间未做。见 `Tools/VERIFY_GATE.md` 的 #130 收口记录。
 
+
+## 改版 6 经验球（#139）
+
+- `xp_orb_check.py`（已注册进 `round2_static_check`）核 `BP_GameConfig.GemPickupRadius=50` 与 `GemPickupAnimDuration=0.2`、`BP_XPGem` 一个 `GemMesh` 可见网格+M_XPGem 材质且 CastShadow=false、无 150/60 分支与运行时碰撞球、距离比较 B 引脚接 `GetClassDefaults.GemPickupRadius`、`IsCombatBlocked` 门控、动画收缩/变亮/DestroyActor 与 ApplyPickup 的 bPicked 单次入账守卫。
+- `round2_check.py --phases xp`（默认阶段已加入）在 PIE 验证：死亡掉球有可见网格材质且不投影；150/60/52 厘米不移动不入账、49 厘米立即入账并弹选卡；选卡与手动暂停冻结 AnimTime/缩放/Glow；选卡后按 0.2 秒销毁且不重复入账；未开局与结算锁不入账不推进；最后核对 PropsLease 配置还原。
+- `xp_orb_setup.py --mcp-url http://127.0.0.1:8139/mcp`：在编辑器内幂等创建 M_XPGem 材质、GemMesh 组件、两个配置字段，重置并重写 BP_XPGem 的 EventGraph/ApplyPickup 图 DSL，再回读接线。只能在隐藏后台编辑器空闲时跑。
+
 ## 后台编辑器 / PIE 与收口检查
 
 - `UE_BACKGROUND.md`：隐藏窗口 + InViewPort PIE 的后台协议；Slate Snapshot 为空时改用组件属性和 PressKey。
