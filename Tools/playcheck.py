@@ -112,6 +112,11 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
+    print("step 20 test_fence_gate")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_fence_gate.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("playcheck PASS")
     return 0
 

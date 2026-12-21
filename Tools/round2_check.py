@@ -1055,6 +1055,23 @@ def phase_walls(run, m):
                         visible_walls.append(lab)
         run.record(set(walls.keys()) >= {"Wall_East", "Wall_West", "Wall_North", "Wall_South"} and not visible_walls,
                    "PIE 运行期四面外墙网格全部隐藏，只剩空气墙碰撞代理：%s；仍可见网格=%s" % ({k: (v.get("x"), v.get("y"), v.get("z")) for k, v in walls.items()}, sorted(set(visible_walls))))
+        skin = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaWallSkin" in ref_path(a)), None)
+        if not skin:
+            run.record(False, "PIE 找不到 BP_ArenaWallSkin")
+        else:
+            fence_comp = next((c for c in (unwrap(m.call(TS_ACTOR, "get_components", {"actor": skin}, 60)) or []) if ref_path(c).endswith(".WallFence")), None)
+            if not fence_comp:
+                run.record(False, "PIE BP_ArenaWallSkin 缺 WallFence HISM")
+            else:
+                import round2_gate as RG
+                fprops = get_props(m, fence_comp, ["perInstanceSMData", "relativeLocation", "staticMesh"])
+                fxf = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
+                fproblems, fmetrics = RG._fence_geometry(m, fprops, fxf)
+                run.record(not fproblems and fmetrics is not None,
+                           "PIE 运行期木栅 %s 段几何包围范围全在 ±4000 内并贴齐边界：max_abs=%s 越界=%s 四面=%s 问题=%s" % (
+                               (fmetrics or {}).get("count"), (fmetrics or {}).get("max_abs"), (fmetrics or {}).get("outside"),
+                               (fmetrics or {}).get("sides"), ("; ".join(fproblems[:3]) if fproblems else "0")))
+                run.notes.append("运行期木栅几何：" + json.dumps({"metrics": fmetrics, "problems": fproblems}, ensure_ascii=False))
         dists = {}
         for name, end in (("east", {"x": 4600.0, "y": 0.0, "z": 95.0}), ("west", {"x": -4600.0, "y": 0.0, "z": 95.0}), ("north", {"x": 0.0, "y": 4600.0, "z": 95.0}), ("south", {"x": 0.0, "y": -4600.0, "z": 95.0})):
             d = unwrap(m.call(TS_SCENE, "trace_world", {"start": {"x": 0.0, "y": 0.0, "z": 95.0}, "end": end}, 60))
@@ -1127,6 +1144,153 @@ def phase_walls(run, m):
         stop_and_settle(m)
         lease.exit()
     run.record(lease.restored and lease.restore_ok and not lease.problems, "边界阶段配置与角色 CDO 已还原读回一致：%s %s" % (json.dumps(get_props(m, {"refPath": CFG_CDO}, ["SpawnCap1", "EnemyContactDamage"]), ensure_ascii=False), json.dumps(get_props(m, {"refPath": pcd}, ["bAimHasBeenSet", "AimDirection"]), ensure_ascii=False)))
+
+
+def _fence_viewport_image(value, depth=0):
+    if depth > 6:
+        return None
+    if isinstance(value, dict):
+        if str(value.get("mimeType", "")).startswith("image/") and value.get("data"):
+            return value
+        for sub in value.values():
+            got = _fence_viewport_image(sub, depth + 1)
+            if got:
+                return got
+    elif isinstance(value, list):
+        for sub in value:
+            got = _fence_viewport_image(sub, depth + 1)
+            if got:
+                return got
+    return None
+
+
+def _fence_shot(m, out_dir, name):
+    from PIL import Image
+    import numpy as np
+    snap = slate(m)
+    win, wref, nodes = art89_lighting._preview(snap)
+    if win and wref:
+        shot = m.call(SLATE, "Screenshot", {"ref": wref}, 180)
+        if not (isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data")):
+            raise RuntimeError("SlateInspector.Screenshot 未返回图像")
+        raw = base64.b64decode(shot["data"])
+        base = Path(out_dir) / name
+        window_path = Path(str(base) + "_window.png")
+        window_path.write_bytes(raw)
+        Path(str(base) + "_slate.txt").write_text(snap, encoding="utf-8")
+        im = Image.open(window_path).convert("RGB")
+        iw, ih = im.size
+        scale = iw / float(win[2])
+        title_px = int(round(art89_lighting.TITLE_BAR_LOGICAL * scale))
+        crop = im.crop((0, title_px, iw, ih))
+        game_path = Path(str(base) + ".png")
+        crop.save(game_path)
+        arr = np.asarray(crop).astype(np.float32)
+        lum = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
+        mean = float(lum.mean())
+        over = float((lum >= art89_lighting.OVER_THRESHOLD).mean())
+        return {
+            "kind": "slate",
+            "name": name,
+            "window": list(win),
+            "slate_ref": wref,
+            "nodes": len(nodes),
+            "image_size": [iw, ih],
+            "crop_top_px": title_px,
+            "crop_size": [crop.width, crop.height],
+            "mean_luminance": round(mean, 3),
+            "overexposed_fraction": round(over, 6),
+            "mean_pass": art89_lighting.MEAN_MIN <= mean <= art89_lighting.MEAN_MAX,
+            "overexposed_pass": over < art89_lighting.OVER_MAX,
+            "paths": {"game_png": str(game_path), "window_png": str(window_path), "slate": str(base) + "_slate.txt"},
+        }
+    args = {
+        "captureTransform": {
+            "translation": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "rotation": {"pitch": 0.0, "yaw": 0.0, "roll": 0.0},
+            "scale": {"x": 1.0, "y": 1.0, "z": 1.0},
+        },
+        "annotations": [],
+        "bShowUI": True,
+    }
+    got = m.call(TS_APP, "CaptureViewport", args, 120)
+    img = _fence_viewport_image(got)
+    if not img:
+        raise RuntimeError("隐藏 InViewport 下拿不到 Preview 窗口，CaptureViewport 也未返回图像")
+    game_path = Path(out_dir) / (name + "_viewport.png")
+    game_path.write_bytes(base64.b64decode(img["data"]))
+    im = Image.open(game_path).convert("RGB")
+    iw, ih = im.size
+    arr = np.asarray(im).astype(np.float32)
+    lum = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
+    mean = float(lum.mean())
+    over = float((lum >= art89_lighting.OVER_THRESHOLD).mean())
+    return {
+        "kind": "viewport",
+        "name": name,
+        "window": None,
+        "slate_ref": "",
+        "nodes": 0,
+        "image_size": [iw, ih],
+        "crop_top_px": 0,
+        "crop_size": [iw, ih],
+        "mean_luminance": round(mean, 3),
+        "overexposed_fraction": round(over, 6),
+        "mean_pass": art89_lighting.MEAN_MIN <= mean <= art89_lighting.MEAN_MAX,
+        "overexposed_pass": over < art89_lighting.OVER_MAX,
+        "paths": {"game_png": str(game_path), "viewport_png": str(game_path)},
+    }
+
+
+def phase_fence(run, m, evidence_dir=None):
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "fence-140"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lease = PropsLease(m, {CFG_CDO: _art91_overrides()})
+    lease.enter()
+    shots = []
+    try:
+        start_and_wait(m)
+        time.sleep(1.0)
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("PIE 找不到玩家 Pawn")
+        skin = next((a for a in find_actors(m) if "UEDPIE" in ref_path(a) and "BP_ArenaWallSkin" in ref_path(a)), None)
+        if not skin:
+            run.record(False, "PIE 找不到 BP_ArenaWallSkin")
+        else:
+            comp = next((c for c in (unwrap(m.call(TS_ACTOR, "get_components", {"actor": skin}, 60)) or []) if ref_path(c).endswith(".WallFence")), None)
+            if not comp:
+                run.record(False, "PIE BP_ArenaWallSkin 缺 WallFence HISM")
+            else:
+                props = get_props(m, comp, ["perInstanceSMData", "relativeLocation", "staticMesh"])
+                xf = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
+                import round2_gate as RG
+                fence_problems, fence_metrics = RG._fence_geometry(m, props, xf)
+                run.record(not fence_problems and fence_metrics is not None,
+                           "PIE 木栅 %s 段几何包围范围全在 ±4000 内并贴齐：max_abs=%s 越界=%s 四面=%s 问题=%s" % (
+                               (fence_metrics or {}).get("count"), (fence_metrics or {}).get("max_abs"),
+                               (fence_metrics or {}).get("outside"), (fence_metrics or {}).get("sides"),
+                               ("; ".join(fence_problems[:3]) if fence_problems else "0")))
+                run.notes.append("fence 几何：" + json.dumps({"metrics": fence_metrics, "problems": fence_problems}, ensure_ascii=False))
+        for name, yaw, x, y in (("ne", 0.0, 3550.0, 3550.0), ("nw", 0.0, -3550.0, 3550.0), ("sw", 180.0, -3550.0, -3550.0), ("se", 180.0, 3550.0, -3550.0)):
+            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": pawn, "xform": {"location": {"x": x, "y": y, "z": 100.0}, "rotation": {"pitch": 0.0, "yaw": yaw, "roll": 0.0}}}, 60))
+            time.sleep(0.8)
+            shot = _fence_shot(m, out_dir, "fence_%s_%s" % (run.tag, name))
+            shots.append(shot)
+            is_slate = shot["kind"] == "slate"
+            run.record(shot["mean_pass"] and shot["overexposed_pass"] and (shot["nodes"] > 0 or not is_slate),
+                       "%s 实机截图 %s：亮度=%.2f 过曝=%.4f%% HUD节点=%d → %s" % (
+                           "Slate" if is_slate else "隐藏 InViewport CaptureViewport(bShowUI)",
+                           name, shot["mean_luminance"], shot["overexposed_fraction"] * 100.0, shot["nodes"], shot["paths"]["game_png"]))
+            if not is_slate:
+                run.notes.append("隐藏 InViewport 没有独立 Preview 窗口，%s 为 CaptureViewport 截图（无 Slate HUD）；带 Slate 的实机截图待可见窗口" % name)
+        run.notes.append("fence 截图：" + json.dumps([s["paths"] for s in shots], ensure_ascii=False))
+    finally:
+        try:
+            stop_and_settle(m)
+        finally:
+            lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "围栏阶段配置已还原读回一致")
 
 
 def phase_spawn_safety(run, m):
@@ -6567,7 +6731,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,tower,eighttowers,towerhp,timeline,gptskills,xp")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,fence,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,tower,eighttowers,towerhp,timeline,gptskills,xp")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -6613,6 +6777,9 @@ def main():
         if "walls" in phases:
             phase = "walls"
             phase_walls(run, m)
+        if "fence" in phases:
+            phase = "fence"
+            phase_fence(run, m, args.evidence_dir or None)
         if "spawnsafety" in phases:
             phase = "spawnsafety"
             phase_spawn_safety(run, m)
