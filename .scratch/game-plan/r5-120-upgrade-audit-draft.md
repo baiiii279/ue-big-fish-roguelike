@@ -2,6 +2,8 @@
 
 2026-12-21，基线 main `9c7c066`。下表只记自动化 PIE 与离线证据；静态检查只作辅助。
 
+> 2026-12-21 #130 收口：本票已 done；#130 在数值同步后用同一隐藏 InViewport 环境复跑 upgradeaudit/basecards/shockwavefx，结果见 Tools/VERIFY_GATE.md 的 #130 收口记录。
+
 三份 PIE 报告：
 
 - `r5120_audit`：`round2_check --phases upgradeaudit --tag r5120_audit`，60/60 PASS，`Tools/out/round2_check_r5120_audit_20261221-142132_report.txt`。

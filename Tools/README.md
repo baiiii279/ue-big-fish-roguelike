@@ -225,8 +225,10 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 - PIE：`round2_check.py --phases pool` 在 `MaxUpgradeLevel=1` 下先选满全部可用卡，再连续验证三次候选都是三张不同基础卡 `{0,1,2}`，同一基础卡 `0` 的 `CurrentLv` 从 1→2→3 且继续出现；`hud` 阶段 Slate 活文本读到 `经验 0/10`，布局无重叠。
 - 自然升级检查 `round2_check.py --phases xpdefault` 为默认阶段，不启用短局覆盖、不喂 XP、不移动宝石/敌人且不改正式配置；复用 #113 的真实 W/A/S/D/方向键 WM_KEYDOWN/UP 注入，从 `MinimapWidget.LastView` 读最近敌人、从 Slate 读真实经验文本，只读全场 `BP_XPGem` 位置（位置缓存，首次见到的宝石只读一次 transform）。驱动对最近三敌做背离回避并远离墙与怪堆，低血时只沿无障碍路径拾取宝石，选卡按生命/吸血 → 移速 → 伤害并记录选择。合入 `caf2300` 后 `--tag cafe118_xp9 --phases xpdefault` 17/17 PASS：Kills=29 升 L1（选移速），Kills=44 升 L2（选生命），XPToNext 10→20→30，Slate 读到 0/20 与 0/30；报告 `Tools/out/round2_check_cafe118_xp9_20261220-172718_report.txt`。早期失败仍保留在 `cafe118_xp`/`xp2`/`xp3` 等报告，不记为通过。
 
-## 改版 5 默认配置实时游玩帧采样（#130，编辑器验证待跑）
+## 改版 5 默认配置实时游玩帧采样（#130，编辑器验证未执行）
 
 - C++ `RecordRunFrameCapture` 挂在现有 `RecordPerfFrame` 中，默认对局的活跃帧逐帧累加 `DeltaSeconds`，每 128 帧向引擎日志写 `RT_PERF_CHUNK`，世界或对局切换时重置。暂停、升级面板和结算帧不计入有效对局时长。
 - `rt_perf.py` 解析日志分块并输出 `frames`、`duration_s`、`avg_fps`、`p50_ms`、`p95_ms`、`p99_ms`、`max_ms`。`test_rt_perf.py` 是离线测试，不改配置、不连接编辑器。
 - `round2_check.py --phases rtperf` 复用自然游玩驱动，核对全部 `FORMAL_CFG`，真实 WASD/方向键输入、正常拾取和选卡，至少采集 120 秒有效对局时长和两次自然升级；不替代 `perf` 的 200 怪门槛。已加入默认 phases，但尚未在编辑器或 PIE 实测，实测读数待 lead 放行后记录。
+
+2026-12-21 #130 收口：合并后的 `round2_check.py` 已无 `xpdefault` / `rtperf` 阶段（只剩 `import rt_perf`），驱动脚本待后续补回；C++ 采集、`rt_perf.py`、`test_rt_perf.py` 仍在，实测帧时间未做。见 `Tools/VERIFY_GATE.md` 的 #130 收口记录。

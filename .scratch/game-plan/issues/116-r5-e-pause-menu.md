@@ -19,4 +19,4 @@ Esc 打开真正的暂停菜单，能继续游戏，也能退出本局返回主�
 
 None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done

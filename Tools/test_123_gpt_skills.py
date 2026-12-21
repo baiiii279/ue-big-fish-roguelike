@@ -29,7 +29,6 @@ EXTRA_VALUES = {
     'GptSummonWindup': 0.8,
     'GptSummonRadius': 180.0,
 }
-KNOWN_CONFLICTS = {'GptMaxHealth', 'GrokMaxHealth', 'GrokChargeDamage', 'MidBossMaxHealth'}
 
 
 def main() -> int:
@@ -57,7 +56,7 @@ def main() -> int:
     check(all(name in balance for name in EXTRA_VALUES), '7 个实现建议值已补进 balance_r5.json config')
     check('GptFanSpreadDeg' in (TOOLS / 'balance_r5_report.md').read_text(encoding='utf-8') and 'GptSummonRadius' in (TOOLS / 'balance_r5_report.md').read_text(encoding='utf-8'), 'balance_r5_report.md 列出新增实现字段')
     drift = B.formal_drift(B.load_baseline())
-    check({row['field'] for row in drift} == KNOWN_CONFLICTS, '模型与正式默认只保留 4 个既有冲突，未被静默改掉: %s' % sorted(row['field'] for row in drift))
+    check(not drift, '模型与正式默认已全部一致（#130 收口 4 个既有冲突）: %s' % sorted(row['field'] for row in drift))
     check((TOOLS / 'balance_r5_report.md').read_text(encoding='utf-8') == B.render_report(B.load_baseline()), 'balance_r5_report.md 可由当前基线逐字重算')
     check(SPC.check_formal()['ok'], 'spawn_pacing_check 冻结的 FORMAL_CFG 指纹已同步')
     check(all(str(F.FORMAL_CLASS_CFG[name]).endswith('_C') and '.Default__' in str(F.FORMAL_CLASS_CFG[name]) for name in GSC.EXTRA_CLASS_FIELDS), '3 个类字段默认值是 CDO 对象路径')

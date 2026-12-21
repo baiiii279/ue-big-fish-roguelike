@@ -5,7 +5,7 @@
 ## 离线部分（已合入）
 
 - `BigFishRunLibrary.cpp`：`ReadGptClass` 保留 `FClassProperty`、`FSoftClassProperty`，新增 `FObjectPropertyBase` 回退：先 `Cast<UClass>`，否则 `Object->GetClass()`；后续子类、可生成与 Health/MaxHealth 检查不变。
-- `formal_defaults.py`：22 个数值进 `FORMAL_CFG`，3 个对象引用默认对象进 `FORMAL_CLASS_CFG`。`balance_r5.json` 补 7 个实现建议值并重算 `balance_r5_report.md`；差异表只剩四个既有冲突（GptMaxHealth、GrokMaxHealth、GrokChargeDamage、MidBossMaxHealth），未改，交 #130。
+- `formal_defaults.py`：22 个数值进 `FORMAL_CFG`，3 个对象引用默认对象进 `FORMAL_CLASS_CFG`。`balance_r5.json` 补 7 个实现建议值并重算 `balance_r5_report.md`；差异表的四个冲突已在 #130 按模型同步：GptMaxHealth 4000、GrokMaxHealth 40、GrokChargeDamage 2、MidBossMaxHealth 140；report 差异为空。
 - `verify_gate.py`：`config_member_check` 接受 `FORMAL_CFG` 与 `FORMAL_CLASS_CFG` 并集；`config_formal_check` 仍只比数值。`spawn_pacing_check.py` 同步冻结计数 173 与哈希。
 - `setup_123_gpt_skills.py`：保存/脏检查用包路径、禁止空列表；阶段 `config,meshes,projectile,warning,class_refs,verify`；3 个字段用 `add_object_variable(object_class=/Script/CoreUObject.Object)`，写 CDO 默认对象（Actor 类型对象引用带 `CPF_DisableEditOnTemplate`，CDO 默认值不可写）。
 - 预警网格源由 `gen_123_gpt_skill_meshes.py` 生成在 `设计/美术/技能源/`：Fan 24 三角、Lane 2 三角。

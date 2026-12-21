@@ -19,4 +19,4 @@ WASD 只移动并决定镰刀朝向，方向键只负责子弹瞄准。子弹武
 
 None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done

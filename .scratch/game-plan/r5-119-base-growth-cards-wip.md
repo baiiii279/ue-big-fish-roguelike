@@ -1,5 +1,7 @@
 # #119 R5-H 六类基础成长卡
 
+> 2026-12-21 #130 收口：本票最终实现已合入 feat/round5-gameplay 并标记 done；饱和过滤由 #120 收口，模型冲突由 #130 同步。未验的手感与截图见 Tools/VERIFY_GATE.md 的 #130 收口记录。
+
 分支 `r5/119-base-growth-cards`，已合入 `feat/round5-gameplay` tip `4bfe62f`（含 #117/#118/#127/#129）。本票只改源码、工具、配置与指定蓝图，未改 issue，未 push，未合集成。
 
 ## 已实现

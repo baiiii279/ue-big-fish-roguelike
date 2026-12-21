@@ -195,14 +195,7 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 
 ## 与正式配置的差异
 
-以下字段尚未与当前 `Tools/formal_defaults.py` 的 `FORMAL_CFG` 同步。后续票把基线写入 `BP_GameConfig` 与 `FORMAL_CFG` 后，本表会自动缩短；`--report` 重算即可。
-
-| 字段 | 基线值 | 当前正式值 |
-|---|---|---|
-| GptMaxHealth | 4000 | 2400 |
-| GrokChargeDamage | 2 | 25 |
-| GrokMaxHealth | 40 | 240 |
-| MidBossMaxHealth | 140 | 1200 |
+基线参数已与 `FORMAL_CFG` 一致。
 
 ## 使用方式
 

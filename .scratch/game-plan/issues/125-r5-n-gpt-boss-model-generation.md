@@ -19,7 +19,7 @@
 
 None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## 实现记录（2026-12-20）
 
