@@ -14,6 +14,13 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
+echo "[pre-commit] ticket done"
+"$PY" Tools/check_ticket_done.py
+if [ $? -ne 0 ]; then
+    echo "[pre-commit] done 票还有未勾选项或未验项，禁止提交。" >&2
+    exit 1
+fi
+
 echo "[pre-commit] 资产基线"
 "$PY" Tools/check_asset_hash.py verify
 if [ $? -ne 0 ]; then

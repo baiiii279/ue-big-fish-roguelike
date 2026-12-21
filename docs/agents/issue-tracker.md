@@ -13,6 +13,17 @@
 
 GitHub 开下一个编号的 issue，同步建 `.scratch/game-plan/issues/<NN>-<slug>.md`。
 
+## 堆叠分支合并后
+
+PR 的 base 不是默认分支时，`Closes` 引用不会自动关闭 issue。合并后先 dry-run 再关：
+
+```
+python Tools/close_done_issues.py --repo baiiii279/ue-big-fish-roguelike
+python Tools/close_done_issues.py --repo baiiii279/ue-big-fish-roguelike --apply --comment "已由 PR #131 合并完成（merge commit 3293ab9）。"
+```
+
+脚本只关本地 `Status: done` 且 GitHub 仍 open 的票；有未验项的票保持 open。
+
 ## 注意
 
 `.scratch/` 在版本库里，不是临时目录。改名、重编号会影响其他票的 `Blocked by` 引用，动之前搜一遍全仓。

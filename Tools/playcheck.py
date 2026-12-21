@@ -87,6 +87,16 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
+    for step, script in (
+        (15, "test_pie_protocol.py"),
+        (16, "test_check_ticket_done.py"),
+        (17, "test_close_done_issues.py"),
+    ):
+        print("step %d %s" % (step, script))
+        result = subprocess.run([sys.executable, str(ROOT / "Tools" / script)], cwd=str(ROOT))
+        if result.returncode != 0:
+            print("playcheck FAIL")
+            return 1
     print("playcheck PASS")
     return 0
 

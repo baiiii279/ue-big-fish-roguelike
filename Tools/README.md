@@ -232,3 +232,10 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 - `round2_check.py --phases rtperf` 复用自然游玩驱动，核对全部 `FORMAL_CFG`，真实 WASD/方向键输入、正常拾取和选卡，至少采集 120 秒有效对局时长和两次自然升级；不替代 `perf` 的 200 怪门槛。已加入默认 phases，但尚未在编辑器或 PIE 实测，实测读数待 lead 放行后记录。
 
 2026-12-21 #130 收口：合并后的 `round2_check.py` 已无 `xpdefault` / `rtperf` 阶段（只剩 `import rt_perf`），驱动脚本待后续补回；C++ 采集、`rt_perf.py`、`test_rt_perf.py` 仍在，实测帧时间未做。见 `Tools/VERIFY_GATE.md` 的 #130 收口记录。
+
+## 后台编辑器 / PIE 与收口检查
+
+- `UE_BACKGROUND.md`：隐藏窗口 + InViewPort PIE 的后台协议；Slate Snapshot 为空时改用组件属性和 PressKey。
+- `mcp_ue.start_pie` 只接受 `PlayMode_InViewPort`，见 `test_pie_protocol.py`。
+- `check_ticket_done.py`：pre-commit 检查本次 staged 的票，`Status: done` 仍有 `- [ ]` 或未验词就拦截。
+- `close_done_issues.py`：堆叠基分支合并后，把本地 done 且 GitHub 仍 open 的票补关；默认 dry-run。

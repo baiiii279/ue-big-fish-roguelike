@@ -333,14 +333,19 @@ def is_pie_running(mcp: Mcp) -> bool:
         return False
 
 
-def start_pie(mcp: Mcp, play_mode: str = "PlayMode_InViewPort") -> None:
+PIE_PLAY_MODE = "PlayMode_InViewPort"
+
+
+def start_pie(mcp: Mcp, play_mode: str = PIE_PLAY_MODE) -> None:
+    if play_mode != PIE_PLAY_MODE:
+        raise ValueError("后台测试只允许 %s，详见 Tools/UE_BACKGROUND.md" % PIE_PLAY_MODE)
     mcp.call(
         TS_APP,
         "StartPIE",
         {
             "options": {
                 "bSimulate": False,
-                "playMode": play_mode,
+                "playMode": PIE_PLAY_MODE,
                 "warmupSeconds": 0.0,
             }
         },
