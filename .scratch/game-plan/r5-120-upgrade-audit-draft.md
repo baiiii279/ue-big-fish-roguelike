@@ -1,29 +1,34 @@
-# R5 #120 普通升级逐卡审计表草稿
+# R5 #120 普通升级逐卡审计表
 
-基线 `caf2300`。本文件只记录离线源码审阅结果，不含 #118/#119 合入后的新卡池口径，也不含 PIE 证据。
+2026-12-21，基线 main `9c7c066`。下表只记自动化 PIE 与离线证据；静态检查只作辅助。
 
-## 当前分支可直接确认的旧卡
+三份 PIE 报告：
 
-| ID | 卡 | 源码中的实际效果 | 现有反馈 | 状态与待办 |
-| --- | --- | --- | --- | --- |
-| 0 | 伤害强化 | 导弹加 `RunDamageBonus`，镰刀加 `BladeDamageBonus`，命中伤害随之变化 | HUD 攻击力、受击反馈 | 有效；导弹步长仍由当前配置决定，#119 模型同步后重审 |
-| 1 | 生命强化 | `MaxHealth` 与 `Health` 同加 | HUD 生命与血条 | 有效；当前步长不视为 #119 校准结果 |
-| 2 | 移速强化 | `MoveSpeedRef` 与 `MaxWalkSpeed` 同加 | HUD 移速与真实位移 | 有效；当前步长不视为 #119 校准结果 |
-| 3 | 多重射击 | `RunMultiShotCount` 加一，`GetOpeningShotOffsets` 逐颗生成 | 多颗子弹可见 | 有效；缺逐卡 PIE 计数 |
-| 4 | 环绕刃 +1 | `AddOrbitBlades` 多生成一把并重排角度 | 新环绕刃可见 | 有效；`blade_formation_pie` 已有真实选卡证据 |
-| 5 | 扩散 | `RunSpreadLevel` 只在基础弹数大于 1 时进入扇形角 | 仅多重射击后可见 | 已知空壳缺口：单发路径直接返回 `{0}`，入池有效性待 #119/#120 后续处理 |
-| 6 | 冲击波 | 冷却到点按半径重叠命中，伤害为 `UpgradeShockwaveDamage × 等级`；本分支新增独立四槽环形特效 | 扩散环、冲击波音效、受击反馈 | 源码已接环形特效；范围伤害、空场释放、寿命与暂停待 PIE |
-| 7 | 裂变飞弹 | 命中后 `SpawnSplitMissiles` 生成 `UpgradeSplitCount × 等级` 个子体，子体不再分裂 | 小弹可见 | 静态有效；现仅覆盖过 CDO 分裂弹，缺真实抽卡逐卡 PIE |
-| 8 | 刃转速 | `RunBladeSpeedBonus` 增加并立即 `ApplyBladeOrbit` | 环绕刃转速变化 | 有效；`blade_formation_pie` 已有真实选卡证据 |
-| 9 | 刃范围 | `RunBladeRadiusBonus` 增加并立即 `ApplyBladeOrbit` | 环绕刃轨迹变大 | 有效；缺逐卡 PIE 与模型校准 |
+- `r5120_audit`：`round2_check --phases upgradeaudit --tag r5120_audit`，60/60 PASS，`Tools/out/round2_check_r5120_audit_20261221-142132_report.txt`。
+- `r5120_basecards`：`round2_check --phases basecards --tag r5120_basecards`，72/72 PASS，`Tools/out/round2_check_r5120_basecards_20261221-143658_report.txt`。
+- `r5120_shockwavefx`：`round2_check --phases shockwavefx --tag r5120_shockwavefx --evidence-dir Tools/out/r5-120`，17/17 PASS，`Tools/out/round2_check_r5120_shockwavefx_20261221-141157_report.txt`。
+- 三轮均 lease 还原读回一致、PIE 零蓝图运行时错误。隐藏 InViewport 经 `WBP_LevelUp` 的 FKey `One/Two/Three` 进原有 `UIFlow.RequestPickOption`；三次点击键位分别与当前面板 Slot/OptionId 对齐，P 暂停开关仍正常。
 
-## 依赖 #118/#119 的部分
+当前存档带先机 `RunDamageBonus=2.4`，下文伤害含该加成。没有把静态 token 当逐卡验收。
 
-- 六类基础卡集合、无放回抽三张、满级或无效选项退出候选、攻速与弹速上限、吸血实现与配置同步都未在 `caf2300` 上完成，本分支不抢改。
-- #119 合入后需重审 0、1、2、10、11、12 的入池条件、每级实际增量、封顶后退出规则与剩余候选不少于三张。
-- 先机加成会污染 0–2 号按属性反推的等级；塔 Buff 或其它来源改同一属性也会污染。待 #119 决定显式计数或扣除来源后重审。
-- 逐卡 PIE 证据仍缺 0–3、5–7、9；六类新卡未实现，不能记为已审。当前只交源码审计草稿。
+| ID | 卡 | 实际效果与反馈 | PIE 实证（均为真实选卡） |
+| --- | --- | --- | --- |
+| 0 | 伤害强化 | 导弹 `RunDamageBonus +0.4`；镰刀 `BladeDamageBonus +5` 并立即写回武器 | basecards：2.4→2.8、子弹实例 Damage=4.8；audit：刃 0→5，三刃 WeaponDamage 15.4 |
+| 1 | 生命强化 | `MaxHealth`、`Health` 同加 2 | basecards：100011→100013 两字段同增 |
+| 2 | 移速强化 | `MoveSpeedRef`、`MaxWalkSpeed` 同加 20 | basecards：760→780 两字段同增 |
+| 3 | 多重射击 | `RunMultiShotCount +1`，下一轮多发 | audit：计数 0→1；2.4 秒唯一投射物 6→14 |
+| 4 | 环绕刃 +1 | 新增一把环绕刃并重排 | audit：实有刃 Actor 2→3 |
+| 5 | 扩散 | 多发时扇形角增加；`MultiShot=0` 时不入池 | audit：单发面板只剩 0/1/2；升级后双发夹角中位 12°→27° |
+| 6 | 冲击波 | 等级 +1，冷却到点出环并范围伤害 | audit：选后等级 1，环 Count 0→1、Active=1；shockwavefx 全流程 |
+| 7 | 裂变飞弹 | 主弹命中后生成子体，再命中不继续分裂 | audit：等级 0→1；120cm 靶 2.2 秒唯一投射物 1→12（>1.8 倍） |
+| 8 | 刃转速 | 三刃 `OrbitAngularSpeed` 180→240，并立即应用 | audit：角度实测中位 240.7°/s |
+| 9 | 刃范围 | 三刃 `OrbitRadius` 140→180，并立即应用 | audit：真实位置中位半径 180.0 |
+| 10 | 攻速强化 | 开火间隔下限 0.2 秒；触底后退出池 | basecards：连续 19 级 0→18，实发 14→24→35，中位间隔 0.4967→0.2795→0.20015；19 级面板 0/1/2 |
+| 11 | 弹速强化 | `LaunchSpeed/InitialSpeed/MaxSpeed` 每级 +110，射程不变 | basecards：1100→1650，实测中位 1100.1→1606.9cm/s，MaxRange 仍 1000 |
+| 12 | 吸血强化 | 实际伤害×比例，单次与每秒各封顶 1，并计入塔层 | basecards：主弹 4.4 回 0.088；同帧 3 只 75 回 1.0；单次 25→1；过量 40/40/20 回 0.8/0.8/0.4；audit：导弹第 6 级、镰刀第 1 级饱和退池，面板仍三张互异基础卡 |
 
-## 待 PIE 的验收口径
+反馈口径：反馈证据是 PIE 可见的战斗结果（投射物数、刃 Actor 数、速度/半径、环 `bVisible` 与缩放/透明度、实际伤害与回血），未做逐卡截图或试听。冲击波音效只由静态 token 检查，环形材质观感待人工。
 
-每张可抽卡都从真实三选一入口选中，记录选前与选后的实际战斗读数以及可听或可见反馈；仅读内部字段或 CDO 覆盖不算逐卡验收。三选一池还需验证封顶和无效卡被排除后仍能稳定得到三个不同有效选项，证据补入 `Tools/VERIFY_GATE.md` 后再更新票面勾选。
+塔 Buff 饱和：10 号按 `GetRunFireInterval` 同式乘塔攻速，12 号加塔吸血比例并经 `LifestealPerSecondForFraction` 保留两上限。离线 `test_upgrade_audit_check.py` 10 tests OK；PIE 阶段塔层为 0，`TowerCount=0` 隔离，不覆盖塔层上的入池变化。
+
+人工未验：逐卡截图/试听、冲击波画面截图（隐藏 InViewport 无 Preview 窗口）、全量 `verify_gate.py` 与默认 15 分钟整局。

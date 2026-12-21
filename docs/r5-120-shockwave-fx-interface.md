@@ -33,8 +33,20 @@
 
 ## 编辑器状态
 
-本次不改 uasset，不加 `BP_GameConfig` 或 `BP_GameMode` 字段。C++ 重编译后第一次打开编辑器时，确认 `BP_ArenaFeedback` 子类自动实例化四个 `ShockwaveRing` 组件；若蓝图提示父类布局变化，按编辑器流程重编译并保存该蓝图。默认暖灰材质如需更亮或更醒目的专用材质，另在编辑器复制材质并重指槽位；当前未做。
+没有新增 `BP_GameConfig` 或 `BP_GameMode` 字段，也未改 `BP_ArenaFeedback` 资产；运行期已实测该实例自带四个 `ShockwaveRing`。
+
+为让 PIE 夹具写入运行态，`BP_GameMode` 的 `RunShockwaveLevel`、`RunShockwaveReadyTime` 设为 Instance Editable（只改编辑可见性，不改数值或公式）。`WBP_LevelUp` 的 EventTick 在 `bLevelUpOpen` 且 UIFlow 有效时，把 FKey `One/Two/Three` 转发到既有 `UIFlow.RequestPickOption(0/1/2)`；原三条 OnClicked 路径不变，P/Escape 暂停轮询不变。改前资产备份在 `Tools/out/r5-120/backup/`。
+
+默认暖灰材质未改，更醒目的专用材质未做。
 
 ## PIE 证据
 
-`round2_check --phases shockwavefx` 已接入，结果待后台编辑器运行后补入。
+2026-12-21，隐藏 InViewport（PID 2840，MCP 8131；未显示窗口）。`python Tools/round2_check.py --tag r5120_shockwavefx --phases shockwavefx --evidence-dir Tools/out/r5-120` → **PASS 17/17**，报告 `Tools/out/round2_check_r5120_shockwavefx_20261221-141157_report.txt`。
+
+- 四槽组件存在且初始隐藏，`ActiveShockwaveCount=0`、`ShockwaveFxLifetime=0.4`。
+- 零命中仍出环：`ShockwaveFxCount` 0→1，活动采样 10 个；组件 `bVisible=true`、位置 z=2，缩放 1.298→6.835，透明度 0.8625→0.025；到期 `active=0`、Scales/Opacities 清零、四组件隐藏。
+- 冷却 0.06 连续释放峰值活动槽=4、释放增量=9；释放结束后无残留。
+- 真实 P 键暂停：active=4 冻结 0.7 秒，Scales/Opacities 不变、Count 12→12、`bManualPaused=True/GateMode=1`；恢复后继续推进并到期回收。
+- 范围伤害：半径内 3 只各 -25.0，500cm 外 0.0，有命中时仍只触发一次环（Count 12→13）。临时配置与角色 CDO 还原读回一致，PIE 零蓝图运行时错误。
+
+截图未产出：隐藏 InViewport 没有独立 Preview 窗口，原 `_r5w_preview_shot` 无路径；环形材质观感与音效试听仍待人工。

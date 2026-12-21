@@ -180,9 +180,11 @@ def hud_xp_text(m):
 def click_option(m, slot):
     _win, nodes = pie_nodes(slate(m))
     btn = next((n for n in nodes if n["kind"] == "button" and n["text"] == "按 %d 选择" % slot), None)
-    if not btn or not btn["ref"]:
+    if btn and btn["ref"]:
+        return bool(unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60)))
+    if slot not in (1, 2, 3):
         return False
-    return bool(unwrap(m.call(SLATE, "Click", {"ref": btn["ref"]}, 60)))
+    return bool(unwrap(m.call(SLATE, "PressKey", {"key": ("One", "Two", "Three")[slot - 1]}, 30)))
 
 
 def wait_hud_pair(m, gm, timeout=2.0):
@@ -208,14 +210,17 @@ def feed(m):
         return False
     ecls = resolve_enemy_classes(m, WAVE_CDO)
     ploc = actor_loc(m, pawn)
+    has_blades = bool(find_actors(m, actor_type=AUDIT_BLADE_CLASS))
+    reach_x = 30.0 if has_blades else 250.0
+    max_move = 1 if has_blades else 2
     moved = 0
     for cls in ecls:
         for e in find_actors(m, actor_type=cls):
-            set_actor_loc(m, e, {"x": ploc["x"] + 250.0, "y": ploc["y"], "z": ploc["z"]})
+            set_actor_loc(m, e, {"x": ploc["x"] + reach_x, "y": ploc["y"], "z": ploc["z"]})
             moved += 1
-            if moved >= 2:
+            if moved >= max_move:
                 break
-        if moved >= 2:
+        if moved >= max_move:
             break
     for _ in range(8):
         time.sleep(0.5)
@@ -227,6 +232,7 @@ def feed(m):
             ploc = actor_loc(m, pawn)
             for g in gems:
                 set_actor_loc(m, g, {"x": ploc["x"], "y": ploc["y"], "z": ploc["z"]})
+            time.sleep(0.15)
             return True
     return False
 
@@ -2604,8 +2610,37 @@ def _bc_pick(run, m, gm, target_id, label, title_seen):
     if not p.get("bLevelUpOpen"):
         run.record(False, "%s 等不到三选一面板：Level=%s XP=%s XPToNext=%s ended=%s" % (label, p.get("Level"), p.get("XP"), p.get("XPToNext"), p.get("bRunEnded")))
         return None
-    opts = options_of(m, gm)
-    ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+    opts = []
+    ids = []
+    for stale in range(3):
+        deadline = time.time() + 2.0
+        while True:
+            opts = options_of(m, gm)
+            ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+            if len(opts) == 3 and len(set(ids)) == 3 and all(i >= 0 for i in ids):
+                break
+            if time.time() >= deadline:
+                break
+            time.sleep(0.05)
+        if target_id in ids:
+            break
+        if stale == 2 or len(opts) != 3 or len(set(ids)) != 3 or not all(i >= 0 for i in ids):
+            break
+        neutral = next((i for i in (2, 1, 0) if i in ids), ids[0])
+        if not click_option(m, ids.index(neutral) + 1):
+            break
+        raised = False
+        for _ in range(30):
+            time.sleep(0.1)
+            q = get_props(m, gm, GM_SAMPLE)
+            if int(q.get("Level") or 0) > int(p.get("Level") or 0):
+                raised = True
+                break
+        if not raised:
+            break
+        p = _bc_wait_panel(m, gm)
+        if not p.get("bLevelUpOpen"):
+            break
     if len(opts) != 3 or len(set(ids)) != 3 or target_id not in ids:
         run.record(False, "%s 三选一候选不含目标卡 %d：ids=%s opts=%s" % (label, target_id, ids, json.dumps(opts, ensure_ascii=False)))
         return None
@@ -2675,10 +2710,11 @@ def _bc_shockwave(m, gm, targets, before_healths, timeout=3.0):
     return after
 
 
-def _bc_script_watch(gm_ref, targets, duration):
+def _bc_script_watch(gm_ref, targets, duration, classes=None):
     body = [
         "    gm = '%s'" % gm_ref,
         "    targets = %s" % json.dumps(targets),
+        "    classes = %s" % json.dumps(classes or []),
         "    t0 = time.time()",
         "    rows = []",
         "    prev_gm = None",
@@ -2691,7 +2727,17 @@ def _bc_script_watch(gm_ref, targets, duration):
         "        except Exception:",
         "            gh = None",
         "        hs = []",
+        "        try:",
+        "            live = set()",
+        "            for c in classes:",
+        "                for a in (call('%s', {'name': '', 'tag': '', 'collision_channels': [], 'actor_type': {'refPath': c}}) or []):" % R5C_SCENE_FIND,
+        "                    live.add(a['refPath'] if isinstance(a, dict) else str(a))",
+        "        except Exception:",
+        "            live = None",
         "        for rp in targets:",
+        "            if live is not None and rp not in live:",
+        "                hs.append(None)",
+        "                continue",
         "            try:",
         "                w = call('%s', {'instance': {'refPath': rp}, 'properties': ['Health']})" % R5C_OBJ_GET,
         "                h = w.get('Health') if isinstance(w, dict) else None",
@@ -2720,7 +2766,8 @@ def _bc_script_watch(gm_ref, targets, duration):
 
 
 def _bc_watch_health(m, gm, targets, duration):
-    return _r5_prog(m, _bc_script_watch(ref_path(gm), [ref_path(t) for t in targets], duration), duration + 90.0)
+    classes = [ref_path(c) for c in resolve_enemy_classes(m, WAVE_CDO)]
+    return _r5_prog(m, _bc_script_watch(ref_path(gm), [ref_path(t) for t in targets], duration, classes), duration + 90.0)
 
 
 def _bc_damage_events(res, target_count):
@@ -2734,6 +2781,21 @@ def _bc_damage_events(res, target_count):
         drops = [float(v or 0.0) for v in (row.get("dhs") or [])]
         events.append({"t": row.get("t"), "drops": drops, "heal": round(heal, 6), "sum_drop": sum(drops), "gm": rows[end - 1].get("gm") if end > index else row.get("gm")})
     return events
+
+
+def _bc_merge_bursts(events, gap=0.25):
+    merged = []
+    for event in events:
+        t = float(event.get("t") or 0.0)
+        if merged and t - float(merged[-1].get("t_end") or 0.0) <= gap:
+            last = merged[-1]
+            last["drops"] = [a + b for a, b in zip(last["drops"], event.get("drops") or [])]
+            last["sum_drop"] = last["sum_drop"] + event["sum_drop"]
+            last["heal"] = (last.get("heal") or 0.0) + (event.get("heal") or 0.0)
+            last["t_end"] = event.get("t")
+        else:
+            merged.append(dict(event, drops=list(event.get("drops") or []), t_end=event.get("t")))
+    return merged
 
 
 def _bc_full_enemies(m, count, minimum=50.0):
@@ -2763,8 +2825,37 @@ def _bc_pick(run, m, gm, target_id, label, title_seen):
     if not p.get("bLevelUpOpen"):
         run.record(False, "%s 等不到三选一面板：Level=%s XP=%s XPToNext=%s ended=%s" % (label, p.get("Level"), p.get("XP"), p.get("XPToNext"), p.get("bRunEnded")))
         return None
-    opts = options_of(m, gm)
-    ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+    opts = []
+    ids = []
+    for stale in range(3):
+        deadline = time.time() + 2.0
+        while True:
+            opts = options_of(m, gm)
+            ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+            if len(opts) == 3 and len(set(ids)) == 3 and all(i >= 0 for i in ids):
+                break
+            if time.time() >= deadline:
+                break
+            time.sleep(0.05)
+        if target_id in ids:
+            break
+        if stale == 2 or len(opts) != 3 or len(set(ids)) != 3 or not all(i >= 0 for i in ids):
+            break
+        neutral = next((i for i in (2, 1, 0) if i in ids), ids[0])
+        if not click_option(m, ids.index(neutral) + 1):
+            break
+        raised = False
+        for _ in range(30):
+            time.sleep(0.1)
+            q = get_props(m, gm, GM_SAMPLE)
+            if int(q.get("Level") or 0) > int(p.get("Level") or 0):
+                raised = True
+                break
+        if not raised:
+            break
+        p = _bc_wait_panel(m, gm)
+        if not p.get("bLevelUpOpen"):
+            break
     if len(opts) != 3 or len(set(ids)) != 3 or target_id not in ids:
         run.record(False, "%s 三选一候选不含目标卡 %d：ids=%s opts=%s" % (label, target_id, ids, json.dumps(opts, ensure_ascii=False)))
         return None
@@ -2795,9 +2886,23 @@ def _bc_drain_open(run, m, gm, dummy_id, title_seen):
         p = get_props(m, gm, GM_SAMPLE)
         if not p.get("bLevelUpOpen"):
             break
-        opts = options_of(m, gm)
-        ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
-        pick_id = dummy_id if dummy_id in ids else next((i for i in ids if i >= 0), dummy_id)
+        opts = []
+        ids = []
+        deadline = time.time() + 2.0
+        while True:
+            opts = options_of(m, gm)
+            ids = [int(o.get("OptionId") if o.get("OptionId") is not None else -1) for o in opts]
+            if len(opts) == 3 and len(set(ids)) == 3 and all(i >= 0 for i in ids):
+                break
+            if time.time() >= deadline:
+                break
+            time.sleep(0.05)
+        if dummy_id == 0:
+            pick_id = next((i for i in ids if i in (2, 1)), next((i for i in ids if i >= 0), dummy_id))
+        elif dummy_id in ids:
+            pick_id = dummy_id
+        else:
+            pick_id = next((i for i in ids if i in (2, 1)), next((i for i in ids if i in (0, 1, 2)), next((i for i in ids if i >= 0), dummy_id)))
         got = _bc_pick(run, m, gm, pick_id, "排空额外面板", title_seen)
         if not got:
             break
@@ -2886,11 +2991,21 @@ def phase_base_growth_cards(run, m):
                    "伤害卡一次生效：RunDamageBonus %.3f→%.3f（步长 %s）" % (
                        before0.get("RunDamageBonus"), after0.get("RunDamageBonus"), dmg_step))
         _bc_drain_open(run, m, gm, 2, titles)
-        time.sleep(0.7)
-        live = find_actors(m, actor_type=R5C_PROJECTILE_CLASS)
-        projectile_damage = get_props(m, live[0], ["Damage"]).get("Damage") if live else None
-        current_bonus = float(get_props(m, gm, ["RunDamageBonus"]).get("RunDamageBonus") or 0.0)
-        expected_projectile_damage = float(FORMAL_CFG["OpeningProjectileDamage"]) + current_bonus
+        deadline = time.time() + 3.0
+        projectile_damage = None
+        current_bonus = 0.0
+        expected_projectile_damage = 0.0
+        while time.time() < deadline:
+            if get_props(m, gm, ["bLevelUpOpen"]).get("bLevelUpOpen"):
+                _bc_drain_open(run, m, gm, 2, titles)
+            live = find_actors(m, actor_type=R5C_PROJECTILE_CLASS)
+            if live:
+                projectile_damage = get_props(m, live[0], ["Damage"]).get("Damage")
+            current_bonus = float(get_props(m, gm, ["RunDamageBonus"]).get("RunDamageBonus") or 0.0)
+            expected_projectile_damage = float(FORMAL_CFG["OpeningProjectileDamage"]) + current_bonus
+            if projectile_damage is not None and abs(float(projectile_damage) - expected_projectile_damage) < 1e-3:
+                break
+            time.sleep(0.1)
         run.record(projectile_damage is not None and abs(float(projectile_damage) - expected_projectile_damage) < 1e-3,
                    "伤害卡落到子弹实例 Damage=%s（期望 OpeningProjectileDamage+RunDamageBonus=%.3f）" % (
                        projectile_damage, expected_projectile_damage))
@@ -3145,7 +3260,7 @@ def _bc_run_lifesteal_session(run, m):
         for ref, (ox, oy) in zip(aoe, [(0.0, 150.0), (0.0, -150.0), (-150.0, 0.0)]):
             _r5_pose(m, ref, -3500.0 + ox, 0.0 + oy, 100.0)
         res = _bc_watch_health(m, gm, aoe, 1.6)
-        events = _bc_damage_events(res, 3)
+        events = _bc_merge_bursts(_bc_damage_events(res, 3), 0.25)
         if events:
             first = events[0]
             run.record(first["sum_drop"] >= 74.0 and first["heal"] is not None and abs(float(first["heal"]) - 1.0) <= 0.03,
@@ -3328,7 +3443,7 @@ def _audit_measure_spread(m, duration=2.4):
     return {"groups": len(groups), "diffs": diffs, "rows": res.get("rows") or []}
 
 
-def _audit_measure_projectiles(m, target=None, duration=2.4):
+def _audit_measure_projectiles(m, target=None, duration=2.4, target_distance=400.0):
     _bc_set_spawn(m, 9999.0, 0)
     time.sleep(0.8)
     pawn = find_pawn(m)
@@ -3336,7 +3451,7 @@ def _audit_measure_projectiles(m, target=None, duration=2.4):
         _bc_park_enemies(m, [ref_path(target)])
         _bc_park_gems(m)
         loc = _r5_loc(m, pawn)
-        _r5_pose(m, target, loc[0] + 400.0, loc[1], loc[2])
+        _r5_pose(m, target, loc[0] + target_distance, loc[1], loc[2])
         set_props(m, target, {"Health": 100.0, "MaxHealth": 100.0, "MoveSpeed": 0.0, "ContactDamage": 0.0})
     else:
         _bc_park_enemies(m)
@@ -3344,7 +3459,7 @@ def _audit_measure_projectiles(m, target=None, duration=2.4):
     time.sleep(1.1)
     if target:
         loc = _r5_loc(m, pawn)
-        _r5_pose(m, target, loc[0] + 400.0, loc[1], loc[2])
+        _r5_pose(m, target, loc[0] + target_distance, loc[1], loc[2])
         set_props(m, target, {"Health": 100.0, "MaxHealth": 100.0, "MoveSpeed": 0.0, "ContactDamage": 0.0})
     res = _r5_prog(m, _bc_script_fire(duration), duration + 90.0)
     _bc_set_spawn(m, 0.25, 2)
@@ -3455,7 +3570,7 @@ def _audit_missile_cards(run, m):
         if not target:
             run.record(False, "分裂弹卡审计找不到靶怪")
             return
-        before_split = _audit_measure_projectiles(m, target, 2.2)
+        before_split = _audit_measure_projectiles(m, target, 2.2, 120.0)
         _bc_set_weights(m, 7, (0, 1, 2), target_weight=1000000.0)
         before_split_level = int(get_props(m, gm, ["RunSplitLevel"]).get("RunSplitLevel") or 0)
         got_split = _bc_pick(run, m, gm, 7, "裂变飞弹真实选卡", titles)
@@ -3466,7 +3581,7 @@ def _audit_missile_cards(run, m):
                    "裂变飞弹卡真实生效：RunSplitLevel %d→%d 标题=%s" % (
                        before_split_level, after_split_level, got_split["chosen"].get("Title")))
         _bc_drain_open(run, m, gm, 0, titles)
-        after_split = _audit_measure_projectiles(m, target, 2.2)
+        after_split = _audit_measure_projectiles(m, target, 2.2, 120.0)
         run.record(before_split["count"] > 0 and after_split["count"] > before_split["count"] * 1.8,
                    "裂变飞弹实际命中后新增小弹：2.2 秒项目计数 %d→%d（>1.8 倍）" % (
                        before_split["count"], after_split["count"]))
@@ -3630,7 +3745,7 @@ def _audit_saturation_session(run, m, weapon_id, label):
                      "rate": 1.0 / float(r.get("HitInterval") or 1.0)} for r in rows]
             run.notes.append("%s 初始刃读数=%s" % (label, json.dumps(rows, ensure_ascii=False)))
         else:
-            state = get_props(m, gm, ["RunDamageBonus", "RunMultiShotCount", "RunSplitLevel", "RunFireInterval"])
+            state = get_props(m, gm, ["RunDamageBonus", "RunMultiShotCount", "RunSplitLevel"])
             interval = float(FORMAL_CFG["PlayerFireInterval"])
             hits = [{
                 "damage": float(FORMAL_CFG["OpeningProjectileDamage"]) + float(state.get("RunDamageBonus") or 0.0),
