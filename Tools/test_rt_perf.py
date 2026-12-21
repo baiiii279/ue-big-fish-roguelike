@@ -87,7 +87,6 @@ def test_source_wiring():
         ">= 128",
     ):
         assert token in cpp, token
-    # 实时采样改为 CUA 真实游玩驱动，不再由 round2_check 注入窗口输入。
     assert R.MIN_DURATION_S >= 120.0
     playcheck = (TOOLS / "playcheck.py").read_text(encoding="utf-8")
     assert "test_rt_perf.py" in playcheck

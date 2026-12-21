@@ -4774,7 +4774,7 @@ def phase_tower(run, m):
     TS_OBJ = "editor_toolset.toolsets.object.ObjectTools"
     FIELDS = ["TowerCount", "TowerFirstSpawnTime", "TowerSpawnInterval", "TowerMaxHealth",
               "TowerBuffDamagePct", "TowerBuffAttackSpeedPct", "TowerBuffLifestealPct",
-              "TowerBuffMoveSpeedPct", "TowerBuffHealthAdd", "TowerBuffExtraProjectiles",
+              "TowerBuffMoveSpeedPct", "TowerBuffHealthAdd", "TowerBuffExtraProjectiles", "TowerBuffExtraBlades",
               "TowerBuffWeightDamage", "TowerBuffWeightAttackSpeed", "TowerBuffWeightEvolution",
               "TowerBuffWeightLifesteal", "TowerBuffWeightHealth", "TowerBuffWeightMoveSpeed",
               "TowerPlayerMinDistance", "TowerEdgeMargin", "TowerSpacingMin", "TowerHitRadius", "TowerRandomSeed"]

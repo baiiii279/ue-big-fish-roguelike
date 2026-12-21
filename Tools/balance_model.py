@@ -794,6 +794,7 @@ def render_report(baseline: dict | None = None) -> str:
                 "TowerBuffMoveSpeedPct",
                 "TowerBuffHealthAdd",
                 "TowerBuffExtraProjectiles",
+                "TowerBuffExtraBlades",
                 "TowerBuffWeightDamage",
                 "TowerBuffWeightAttackSpeed",
                 "TowerBuffWeightEvolution",
@@ -842,7 +843,7 @@ def render_report(baseline: dict | None = None) -> str:
     add("## 限制与未验证项")
     add()
     add("- 这是聚合数值模型，不是 PIE 实测；结果的正确性取决于上面的操作假设，必须与后续 PIE 抽样一起作为证据。")
-    add("- v1 只建模默认的开局导弹武器；镰刀、环绕刃、质变卡（多重、扩散、冲击波、裂变、转刃、加范围）与吸血单次上限在 AoE 下的真实表现未纳入。")
+    add("- v1 只建模默认的开局导弹武器；镰刀、环绕刃、质变卡（多重、扩散、冲击波、裂变、转刃、加范围）与吸血单次上限在 AoE 下的真实表现未纳入。塔进化的镰刀加刃 `TowerBuffExtraBlades` 已进正式配置，本模型不模拟。")
     add("- 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GrokMoveSpeed`、`GptMoveSpeed`、`GrokChargeSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值；`GptFanSpreadDeg`、`GptFanProjectileSpeed`、`GptFanProjectileRange`、`GptFanProjectileRadius`、`GptSkillRecover`、`GptSummonWindup`、`GptSummonRadius` 是实现建议初值，不进入当前 DPS 聚合。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。")
     add("- 敌人和 Boss 技能按期望 DPS 处理，没有逐弹、逐次冲锋、逐次预警与走位几何；预警时长与冲锋速度只给出初版值。")
     add("- 精英与 GLM 命中死亡按 `EnemyXP` 给经验；Boss 与召唤物不给经验。")

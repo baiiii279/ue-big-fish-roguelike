@@ -56,6 +56,7 @@ TOWER_FIELDS = (
     "TowerBuffMoveSpeedPct",
     "TowerBuffHealthAdd",
     "TowerBuffExtraProjectiles",
+    "TowerBuffExtraBlades",
     "TowerBuffWeightDamage",
     "TowerBuffWeightAttackSpeed",
     "TowerBuffWeightEvolution",
@@ -68,7 +69,7 @@ TOWER_FIELDS = (
     "TowerHitRadius",
     "TowerRandomSeed",
 )
-INT_FIELDS = ("TowerCount", "TowerBuffExtraProjectiles", "TowerRandomSeed")
+INT_FIELDS = ("TowerCount", "TowerBuffExtraProjectiles", "TowerBuffExtraBlades", "TowerRandomSeed")
 EXEC_TYPES = ("执行", "Exec")
 ALL_PHASES = ("config", "tower", "gmvar", "graphs")
 
@@ -278,11 +279,11 @@ def print_dry_run(phases: list[str], graphs: bool) -> None:
     fields = field_plan()
     emit("")
     emit("[config] %s" % CFG_OBJECT)
-    emit("  将补齐 20 个 BP_GameConfig 字段（已有同名变量则跳过创建），写入正式值后编译保存并读回校验:")
+    emit("  将补齐 %d 个 BP_GameConfig 字段（已有同名变量则跳过创建），写入正式值后编译保存并读回校验:" % len(TOWER_FIELDS))
     for name in TOWER_FIELDS:
         kind, value = fields[name]
         emit("  - %s (%s) = %s" % (name, kind, value))
-    emit("  安全: 只对上述 20 个字段 set_properties；改前快照其他成员，改后逐个比对不变；仅 save_assets([BP_GameConfig])")
+    emit("  安全: 只对上述 %d 个字段 set_properties；改前快照其他成员，改后逐个比对不变；仅 save_assets([BP_GameConfig])" % len(TOWER_FIELDS))
     emit("")
     emit("[tower] %s" % TOWER_OBJECT)
     emit("  若资产不存在则先建 /Game/Game/Towers 再 create(parent=%s)" % TOWER_PARENT)

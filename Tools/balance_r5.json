@@ -62,6 +62,7 @@
     "TowerBuffMoveSpeedPct": 0.15,
     "TowerBuffHealthAdd": 6.0,
     "TowerBuffExtraProjectiles": 1,
+    "TowerBuffExtraBlades": 1,
     "TowerBuffWeightDamage": 6.0,
     "TowerBuffWeightAttackSpeed": 6.0,
     "TowerBuffWeightEvolution": 6.0,

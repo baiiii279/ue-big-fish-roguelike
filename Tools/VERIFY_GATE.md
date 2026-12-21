@@ -624,14 +624,14 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - C++：`UBigFishRunLibrary::RecordPerfFrame` 每帧调用内部 `RecordRunFrameCapture`，只在 `bRunActive`、未手动暂停、未打开升级面板、`GateMode=0` 且未结束时累加该帧 `DeltaSeconds`；不新增配置字段、不改 uasset。每 128 帧写 `RT_PERF_CHUNK <serial> <first> <count> <delta...>`，首次有效帧写 `RT_PERF_BEGIN`，对局自然结束写 `RT_PERF_END`。暂停和升级选卡期间的非对局帧不计入有效时长。
 - Python：`Tools/rt_perf.py` 从本次会话日志偏移后解析分块，按帧耗时计算 `frames`、`duration_s`、`avg_fps`、`p50_ms`、`p95_ms`、`p99_ms`、`max_ms`；百分位用线性插值，缺少连续帧、数量不符或非法浮点直接报错。`Tools/test_rt_perf.py` 用固定样本覆盖统计、分块拼接、半行丢弃、错误与 120 秒门槛，已接入 `playcheck.py` 第 4 步。
 - 阶段：`round2_check.py --phases rtperf` 调用 `phase_realtime_perf`，复用默认配置自然游玩驱动：真实 Preview 窗口 WASD/方向键消息、正常杀怪拾取和 Slate 选卡，不喂 XP、不传送、不覆盖任何配置，也不使用 `perf` 的 200 怪场景。启动前核对全部 `FORMAL_CFG` 字段；持续到 C++ 采集的有效对局时长不少于 120 秒且自然升到至少两级，再记录统计。`rtperf` 已加入默认 phases。
-- 当前状态：只完成源码、离线自检和 UBT 编译，编辑器验证未执行；尚无实测帧时间、p50/p95/p99、最大尖峰、平均 FPS 或有效时长读数，不判为通过。2026-12-21 #130 收口时合并后的 `round2_check.py` 已无 `rtperf`/`xpdefault` 阶段（只剩 `import rt_perf`），C++ `RecordRunFrameCapture`、`rt_perf.py` 与 `test_rt_perf.py` 仍在；实测仍未做，见文末 #130 收口记录。
+- 当前状态：只完成源码、离线自检和 UBT 编译，编辑器验证未执行；尚无实测帧时间、p50/p95/p99、最大尖峰、平均 FPS 或有效时长读数，不判为通过。2026-12-21 #130 回归时合并后的 `round2_check.py` 已无 `rtperf`/`xpdefault` 阶段（只剩 `import rt_perf`），C++ `RecordRunFrameCapture`、`rt_perf.py` 与 `test_rt_perf.py` 仍在；实测仍未做，见文末 #130 进展记录。
 
 ## 改版 5 · #121 首座目标塔完整闭环（2026-12-20）
 
 - 静态：`round2_gate.py` 的 R5_BASE 29 字段全绿；另在 `base_combat_check` 加 `BP_GameConfig.TowerSpacingMin` 与 FORMAL_CFG=400 的对账（合并后 #122 时间线必读，模型基线不含它）。
 - 资产/图：`BP_GameConfig` 补齐 #121 20 字段与 `TowerSpacingMin=400`；`BP_TargetTower`、`BP_GameMode.TowerClassTemplate`（UObject 引用→BP_TargetTower CDO）、`BeginTowerReward`、`PickOption` 塔分支已接线。`BP_OpeningProjectile` 补 CastToBigFishTargetTower 分支且 DealPlayerDamage.Target 改接 OtherActor，主弹/分裂弹伤塔。`Tools/editor_121_target_tower.py` 输出 dry-run HEADS、`--execute` config/tower/gmvar、`--only graphs` PickOption/BeginTowerReward/BP_OpeningProjectile OK。详见 `Tools/EDITOR_121_TARGET_TOWER.md`。
 - 运行期：`python Tools/round2_check.py --phases tower --tag tower121f` → PASS results=39（`Tools/out/round2_check_tower121f_20261220-231948_report.txt`）。覆盖默认 45.23s 首塔、距玩家/距边、仅 Tower tag 与生成前后 Kills/RunGold/Level/XP/XPToNext/Health/TotalSpawned 不变；导弹首击 4.4（2+存档 RunDamageBonus 2.4）；塔死一次三选一 ids=[0,3,5]、选强攻后下一击 6.16=4.4×1.4、XP/Level/XPToNext 不变；环绕刃首击 10.4=8+2.4、选攻速后 HitInterval 0.4→0.286；暂停/普通升级面板/塔奖励面板/结算中塔血与 Elapsed 冻结；塔奖励与普通升级面板可 Slate 点选后继续；所有制租约 restored 读回一致、PIE 零蓝图运行时错误。
-- 未单测：`bRunActive=false` 的未开局态（该蓝图变量 set_properties 写不进；静态 COMBAT_GATE 已含 !bRunActive）。待裁定：环绕刃塔进化 `TowerBuffExtraBlades` 无模型值；`balance_model` 只模拟默认导弹；人工试玩与全量 verify_gate 未由本票执行。
+- 未单测：`bRunActive=false` 的未开局态（该蓝图变量 set_properties 写不进；静态 COMBAT_GATE 已含 !bRunActive）。review 修复（2026-12-21）：环绕刃塔进化 `TowerBuffExtraBlades=1` 已同步模型基线、`FORMAL_CFG`、`BP_GameConfig` CDO 与静态测试；`balance_model` 仍只模拟默认导弹；人工试玩与全量 verify_gate 未由本票执行。
 
 ## 改版 5 · #122 八塔时间线、HUD、小地图与清场（2026-12-21）
 
@@ -667,11 +667,19 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - `round2_check --phases basecards --tag r5120_basecards` → **72/72 PASS**，`Tools/out/round2_check_r5120_basecards_20261221-143658_report.txt`：伤害 2.4→2.8/子弹 4.8；生命 100011→100013；移速 760→780；攻速 0 级 14 发→10 级 24→19 级 35，中位 0.4967→0.2795→0.20015，19 级退池剩 {0,1,2}；弹速 LaunchSpeed 1100→1650、实测 1100.1→1606.9、MaxRange 1000 不变；吸血主弹 4.4→0.088、AoE 75→1.0、单次 25→1、过量 40/40/20→0.8/0.8/0.4。
 - 缺口：隐藏 InViewport 没有独立 Preview 窗口，`_r5w_preview_shot` 未产出截图；人工试听冲击波音效、逐卡截图/材质观感未验，全量 `verify_gate.py` 与默认 15 分钟整局未跑。审计表见 `.scratch/game-plan/r5-120-upgrade-audit-draft.md`，接口见 `docs/r5-120-shockwave-fx-interface.md`。
 
-## 改版 5 · #130 R5 全量回归与数值收口（2026-12-21）
+## 改版 5 · #130 R5 全量回归与数值收口（2026-12-21，未收口）
 
 - 数值：按 #112 模型与报告定稿 4 个冲突，并同步 `Tools/formal_defaults.py` 与 `BP_GameConfig` CDO（MCP 读旧值→只写 4 项→保存→读回；改前备份 `Tools/out/r5-130/backup/BP_GameConfig.before-r5130.uasset`）：`GptMaxHealth` 2400→4000、`GrokMaxHealth` 240→40、`GrokChargeDamage` 25→2、`MidBossMaxHealth` 1200→140。`balance_r5.json` 原值已一致；`balance_model.py report` 重算后“与正式配置的差异”为空。`test_balance_model` 96/0、`test_base_growth_cards` 97/0、`test_123_gpt_skills` 32/0；`spawn_pacing_check.FROZEN_NON_PACING_HASH` 同步为 `5e8c9cba721a3f7de2b82b31323710ade291d07c9217fbe2e32da9d728bbec5d`。模型 seed 112：4/8 在 Boss 出场后 133.5s 击杀（余量 46.5s），3/8 超时且 Boss 剩 291.44/4000；20 种子 4/8 20/20、3/8 0/20；100 种子 4/8 97/100、3/8 0/100。
 - 资产：`Tools/check_asset_hash.py` 的 ASSETS 5→37，覆盖本轮全部新增/改动 uasset（BP_TargetTower、SM_GptSkillFan/Lane、BP_EnemyProjectile、BP_GptSkillWarning、GPT R5 三件、BP_Enemy_GPT、BP_GameMode、WBP_LevelUp、BP_OpeningProjectile、S_HUDView、WBP_HUD、BP_GameConfig、Dafeiyu_Q 三件、武器 6 件、音效 5 件等）；已删除的 M_PlayerShadow 不在内。隐藏重启 PID 40404（HWND=0、8131）后除已删除资产外均不 dirty。停止 PIE、关闭编辑器并清理 `Saved/Autosaves` 后在磁盘跑 `record --force` → `backup` → `verify`：`RESULT PASS checked=37 manifest=6B2773EF69C8E519769D72A6D9EC202AA69110D3268ACFA4BE5A64CAB30C8219`，`Tools/out/asset-baseline.json` 记 BP_GameConfig sha256 `D02E19C98722C6E66CD948A307438964CB54BFA0615C0D37730F448A609BE8A6` / 199237 字节。
 - 静态：`playcheck.py` PASS（14 步）；`round2_gate.py` `ROUND2_STATIC PASS problems=0`（50 PASS）；`gpt_r5_model_check.py` 在线 `PASS problems=0`（mesh=SM_GPT_Q_Bailong_R5、tris=149866、lods=3）；`verify_gate.py --gpt-r5 --skip-pie --skip-sim --tag r5_130_static` PASS（173 个正式值全等、176 个成员、135 个资产零漂移、改动蓝图编译、T11b、存档守卫）。日志 `Tools/out/r5-130/verify_gate_static.log`。
 - PIE（隐藏 InViewport，HWND=0）：gptskills 49/49（`round2_check_r5130_gptskills_20261221-150336_report.txt`）、shockwavefx 17/17（`…150411…`）、basecards 70/70（`…150806…`）、tower 39/39（`…150952…`）、perf 9/9（`…151757…`）。perf：200 怪平均 55.4 FPS、1% low 34.7、1386 帧；常规密度 27 怪平均 59.9 FPS、1498 帧；零蓝图错误。
 - 隐藏视口未通过：upgradeaudit 两次 63/64（`r5130_upgradeaudit` 裂变 2.2s 计数 0→14；`r5130_upgradeaudit2` 12→12，均在同一计数夹具）；eighttowers 20/27（6 项 HUD 活文本空、清场前剩余塔 0 的时序）；timeline 15/23（7 项 HUD 活文本空、恢复后既有实例因等待超时消失）。原因是隐藏 InViewport 下 Slate Snapshot 为空导致等待/超时；按未通过记录，不把旧 14:21 audit 60/60、11:45 eighttowers 27/27 当本轮通过。
-- 未验：默认配置真实流程（不喂经验、不传送宝石、不用短局开关）自然升两级并进入 12:00 Boss 倒计时；≥120s 默认配置实时游玩帧时间（p95/p99/最大尖峰）；3 分钟 Boss 战帧时间与显存；截图/外观/四态/手感人工试玩；#128 模型许可确认；含 PIE 与短整局的全量 `verify_gate.py` 未执行。`#128` 保持 ready-for-agent、`#111` 保留说明；112-119、124-127、129、130 已 done。
+- 未验：默认配置真实流程（不喂经验、不传送宝石、不用短局开关）自然升两级并进入 12:00 Boss 倒计时；≥120s 默认配置实时游玩帧时间（p95/p99/最大尖峰）；3 分钟 Boss 战帧时间与显存；截图/外观/四态/手感人工试玩；#128 模型许可确认；含 PIE 与短整局的全量 `verify_gate.py` 未执行。`#128` 与 `#130` 保持 ready-for-agent、`#111` 保留说明；112-119、124-127、129 已 done。
+
+## 改版 5 · review 修复（2026-12-21）
+
+- 票面：#130 改回 ready-for-agent（核心实现与已验结果保留，默认流程、实时帧、视觉与全量门禁待人工）；#111 父票继续 ready-for-agent，说明改为进展记录。
+- 塔进化：`TowerBuffExtraBlades=1` 同步 `Tools/balance_r5.json`、`Tools/formal_defaults.py`、`BP_GameConfig` CDO。隐藏编辑器备份后只加该字段、编译保存并读回 1、dirty=False；`spawn_pacing_check.FORMAL_CFG_COUNT=174` 与非节奏字段指纹同步。
+- 离线：`test_balance_model` 96/0、`test_tower_loop` 212/0、`test_editor_121_script` 69/0、`test_rt_perf` 5/5、`test_eight_towers` 100/0、`test_upgrade_audit_check` OK。`round2_gate.py` → `ROUND2_STATIC PASS problems=0`（`R5_BASE 字段=30`）；`verify_gate.py --gpt-r5 --skip-pie --skip-sim --tag r5_review_static` PASS（GameConfig 174 项、成员 177 项、资产零漂移）；关闭编辑器后 `playcheck.py` PASS。未跑 PIE 与短整局，含 PIE 的全量门禁仍未跑。
+- 资产：关闭隐藏编辑器（HWND=0、MCP 8131，无残留进程）并删除本次自动保存后，`check_asset_hash.py record --force` → `backup` → `verify`：`RESULT PASS checked=37 manifest=1AC14D4099850E1BBD36A8BEBE7C25DB7B738BC24E967468C14028C0324FF050`；`BP_GameConfig.uasset` sha256 `921A24D05762C8F79CFFAC524204F509020DF7DE7BDDA8A59FC30DB716145798` / 200223 字节。
+- 文档：新增 ADR-0027 并更新索引；ADR-0019 第 5 条标 Superseded by 0027。卡等级显式计数、姿态常量与瞬时静态 FX 状态记为有意例外；缺配置回退限定为塔伤害乘区 1.0 与小地图 4000 防除零。本轮未重构这些 C++ 实现。`Tools/test_rt_perf.py` 删一行注释。

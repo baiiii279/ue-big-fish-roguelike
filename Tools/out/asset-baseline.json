@@ -86,10 +86,10 @@
     },
     "Content/Game/Data/BP_GameConfig.uasset": {
       "backup_path": "Tools/out/backup/BP_GameConfig.uasset",
-      "backup_sha256": "D02E19C98722C6E66CD948A307438964CB54BFA0615C0D37730F448A609BE8A6",
-      "mtime": "2026-12-21T06:48:03+00:00",
-      "sha256": "D02E19C98722C6E66CD948A307438964CB54BFA0615C0D37730F448A609BE8A6",
-      "size_bytes": 199237
+      "backup_sha256": "921A24D05762C8F79CFFAC524204F509020DF7DE7BDDA8A59FC30DB716145798",
+      "mtime": "2026-12-21T07:33:58+00:00",
+      "sha256": "921A24D05762C8F79CFFAC524204F509020DF7DE7BDDA8A59FC30DB716145798",
+      "size_bytes": 200223
     },
     "Content/Game/Data/S_HUDView.uasset": {
       "backup_path": "Tools/out/backup/S_HUDView.uasset",
@@ -261,6 +261,6 @@
     }
   },
   "cdo_fields": {},
-  "generated_at": "2026-12-21T07:18:23+00:00",
-  "manifest_sha256": "6B2773EF69C8E519769D72A6D9EC202AA69110D3268ACFA4BE5A64CAB30C8219"
+  "generated_at": "2026-12-21T07:41:53+00:00",
+  "manifest_sha256": "1AC14D4099850E1BBD36A8BEBE7C25DB7B738BC24E967468C14028C0324FF050"
 }

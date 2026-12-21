@@ -1890,6 +1890,7 @@ R5C_BASE_FIELDS = (
     "TowerBuffMoveSpeedPct",
     "TowerBuffHealthAdd",
     "TowerBuffExtraProjectiles",
+    "TowerBuffExtraBlades",
     "TowerBuffWeightDamage",
     "TowerBuffWeightAttackSpeed",
     "TowerBuffWeightEvolution",

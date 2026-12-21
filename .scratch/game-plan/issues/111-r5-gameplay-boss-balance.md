@@ -4,11 +4,11 @@
 
 **Status:** ready-for-agent
 
-## 收口说明（2026-12-21，#130）
+## 进展说明（2026-12-21，#130，未收口）
 
-- 子票 112-119、120-123、124-127、129、130 已 done；#128 因四态/性能/截图与模型许可确认未验保持 ready-for-agent，父票因此保留。
-- #130 已完成数值 4 项同步模型/正式配置/CDO、37 个本轮 uasset 字节基线、playcheck、round2_gate、verify_gate 静态与在线 GPT R5 检查；隐藏 PIE 的 gptskills/shockwavefx/basecards/tower/perf 通过，upgradeaudit/eighttowers/timeline 的隐藏 Slate 失败按未通过记录。详见 `Tools/VERIFY_GATE.md` 的 #130 收口记录。
-- 未验：默认配置真实流程（自然升两级并进入 12:00 Boss 倒计时）、≥2 分钟默认配置实时游玩帧时间、3 分钟 Boss 战性能/显存、截图与外观手感人工试玩、#128 许可确认。
+- 子票 112-119、120-123、124-127、129 已 done；#128 与 #130 保持 ready-for-agent，父票因此保留。
+- #130 已验：数值 4 项同步模型/正式配置/CDO、37 个本轮 uasset 字节基线、playcheck、round2_gate、verify_gate 静态与在线 GPT R5 检查；隐藏 PIE 的 gptskills/shockwavefx/basecards/tower/perf 通过，upgradeaudit/eighttowers/timeline 的隐藏 Slate 失败按未通过记录。详见 `Tools/VERIFY_GATE.md` 的 #130 进展记录。
+- 未验：默认配置真实流程（自然升两级并进入 12:00 Boss 倒计时）、≥2 分钟默认配置实时游玩帧时间、3 分钟 Boss 战性能/显存、截图与外观手感人工试玩、#128 许可确认。核心实现与已验结果保留；上述未验项完成前 #130 与父票不判完成。
 
 ## Problem Statement
 

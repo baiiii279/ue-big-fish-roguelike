@@ -50,11 +50,11 @@ def main() -> int:
     check("urllib" not in top_imports and "socket" not in top_imports, "editor 脚本顶层无网络库")
 
     plan = E.field_plan()
-    check(len(plan) == 21 and len(E.TOWER_FIELDS) == 21, "配置写入草案 20 个 #121 塔字段 + #122 TowerSpacingMin")
+    check(len(plan) == 22 and len(E.TOWER_FIELDS) == 22, "配置写入草案含 #121 塔字段、#122 TowerSpacingMin 与环绕刃塔进化字段")
     for name in E.TOWER_FIELDS:
         check(name in FORMAL_CFG and E.values_equal(plan[name][1], FORMAL_CFG[name]),
               "配置草案 %s 取 FORMAL_CFG" % name)
-    for name in ("TowerCount", "TowerBuffExtraProjectiles", "TowerRandomSeed"):
+    for name in ("TowerCount", "TowerBuffExtraProjectiles", "TowerBuffExtraBlades", "TowerRandomSeed"):
         check(plan[name][0] == "int", "%s 创建为整数变量" % name)
     for name in ("TowerBuffDamagePct", "TowerBuffHealthAdd", "TowerSpacingMin", "TowerHitRadius"):
         check(plan[name][0] == "float", "%s 创建为浮点变量" % name)

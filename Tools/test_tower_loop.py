@@ -69,7 +69,7 @@ def main() -> int:
     config = B.load_config(baseline)
 
     tower_model_fields = {k: v for k, v in model_cfg.items() if k.startswith("Tower")}
-    check(len(tower_model_fields) == 16, "模型基线含 16 个塔字段")
+    check(len(tower_model_fields) == 17, "模型基线含 17 个塔字段")
     for field, value in sorted(tower_model_fields.items()):
         formal = FORMAL_CFG.get(field)
         check(formal is not None and abs(float(formal) - float(value)) <= 1e-9,
@@ -84,10 +84,9 @@ def main() -> int:
     ):
         check(FORMAL_CFG.get(field) == value, "票面几何/随机字段 %s=%s" % (field, value))
 
-    check("TowerBuffExtraBlades" not in model_cfg, "模型没有环绕刃塔进化字段")
-    check("TowerBuffExtraBlades" not in FORMAL_CFG, "未把待裁定的环绕刃塔进化字段写进正式配置")
-    check("TowerBuffExtraBlades" not in (TOOLS / "balance_r5.json").read_text(encoding="utf-8"),
-          "balance_r5.json 未偷偷加入环绕刃塔进化字段")
+    check(model_cfg.get("TowerBuffExtraBlades") == 1, "模型基线含环绕刃塔进化字段 1")
+    check(FORMAL_CFG.get("TowerBuffExtraBlades") == 1, "正式配置含环绕刃塔进化字段 1")
+    check(int(config["TowerBuffExtraBlades"]) == 1, "有效配置可读到环绕刃塔进化值 1")
 
     check(abs(B.fire_interval_for_level(config, 0, 1) - (0.5 / 1.4)) <= 1e-9, "导弹 1 层塔攻速：0.5/1.4")
     check(abs(B.fire_interval_for_level(config, 0, 5) - 0.2) <= 1e-9, "导弹 5 层塔攻速触及 0.2 秒下限")
@@ -105,8 +104,9 @@ def main() -> int:
     weights = {kind: float(config[field]) for kind, field in B.BUFF_WEIGHT_FIELDS.items()}
     check(weights == {"damage": 6.0, "attack_speed": 6.0, "lifesteal": 1.0, "move_speed": 1.0,
                       "health": 1.0, "evolution": 6.0}, "六类塔 Buff 权重来自模型")
-    valid_blade = [kind for kind in weights if kind != "evolution"]
-    check(len(valid_blade) == 5, "模型未定环绕刃进化时镰刀池仍有 5 类")
+    valid_blade = [kind for kind in weights]
+    check(len(valid_blade) == 6 and config["TowerBuffExtraBlades"] > 0,
+          "镰刀塔池含 6 类，环绕刃进化可用")
     import random
     rng = random.Random(0)
     for _ in range(200):
