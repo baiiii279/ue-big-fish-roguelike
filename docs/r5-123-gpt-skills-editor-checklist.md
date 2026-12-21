@@ -52,3 +52,11 @@
 - `python Tools/test_balance_model.py`：96 PASS；`test_base_growth_cards.py`：97 PASS；`test_rt_perf.py`：5 PASS；`test_123_gpt_skills.py`：32 PASS。
 - `python Tools/round2_check.py --tag editor123_gptskills3 --phases gptskills`：PASS results=49。
 - `python Tools/round2_gate.py`：`ROUND2_STATIC PASS problems=0`。
+
+## 2026-12-21 重启回归：GptWarningActorClass 变 None
+
+- 编辑器重启后 `BP_GameConfig.GptWarningActorClass` 读回 `None`，另外两个类引用正常；176 个变量仍在。
+- 读回确认：`BP_GptSkillWarning` 资产存在、父类 `BigFishGptSkillWarning`，CDO 路径 `/Game/Game/Enemies/BP_GptSkillWarning.Default__BP_GptSkillWarning_C` 存在。
+- 只在备份后重设 `GptWarningActorClass` 为当前 CDO 并保存 `BP_GameConfig`；`is_dirty=False`。修正前 `BP_GameConfig.uasset` 不含 `Default__BP_GptSkillWarning_C` 字节，修正保存后包含 1 次。`gpt_skill_gate config_fields=25 problems=0`，`round2_gate` `ROUND2_STATIC PASS problems=0`。
+- 原因：`GptWarningActorClass` 在 `BP_GptSkillWarning` 事件图编译前写入；蓝图重编译会重建 CDO，配置里仍持有旧 CDO 指针，随后保存时该引用落盘为 None。`editor_123_warning_graph.py` 已在编译并保存警告蓝图后自动把 `GptWarningActorClass` 重绑到当前 CDO、保存 `BP_GameConfig` 并检查 dirty；重建流程若手工编译 `BP_GptSkillWarning`，随后重跑 `setup_123 --stages class_refs,verify`。
+- 备份在 `Tools/out/editor123-warnclass-backup-20261221-132207/`。lead 用隐藏窗口重启后（PID 2840）只读确认 `GptWarningActorClass` 仍为 `Default__BP_GptSkillWarning_C`、`BP_GameConfig` dirty=False；`gpt_skill_gate` 25 字段 0 problems，`round2_gate` `ROUND2_STATIC PASS problems=0`，持久化通过。

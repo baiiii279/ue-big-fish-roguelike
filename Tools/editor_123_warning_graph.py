@@ -13,6 +13,8 @@ TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import formal_defaults as F
+
 BP_ASSET = '/Game/Game/Enemies/BP_GptSkillWarning'
 BP_OBJECT = '/Game/Game/Enemies/BP_GptSkillWarning.BP_GptSkillWarning'
 GRAPH = BP_OBJECT + ':EventGraph'
@@ -219,6 +221,21 @@ def verify(infos: dict, event_ref: str, switch_ref: str, created: dict) -> None:
     require(not problems, '接线读回校验失败: ' + '; '.join(problems))
 
 
+def refresh_warning_class_reference(m, M) -> None:
+    expected = F.FORMAL_CLASS_CFG['GptWarningActorClass']
+    got = M.unwrap(m.call(M.TS_BP, 'get_default_object', {'blueprint': {'refPath': BP_OBJECT}}, 120))
+    current = M.ref_path(got) if isinstance(got, dict) else str(got or '')
+    require(current == expected, '警告类 CDO 路径 %r 与 FORMAL_CLASS_CFG %r 不一致' % (current, expected))
+    ok = M.set_props(m, {'refPath': F.CFG_CDO}, {'GptWarningActorClass': {'refPath': current}})
+    readback = M.get_props(m, {'refPath': F.CFG_CDO}, ['GptWarningActorClass'])
+    print('REBIND GptWarningActorClass', ok, json.dumps(readback, ensure_ascii=False)[:300], flush=True)
+    require(ok and 'Default__BP_GptSkillWarning_C' in json.dumps(readback, ensure_ascii=False), 'GptWarningActorClass 重新绑定失败')
+    saved = M.save_assets(m, [F.CFG_ASSET])
+    dirty = M.is_dirty(m, F.CFG_ASSET)
+    print('CFG_SAVE', saved, 'dirty', dirty, flush=True)
+    require(bool(saved) and not dirty, 'BP_GameConfig 保存未确认落盘')
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--execute', action='store_true')
@@ -251,6 +268,7 @@ def main(argv=None) -> int:
     print('SAVE', saved, 'dirty', dirty, flush=True)
     if not saved or dirty:
         return 1
+    refresh_warning_class_reference(m, M)
     print('GRAPH_OK %s %s' % (EVENT_NAME, BP_OBJECT), flush=True)
     return 0
 
