@@ -50,10 +50,18 @@ ASSETS = [
     "Content/Game/Weapons/BP_WeaponBase.uasset",
     "Content/Game/Weapons/M_Bullet.uasset",
     "Content/Game/Weapons/M_Scythe.uasset",
+    "Content/Game/Weapons/M_WhaleProjectile.uasset",
+    "Content/Game/Weapons/M_WhaleTailBlade.uasset",
     "Content/Game/Weapons/SM_Bullet.uasset",
     "Content/Game/Weapons/SM_Scythe.uasset",
+    "Content/Game/Weapons/SM_WhaleProjectile.uasset",
+    "Content/Game/Weapons/SM_WhaleTailBlade.uasset",
     "Content/Game/Weapons/T_Bullet_BaseColor.uasset",
     "Content/Game/Weapons/T_Scythe_BaseColor.uasset",
+    "Content/Game/Weapons/T_WhaleProjectile_BaseColor.uasset",
+    "Content/Game/Weapons/T_WhaleProjectile_Emissive.uasset",
+    "Content/Game/Weapons/T_WhaleTailBlade_BaseColor.uasset",
+    "Content/Game/Weapons/T_WhaleTailBlade_Emissive.uasset",
 ]
 
 EXIT_OK = 0

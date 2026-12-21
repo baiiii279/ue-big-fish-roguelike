@@ -23,3 +23,10 @@ UV 图集按列分带。镰刀贴图：皮革 0–0.10，木 0.10–0.45，钢 0
 - 赋材质：`StaticMeshTools.set_material(mesh, slot, material)`，两个网格各 1 个材料槽，均填正式材质，未留默认材质。
 
 完整数值见同目录 `weapon_art_manifest.json`。
+## R6 #136 鲸尾预览导入
+
+用户 2026-12-21 指定先做实机试用预览，不算最终验收，旧模型保留。候选源为 `设计/美术/武器候选/R6_136_鲸尾武器/` 的 `SM_WhaleTailBlade_Candidate.obj`、`SM_WhaleProjectile_Candidate.obj` 与四张 1024² PNG，程序化原创、CC0-1.0；旧源文件未改。
+
+通过编辑器 MCP 导入 `SM_WhaleTailBlade`、`SM_WhaleProjectile`、`M_WhaleTailBlade`、`M_WhaleProjectile`、`T_WhaleTailBlade_BaseColor`、`T_WhaleTailBlade_Emissive`、`T_WhaleProjectile_BaseColor`、`T_WhaleProjectile_Emissive`。导入脚本 `Tools/import_136_whale_preview.py`，使用 `StaticMeshTools.import_file(import_materials=False, import_textures=False, combine_meshes=True)` 与 `TextureTools.import_file`；材质各 6 个表达式，基色直连 BaseColor，自发光贴图乘强度接 EmissiveColor，粗糙度与金属度用 Constant。
+
+接线：`BP_WeaponBase.BladeMesh` 与 `BP_OrbitBlade.BladeMesh` → `SM_WhaleTailBlade`，`BP_OpeningProjectile.Body` → `SM_WhaleProjectile`；相对旋转 0、缩放 1、位置 0，未设覆盖材质。`SM_Scythe`/`SM_Bullet`/`M_Scythe`/`M_Bullet` 及旧贴图仍在，回滚不依赖候选源。
