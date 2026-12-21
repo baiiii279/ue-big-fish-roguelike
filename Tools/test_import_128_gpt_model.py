@@ -5,6 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import import_128_gpt_model as importer
+import gpt_r5_model_check as r5
 
 
 class FakeMcp:
@@ -47,6 +48,13 @@ def main():
     expect("selects only the BP_Enemy_GPT own Body template", template.endswith("BP_Enemy_GPT.BP_Enemy_GPT_C:Body_0_GEN_VARIABLE"))
     expect("never returns the BP_EnemyBase template", "BP_EnemyBase" not in template)
     expect("reads the target CDO", mcp.calls[0][2]["blueprint"]["refPath"] == "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT")
+
+    old_props = {"StaticMesh": {"refPath": r5.V7_MESH_PACKAGE + ".SM_GPT_Q_Bailong_V7"}, "CastShadow": False}
+    expect("preflight accepts the old V7 Body with shadow off", importer.pre_import_problems(old_props) == [])
+    migrated = dict(old_props, StaticMesh={"refPath": r5.asset_paths(manifest)["mesh"] + ".SM_GPT_Q_Bailong_R5"})
+    expect("preflight rejects a Body that is not on V7 yet", bool(importer.pre_import_problems(migrated)))
+    expect("preflight rejects a Body with shadow enabled", bool(importer.pre_import_problems(dict(old_props, CastShadow=True))))
+    expect("preflight rejects a Body without an explicit CastShadow", bool(importer.pre_import_problems({"StaticMesh": old_props["StaticMesh"]})))
 
     print("IMPORT_128_UNIT failures=%d" % failures)
     return 1 if failures else 0

@@ -642,3 +642,9 @@ AGENTS.md 默认写「不要自动开停 PIE」。**本门禁是用户批准的�
 - 小地图：`minimap_pie_check.py --only tower --skip-perf --tag impl122tower2` → PASS 14/14（Tools/out/art-20261219/104_pie_impl122tower2_20261221-114754）。Tower 标记 0→1→2→3、击倒后 2、清场后 0；Tower marker 世界位置与塔 actor 对齐；MapPosition 按 CameraYaw=0 投影误差 0，旧世界轴公式最大误差 0.7479；LastView.CameraYaw=0 与 FollowCamera→CameraBoom→CollisionCylinder 链加 actor yaw 一致；塔移动后 MapPosition 更新误差 0。
 - 回归：`python Tools/playcheck.py` PASS；本轮未改 C++、未重编译，编辑器未重启（8131）。收尾 IsPIERunning=False、L_MainMenu、CUA 窗口列表空。
 - 未验证：默认配置 45→570 秒整局及默认 75 秒间隔未实跑；真实 D/W 长按与截图像素质心未验（仅静态/投影读数）；`round2_check --phases tower` 在最小化 Preview 下两次重跑都 2/39 FAIL 且失败点不同（普通升级面板 Slate 点击、环绕刃攻速奖励 Slate 点击），本次没有 tower PASS，需可见窗口重跑确认；全量 verify_gate 未跑。
+
+## 改版 5 · #128 GPT R5 外观回读门禁（opt-in）
+
+- 默认 `python Tools/verify_gate.py` 不跑 GPT R5 检查，T11 的 Grok/GLM 目标与判据未改；`--gpt-r5` 才额外运行 `gpt_r5_model_check.gpt_r5_model_check(mcp)`，问题计入总判定与 summary 的 `gpt_r5_problems`。导入前或没有导入时该 opt-in 判红，默认门禁不受影响。
+- 离线：`python Tools/gpt_r5_model_check.py --offline` → `GPT_R5_OFFLINE PASS paths=4 problems=0`；`python Tools/test_gpt_r5_model_check.py` → `GPT_R5_CHECK_TEST failures=0`，覆盖缺资产、Body mesh/material/scale/CastShadow、单槽、LOD 面数/数量/阈值、贴图尺寸、MIC 父级与 Param、V7 引用者仍含 GPT、dirty、脚底等改值；`gpt_r5_visual_probe.py --self-check` → roles=3 classes=3。没有连接编辑器，未导入，未产生 PIE/截图/性能读数。
+- 在线回读（待专用编辑器）：`python Tools/gpt_r5_model_check.py --mcp-url http://127.0.0.1:<专用端口>/mcp` 或 `python Tools/verify_gate.py --gpt-r5`。判据：R5 三件资产与 BP 存在且不 dirty，唯一槽 `get_material` 指 `MIC_GPT_Q_Bailong_R5`，MIC 父级 `M_Q_Char`/`Param` 指 baseColor，baseColor 4096²，LOD0 149,999/3 级 LOD/阈值 `[1.0,0.3,0.1]`，min.z≤0.5，缩放 1.732801±0.005、世界高 180±2，Body `CastShadow=false`，`SM_GPT_Q_Bailong_V7` 引用者不含 `BP_Enemy_GPT`（其他旧引用者保留，不断言全工程无 V7）。证据清单见 `docs/r5-128-pie-screenshot-perf-checklist.md`。
