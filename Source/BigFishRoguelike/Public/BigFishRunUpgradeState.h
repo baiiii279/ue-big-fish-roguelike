@@ -1,0 +1,92 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "BigFishRunUpgradeState.generated.h"
+
+UCLASS()
+class BIGFISHROGUELIKE_API UBigFishRunUpgradeState : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	int32 DamageLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	int32 HealthLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	int32 MoveSpeedLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	int32 FireRateLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	int32 ProjectileSpeedLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	int32 LifestealLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	int32 BladeCountLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	double LifestealWindowStart = -1.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	double LifestealWindowHealed = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerBuffDamageStacks = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerBuffAttackSpeedStacks = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerBuffLifestealStacks = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerBuffMoveSpeedStacks = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerBuffHealthStacks = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerBuffEvolutionStacks = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerSpawned = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerDefeated = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerRunSeed = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	bool bTowersCleared = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	bool bTowerRewardOpen = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerOptionId0 = -1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerOptionId1 = -1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerOptionId2 = -1;
+
+	int32 GetCardLevel(int32 CardId) const;
+	bool IncrementCardLevel(int32 CardId);
+
+	int32 GetTowerBuffStacks(int32 BuffId) const;
+	bool IncrementTowerBuffStacks(int32 BuffId);
+	int32 GetTowerRewardOptionId(int32 Slot) const;
+
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	virtual bool IsTickable() const override;
+};

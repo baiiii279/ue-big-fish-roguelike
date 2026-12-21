@@ -39,7 +39,14 @@ python Tools/verify_gate.py
 - 强制读会话日志：`<ROOT>/Saved/Logs/<project>.log`（本机当前 `D:/Projects/BigFishRoguelike-wt/86/Saved/Logs/BigFishRoguelike.log`），可用 `UE_VERIFY_SESSION_LOG` 覆盖整个路径；只认这一条，不扫 AppData，不做多候选挑选
 - 改名或换机器后，先用新名字开一次编辑器造出这份日志。日志名由 `session_log.py` 从 `*.uproject` 现取；缺失、不增长、路径不对、被轮转/截断都判 FAIL（INFRA，仅当日志是唯一失败项时子脚本 exit 2）——日志缺失的红不是资产问题
 - 日志规则自测：`python Tools/test_session_log.py`（`playcheck.py` 第 2 步自动跑），覆盖强制路径/覆盖/缺失/不增长/轮转/窗口外/多基线/错误计数
-- 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 0.8/1/30、0.65/2/80、0.55/3/150、0.5/4/150、0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 5，EnemyXP 1）
+- 六类基础成长卡静态自检：`python Tools/test_base_growth_cards.py`（`playcheck.py` 第 3 步自动跑），覆盖攻速/弹速/吸血公式、上限、实际伤害入口、显式本局计数与配置字段
+- 目标塔静态自检：`python Tools/test_tower_loop.py`（`playcheck.py` 第 10 步自动跑），覆盖塔字段对账、塔类独立性与门控、统一伤害乘区、六类塔 Buff、三张不同抽取、普通 4 号卡显式等级与八塔时间线
+- Editor 脚本静态自检：`python Tools/test_editor_121_script.py`（`playcheck.py` 第 11 步自动跑），覆盖默认 dry-run、显式执行参数、图规划纯函数与备份/校验契约；脚本说明见 `Tools/EDITOR_121_TARGET_TOWER.md`
+- 八塔与小地图方向离线自检：`python Tools/test_eight_towers.py`（`playcheck.py` 第 12 步自动跑），覆盖 8 个时刻、放置约束、清场不奖励、HUD 格式、Tower 标记与相机投影方向；找到 MSVC 时直接编译 `Tools/offline/` 的两个纯函数测试
+- `minimap_check.py --red-cases` 保留旧世界轴公式、N 标签、缺 Tower 等造红样例；`test_eight_towers.py` 也会跑这组静态红绿样例
+- #122 运行期：八塔/清场/HUD 进默认阶段 `round2_check.py --phases eighttowers`（约 70 秒，4 场 PIE）；小地图塔标记与相机投影用 `minimap_pie_check.py --only tower --skip-perf`（可重复，需专用本地 MCP 端口）
+- 实时帧采样自检：`python Tools/test_rt_perf.py`（`playcheck.py` 第 13 步自动跑），覆盖 C++ 日志分块解析、p50/p95/p99/最大尖峰/平均 FPS/有效时长统计和 120 秒门槛
+- 测完恢复正式默认（导弹 20/1800，敌人 100/200，刷怪五档 0.8/1/30、0.65/2/80、0.55/3/150、0.5/4/150、0.5/4/200，Contact 5/0.5/160，PlayerMaxHealth 100，BaseXPToLevel 10，EnemyXP 1）
 - 不要加 EnemyCap；不要用 RunDuration 结局
 
 **脚本通过 ≠ 用户验收通过。** 手感 / 镜头 / 美术仍归用户看。
@@ -88,7 +95,9 @@ python Tools/test_gate_guard.py
 python Tools/playcheck.py
 ```
 
-`playcheck.py` 会调用 `Tools/check_cleanup.py`。没有 PIE 时不做运行时抽样，不算失败。
+`playcheck.py` 会调用 `Tools/check_cleanup.py`、`test_base_growth_cards.py`、`shockwave_fx_check.py`、`upgrade_audit_check.py` 与两者自测。没有 PIE 时不做运行时抽样，不算失败。
+
+窗口和键鼠交互只用本地 computer-use 插件。禁止在仓库脚本里自写 Win32 窗口、鼠标或键盘注入（ShowWindow、PostMessage、SendInput 等）；`playcheck.py` 的第 2、3 步会拦截这类代码。
 
 ## 核心循环测试（票 05/06/08/09 落地后）
 
@@ -145,12 +154,28 @@ python Tools/check_asset_hash.py verify           # 只读比对
 python Tools/verify_pie.py --short
 python Tools/sim_full_run.py --tag gate --wall 90
 python Tools/check_upgrade_wiring.py
+python Tools/shockwave_fx_check.py
+python Tools/test_shockwave_fx_check.py
+python Tools/upgrade_audit_check.py
+python Tools/test_upgrade_audit_check.py
+python Tools/gpt_skill_check.py
+python Tools/enemy_attack_pose_check.py
+python Tools/test_enemy_attack_pose.py
+python Tools/import_128_gpt_model.py
+python Tools/test_import_128_gpt_model.py
+python Tools/gpt_r5_model_check.py --offline
+python Tools/test_gpt_r5_model_check.py
+python Tools/gpt_r5_visual_probe.py --self-check
 python Tools/probe_levelup_cap.py 3 capformal
 python Tools/art89_lighting.py --tag after --evidence-dir Tools/out/art-20261219
 python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/out/art-20261219
 ```
 
-`check_upgrade_wiring.py` 只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 的接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。`probe_levelup_cap.py CAP TAG` 要 MCP 在线，借 `MaxUpgradeLevel=CAP`（CAP 给 0 用正式值）跑一局 PIE，逐级点升级、记 `OPT`/`ALL` 组件数、封顶后 post-cap 8 秒，快照写 `Tools/out/_tmp_probe_cap_%s_*.txt`（临时件，已 ignore）。
+`check_upgrade_wiring.py` 只读静态核升级链：各图节点数、UCS 三个 SUpgradeOption 的接线、闸门引脚、BeginLevelUp 有无写死字面量、资产字节。`gpt_skill_check.py` 只读源码核 #123 GPT 技能契约：25 个配置字段反射、门控先于状态推进、弱引用状态表、狂暴锁存、冲锋单次命中、召唤上限、敌弹门控与预警事件接口；不替代 PIE。`setup_123_gpt_skills.py` 是 #123 编辑器阶段 MCP 脚本，默认 dry-run 不连接 UE；`--self-check` 与 `--emit-defaults` 纯离线，只有 `--execute --mcp-url <本工作树专用端口>` 才连接。阶段 config/meshes/projectile/warning/class_refs/verify；3 个字段用 UObject 对象引用，默认值是 CDO 对象，避免 Actor 类型 CDO 不可写；save_assets/is_dirty 只收包路径。预警事件图由 `editor_123_warning_graph.py` 用 Switch on Enum 接好；它在编译保存警告蓝图后会重新把 `GptWarningActorClass` 绑定到当前 CDO 并保存 `BP_GameConfig`，避免旧 CDO 引用重启后变 None（setup 脚本的事件图阶段仍会输出 PENDING，不把它当完成）。`gpt_skill_pie.py` 已接进 round2_check 的 gptskills 阶段并加入默认 phases，`gpt_skill_gate.py` 已接进 round2_gate 的 25 字段检查，`gen_123_gpt_skill_meshes.py` 生成 SM_GptSkillFan/SM_GptSkillLane 的 OBJ 源，`test_123_gpt_skills.py` 是这些离线契约的自检。隐藏内嵌视口下 Slate Snapshot 为空，gptskills 用 MCP 状态读数；暂停仍走 `_timeline_toggle_pause` 的 PressKey P。`probe_levelup_cap.py CAP TAG` 要 MCP 在线，借 `MaxUpgradeLevel=CAP`（CAP 给 0 用正式值）跑一局 PIE，逐级点升级、记 `OPT`/`ALL` 组件数、封顶后 post-cap 8 秒，快照写 `Tools/out/_tmp_probe_cap_%s_*.txt`（临时件，已 ignore）。
+
+`round2_check.py --phases upgradeaudit,shockwavefx,basecards` 承接 #120：真实三选一验证 0–12 号逐卡、扩散门槛、攻速与吸血饱和退出、吸血上限，以及冲击波四槽环池的寿命/峰值/暂停冻结/范围伤害。需要按工作树专用端口设置 `UE_MCP_URL`，不要连用户编辑器。
+
+`enemy_attack_pose_check.py` 只读源码核 #128 攻击姿态接线：GPT 前摇/冲锋/收招按技能状态同步，Grok 在真实高速窗口写入，GLM 仅在接触伤害实际触发后写入，攻击层不写缩放或材质。`test_enemy_attack_pose.py` 用本机 C++ 编译器把纯函数求值器编成临时可执行文件并跑断点、峰值和曲线测试，不启动引擎。`import_128_gpt_model.py` 默认只校验离线资产和 OBJ 结构，不连接编辑器；只有显式传 `--apply --mcp-url <专用 r5-128 编辑器 MCP>` 才导入并改 `BP_Enemy_GPT` 自己的 Body。不要把它指向用户的 r5-119 编辑器。2026-12-21 已在主工作区专用编辑器实跑导入通过；只改 `BP_Enemy_GPT` 自己的 Body，目视、截图、PIE 与性能仍未执行。首次导入修正了 Base 的 Body 模板后缀（`:Body_GEN_VARIABLE`，不是 `:Body_0_GEN_VARIABLE`）与 UE LOD0 读回 149,866（OBJ 149,999，导入去掉 133 个近零面积三角）两处。`test_import_128_gpt_model.py` 用内存假 MCP 验导入预检和只选 GPT 自己 Body 模板的纯逻辑，不连编辑器。 导入脚本还要求 GPT 自己的 Body 在改前是 V7 且 `CastShadow` 显式为 false，并快照 Base/Grok/GLM 的 Body 防误改；保存后自动跑 R5 只读回读。`gpt_r5_model_check.py` 是 #128 的只读导入后门禁：`--offline` 只核 manifest、期望路径、README 和行内数值；在线必须显式 `--mcp-url`，核 R5 三件资产、Body 的 mesh、material、scale、`CastShadow`、LOD/阈值/面数/包围盒、贴图尺寸、MIC 父级与 `Param`、四件包不 dirty、`BP_Enemy_GPT` 不再引用 V7。`test_gpt_r5_model_check.py` 用内存假 MCP 覆盖这些断言。`verify_gate.py --gpt-r5` 是 opt-in 入口，默认不跑也不改既有 T11 Grok/GLM 目标；导入前该 opt-in 会红；2026-12-21 在线 `gpt_r5_model_check` 已 PASS problems=0，`verify_gate --gpt-r5 --skip-pie --skip-sim` 的 T11b PASS 但总判定仍受既有 HUD_STATS 与 GPT_SKILL_GATE 红项影响。`gpt_r5_visual_probe.py` 是待编辑器阶段使用的只读 PIE Body 采样草稿，默认 dry-run，`--execute --mcp-url <专用端口>` 才连，写 JSONL 和汇总 JSON，不写资产。`docs/r5-128-pie-screenshot-perf-checklist.md` 记录已有历史读数、待补截图与 200 怪/Boss 3 分钟性能证据。
 
 `glb_to_obj.py` 把外部 GLB 转成 UE 能导的 OBJ：
 
@@ -169,3 +194,41 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 #91 地标、围墙外观与镜头反馈：`round2_gate.decor_check()` 读 `L_Arena` 的 `BP_ArenaDecor`、`BP_ArenaWallSkin`、`BP_ArenaFeedback` 与 `BP_PlayerCharacter` 模板，检查 8 种 HISM/106 实例计数、中心 300 避让、大件最近邻 800–1500、无 Enemy 标签、NoCollision、CastShadow=false、受光材质、160 段四面木栅、四墙碰撞代理、CameraLag/前瞻/前倾/尘圈参数和尘圈材质图。不要直接改 `Content/` 资产来跑造红；用 MCP 内存改后还原，记录在 `Tools/VERIFY_GATE.md`。
 
 `round2_check.py --phases art91 --evidence-dir Tools/out/art-20261219` 在 PIE 下让玩家移动，读引擎 `ProjectWorldLocationToScreen` 的玩家屏幕偏移、相机俯角、前瞻最大值、BodyMesh 实际前倾、尘圈出现间隔/寿命，并把带 Slate 层的 PIE Preview 截图、Slate 快照、指标 JSON 与摘要按 `art91_after_<时间戳>*` 落盘。`--phases perf` 仍复用原 #74 性能阶段，阈值未改。
+
+## 改版 5 数值模型（#112）
+
+不依赖编辑器的离线模型，作为塔、Boss、基础战斗和升级曲线的统一校准依据。
+
+- `balance_r5.json`：改版 5 初版参数基线（与 `BP_GameConfig` 字段同名）、统一操作模型、升级路线、塔 Buff 优先级和自检目标。数值尚未写回正式配置时，模型用 `FORMAL_CFG` 叠加本文件的 `config`；末尾“与正式配置的差异”列出待同步字段。#114 已同步基础战斗 13 项（玩家/接触/无敌/射击间隔/子弹/三种杂兵）到 `BP_GameConfig` 与 `FORMAL_CFG`，其余字段仍待 #117/#118/#119 等票同步。
+- `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`load_config()` 供后续票直接引用。
+- `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算、攻速/弹速/吸血曲线与正式配置对账。
+- `test_base_growth_cards.py`：离线静态与规则自检。覆盖攻速 19 次触底、弹速加值、吸血单次/每秒上限与 AoE 封顶、0-2/10-12 显式本局计数、实际伤害入口和卡池配置读取。
+- `test_tower_loop.py`：离线静态与规则自检。覆盖塔基线字段、塔 Buff 公式、目标塔门控与统计隔离、奖励复用与三张不同、普通 4 号卡等级隔离、八塔时间线边界。
+- `editor_121_target_tower.py`：Editor MCP 脚本，默认 dry-run 不连接；`--execute` 才写 `BP_GameConfig`、`BP_TargetTower` 与 `BP_GameMode.TowerClassTemplate`，`--graphs` 才尝试 PickOption/BeginTowerReward 图接线草案。执行前备份到 `Tools/out/`，写入后读回校验。
+- `test_editor_121_script.py`：Editor 脚本离线自检，不连接 MCP/UE。
+- `test_eight_towers.py`：离线静态与规则自检。覆盖八塔时刻字段、固定种子位置约束、清场不奖励、HUD 格式合同、Tower 小地图标记、相机投影方向及旧公式造红。
+- `balance_r5_report.md`：样例报告，无运行时间，可重算。
+
+```
+python Tools/test_balance_model.py
+python Tools/balance_model.py report
+python Tools/balance_model.py case --towers 4 --seed 112
+python Tools/balance_model.py sweep --towers 3 --seeds 20
+```
+
+后续数值改动（#114/#117/#118/#119/#121/#123/#130）的顺序：把 `balance_r5.json` 的 `config` 同步到 `BP_GameConfig` 与 `Tools/formal_defaults.py`，再重跑自检并执行 `python Tools/balance_model.py report`。若同步后数值或操作假设改变，先更新基线再重算，不要手改样例报告。模型只覆盖默认导弹武器；镰刀、质变卡和具体走位未纳入，结果必须与后续 PIE 抽样一起作为证据。
+
+## 改版 5 无限等级与经验文本（#118）
+
+- `FillUpgradeOptions` 保留质变卡的单卡上限；现有三张基础属性卡（伤害、生命、移速）不读 `MaxUpgradeLevel`，并标记为无上限。候选池不足三个不同选项时静默返回 false，抽卡循环用尽 `Remaining` 也返回 false，不重置或重复。
+- 正式 `BaseXPToLevel` 与 `BP_GameConfig` 均改为 10，`XPToNext = BaseXPToLevel × (Level + 1)`；`balance_r5_report.md` 由模型重算。`unlimited_level_xp_check` 核 C++ 池规则与 HUD 的 `TxtXP = FormatText("{0}/{1}", View.XP, View.XPToNext)`。
+- PIE：`round2_check.py --phases pool` 在 `MaxUpgradeLevel=1` 下先选满全部可用卡，再连续验证三次候选都是三张不同基础卡 `{0,1,2}`，同一基础卡 `0` 的 `CurrentLv` 从 1→2→3 且继续出现；`hud` 阶段 Slate 活文本读到 `经验 0/10`，布局无重叠。
+- 自然升级检查 `round2_check.py --phases xpdefault` 为默认阶段，不启用短局覆盖、不喂 XP、不移动宝石/敌人且不改正式配置；复用 #113 的真实 W/A/S/D/方向键 WM_KEYDOWN/UP 注入，从 `MinimapWidget.LastView` 读最近敌人、从 Slate 读真实经验文本，只读全场 `BP_XPGem` 位置（位置缓存，首次见到的宝石只读一次 transform）。驱动对最近三敌做背离回避并远离墙与怪堆，低血时只沿无障碍路径拾取宝石，选卡按生命/吸血 → 移速 → 伤害并记录选择。合入 `caf2300` 后 `--tag cafe118_xp9 --phases xpdefault` 17/17 PASS：Kills=29 升 L1（选移速），Kills=44 升 L2（选生命），XPToNext 10→20→30，Slate 读到 0/20 与 0/30；报告 `Tools/out/round2_check_cafe118_xp9_20261220-172718_report.txt`。早期失败仍保留在 `cafe118_xp`/`xp2`/`xp3` 等报告，不记为通过。
+
+## 改版 5 默认配置实时游玩帧采样（#130，编辑器验证未执行）
+
+- C++ `RecordRunFrameCapture` 挂在现有 `RecordPerfFrame` 中，默认对局的活跃帧逐帧累加 `DeltaSeconds`，每 128 帧向引擎日志写 `RT_PERF_CHUNK`，世界或对局切换时重置。暂停、升级面板和结算帧不计入有效对局时长。
+- `rt_perf.py` 解析日志分块并输出 `frames`、`duration_s`、`avg_fps`、`p50_ms`、`p95_ms`、`p99_ms`、`max_ms`。`test_rt_perf.py` 是离线测试，不改配置、不连接编辑器。
+- `round2_check.py --phases rtperf` 复用自然游玩驱动，核对全部 `FORMAL_CFG`，真实 WASD/方向键输入、正常拾取和选卡，至少采集 120 秒有效对局时长和两次自然升级；不替代 `perf` 的 200 怪门槛。已加入默认 phases，但尚未在编辑器或 PIE 实测，实测读数待 lead 放行后记录。
+
+2026-12-21 #130 收口：合并后的 `round2_check.py` 已无 `xpdefault` / `rtperf` 阶段（只剩 `import rt_perf`），驱动脚本待后续补回；C++ 采集、`rt_perf.py`、`test_rt_perf.py` 仍在，实测帧时间未做。见 `Tools/VERIFY_GATE.md` 的 #130 收口记录。

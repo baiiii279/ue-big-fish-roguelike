@@ -12,7 +12,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-EXPECTED_MCP = "http://127.0.0.1:8001/mcp"
+EXPECTED_MCP = os.environ.get("UE_MCP_URL") or "http://127.0.0.1:8001/mcp"
+if not EXPECTED_MCP.startswith("http://127.0.0.1:") or EXPECTED_MCP.endswith(":8000/mcp"):
+    raise SystemExit("UE_MCP_URL must be a dedicated local MCP (never main editor 8000), got %r" % EXPECTED_MCP)
+os.environ["UE_MCP_URL"] = EXPECTED_MCP
 
 import mcp_ue
 from mcp_ue import TS_BP, unwrap
@@ -316,8 +319,9 @@ def static_check(mcp, rep):
         rep.ok("ReadCurrentFacing(Owner)" in body, "facing reads last facing via ReadCurrentFacing(Owner)")
         rep.ok("if (bAimHasBeenSet)" in body and "return Aim / AimLength;" in body,
                "missile branch keeps AimDirection when bAimHasBeenSet, normalized horizontal")
-        rep.ok(body.count("GetVelocity()") >= 2 and "return Velocity / Speed;" in body[body.find("if (bAimHasBeenSet)"):],
-               "missile branch falls back to horizontal velocity when Aim not set")
+        aim_body = body[body.find("if (bAimHasBeenSet)"):] if "if (bAimHasBeenSet)" in body else ""
+        rep.ok("return Forward;" in aim_body and "GetVelocity()" not in aim_body,
+               "missile branch keeps current facing when Aim not set (no velocity fallback)")
         rep.ok("!Owner" in body and "FVector::ForwardVector" in body, "facing falls back to Forward for null Owner")
     last = extract_function(cpp, "FVector ReadCurrentFacing(")
     rep.ok(bool(last) and "CurrentYawRot" in last and "Owner->GetActorForwardVector()" in last,

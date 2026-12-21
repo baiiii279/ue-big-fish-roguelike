@@ -1,0 +1,68 @@
+{
+  "status": "offline-prepared-not-imported",
+  "ticket": 128,
+  "source": {
+    "path": "设计/美术/Q版AI娘/3D/hunyuan_gpt_q_bailong_r5.glb",
+    "bytes": 70330788,
+    "sha256": "947f22db7877d22cf2cec48846b8b94346cc76075a9cffefb06feb473c3a2bc0",
+    "skins": 0,
+    "animations": 0,
+    "triangles": 1996110
+  },
+  "license_status": "pending-confirmation",
+  "files": {
+    "obj": {
+      "name": "hunyuan_gpt_q_bailong_r5_150k.obj",
+      "bytes": 36964829,
+      "sha256": "aff1cf06165340faedc01446977dd187b86b54dc3c6bd050a027333270a65053"
+    },
+    "mtl": {
+      "name": "hunyuan_gpt_q_bailong_r5_150k.mtl",
+      "bytes": 355,
+      "sha256": "7ab92ee441acac8f856b954293864360117edf11db636e25854502faff191c12"
+    },
+    "basecolor": {
+      "name": "hunyuan_gpt_q_bailong_r5_basecolor.jpg",
+      "bytes": 3544445,
+      "sha256": "2dba0d5bc2671ce993479bc027a1112ffba3444cbdb9b0a4bd969f092e5400d3",
+      "width": 4096,
+      "height": 4096
+    },
+    "normal": {
+      "name": "hunyuan_gpt_q_bailong_r5_normal.jpg",
+      "bytes": 1615267,
+      "sha256": "a156f93bd0cc59bd6344622fadbde7b29169f890d53c962ac67b74ba2efd0a34",
+      "width": 4096,
+      "height": 4096
+    }
+  },
+  "mesh": {
+    "vertices": 167368,
+    "uv_coords": 167311,
+    "normals": 167368,
+    "triangles": 149999,
+    "material": "hunyuan_gpt_q_bailong_r5_150k_mat",
+    "bounds_min": [-34.37524143407636, -17.387199619689063, -0.0181024233821441],
+    "bounds_max": [34.665462027490136, 28.734756, 103.859947],
+    "single_material_slot": true
+  },
+  "import": {
+    "folder": "/Game/Game/Characters/GPT_Q_Bailong_R5",
+    "mesh": "SM_GPT_Q_Bailong_R5",
+    "basecolor_texture": "T_GPT_Q_Bailong_R5_BaseColor",
+    "normal_texture": "T_GPT_Q_Bailong_R5_Normal",
+    "material_instance": "MIC_GPT_Q_Bailong_R5",
+    "material_parent": "/Game/Game/Characters/M_Q_Char.M_Q_Char",
+    "material_parameter": "Param",
+    "import_materials": false,
+    "import_textures": false,
+    "combine_meshes": true,
+    "triangle_percents": [0.25, 0.08],
+    "lod_thresholds": [1.0, 0.3, 0.1],
+    "lod_count": 3,
+    "world_height": 180.0,
+    "uniform_scale": 1.7328011163009323,
+    "bp_enemy_gpt": "/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT",
+    "body_template_suffix": ":Body_0_GEN_VARIABLE"
+  }
+}

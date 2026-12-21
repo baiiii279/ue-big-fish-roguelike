@@ -6,6 +6,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 AWeaponBase::AWeaponBase()
@@ -16,14 +18,14 @@ AWeaponBase::AWeaponBase()
 	SetRootComponent(BladeMesh);
 	BladeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
-	if (ConeMesh.Succeeded())
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ScytheMesh(TEXT("/Game/Game/Weapons/SM_Scythe.SM_Scythe"));
+	if (ScytheMesh.Succeeded())
 	{
-		BladeMesh->SetStaticMesh(ConeMesh.Object);
+		BladeMesh->SetStaticMesh(ScytheMesh.Object);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("AWeaponBase: cone mesh not found"));
+		UE_LOG(LogTemp, Error, TEXT("AWeaponBase: scythe mesh not found"));
 	}
 }
 
@@ -51,7 +53,8 @@ void AWeaponBase::Tick(float DeltaSeconds)
 	OrbitAngle += OrbitAngularSpeed * DeltaSeconds;
 	const float Radians = FMath::DegreesToRadians(SlotAngle + OrbitAngle);
 	const FVector Offset(FMath::Cos(Radians) * OrbitRadius, FMath::Sin(Radians) * OrbitRadius, 0.0f);
-	SetActorLocation(Center->GetActorLocation() + Offset, false, nullptr, ETeleportType::TeleportPhysics);
+	const float TangentYaw = FMath::RadiansToDegrees(Radians) + (OrbitAngularSpeed >= 0.0f ? 90.0f : -90.0f);
+	SetActorLocationAndRotation(Center->GetActorLocation() + Offset, FRotator(0.0f, TangentYaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
 
 	ApplyContact();
 }
@@ -86,11 +89,6 @@ void AWeaponBase::ApplyContact()
 		return;
 	}
 
-	struct FTakeHitParams
-	{
-		double Damage;
-	};
-
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AActor* Target = Overlap.GetActor();
@@ -105,9 +103,12 @@ void AWeaponBase::ApplyContact()
 			continue;
 		}
 
-		FTakeHitParams Params;
-		Params.Damage = WeaponDamage;
-		Target->ProcessEvent(TakeHit, &Params);
+		UBigFishWeaponLibrary::DealPlayerDamage(this, Target, WeaponDamage);
+		if (USoundBase* BladeSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit")))
+		{
+			UGameplayStatics::PlaySound2D(this, BladeSound, 1.0f, FMath::FRandRange(0.96f, 1.04f));
+		}
+		UBigFishRunLibrary::LogHitFxOnce(World, TEXT("sound kind=blade"));
 		LastContactTime = Now;
 		return;
 	}

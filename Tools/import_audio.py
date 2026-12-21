@@ -17,6 +17,11 @@ SFX = [
     "S_SFX_GptSpawn",
     "S_SFX_ResultWin",
     "S_SFX_ResultLose",
+    "S_SFX_HitB",
+    "S_SFX_HitC",
+    "S_SFX_BladeHit",
+    "S_SFX_BossHit",
+    "S_SFX_Shockwave",
 ]
 BGM = ["S_BGM_Loop"]
 

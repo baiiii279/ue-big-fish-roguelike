@@ -1,12 +1,13 @@
 #include "BigFishMinimap.h"
+#include "BigFishMinimapProjection.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Rendering/DrawElements.h"
-#include "Styling/CoreStyle.h"
 
 namespace
 {
@@ -129,11 +130,9 @@ int32 UMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 		FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), MoveTemp(Horizontal), DrawEffects, GridColor, true, 1.0f);
 	}
 
-	const auto ToMap = [MapX, MapY, MapW, MapH](const FVector2D& WorldPosition) -> FVector2D
+	const auto ToPaint = [MapX, MapY, MapW, MapH](const FVector2D& MapPosition) -> FVector2D
 	{
-		const double NX = FMath::Clamp((WorldPosition.X + MinimapHalfExtent) / (MinimapHalfExtent * 2.0), 0.0, 1.0);
-		const double NY = FMath::Clamp((MinimapHalfExtent - WorldPosition.Y) / (MinimapHalfExtent * 2.0), 0.0, 1.0);
-		return FVector2D(MapX + NX * MapW, MapY + NY * MapH);
+		return FVector2D(MapX + MapPosition.X * MapW, MapY + MapPosition.Y * MapH);
 	};
 
 	const auto DrawSquare = [&](const FVector2D& Center, double Side, int32 MarkerLayer, const FLinearColor& Color, float AngleRadians)
@@ -154,6 +153,7 @@ int32 UMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 	const FLinearColor EliteColor(1.0f, 0.62f, 0.12f, 1.0f);
 	const FLinearColor BossColor(1.0f, 0.22f, 0.26f, 1.0f);
 	const FLinearColor PlayerColor(1.0f, 0.92f, 0.35f, 1.0f);
+	const FLinearColor TowerColor(0.3f, 1.0f, 0.45f, 1.0f);
 	const FLinearColor OutlineColor(0.04f, 0.06f, 0.09f, 0.95f);
 	const float DiamondAngle = FMath::DegreesToRadians(45.0f);
 
@@ -162,12 +162,22 @@ int32 UMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 	{
 		if (Marker.Kind == EMinimapMarkerKind::Normal)
 		{
-			DrawSquare(ToMap(Marker.WorldPosition), 3.0, Layer, NormalColor, 0.0f);
+			DrawSquare(ToPaint(Marker.MapPosition), 3.0, Layer, NormalColor, 0.0f);
 		}
 		else if (Marker.Kind == EMinimapMarkerKind::Elite)
 		{
-			DrawSquare(ToMap(Marker.WorldPosition), 8.0, Layer, OutlineColor, DiamondAngle);
-			DrawSquare(ToMap(Marker.WorldPosition), 6.0, Layer, EliteColor, DiamondAngle);
+			DrawSquare(ToPaint(Marker.MapPosition), 8.0, Layer, OutlineColor, DiamondAngle);
+			DrawSquare(ToPaint(Marker.MapPosition), 6.0, Layer, EliteColor, DiamondAngle);
+		}
+	}
+
+	++Layer;
+	for (const FMinimapMarker& Marker : LastView.Markers)
+	{
+		if (Marker.Kind == EMinimapMarkerKind::Tower)
+		{
+			DrawSquare(ToPaint(Marker.MapPosition), 12.0, Layer, TowerColor, DiamondAngle);
+			DrawSquare(ToPaint(Marker.MapPosition), 7.0, Layer, OutlineColor, DiamondAngle);
 		}
 	}
 
@@ -176,8 +186,8 @@ int32 UMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 	{
 		if (Marker.Kind == EMinimapMarkerKind::Boss)
 		{
-			DrawSquare(ToMap(Marker.WorldPosition), 11.0, Layer, FLinearColor::White, 0.0f);
-			DrawSquare(ToMap(Marker.WorldPosition), 8.0, Layer, BossColor, 0.0f);
+			DrawSquare(ToPaint(Marker.MapPosition), 11.0, Layer, FLinearColor::White, 0.0f);
+			DrawSquare(ToPaint(Marker.MapPosition), 8.0, Layer, BossColor, 0.0f);
 		}
 	}
 
@@ -186,21 +196,10 @@ int32 UMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 	{
 		if (Marker.Kind == EMinimapMarkerKind::Player)
 		{
-			DrawSquare(ToMap(Marker.WorldPosition), 11.0, Layer, OutlineColor, DiamondAngle);
-			DrawSquare(ToMap(Marker.WorldPosition), 8.0, Layer, PlayerColor, DiamondAngle);
+			DrawSquare(ToPaint(Marker.MapPosition), 11.0, Layer, OutlineColor, DiamondAngle);
+			DrawSquare(ToPaint(Marker.MapPosition), 8.0, Layer, PlayerColor, DiamondAngle);
 		}
 	}
-
-	++Layer;
-	const FSlateFontInfo NorthFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
-	FSlateDrawElement::MakeText(
-		OutDrawElements,
-		Layer,
-		AllottedGeometry.ToPaintGeometry(FVector2D(14.0, 14.0), FSlateLayoutTransform(FVector2D(Size.X * 0.5 - 4.0, MapY + 1.0))),
-		FString(TEXT("N")),
-		NorthFont,
-		DrawEffects,
-		FLinearColor(0.92f, 0.96f, 1.0f, 0.95f));
 
 	return Layer;
 }
@@ -223,24 +222,51 @@ FMinimapView UBigFishMinimapLibrary::BuildMinimapSnapshot(UObject* WorldContextO
 	AActor* Player = IsValid(PlayerActor) ? PlayerActor : UGameplayStatics::GetPlayerPawn(World, 0);
 	if (IsValid(Player))
 	{
+		if (const UCameraComponent* Camera = Player->FindComponentByClass<UCameraComponent>())
+		{
+			View.CameraYaw = Camera->GetComponentRotation().Yaw;
+		}
+	}
+
+	const auto AddMarker = [&View](AActor* Actor, EMinimapMarkerKind Kind)
+	{
+		const FVector Location = Actor->GetActorLocation();
 		FMinimapMarker Marker;
-		Marker.WorldPosition = FVector2D(Player->GetActorLocation().X, Player->GetActorLocation().Y);
-		Marker.Kind = EMinimapMarkerKind::Player;
+		Marker.WorldPosition = FVector2D(Location.X, Location.Y);
+		const BigFishMinimapProjection::FPoint MapPosition = BigFishMinimapProjection::ProjectWorldToMap(Location.X, Location.Y, View.CameraYaw, MinimapHalfExtent);
+		Marker.MapPosition = FVector2D(MapPosition.X, MapPosition.Y);
+		Marker.Kind = Kind;
 		View.Markers.Add(Marker);
+	};
+
+	if (IsValid(Player))
+	{
+		AddMarker(Player, EMinimapMarkerKind::Player);
 	}
 
 	static const FName EnemyTag(TEXT("Enemy"));
+	static const FName TowerTag(TEXT("Tower"));
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Actor = *It;
-		if (!IsValid(Actor) || Actor->IsActorBeingDestroyed() || !Actor->ActorHasTag(EnemyTag))
+		if (!IsValid(Actor) || Actor->IsActorBeingDestroyed())
 		{
 			continue;
 		}
-		FMinimapMarker Marker;
-		Marker.WorldPosition = FVector2D(Actor->GetActorLocation().X, Actor->GetActorLocation().Y);
-		Marker.Kind = ClassifyEnemy(Actor);
-		View.Markers.Add(Marker);
+		if (Actor->ActorHasTag(TowerTag))
+		{
+			AddMarker(Actor, EMinimapMarkerKind::Tower);
+		}
+		else if (Actor->ActorHasTag(EnemyTag))
+		{
+			AddMarker(Actor, ClassifyEnemy(Actor));
+		}
 	}
 	return View;
+}
+
+FVector2D UBigFishMinimapLibrary::ProjectWorldToMap(const FVector2D& WorldPosition, double CameraYaw)
+{
+	const BigFishMinimapProjection::FPoint MapPosition = BigFishMinimapProjection::ProjectWorldToMap(WorldPosition.X, WorldPosition.Y, CameraYaw, MinimapHalfExtent);
+	return FVector2D(MapPosition.X, MapPosition.Y);
 }

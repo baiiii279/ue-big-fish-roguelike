@@ -20,4 +20,8 @@
 - #102
 - 外部依赖：等待用户提供贴图
 
-**Status:** needs-info（等待用户贴图）
+## Superseded by
+
+改版 5 的 #111 取代等待贴图约束：#125 生成 GPT 白龙娘 Boss 模型，#128 接入 Grok、GLM、GPT 外观与状态动画。
+
+**Status:** wontfix

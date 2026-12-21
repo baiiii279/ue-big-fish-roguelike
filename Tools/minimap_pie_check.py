@@ -10,9 +10,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-EXPECTED_URL = "http://127.0.0.1:8001/mcp"
-if os.environ.get("UE_MCP_URL") not in (None, "", EXPECTED_URL):
-    raise SystemExit("UE_MCP_URL 必须是 %s，实际 %r" % (EXPECTED_URL, os.environ.get("UE_MCP_URL")))
+EXPECTED_URL = os.environ.get("UE_MCP_URL") or "http://127.0.0.1:8001/mcp"
+if not EXPECTED_URL.startswith("http://127.0.0.1:") or EXPECTED_URL.endswith(":8000/mcp"):
+    raise SystemExit("UE_MCP_URL 必须是专用本地 MCP（不得用主编辑器 8000），实际 %r" % EXPECTED_URL)
 os.environ["UE_MCP_URL"] = EXPECTED_URL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,14 +48,14 @@ def to_float(value, default=0.0):
 
 def kind_of(value):
     if isinstance(value, str):
-        for kind in ("Player", "Normal", "Elite", "Boss"):
+        for kind in ("Player", "Normal", "Elite", "Boss", "Tower"):
             if kind.lower() in value.lower():
                 return kind
         return None
     if isinstance(value, dict):
         value = norm_key(value, "value")
     try:
-        return {0: "Player", 1: "Normal", 2: "Elite", 3: "Boss"}.get(int(value))
+        return {0: "Player", 1: "Normal", 2: "Elite", 3: "Boss", 4: "Tower"}.get(int(value))
     except (TypeError, ValueError):
         return None
 
@@ -71,16 +71,19 @@ def parse_view(raw):
         if not isinstance(item, dict):
             continue
         pos = norm_key(item, "WorldPosition") or {}
+        map_pos = norm_key(item, "MapPosition") or {}
         markers.append({
             "kind": kind_of(norm_key(item, "Kind")),
             "x": to_float(norm_key(pos, "x")),
             "y": to_float(norm_key(pos, "y")),
+            "map_x": to_float(norm_key(map_pos, "x")),
+            "map_y": to_float(norm_key(map_pos, "y")),
         })
-    return {"visible": bool(visible), "markers": markers}
+    return {"visible": bool(visible), "camera_yaw": to_float(norm_key(raw, "CameraYaw")), "markers": markers}
 
 
 def count_kinds(markers):
-    counts = {"Player": 0, "Normal": 0, "Elite": 0, "Boss": 0}
+    counts = {"Player": 0, "Normal": 0, "Elite": 0, "Boss": 0, "Tower": 0}
     for marker in markers:
         kind = marker.get("kind")
         if kind in counts:
@@ -165,8 +168,10 @@ def enemy_refs(m):
     refs.extend(elite)
     refs.extend(mid)
     refs.extend(final)
+    towers = [ref_path(a) for a in find_actors(m, tag="Tower")]
     normal = sum(kinds.values())
-    return {"refs": refs, "normal": normal, "elite": len(elite), "boss": len(mid) + len(final), "total": len(refs)}
+    return {"refs": refs, "tower_refs": towers, "normal": normal, "elite": len(elite),
+            "boss": len(mid) + len(final), "tower": len(towers), "total": len(refs)}
 
 
 def fetch_locations(m, refs):
@@ -336,6 +341,53 @@ def focus_viewport_press(m, key):
         return False
 
 
+def project_expected(x, y, yaw_deg):
+    rad = math.radians(yaw_deg)
+    fx, fy = math.cos(rad), math.sin(rad)
+    rx, ry = -fy, fx
+    return 0.5 + (x * rx + y * ry) / 8000.0, 0.5 - (x * fx + y * fy) / 8000.0
+
+
+def camera_render_yaw(m, pawn):
+    try:
+        comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": pawn}, 120)) or []
+        cam = ""
+        for c in comps:
+            rp = ref_path(c)
+            if not rp or "CameraBoom" in rp:
+                continue
+            try:
+                cls = ref_path(unwrap(m.call(TS_OBJECT, "get_class", {"instance": {"refPath": rp}}, 30)))
+            except Exception:
+                cls = rp
+            if "CameraComponent" in cls:
+                cam = rp
+                break
+        if not cam:
+            return None, {"error": "no CameraComponent"}
+        root = ref_path(unwrap(m.call(TS_ACTOR, "get_root_component", {"actor": pawn}, 30)))
+        yaw = 0.0
+        chain = []
+        cur = cam
+        for _ in range(16):
+            if not cur:
+                break
+            rr = get_props(m, {"refPath": cur}, ["relativeRotation"]).get("relativeRotation") or {}
+            part = float(rr.get("yaw") or 0.0)
+            is_root = bool(root) and cur == root
+            chain.append({"comp": cur.rsplit(":", 1)[-1], "yaw": part, "root": is_root})
+            if not is_root:
+                yaw += part
+            parent = unwrap(m.call(TS_ACTOR, "get_parent_component", {"component": {"refPath": cur}}, 30))
+            cur = ref_path(parent) if parent else ""
+        tr = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": pawn}, 60)) or {}
+        ay = float(((tr.get("rotation") or {}).get("yaw")) or 0.0)
+        yaw += ay
+        return yaw % 360.0, {"camera": cam.rsplit(":", 1)[-1], "actor_yaw": ay, "chain": chain}
+    except Exception as exc:
+        return None, {"error": str(exc)[:200]}
+
+
 class Run:
     def __init__(self, tag, evidence_dir):
         self.tag = tag
@@ -452,10 +504,11 @@ def scenario_normal(run, m):
                     settled_actors = enemy_refs(m)
                     latest = {"sample": settled, "counts": settled_counts, "actors": settled_actors}
                     if (
-                        len(settled["view"]["markers"]) == settled_actors["total"] + settled_counts["Player"]
+                        len(settled["view"]["markers"]) == settled_actors["total"] + settled_counts["Player"] + settled_counts["Tower"]
                         and settled_counts["Normal"] == settled_actors["normal"]
                         and settled_counts["Elite"] == settled_actors["elite"]
                         and settled_counts["Boss"] == settled_actors["boss"]
+                        and settled_counts["Tower"] == settled_actors["tower"]
                     ):
                         break
             kinds_ok = latest["counts"]["Normal"] >= 1 and latest["counts"]["Elite"] >= 1 and latest["counts"]["Boss"] >= 2
@@ -469,8 +522,8 @@ def scenario_normal(run, m):
         run.record(kinds_ok, "四类标记都出现：%s" % latest["counts"])
         counts = latest["counts"]
         actors = latest["actors"]
-        run.record(counts["Normal"] == actors["normal"] and counts["Elite"] == actors["elite"] and counts["Boss"] == actors["boss"], "标记数量按类别与场景匹配：markers=%s，actors=Normal %d / Elite %d / Boss %d" % (counts, actors["normal"], actors["elite"], actors["boss"]))
-        run.record(len(view["markers"]) == actors["total"] + counts["Player"] and counts["Player"] == 1, "标记总数=%d，场景敌人=%d，玩家标记=%d" % (len(view["markers"]), actors["total"], counts["Player"]))
+        run.record(counts["Normal"] == actors["normal"] and counts["Elite"] == actors["elite"] and counts["Boss"] == actors["boss"] and counts["Tower"] == actors["tower"], "标记数量按类别与场景匹配：markers=%s，actors=Normal %d / Elite %d / Boss %d / Tower %d" % (counts, actors["normal"], actors["elite"], actors["boss"], actors["tower"]))
+        run.record(len(view["markers"]) == actors["total"] + counts["Player"] + counts["Tower"] and counts["Player"] == 1, "标记总数=%d，场景敌人=%d，玩家标记=%d，塔标记=%d" % (len(view["markers"]), actors["total"], counts["Player"], counts["Tower"]))
         pawn = C.find_pawn(m)
         coord_ok = False
         coord_result = None
@@ -478,7 +531,7 @@ def scenario_normal(run, m):
         valid = []
         actor_points = []
         for attempt in range(5):
-            refs = list(actors["refs"]) + ([ref_path(pawn)] if pawn else [])
+            refs = list(actors["refs"]) + list(actors.get("tower_refs") or []) + ([ref_path(pawn)] if pawn else [])
             locs = fetch_locations(m, refs)
             coord_missing = [item for item in locs if "error" in item or item.get("x") is None or item.get("y") is None]
             valid = [item for item in locs if item not in coord_missing]
@@ -581,6 +634,199 @@ def scenario_normal(run, m):
     run.record(lease.restored and lease.restore_ok and not lease.problems, "正常阶段配置已还原并读回一致：%s" % json.dumps(lease.problems, ensure_ascii=False)[:300])
 
 
+def scenario_tower(run, m):
+    ov = {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "BaseXPToLevel": 999999,
+        "EnemyXP": 0,
+        "SpawnCap1": 0,
+        "SpawnInterval1": 99999.0,
+        "SpawnBatch1": 1,
+        "SpawnTierEnd1": 99999.0,
+        "EliteSpawnStartTime": 99999.0,
+        "EliteSpawnIntervalTime": 99999.0,
+        "EliteSpawnTotal": 0,
+        "MidBossSpawnTime": 99999.0,
+        "FinalBossSpawnTime": 14.0,
+        "BossCountdownSeconds": 99999.0,
+        "TowerFirstSpawnTime": 2.0,
+        "TowerSpawnInterval": 1.2,
+        "TowerCount": 3,
+        "TowerMaxHealth": 20.0,
+        "TowerHitRadius": 120.0,
+        "TowerRandomSeed": 20261224,
+        "OrbitBladeRadius": 300.0,
+        "OrbitBladeContactRadius": 80.0,
+        "OrbitBladeDamage": 1000.0,
+        "OrbitBladeHitInterval": 0.15,
+    }
+    for i in range(2, 6):
+        ov["SpawnInterval%d" % i] = 99999.0
+        ov["SpawnBatch%d" % i] = 0
+        ov["SpawnCap%d" % i] = 0
+    lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = C.start_and_wait(m)
+        pawn = C.find_pawn(m)
+        seen = []
+        deadline = time.time() + 16.0
+        all_present = False
+        while time.time() < deadline:
+            sample = sample_minimap(m)
+            if sample and sample["view"]:
+                counts = count_kinds(sample["view"]["markers"])
+                towers_now = len(find_actors(m, tag="Tower"))
+                pair = [counts["Tower"], towers_now]
+                if not seen or seen[-1] != pair:
+                    seen.append(pair)
+                if counts["Tower"] == 3 and towers_now == 3:
+                    all_present = True
+                    break
+            time.sleep(0.12)
+        run.note("塔生成时 Tower 标记数/塔 actor 数：" + json.dumps(seen, ensure_ascii=False))
+        run.record(all_present and all(a <= b for a, b in seen) and {1, 2, 3}.issubset({a for a, _ in seen}) and {1, 2, 3}.issubset({b for _, b in seen}),
+                   "Tower 标记随生成递增到 3（允许一拍滞后），最终与塔实例同数：%s" % seen)
+        sample = sample_minimap(m)
+        view = (sample or {}).get("view") or {}
+        markers = view.get("markers") or []
+        counts = count_kinds(markers)
+        actors = enemy_refs(m)
+        run.record(bool(view.get("visible")) and str((sample or {}).get("visibility")) == "HitTestInvisible",
+                   "塔小地图场景显示：bVisible=%s Visibility=%s" % (view.get("visible"), (sample or {}).get("visibility")))
+        run.record(counts["Player"] == 1 and counts["Tower"] == 3 and counts["Normal"] == 0 and counts["Elite"] == 0 and counts["Boss"] == 0,
+                   "5 类计数：%s（无敌人时塔不归入敌人）；塔 actor=%d" % (counts, actors["tower"]))
+        run.record(len(markers) == 1 + counts["Tower"] and counts["Tower"] == actors["tower"],
+                   "标记总数=%d = 玩家1 + 塔%d；场景塔=%d" % (len(markers), counts["Tower"], actors["tower"]))
+        tw_refs = [ref_path(x) for x in find_actors(m, tag="Tower")]
+        locs = fetch_locations(m, tw_refs)
+        tmk = [{"x": mk["x"], "y": mk["y"], "kind": mk["kind"]} for mk in markers if mk["kind"] == "Tower"]
+        matched = match_points(locs, tmk, 5.0)
+        run.record(len(locs) == 3 and not matched["misses"] and not matched["extras"]
+                   and matched["max_dist"] is not None and matched["max_dist"] <= 5.0,
+                   "Tower 标记坐标来自塔世界位置：配对=%d/3 max误差=%s 漏=%d 多=%d" % (
+                       len(matched["pairs"]), None if matched["max_dist"] is None else round(matched["max_dist"], 3),
+                       len(matched["misses"]), len(matched["extras"])))
+        yaw = float(view.get("camera_yaw") or 0.0)
+        errs = []
+        old_errs = []
+        for mk in markers:
+            ex, ey = project_expected(mk["x"], mk["y"], yaw)
+            errs.append(math.hypot(mk["map_x"] - ex, mk["map_y"] - ey))
+            ox, oy = 0.5 + mk["x"] / 8000.0, 0.5 - mk["y"] / 8000.0
+            old_errs.append(math.hypot(mk["map_x"] - ox, mk["map_y"] - oy))
+        run.record(len(markers) >= 4 and max(errs) <= 0.001 and max(old_errs) > 0.02,
+                   "MapPosition 按 CameraYaw=%.2f 旋转投影：新公式最大误差=%.6f；旧世界轴公式最大误差=%.4f（旧公式应明显不符）" % (
+                       yaw, max(errs), max(old_errs)))
+        cyaw, cinfo = camera_render_yaw(m, pawn)
+        yaw_ok = cyaw is not None and abs((cyaw - yaw + 180.0) % 360.0 - 180.0) <= 0.2
+        run.record(yaw_ok, "LastView.CameraYaw=%s 与玩家 UCameraComponent 链计算的世界 yaw=%s 一致：%s" % (
+            yaw, None if cyaw is None else round(cyaw, 3), json.dumps(cinfo, ensure_ascii=False)[:500]))
+
+        moved_ref = tw_refs[0] if tw_refs else ""
+        if moved_ref:
+            try:
+                oldloc = (fetch_locations(m, [moved_ref]) or [{}])[0]
+                nx = max(-3500.0, min(3500.0, to_float(oldloc.get("x")) + 650.0))
+                ny = max(-3500.0, min(3500.0, to_float(oldloc.get("y")) + 410.0))
+                z = to_float(oldloc.get("z"), 100.0)
+                unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": {"refPath": moved_ref}, "xform": {"location": {"x": nx, "y": ny, "z": z}}}, 60))
+                time.sleep(0.7)
+                ms = sample_minimap(m)
+                mv = (ms or {}).get("view") or {}
+                mmk = [mk for mk in mv.get("markers") or [] if mk["kind"] == "Tower"]
+                ex, ey = project_expected(nx, ny, float(mv.get("camera_yaw") or 0.0))
+                nearest = min((math.hypot(mk["map_x"] - ex, mk["map_y"] - ey) for mk in mmk), default=None)
+                run.record(nearest is not None and nearest <= 0.004,
+                           "塔移动后 MapPosition 更新：新位置(%.1f,%.1f) 期望归一化(%.4f,%.4f)，Tower 标记最近误差=%s" % (
+                               nx, ny, ex, ey, None if nearest is None else round(nearest, 5)))
+            except Exception as exc:
+                run.record(False, "塔移动后 MapPosition 更新异常：%s" % str(exc)[:200])
+        else:
+            run.record(False, "没有塔可做 MapPosition 移动更新抽样")
+
+        live = [r for r in tw_refs if r != moved_ref]
+        kill_ref = live[0] if live else (tw_refs[0] if tw_refs else "")
+        if kill_ref:
+            ploc = C.actor_loc(m, pawn) or {}
+            px, py, pz = to_float(ploc.get("x")), to_float(ploc.get("y")), to_float(ploc.get("z"), 100.0)
+            unwrap(m.call(TS_ACTOR, "set_actor_transform", {"actor": {"refPath": kill_ref}, "xform": {"location": {"x": px + 240.0, "y": py, "z": pz}}}, 60))
+            deadline = time.time() + 8.0
+            dead = False
+            while time.time() < deadline:
+                if len(find_actors(m, tag="Tower")) <= 2:
+                    dead = True
+                    break
+                time.sleep(0.06)
+            run.record(dead, "传送到环绕刃附近后塔倒：塔 actor 3→%d" % len(find_actors(m, tag="Tower")))
+            deadline = time.time() + 4.0
+            while time.time() < deadline:
+                gm_now = C.find_gm(m)
+                ps = get_props(m, gm_now, ["bLevelUpOpen", "GateMode"]) if gm_now else {}
+                if ps.get("bLevelUpOpen") and int(ps.get("GateMode") or 0) == 2:
+                    break
+                time.sleep(0.08)
+            clicked = False
+            for _ in range(4):
+                clicked = C.click_option(m, 1)
+                if clicked:
+                    break
+                time.sleep(0.2)
+            deadline = time.time() + 4.0
+            closed = False
+            while time.time() < deadline:
+                gm_now = C.find_gm(m)
+                ps = get_props(m, gm_now, ["bLevelUpOpen", "GateMode"]) if gm_now else {}
+                if gm_now and ps.get("bLevelUpOpen") is False and int(ps.get("GateMode") or 0) == 0:
+                    closed = True
+                    break
+                time.sleep(0.08)
+            run.record(clicked and closed, "塔奖励 Slate 点选并关闭（为了让小地图恢复采样）：clicked=%s closed=%s" % (clicked, closed))
+            time.sleep(0.4)
+            sample = sample_minimap(m)
+            view = (sample or {}).get("view") or {}
+            markers = view.get("markers") or []
+            counts = count_kinds(markers)
+            actors = enemy_refs(m)
+            run.record(counts["Tower"] == 2 and actors["tower"] == 2 and counts["Player"] == 1 and len(markers) == 3,
+                       "击倒 1 座后 Tower 标记 3→%d，塔 actor=%d，剩余标记=%d（玩家1+Tower2）" % (counts["Tower"], actors["tower"], len(markers)))
+        else:
+            run.record(False, "没有塔可用于击倒后标记变化验证")
+
+        deadline = time.time() + 18.0
+        cleared = False
+        while time.time() < deadline:
+            if len(find_actors(m, tag="Tower")) == 0:
+                cleared = True
+                break
+            time.sleep(0.08)
+        time.sleep(0.7)
+        sample = sample_minimap(m)
+        view = (sample or {}).get("view") or {}
+        markers = view.get("markers") or []
+        counts = count_kinds(markers)
+        actors = enemy_refs(m)
+        total_ok = len(markers) == counts["Player"] + counts["Tower"] + actors["total"] and counts["Tower"] == actors["tower"]
+        run.record(cleared and total_ok and counts["Tower"] == 0 and actors["tower"] == 0,
+                   "FinalBossSpawnTime 清场后 Tower 标记=0、塔 actor=0；总标记=%d=玩家%d+塔0+场景敌%d counts=%s" % (
+                       len(markers), counts["Player"], actors["total"], counts))
+        hv = {}
+        gm2 = C.find_gm(m)
+        if gm2:
+            hr = get_props(m, gm2, ["HUDViewRef"]).get("HUDViewRef")
+            hp = hr.get("refPath") if isinstance(hr, dict) else ""
+            if hp:
+                hv = get_props(m, {"refPath": hp}, ["TowerDefeated", "TowerTotal"])
+        run.record(hv.get("TowerDefeated") == 1 and hv.get("TowerTotal") == 3,
+                   "清场后 HUDView 保留击倒数：%s" % hv)
+    finally:
+        C.stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "小地图塔标记场景配置已还原读回一致：%s" % json.dumps(lease.problems, ensure_ascii=False)[:300])
+
+
 def scenario_death(run, m):
     lease = PropsLease(m, {
         CFG_CDO: {
@@ -625,17 +871,18 @@ def scenario_death(run, m):
             consistent = (
                 bool(view.get("visible"))
                 and counts["Player"] == 1
-                and len(markers) == actors["total"] + 1
+                and len(markers) == actors["total"] + 1 + counts["Tower"]
                 and counts["Normal"] == actors["normal"]
                 and counts["Elite"] == actors["elite"]
                 and counts["Boss"] == actors["boss"]
+                and counts["Tower"] == actors["tower"]
             )
             if consistent:
                 if actors["total"] > max_total:
                     max_total = actors["total"]
                 if max_total >= 2 and actors["total"] < max_total:
                     death_ok = True
-                    death_text = "死亡观测：峰值敌数=%d → 当前敌数=%d，快照 markers=%d=敌数+玩家1，计数=%s" % (max_total, actors["total"], len(markers), counts)
+                    death_text = "死亡观测：峰值敌数=%d → 当前敌数=%d，快照 markers=%d=敌数+玩家1+塔%d，计数=%s" % (max_total, actors["total"], len(markers), counts["Tower"], counts)
                     break
             time.sleep(0.15)
         run.record(death_ok, death_text or ("死亡更新未观测到敌数下降：last=%s" % json.dumps(last, ensure_ascii=False)))
@@ -773,9 +1020,9 @@ def scenario_perf(run, m):
         actors = enemy_refs(m)
         markers = view.get("markers") or []
         counts = count_kinds(markers)
-        run.record(bool(view.get("visible")) and len(markers) == actors["total"] + 1 and counts["Player"] == 1 and counts["Normal"] == actors["normal"], "200 怪标记数量：markers=%d，actors=%d+玩家1，%s" % (len(markers), actors["total"], counts))
+        run.record(bool(view.get("visible")) and len(markers) == actors["total"] + 1 + counts["Tower"] and counts["Player"] == 1 and counts["Normal"] == actors["normal"] and counts["Tower"] == actors["tower"], "200 怪标记数量：markers=%d，actors=%d+玩家1+塔%d，%s" % (len(markers), actors["total"], counts["Tower"], counts))
         pawn = C.find_pawn(m)
-        refs = list(actors["refs"]) + ([ref_path(pawn)] if pawn else [])
+        refs = list(actors["refs"]) + list(actors.get("tower_refs") or []) + ([ref_path(pawn)] if pawn else [])
         locs = fetch_locations(m, refs)
         missing = [item for item in locs if "error" in item or item.get("x") is None or item.get("y") is None]
         valid = [item for item in locs if item not in missing]
@@ -882,7 +1129,7 @@ def main():
         C.wait_stopped(m)
         time.sleep(1.5)
         load_level(m, ARENA_LEVEL)
-        scenarios = [("normal", scenario_normal), ("death", scenario_death), ("levelup", scenario_levelup), ("result", scenario_result), ("perf", scenario_perf), ("menu", scenario_menu)]
+        scenarios = [("normal", scenario_normal), ("tower", scenario_tower), ("death", scenario_death), ("levelup", scenario_levelup), ("result", scenario_result), ("perf", scenario_perf), ("menu", scenario_menu)]
         for name, func in scenarios:
             if args.only and name not in args.only.split(","):
                 continue

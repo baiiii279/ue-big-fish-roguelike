@@ -20,6 +20,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	void PlayShockwave(const FVector& Center, float Radius);
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
 	float LookaheadMax = 100.0f;
 
@@ -75,11 +77,57 @@ public:
 	int32 ActiveDustCount = 0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 HitSparkCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 ActiveHitSparkCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 ShockwaveFxCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 ActiveShockwaveCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	TArray<float> ShockwaveFxScales;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	TArray<float> ShockwaveFxOpacities;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float ShakeOffsetZ = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	int32 ShakeActivationCount = 0;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float ShakePeakOffsetZ = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float BaseSocketOffsetZ = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float HitSparkLifetime = 0.16f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float ShockwaveFxLifetime = 0.4f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	float HitShakeMaxOffset = 2.5f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
 	TArray<TObjectPtr<UStaticMeshComponent>> DustRings;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Feedback")
+	TArray<TObjectPtr<UStaticMeshComponent>> ShockwaveRings;
 
 private:
 	void SpawnDust(const FVector& Location, float TimeNow);
 	void UpdateDust(float DeltaSeconds, float TimeNow);
+	void SpawnHitSpark(const FVector& Location, float TimeNow);
+	void UpdateHitSparks(float DeltaSeconds, float TimeNow);
+	void UpdateShockwaves(float DeltaSeconds, bool bFrozen);
+	void ApplyShockwaveVisual(int32 Index, float Alpha);
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> Root;
@@ -88,6 +136,22 @@ private:
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> DustMaterials;
 
 	TArray<float> DustStartTimes;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> HitSparks;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> HitSparkMaterials;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ShockwaveMaterials;
+
+	TArray<float> HitSparkStartTimes;
+	TArray<float> ShockwaveElapsed;
+	TArray<float> ShockwaveTargetScales;
+	uint64 HitSparkCursor = 0;
+	int32 NextShockwaveIndex = 0;
+	bool bShakeActive = false;
+	bool bSocketOffsetCaptured = false;
 	bool bHasLastLocation = false;
 	FVector LastPlayerLocation = FVector::ZeroVector;
 	FVector CurrentDirection = FVector::ZeroVector;

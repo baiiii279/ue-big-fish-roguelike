@@ -31,6 +31,10 @@
 | [0021](0021-playtest-feedback-round2.md) | 试玩反馈修复：UI 文本、血条吸附、性能与内容裁定 |
 | [0022](0022-round3-low-poly-art.md) | 改版 3 美术：低多边形卡通、可读光照、草地贴图与移动参照 |
 | [0023](0023-round4-combat-performance-minimap.md) | 改版 4：战斗门控、敌人模拟缓存、小地图与镰刀朝向 |
+| [0024](0024-round5-input-facing.md) | 改版 5：WASD 移动与方向键瞄准分离，导弹不再回退速度朝向 |
+| [0025](0025-round5-scene-boundary.md) | 改版 5：无脚影、木栅贴 ±4000 边界与不可见空气墙 |
+| [0026](0026-round5-run-timeline-boss-countdown.md) | 改版 5：12:00 出 GPT，180 秒 Boss 倒计时与 12:00 停刷 |
+| [0027](0027-round5-review-card-levels-and-presentation-exceptions.md) | 改版 5 review：卡等级显式计数与表现层例外 |
 
 ## 新增一条时
 

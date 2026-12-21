@@ -8,7 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from mcp_ue import TS_ACTOR, TS_ASSET, TS_BP, TS_OBJECT, TS_STATICMESH, TS_UMG, McpError, current_level, find_actors, get_props, load_level, set_props, unwrap
+from mcp_ue import TS_ACTOR, TS_ASSET, TS_BP, TS_OBJECT, TS_STATICMESH, TS_UMG, McpError, current_level, find_actors, get_props, load_level, ref_path, set_props, unwrap
+
+import gpt_skill_gate
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
 HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
@@ -495,7 +497,8 @@ def perf_wiring_check(mcp):
         if not any("EventTick" in str((by.get(r) or {}).get("type_id") or "") for r in up):
             problems.append("RecordPerfFrame 不在 EventTick 链上（不采样 FPS）")
     run_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
-    for tok in ("RecordPerfFrame", "PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks", "TickEnemy", "ApplyEnemyBodyAnim"):
+    for tok in ("RecordPerfFrame", "RecordRunFrameCapture", "RT_PERF_BEGIN", "RT_PERF_CHUNK", "RT_PERF_END",
+                "PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks", "TickEnemy", "ApplyEnemyBodyAnim"):
         if tok not in run_cpp:
             problems.append("BigFishRunLibrary.cpp 缺 " + tok)
     print("PERF_WIRING 变量=%s 节点=%d 问题=%d" % (all(n in vars_ for n in ("PerfAvgFPS", "PerfLowFPS", "PerfFrames", "PerfTicks")), len(perf), len(problems)), flush=True)
@@ -628,14 +631,78 @@ def xp_curve_check(mcp):
     return problems
 
 
+def unlimited_level_xp_check(mcp):
+    problems = []
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
+    a = cpp.find("bool UBigFishWeaponLibrary::FillUpgradeOptions")
+    b = cpp.find("bool UBigFishWeaponLibrary::ApplyUpgradeOption", a)
+    body = cpp[a:b] if a >= 0 and b > a else ""
+    if not body:
+        problems.append("BigFishWeaponLibrary.cpp 找不到 FillUpgradeOptions")
+    else:
+        if "bool IsBaseAttributeCard(int32 CardId)" not in cpp:
+            problems.append("BigFishWeaponLibrary.cpp 缺基础属性卡判定")
+        cap = re.search(r"if\s*\(!IsBaseAttributeCard\(CardId\)\s*&&\s*ReadCardLevel\(World,\s*GameMode,\s*CardId\)\s*>=\s*MaxLevel\)", body)
+        if not cap:
+            problems.append("FillUpgradeOptions 没让基础属性卡绕过 MaxUpgradeLevel 上限")
+        if "Pool.Num() < 3" not in body:
+            problems.append("FillUpgradeOptions 没有要求候选池至少三个不同选项")
+        if body.count("Remaining = Pool") != 1:
+            problems.append("FillUpgradeOptions 抽卡循环会重置 Remaining，三张选项可能重复")
+        if not re.search(r"if\s*\(Remaining\.Num\(\)\s*==\s*0\)\s*\{?\s*return false", body):
+            problems.append("FillUpgradeOptions 抽卡循环没在剩余选项不足时停止")
+        if "CardId <= 12" not in body:
+            problems.append("FillUpgradeOptions 没把基础卡池遍历到 12 号")
+        for token in ("CardId == 10", "CardId == 11", "CardId == 12"):
+            if token not in cpp:
+                problems.append("基础卡集合缺 %s" % token)
+        if "GetCardLevel(CardId)" not in body and "GetCardLevel(CardId)" not in cpp:
+            problems.append("基础卡等级没读本局显式计数")
+        for token in ("UpgradeWeightFireRate", "UpgradeWeightProjectileSpeed", "UpgradeWeightLifesteal"):
+            if token not in cpp:
+                problems.append("卡池缺新基础卡权重字段 %s" % token)
+
+    by = _by(_infos(mcp, HUD_WIDGET, "ApplyHUDView"))
+    found = False
+    for ref, info in by.items():
+        if _tail(info.get("type_id")) != "SetText(Text)":
+            continue
+        self_src, _ = _pin_src(by, ref, "self")
+        if _vname((by.get(self_src) or {}).get("type_id")) != "TxtXP":
+            continue
+        found = True
+        text_src, _ = _pin_src(by, ref, "InText")
+        text_info = by.get(text_src) or {}
+        if _tail(text_info.get("type_id")) != "FormatText":
+            problems.append("TxtXP 没按 FormatText 拼 当前/需求")
+            continue
+        if "{0}/{1}" not in _input_value(text_info, "Format"):
+            problems.append("TxtXP 的格式不是 {0}/{1}")
+        cur_src, _ = _pin_src(by, text_src, "0")
+        next_src, _ = _pin_src(by, text_src, "1")
+        if _tail((by.get(cur_src) or {}).get("type_id")) != "GetXP":
+            problems.append("TxtXP 的当前值不是 View.XP")
+        if _tail((by.get(next_src) or {}).get("type_id")) != "GetXPToNext":
+            problems.append("TxtXP 的需求值不是 View.XPToNext")
+    if not found:
+        problems.append("ApplyHUDView 没给 TxtXP 写文本")
+
+    print("UNLIMITED_XP base_uncapped=%s distinct3=%s hud_pair=%s 问题=%d" % (
+        bool(body and "IsBaseAttributeCard" in body),
+        bool(body and "Pool.Num() < 3" in body and body.count("Remaining = Pool") == 1),
+        found,
+        len(problems)), flush=True)
+    return problems
+
+
 def pool_empty_check(mcp):
     problems = []
     GM_BP = "/Game/Game/Core/BP_GameMode.BP_GameMode"
     cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8")
-    i = cpp.find("if (Pool.Num() == 0)")
+    i = cpp.find("if (Pool.Num() < 3)")
     block = cpp[i:i + 160] if i >= 0 else ""
     if i < 0 or "return false" not in block[:120] or "UE_LOG" in block[:120]:
-        problems.append("FillUpgradeOptions 卡池抽空不是静默 return false（或仍写 Error 日志）")
+        problems.append("FillUpgradeOptions 候选不足三个不同选项时不是静默 return false（或仍写 Error 日志）")
     by = _by(_infos(mcp, GM_BP, "BeginLevelUp"))
     fills = [r for r, i in by.items() if _tail(i.get("type_id")) == "FillUpgradeOptions"]
     if not fills:
@@ -682,20 +749,22 @@ def aim_check(mcp):
         problems.append("FireOpeningShot 仍有 GetAllActorsWithTag 自动锁敌链")
     if any("OpeningAim" in json.dumps(i, ensure_ascii=False) for i in infos):
         problems.append("FireOpeningShot 仍引用 OpeningAim* 变量")
-    aim_ok = False
-    for ref, info in by.items():
-        if _tail(info.get("type_id")) != "SelectVector":
-            continue
-        a, _ = _pin_src(by, ref, "A")
-        if _vname((by.get(a) or {}).get("type_id")) == "AimDirection":
-            b, _ = _pin_src(by, ref, "B")
-            picka, _ = _pin_src(by, ref, "bPickA")
-            b_tail = _tail((by.get(b) or {}).get("type_id"))
-            picka_name = _vname((by.get(picka) or {}).get("type_id"))
-            if b_tail == "SelectVector" and picka_name == "bAimHasBeenSet":
-                aim_ok = True
+    facing = [r for r, i in by.items() if _tail(i.get("type_id")) == "GetWeaponFacingDirection"]
+    aim_ok = len(facing) == 1
+    if aim_ok:
+        ref = facing[0]
+        aim_src, _ = _pin_src(by, ref, "AimDirection")
+        flag_src, _ = _pin_src(by, ref, "bAimHasBeenSet")
+        owner_src, _ = _pin_src(by, ref, "Owner")
+        aim_ok = (
+            _vname((by.get(aim_src) or {}).get("type_id")) == "AimDirection"
+            and _vname((by.get(flag_src) or {}).get("type_id")) == "bAimHasBeenSet"
+            and bool(owner_src)
+        )
     if not aim_ok:
-        problems.append("FireOpeningShot 基准方向不是 SelectVector(AimDirection, 最后朝向/速度方向, bAimHasBeenSet)")
+        problems.append("FireOpeningShot 基准方向没有走 GetWeaponFacingDirection(AimDirection, bAimHasBeenSet, Owner)")
+    if any(_tail(i.get("type_id")) == "SelectVector" for i in infos):
+        problems.append("FireOpeningShot 仍有按速度回退的 SelectVector")
     print("AIM vars=%d 锁敌=%d 基准方向=%s 问题=%d" % (len(vars_), 0, aim_ok, len(problems)), flush=True)
     return problems
 
@@ -1049,91 +1118,29 @@ def lighting_check(mcp):
                 pass
 
     player_cdo = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
-    shadow_props = {}
     shadow_ref = ""
     try:
         comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": player_cdo}}, 60)) or []
-        shadow = next((c for c in comps if "PlayerShadow" in str((c or {}).get("refPath") if isinstance(c, dict) else c)), None)
-        if not shadow:
-            problems.append("BP_PlayerCharacter 缺 PlayerShadow 子组件")
-        else:
-            shadow_ref = str(shadow.get("refPath") if isinstance(shadow, dict) else shadow)
-            shadow_props = get_props(mcp, shadow, ["StaticMesh", "OverrideMaterials", "CastShadow", "Mobility", "RelativeScale3D", "RelativeLocation"])
-            mesh = shadow_props.get("StaticMesh") or {}
-            mesh_path = str(mesh.get("refPath") if isinstance(mesh, dict) else mesh)
-            if not mesh_path.startswith("/Engine/BasicShapes/Plane."):
-                problems.append("PlayerShadow StaticMesh 应为 Plane（现为 %s）" % mesh_path)
-            mats = shadow_props.get("OverrideMaterials") or []
+        for comp in comps:
+            comp_ref = str(comp.get("refPath") if isinstance(comp, dict) else comp)
+            if "PlayerShadow" in comp_ref:
+                shadow_ref = comp_ref
+                problems.append("BP_PlayerCharacter 仍有 PlayerShadow 子组件：%s" % comp_ref.rsplit(":", 1)[-1])
+            p = get_props(mcp, comp, ["OverrideMaterials", "StaticMesh"])
+            mats = p.get("OverrideMaterials") or []
             mat_paths = [str(v.get("refPath") if isinstance(v, dict) else v) for v in mats]
-            if not any("M_PlayerShadow" in p for p in mat_paths):
-                problems.append("PlayerShadow 材质不是 M_PlayerShadow（现为 %s）" % mat_paths)
-            if shadow_props.get("CastShadow") is not False:
-                problems.append("PlayerShadow CastShadow 应为 false（现为 %s）" % shadow_props.get("CastShadow"))
-            if shadow_props.get("Mobility") != "Movable":
-                problems.append("PlayerShadow Mobility 应为 Movable（现为 %s）" % shadow_props.get("Mobility"))
-            sc = shadow_props.get("RelativeScale3D") or {}
-            try:
-                sx, sy, sz = float(sc.get("x")), float(sc.get("y")), float(sc.get("z"))
-                radius = 50.0 * max(sx, sy)
-                if not (56.0 <= radius <= 64.0) or abs(sz - 1.0) > 0.03:
-                    problems.append("PlayerShadow 平面 scale=(%.2f, %.2f, %.2f)，对应半径 %.1fcm，应约 60cm" % (sx, sy, sz, radius))
-            except Exception:
-                problems.append("PlayerShadow RelativeScale3D 读不到：%s" % sc)
-            rl = shadow_props.get("RelativeLocation") or {}
-            try:
-                rz = float(rl.get("z"))
-                if not (-104.0 <= rz <= -94.0):
-                    problems.append("PlayerShadow RelativeLocation.z=%.1f 未贴近脚下地面（应在 -104..-94）" % rz)
-            except Exception:
-                problems.append("PlayerShadow RelativeLocation 读不到：%s" % rl)
+            if any("M_PlayerShadow" in m for m in mat_paths):
+                problems.append("BP_PlayerCharacter 组件 %s 仍引用 M_PlayerShadow" % comp_ref.rsplit(":", 1)[-1])
+            mesh = p.get("StaticMesh") or {}
+            mesh_path = str(mesh.get("refPath") if isinstance(mesh, dict) else mesh)
+            if mesh_path.startswith("/Engine/BasicShapes/Plane.") and any("Shadow" in m for m in mat_paths):
+                problems.append("BP_PlayerCharacter 仍保留脚下影子平面：%s" % comp_ref.rsplit(":", 1)[-1])
     except Exception as exc:
-        problems.append("PlayerShadow 组件核对异常：%s" % str(exc)[:120])
+        problems.append("PlayerShadow 移除核对异常：%s" % str(exc)[:120])
 
-    mat_ref = "/Game/Game/Art/Env/M_PlayerShadow.M_PlayerShadow"
-    mat_props = get_props(mcp, {"refPath": mat_ref}, ["blendMode", "shadingModel", "twoSided", "materialDomain"])
-    if not mat_props:
-        problems.append("M_PlayerShadow 材质资产读不到")
-    else:
-        if mat_props.get("blendMode") != "BLEND_Translucent":
-            problems.append("M_PlayerShadow blendMode=%s 应为 BLEND_Translucent" % mat_props.get("blendMode"))
-        if mat_props.get("shadingModel") != "MSM_Unlit":
-            problems.append("M_PlayerShadow shadingModel=%s 应为 MSM_Unlit" % mat_props.get("shadingModel"))
-        try:
-            mts = "editor_toolset.toolsets.material.MaterialTools"
-            exprs = unwrap(mcp.call(mts, "get_expressions", {"material_or_function": {"refPath": mat_ref}}, 60)) or []
-            refs = [str(e.get("refPath") if isinstance(e, dict) else e) for e in exprs]
-            scalar_ok = False
-            dark_ok = False
-            for rp in refs:
-                if "Constant3Vector" in rp:
-                    c = (get_props(mcp, {"refPath": rp}, ["constant"]) or {}).get("constant") or {}
-                    try:
-                        rgb = (float(c.get("r")), float(c.get("g")), float(c.get("b")))
-                        if max(rgb) <= 0.05:
-                            dark_ok = True
-                    except Exception:
-                        pass
-                else:
-                    c = get_props(mcp, {"refPath": rp}, ["r"]) or {}
-                    try:
-                        if _close(c.get("r", -1), 0.35, 0.01):
-                            scalar_ok = True
-                    except Exception:
-                        pass
-            if not dark_ok:
-                problems.append("M_PlayerShadow 缺深色 Emissive 常量（Unlit 圆影颜色）")
-            if not scalar_ok:
-                problems.append("M_PlayerShadow 缺 Opacity 0.35 常量")
-            for prop in ("MP_EmissiveColor", "MP_Opacity"):
-                try:
-                    src = unwrap(mcp.call(mts, "get_property_input", {"material": {"refPath": mat_ref}, "material_property": prop}, 60)) or {}
-                    expr = (src.get("expression") if isinstance(src, dict) else None) or {}
-                    if not (isinstance(expr, dict) and expr.get("refPath")):
-                        problems.append("M_PlayerShadow %s 未连接" % prop)
-                except Exception as exc:
-                    problems.append("M_PlayerShadow %s 连接读不到：%s" % (prop, str(exc)[:100]))
-        except Exception as exc:
-            problems.append("M_PlayerShadow 表达式读不到：%s" % str(exc)[:120])
+    mat_file = ROOT / "Content" / "Game" / "Art" / "Env" / "M_PlayerShadow.uasset"
+    if mat_file.exists():
+        problems.append("M_PlayerShadow 资产仍在盘（应随 PlayerShadow 一起删除）")
 
     walls_ok = 0
     for actor in find_actors(mcp, actor_type="/Script/Engine.StaticMeshActor"):
@@ -1194,7 +1201,7 @@ def lighting_check(mcp):
         dl.get("CastShadows"), float(dl.get("SpecularScale", 0.0)), float(sky.get("Intensity", 0.0)),
         float(fog.get("FogDensity", 0.0)), float(fog.get("FogMaxOpacity", 0.0)), float(fog.get("StartDistance", 0.0)),
         bool(pp_settings.get("bOverride_AutoExposureMinBrightness") and pp_settings.get("bOverride_AutoExposureMaxBrightness") and pp_settings.get("bOverride_AutoExposureBias")),
-        bool(shadow_props), enemy_meshes, len(enemy_shadow_bad), walls_ok, gem_meshes, len(problems)), flush=True)
+        "present" if shadow_ref else "absent", enemy_meshes, len(enemy_shadow_bad), walls_ok, gem_meshes, len(problems)), flush=True)
     return problems
 
 
@@ -1202,12 +1209,14 @@ def walls_check(mcp):
     import time
 
     problems = []
+    boundary = 4000.0
     try:
         load_level(mcp, "/Game/Game/Maps/L_Arena")
     except Exception:
         pass
     time.sleep(0.8)
     walls = {}
+    wall_props = {}
     for a in find_actors(mcp, actor_type="/Script/Engine.StaticMeshActor"):
         try:
             lab = str(unwrap(mcp.call(TS_ACTOR, "get_label", {"actor": a}, 30)) or "").strip()
@@ -1216,10 +1225,16 @@ def walls_check(mcp):
         if lab.startswith("Wall_"):
             t = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": a}, 30)) or {}
             walls[lab] = (t.get("location") or {}, t.get("scale") or {})
-    specs = {"Wall_East": ("x", 4050.0, "y"), "Wall_West": ("x", -4050.0, "y"), "Wall_North": ("y", 4050.0, "x"), "Wall_South": ("y", -4050.0, "x")}
-    for name, (axis, expect, other) in specs.items():
+            for comp in unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": a}, 60)) or []:
+                p = get_props(mcp, comp, ["StaticMesh", "bVisible", "CastShadow", "BodyInstance"])
+                if "StaticMesh" in p:
+                    wall_props[lab] = p
+    specs = {"Wall_East": ("x", 4050.0, "y", -1.0), "Wall_West": ("x", -4050.0, "y", 1.0), "Wall_North": ("y", 4050.0, "x", -1.0), "Wall_South": ("y", -4050.0, "x", 1.0)}
+    air_faces = {}
+    visible_walls = []
+    for name, (axis, expect, other, sign) in specs.items():
         if name not in walls:
-            problems.append("L_Arena 缺墙 " + name)
+            problems.append("L_Arena 缺空气墙代理 " + name)
             continue
         loc, sc = walls[name]
         if abs(float(loc.get(axis, 0.0)) - expect) > 1.0:
@@ -1229,6 +1244,60 @@ def walls_check(mcp):
         long_axis = "y" if axis == "x" else "x"
         if float(sc.get("z", 0.0)) < 2.0 or float(sc.get(long_axis, 0.0)) < 80.0:
             problems.append("%s 尺寸不够（scale=%s）" % (name, sc))
+        air_faces[name] = round(float(loc.get(axis, 0.0)) + sign * 50.0 * float(sc.get(axis, 1.0)), 2)
+        p = wall_props.get(name) or {}
+        if p.get("bVisible") is not False:
+            visible_walls.append(name)
+            problems.append("%s 空气墙网格仍可见（bVisible=%s），应只保留碰撞" % (name, p.get("bVisible")))
+        if p.get("CastShadow") is not False:
+            problems.append("%s CastShadow 应为 false（现为 %s）" % (name, p.get("CastShadow")))
+        if ((p.get("BodyInstance") or {}).get("collisionEnabled")) != "QueryAndPhysics":
+            problems.append("%s 碰撞被关闭（collisionEnabled=%s）" % (name, (p.get("BodyInstance") or {}).get("collisionEnabled")))
+    for name, face in air_faces.items():
+        if abs(abs(face) - boundary) > 1.0:
+            problems.append("空气墙 %s 内表面=%.1f 与木栅线 ±%.0f 不重合" % (name, face, boundary))
+    skin = next((a for a in find_actors(mcp) if "BP_ArenaWallSkin" in _decor_ref(a)), None)
+    if not skin:
+        problems.append("L_Arena 缺 BP_ArenaWallSkin，空气墙没有木栅线可对")
+    else:
+        comp = next((c for c in (unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": skin}, 60)) or []) if _decor_ref(c).endswith(".WallFence")), None)
+        if not comp:
+            problems.append("BP_ArenaWallSkin 缺 WallFence HISM")
+        else:
+            props = _decor_hism_props(mcp, comp)
+            instances = props.get("perInstanceSMData")
+            if not isinstance(instances, list):
+                instances = []
+            skin_transform = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
+            skin_loc = skin_transform.get("location") or {}
+            skin_rel = props.get("relativeLocation") or {}
+            ox = float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0))
+            oy = float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0))
+            sides = {"north": [], "south": [], "east": [], "west": []}
+            for row in instances:
+                x, y, _ = _decor_instance_pos(row)
+                x += ox
+                y += oy
+                if abs(y - boundary) <= 1.0 and abs(x) <= 3900.5:
+                    sides["north"].append(x)
+                elif abs(y + boundary) <= 1.0 and abs(x) <= 3900.5:
+                    sides["south"].append(x)
+                elif abs(x - boundary) <= 1.0 and abs(y) <= 3900.5:
+                    sides["east"].append(y)
+                elif abs(x + boundary) <= 1.0 and abs(y) <= 3900.5:
+                    sides["west"].append(y)
+            if sum(len(v) for v in sides.values()) != len(instances):
+                problems.append("木栅有 %d 段不在 ±%.0f 木栅线上" % (len(instances) - sum(len(v) for v in sides.values()), boundary))
+            for side, vals in sides.items():
+                vals.sort()
+                if len(vals) != 40:
+                    problems.append("木栅 %s 段数=%d 应为 40（沿墙连续、中心 ±%.0f）" % (side, len(vals), boundary))
+                    continue
+                if abs(vals[0] + 3900.0) > 1.0 or abs(vals[-1] - 3900.0) > 1.0:
+                    problems.append("木栅 %s 端点 %.1f..%.1f 未贴齐边界 ±%.0f" % (side, vals[0], vals[-1], boundary))
+                gaps = [round(b - a, 1) for a, b in zip(vals, vals[1:]) if abs((b - a) - 200.0) > 1.0]
+                if gaps:
+                    problems.append("木栅 %s 有缺口或不等距：%s" % (side, gaps[:5]))
     WS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner"
     by = _by(_infos(mcp, WS, "EventGraph"))
     clamps = [r for r, i in by.items() if _tail(i.get("type_id")) == "Clamp(Float)"]
@@ -1291,7 +1360,7 @@ def walls_check(mcp):
         wired.add(vout)
     if wired != {"X", "Y"}:
         problems.append("刷怪位置夹紧未覆盖 X/Y 两轴（已接=%s）" % sorted(wired))
-    print("WALLS walls=%d clamp_axes=%d 问题=%d" % (len(walls), len(wired), len(problems)), flush=True)
+    print("WALLS walls=%d visible=%d air=%s fence=±%.0f clamp_axes=%d 问题=%d" % (len(walls), len(visible_walls), json.dumps(air_faces, ensure_ascii=False), boundary, len(wired), len(problems)), flush=True)
     return problems
 
 
@@ -1360,8 +1429,8 @@ def speed_check(mcp):
         problems.append("BP_GameConfig CDO PlayerMoveSpeed=%.1f 应为 500" % cdo)
     if abs(cdo - table) > 0.01:
         problems.append("配置 %.1f 与校验表 %.1f 不一致" % (cdo, table))
-    if abs(upgrade - 40.0) > 0.01 or abs(up - 40.0) > 0.01:
-        problems.append("升级移速增量应保持 40（表=%.1f 配置=%.1f）" % (upgrade, up))
+    if abs(upgrade - 20.0) > 0.01 or abs(up - 20.0) > 0.01:
+        problems.append("升级移速增量应为 20（#112 模型；表=%.1f 配置=%.1f）" % (upgrade, up))
     print("SPEED 配置=%.0f 校验表=%.0f 升级增量=%.0f 问题=%d" % (cdo, table, up, len(problems)), flush=True)
     return problems
 
@@ -1566,13 +1635,13 @@ def decor_check(mcp):
                 x, y, _ = _decor_instance_pos(row)
                 x += skin_offset_x
                 y += skin_offset_y
-                if abs(y - 3892.0) <= 1.0 and abs(x) <= 3900.5:
+                if abs(y - 4000.0) <= 1.0 and abs(x) <= 3900.5:
                     wall_sides["north"] += 1
-                elif abs(y + 3892.0) <= 1.0 and abs(x) <= 3900.5:
+                elif abs(y + 4000.0) <= 1.0 and abs(x) <= 3900.5:
                     wall_sides["south"] += 1
-                elif abs(x - 3892.0) <= 1.0 and abs(y) <= 3900.5:
+                elif abs(x - 4000.0) <= 1.0 and abs(y) <= 3900.5:
                     wall_sides["east"] += 1
-                elif abs(x + 3892.0) <= 1.0 and abs(y) <= 3900.5:
+                elif abs(x + 4000.0) <= 1.0 and abs(y) <= 3900.5:
                     wall_sides["west"] += 1
             if any(count != 40 for count in wall_sides.values()):
                 problems.append("BP_ArenaWallSkin 四面段数不是各 40：%s" % wall_sides)
@@ -1797,10 +1866,831 @@ def combat_gate_check(mcp):
     return problems
 
 
+R5C_BASE_FIELDS = (
+    "PlayerMaxHealth",
+    "EnemyContactDamage",
+    "PlayerHurtInvuln",
+    "PlayerFireInterval",
+    "OpeningProjectileDamage",
+    "OpeningProjectileSpeed",
+    "OpeningProjectileRange",
+    "EnemyNormalHealth",
+    "EnemyNormalMoveSpeed",
+    "EnemyFastHealth",
+    "EnemyFastMoveSpeed",
+    "EnemyHeavyHealth",
+    "EnemyHeavyMoveSpeed",
+    "TowerCount",
+    "TowerFirstSpawnTime",
+    "TowerSpawnInterval",
+    "TowerMaxHealth",
+    "TowerBuffDamagePct",
+    "TowerBuffAttackSpeedPct",
+    "TowerBuffLifestealPct",
+    "TowerBuffMoveSpeedPct",
+    "TowerBuffHealthAdd",
+    "TowerBuffExtraProjectiles",
+    "TowerBuffExtraBlades",
+    "TowerBuffWeightDamage",
+    "TowerBuffWeightAttackSpeed",
+    "TowerBuffWeightEvolution",
+    "TowerBuffWeightLifesteal",
+    "TowerBuffWeightHealth",
+    "TowerBuffWeightMoveSpeed",
+)
+R5C_PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
+R5C_PROJECTILE_BP = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
+R5W_ROOT = "/Game/Game/Weapons"
+R5W_SCYTHE_MESH = R5W_ROOT + "/SM_Scythe.SM_Scythe"
+R5W_BULLET_MESH = R5W_ROOT + "/SM_Bullet.SM_Bullet"
+R5W_SCYTHE_MAT = R5W_ROOT + "/M_Scythe.M_Scythe"
+R5W_BULLET_MAT = R5W_ROOT + "/M_Bullet.M_Bullet"
+R5W_SCYTHE_TEX = R5W_ROOT + "/T_Scythe_BaseColor.T_Scythe_BaseColor"
+R5W_BULLET_TEX = R5W_ROOT + "/T_Bullet_BaseColor.T_Bullet_BaseColor"
+TS_MATERIAL = "editor_toolset.toolsets.material.MaterialTools"
+TS_TEXTURE = "editor_toolset.toolsets.texture.TextureTools"
+
+
+def _r5w_package(ref):
+    return str(ref).split(".", 1)[0]
+
+
+def _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind):
+    pkg = _r5w_package(mesh_ref)
+    if not truthy_asset(mcp, pkg):
+        problems.append("%s 静态网格不存在：%s" % (kind, mesh_ref))
+        return 0
+    slots = unwrap(mcp.call(TS_STATICMESH, "get_material_slots", {"mesh": {"refPath": mesh_ref}}, 60)) or []
+    slots = [str(s) for s in slots]
+    if not slots:
+        problems.append("%s 材料槽为空" % kind)
+        return 0
+    textures = []
+    for slot in slots:
+        got = unwrap(mcp.call(TS_STATICMESH, "get_material", {"mesh": {"refPath": mesh_ref}, "slot_name": slot}, 60)) or {}
+        got_path = ref_path(got)
+        if not got_path or got_path == "None":
+            problems.append("%s 材料槽 %s 未分配材质" % (kind, slot))
+            continue
+        if got_path != mat_ref:
+            problems.append("%s 材料槽 %s 指向 %s，应为 %s" % (kind, slot, got_path, mat_ref))
+        if "WorldGridMaterial" in got_path or "/Engine/BasicShapes/" in got_path:
+            problems.append("%s 材料槽 %s 仍是占位材质 %s" % (kind, slot, got_path))
+        inputs = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": "MP_BaseColor"}, 60)) or {}
+        expr = ref_path(inputs.get("expression"))
+        if not expr or expr == "None" or "TextureSample" not in expr:
+            problems.append("%s 材质 %s 的 BaseColor 未直接接贴图采样（读到 %s）" % (kind, got_path, expr or "空"))
+        exprs = unwrap(mcp.call(TS_MATERIAL, "get_expressions", {"material_or_function": {"refPath": got_path}}, 60)) or []
+        for e in exprs:
+            ep = ref_path(e)
+            if "TextureSample" not in ep:
+                continue
+            tp = get_props(mcp, {"refPath": ep}, ["texture"]).get("texture")
+            tref = ref_path(tp)
+            if tref and tref != "None":
+                textures.append(tref)
+    if tex_ref not in textures:
+        problems.append("%s 材质没有采样贴图 %s（采样到 %s）" % (kind, tex_ref, textures))
+    tex_pkg = _r5w_package(tex_ref)
+    if not truthy_asset(mcp, tex_pkg):
+        problems.append("%s 贴图不存在：%s" % (kind, tex_ref))
+    else:
+        cls = unwrap(mcp.call(TS_ASSET, "get_asset_class", {"asset_path": tex_ref}, 60))
+        size = unwrap(mcp.call(TS_TEXTURE, "get_size", {"texture": {"refPath": tex_ref}}, 60)) or {}
+        if str(cls) != "Texture2D":
+            problems.append("%s 贴图 %s 类型是 %s" % (kind, tex_ref, cls))
+        if int(size.get("x") or 0) <= 0 or int(size.get("y") or 0) <= 0:
+            problems.append("%s 贴图 %s 尺寸为空：%s" % (kind, tex_ref, size))
+    deps = unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": pkg}, 60)) or []
+    deps = [str(d) for d in deps]
+    if any("/Engine/BasicShapes/" in d for d in deps):
+        problems.append("%s 仍依赖 BasicShapes 占位：%s" % (kind, [d for d in deps if "/Engine/BasicShapes/" in d]))
+    if any("WorldGridMaterial" in d for d in deps):
+        problems.append("%s 仍依赖默认占位材质 WorldGridMaterial" % kind)
+    if not any(d == _r5w_package(mat_ref) for d in deps):
+        problems.append("%s 没有依赖正式材质 %s（依赖=%s）" % (kind, _r5w_package(mat_ref), deps))
+    return len(textures)
+
+
+def truthy_asset(mcp, package_path):
+    try:
+        return bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": package_path}, 60)))
+    except McpError:
+        return False
+
+
+def _r5w_mesh_bounds(mcp, mesh_ref):
+    if not truthy_asset(mcp, _r5w_package(mesh_ref)):
+        return None
+    b = unwrap(mcp.call(TS_STATICMESH, "get_bounds", {"mesh": {"refPath": mesh_ref}}, 60)) or {}
+    if not isinstance(b, dict) or not b.get("isValid"):
+        return None
+    return b
+
+
+def weapon_models_check(mcp):
+    problems = []
+    textures = 0
+    slots_ok = 0
+    for kind, mesh_ref, mat_ref, tex_ref in (
+        ("镰刀", R5W_SCYTHE_MESH, R5W_SCYTHE_MAT, R5W_SCYTHE_TEX),
+        ("子弹", R5W_BULLET_MESH, R5W_BULLET_MAT, R5W_BULLET_TEX),
+    ):
+        n = _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind)
+        textures += 1 if n else 0
+        if n:
+            slots_ok += 1
+        if not truthy_asset(mcp, _r5w_package(mesh_ref)):
+            continue
+        tris = unwrap(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": {"refPath": mesh_ref}}, 60))
+        if not isinstance(tris, (int, float)) or float(tris) <= 0:
+            problems.append("%s 静态网格三角面数非正：%s" % (kind, tris))
+        b = _r5w_mesh_bounds(mcp, mesh_ref)
+        if b is None:
+            problems.append("%s 静态网格包围盒无效" % kind)
+            continue
+        lo, hi = b.get("min") or {}, b.get("max") or {}
+        dx = float(hi.get("x", 0.0)) - float(lo.get("x", 0.0))
+        dy = float(hi.get("y", 0.0)) - float(lo.get("y", 0.0))
+        dz = float(hi.get("z", 0.0)) - float(lo.get("z", 0.0))
+        if kind == "镰刀":
+            if not (110.0 <= dx <= 240.0 and 60.0 <= dy <= 140.0 and 0.0 < dz <= 32.0):
+                problems.append("镰刀包围盒 %.1f x %.1f x %.1f 不在预期（长 110–240、宽 60–140、厚 ≤32）" % (dx, dy, dz))
+            if float(hi.get("x", 0.0)) <= abs(float(lo.get("x", 0.0))):
+                problems.append("镰刀刃尖没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
+        else:
+            if not (30.0 <= dx <= 90.0 and dy <= 28.0 and dz <= 28.0):
+                problems.append("子弹包围盒 %.1f x %.1f x %.1f 不在预期（长 30–90、宽高 ≤28）" % (dx, dy, dz))
+            if float(hi.get("x", 0.0)) <= abs(float(lo.get("x", 0.0))):
+                problems.append("子弹弹头没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
+            if dx < dy * 1.8 or dx < dz * 1.8:
+                problems.append("子弹不是沿 +X 的细长弹体（长 %.1f，宽 %.1f，高 %.1f）" % (dx, dy, dz))
+
+    def cdo_ref(bp):
+        cdo = unwrap(mcp.call(TS_BP, "get_default_object", {"blueprint": {"refPath": bp}}, 120))
+        return cdo.get("refPath") if isinstance(cdo, dict) else str(cdo or "")
+
+    def comp_props(bp, comp):
+        cdo = cdo_ref(bp)
+        if not cdo:
+            return {}
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": cdo}}, 60)) or []
+        target = next((c for c in comps if ref_path(c).endswith(":" + comp)), None)
+        if target is None:
+            return {}
+        return get_props(mcp, target, ["StaticMesh", "RelativeScale3D", "RelativeRotation", "OverrideMaterials"])
+
+    def uniform_scale(v):
+        try:
+            return float(v.get("x", 0.0)), float(v.get("y", 0.0)), float(v.get("z", 0.0))
+        except Exception:
+            return 0.0, 0.0, 0.0
+
+    for bp, comp, mesh_ref, kind in (
+        ("/Game/Game/Weapons/BP_WeaponBase.BP_WeaponBase", "BladeMesh", R5W_SCYTHE_MESH, "镰刀"),
+        ("/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade", "BladeMesh", R5W_SCYTHE_MESH, "镰刀"),
+        (R5C_PROJECTILE_BP, "Body_GEN_VARIABLE", R5W_BULLET_MESH, "子弹"),
+    ):
+        p = comp_props(bp, comp)
+        if not p:
+            problems.append("%s 组件模板读不到：%s.%s" % (kind, bp.rsplit("/", 1)[-1], comp))
+            continue
+        got_mesh = ref_path(p.get("StaticMesh"))
+        if got_mesh != mesh_ref:
+            problems.append("%s 组件模板 %s.%s 的 StaticMesh=%s，应为 %s" % (kind, bp.rsplit("/", 1)[-1], comp, got_mesh or "空", mesh_ref))
+        sc = p.get("RelativeScale3D") or {}
+        sx, sy, sz = uniform_scale(sc)
+        if not (sx > 0 and abs(sx - sy) <= 1e-3 and abs(sx - sz) <= 1e-3):
+            problems.append("%s 组件模板 %s.%s 缩放不是统一正比例：%s" % (kind, bp.rsplit("/", 1)[-1], comp, sc))
+        rot = p.get("RelativeRotation") or {}
+        if any(abs(float(rot.get(k, 0.0))) > 0.01 for k in ("pitch", "yaw", "roll")):
+            problems.append("%s 组件模板 %s.%s 仍带相对旋转 %s（网格必须按 +X 前向导入）" % (kind, bp.rsplit("/", 1)[-1], comp, rot))
+        if p.get("OverrideMaterials"):
+            problems.append("%s 组件模板 %s.%s 有材料覆盖：%s" % (kind, bp.rsplit("/", 1)[-1], comp, p.get("OverrideMaterials")))
+        b = _r5w_mesh_bounds(mcp, mesh_ref)
+        if b:
+            dx = float((b.get("max") or {}).get("x", 0.0)) - float((b.get("min") or {}).get("x", 0.0))
+            eff = dx * max(sx, 0.0)
+            if kind == "镰刀" and not (110.0 <= eff <= 250.0):
+                problems.append("镰刀组件模板有效长度 %.1fcm 超出 110–250" % eff)
+            if kind == "子弹" and not (30.0 <= eff <= 90.0):
+                problems.append("子弹组件模板有效长度 %.1fcm 超出 30–90" % eff)
+        deps_bp = unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": _r5w_package(bp)}, 60)) or []
+        if any("/Engine/BasicShapes/" in str(d) for d in deps_bp):
+            problems.append("%s 蓝图 %s 仍引用 BasicShapes 占位" % (kind, bp.rsplit("/", 1)[-1]))
+
+    base_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp").read_text(encoding="utf-8", errors="replace")
+    if "SM_Scythe" not in base_cpp:
+        problems.append("AWeaponBase 构造函数没有默认指向 SM_Scythe")
+    if "/Engine/BasicShapes/Cone" in base_cpp or "ConeMesh" in base_cpp:
+        problems.append("AWeaponBase 仍写死圆锥占位")
+    if "SetActorLocationAndRotation" not in base_cpp:
+        problems.append("AWeaponBase::Tick 没有同步朝向（镰刀刃尖不会朝运动切线）")
+    if "OrbitAngularSpeed >= 0.0f" not in base_cpp or "90.0f" not in base_cpp:
+        problems.append("AWeaponBase::Tick 的朝向没有按角速度符号取切线方向")
+    src_dir = ROOT / "设计" / "美术" / "武器源"
+    for name in ("SM_Scythe.obj", "SM_Bullet.obj", "T_Scythe_BaseColor.png", "T_Bullet_BaseColor.png", "README.md"):
+        if not (src_dir / name).is_file():
+            problems.append("缺武器美术源/记录：设计/美术/武器源/%s" % name)
+    readme = src_dir / "README.md"
+    text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
+    for token in ("CC0", "gen_weapon_models.py", "SM_Scythe", "SM_Bullet", "import_file"):
+        if token not in text:
+            problems.append("武器源 README 缺来源/许可/导入记录：%s" % token)
+    gen = ROOT / "Tools" / "gen_weapon_models.py"
+    if not gen.is_file():
+        problems.append("缺程序化源生成脚本 Tools/gen_weapon_models.py")
+    else:
+        gtext = gen.read_text(encoding="utf-8", errors="replace")
+        for token in ("SM_Scythe", "SM_Bullet", "T_Scythe_BaseColor", "T_Bullet_BaseColor"):
+            if token not in gtext:
+                problems.append("gen_weapon_models.py 缺 %s" % token)
+    weapons_readme = ROOT / "Content" / "Game" / "Weapons" / "README.md"
+    wtext = weapons_readme.read_text(encoding="utf-8", errors="replace") if weapons_readme.is_file() else ""
+    for token in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet"):
+        if token not in wtext:
+            problems.append("Content/Game/Weapons/README.md 缺模型/材质记录：%s" % token)
+
+    print(
+        "WEAPON_MODELS scythe=%d bullet=%d textures=%d 问题=%d"
+        % (1 if truthy_asset(mcp, _r5w_package(R5W_SCYTHE_MESH)) else 0, 1 if truthy_asset(mcp, _r5w_package(R5W_BULLET_MESH)) else 0, textures, len(problems)),
+        flush=True,
+    )
+    return problems
+
+
+def _r5_src(by, info, pin_name):
+    for p in (info or {}).get("input_pins") or []:
+        if p.get("name") != pin_name:
+            continue
+        for c in p.get("connected_pins") or []:
+            src = by.get(str((c.get("node") or {}).get("refPath", "")))
+            if src:
+                return src, c.get("index_id")
+    return None, None
+
+
+def _r5_out_by_index(info, index):
+    for p in (info or {}).get("output_pins") or []:
+        if (p.get("pin_id") or {}).get("index_id") == index:
+            return p
+    return None
+
+
+def base_combat_check(mcp):
+    from balance_model import load_baseline
+    from formal_defaults import CFG_CDO, FORMAL_CFG
+
+    problems = []
+    baseline = load_baseline()["config"]
+    values = get_props(mcp, {"refPath": CFG_CDO}, list(R5C_BASE_FIELDS))
+    for field in R5C_BASE_FIELDS:
+        want = float(baseline[field])
+        got = values.get(field)
+        formal = FORMAL_CFG.get(field)
+        if got is None:
+            problems.append("BP_GameConfig 缺字段 %s" % field)
+        elif abs(float(got) - want) > 1e-3:
+            problems.append("BP_GameConfig.%s=%s，模型基线 %s" % (field, got, want))
+        if formal is None:
+            problems.append("FORMAL_CFG 缺字段 %s" % field)
+        elif abs(float(formal) - want) > 1e-3:
+            problems.append("FORMAL_CFG.%s=%s，模型基线 %s" % (field, formal, want))
+
+    spacing = FORMAL_CFG.get("TowerSpacingMin")
+    if spacing is not None:
+        spacing_got = get_props(mcp, {"refPath": CFG_CDO}, ["TowerSpacingMin"])
+        if "TowerSpacingMin" not in spacing_got:
+            problems.append("BP_GameConfig 缺字段 TowerSpacingMin（合并后 #122 塔时间线读取）")
+        elif abs(float(spacing_got["TowerSpacingMin"]) - float(spacing)) > 1e-3:
+            problems.append("BP_GameConfig.TowerSpacingMin=%s，FORMAL_CFG %s" % (spacing_got.get("TowerSpacingMin"), spacing))
+
+    proj_cdo = unwrap(mcp.call(TS_BP, "get_default_object", {"blueprint": {"refPath": R5C_PROJECTILE_BP}}, 120))
+    proj_cdo_ref = proj_cdo.get("refPath") if isinstance(proj_cdo, dict) else str(proj_cdo or "")
+    timeout = get_props(mcp, {"refPath": proj_cdo_ref}, ["InitialLifeSpan"]) if proj_cdo_ref else {}
+    if timeout.get("InitialLifeSpan") != 2:
+        problems.append("BP_OpeningProjectile CDO InitialLifeSpan=%s，超时销毁仍应为 2 秒" % timeout.get("InitialLifeSpan"))
+
+    player_infos = _infos(mcp, R5C_PLAYER_BP, "EventGraph")
+    pby = _by(player_infos)
+    timer = next((i for i in player_infos if _tail(i.get("type_id")) == "SetTimerbyFunctionName"), None)
+    if timer is None:
+        problems.append("BP_PlayerCharacter EventGraph 读不到 SetTimerbyFunctionName")
+    else:
+        src, out_idx = _r5_src(pby, timer, "Time")
+        out_pin = _r5_out_by_index(src, out_idx)
+        cls_pin = None
+        for p in (src or {}).get("input_pins") or []:
+            if p.get("name") == "Class":
+                cls_pin = p
+        src_tail = _tail(src.get("type_id")) if src is not None else ""
+        if src_tail != "GetRunFireInterval":
+            problems.append("BP_PlayerCharacter 射击间隔 Time 不改接 GetRunFireInterval，当前来源=%s" % src_tail)
+        if not any(_tail(i.get("type_id")) == "SetTimerHandle" for i in player_infos):
+            problems.append("BP_PlayerCharacter 开火 SetTimer 返回的 TimerHandle 没有存到成员变量")
+        if not any(str(v) == "TimerHandle" for v in (unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": R5C_PLAYER_BP}}, 120)) or [])):
+            problems.append("BP_PlayerCharacter 缺 TimerHandle 成员变量，C++ 刷新开火计时器读不到")
+
+    proj_vars = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": R5C_PROJECTILE_BP}}, 120)) or []
+    proj_vars = [n if isinstance(n, str) else str(n.get("name", "")) for n in proj_vars]
+    for token in ("StartLocation", "MaxRange"):
+        if token not in proj_vars:
+            problems.append("BP_OpeningProjectile 缺变量 %s" % token)
+
+    proj_infos = _infos(mcp, R5C_PROJECTILE_BP, "EventGraph")
+    qby = _by(proj_infos)
+    proj_types = [_tail(i.get("type_id")) for i in proj_infos]
+    if "ApplyRunProjectileSpeed" not in proj_types:
+        problems.append("BP_OpeningProjectile EventGraph 没调用 ApplyRunProjectileSpeed（弹速卡不生效）")
+    if "DealPlayerDamage" not in proj_types:
+        problems.append("BP_OpeningProjectile EventGraph 没调用 DealPlayerDamage（主弹不吸血）")
+    if "TakeHit" in proj_types:
+        problems.append("BP_OpeningProjectile EventGraph 仍保留 TakeHit（绕过统一伤害入口）")
+    tick = next((i for i in proj_infos if _tail(i.get("type_id")) == "EventTick"), None)
+    if tick is None:
+        problems.append("BP_OpeningProjectile 没有 EventTick 射程检查")
+    else:
+        branch = None
+        cursor = tick
+        seen_exec = set()
+        while cursor is not None:
+            c_ref = str((cursor.get("node") or {}).get("refPath", ""))
+            if c_ref in seen_exec:
+                break
+            seen_exec.add(c_ref)
+            nxt_refs = [str((c.get("node") or {}).get("refPath", "")) for p in cursor.get("output_pins") or [] if p.get("name") == "then" for c in p.get("connected_pins") or []]
+            if not nxt_refs:
+                break
+            nxt = qby.get(nxt_refs[0])
+            if nxt is None:
+                break
+            if _tail(nxt.get("type_id")) == "Branch":
+                cs, _ = _r5_src(qby, nxt, "Condition")
+                if cs is not None and ">=" in _tail(cs.get("type_id")):
+                    branch = nxt
+                    break
+            cursor = nxt
+        if branch is None:
+            problems.append("BP_OpeningProjectile EventTick 链上没有射程 Branch")
+        else:
+            branch_then = [str((c.get("node") or {}).get("refPath", "")) for p in branch.get("output_pins") or [] if p.get("name") == "then" for c in p.get("connected_pins") or []]
+            if not any(_tail((qby.get(r) or {}).get("type_id")) == "DestroyActor" for r in branch_then):
+                problems.append("BP_OpeningProjectile 射程 Branch.then 没接 DestroyActor")
+            cmp_src, _cmp_idx = _r5_src(qby, branch, "Condition")
+            if cmp_src is None or ">=" not in _tail(cmp_src.get("type_id")):
+                problems.append("BP_OpeningProjectile 射程条件不是 距离>=MaxRange")
+            else:
+                a_src, _ = _r5_src(qby, cmp_src, "A")
+                b_src, _ = _r5_src(qby, cmp_src, "B")
+                if a_src is None or _tail(a_src.get("type_id")) != "VectorLength":
+                    problems.append("BP_OpeningProjectile 射程比较左侧不是 VectorLength")
+                else:
+                    d_src, _ = _r5_src(qby, a_src, "A")
+                    if d_src is None or _tail(d_src.get("type_id")) != "vector-vector":
+                        problems.append("BP_OpeningProjectile 射程距离不是 当前位置-StartLocation")
+                    else:
+                        la, _ = _r5_src(qby, d_src, "A")
+                        lb, _ = _r5_src(qby, d_src, "B")
+                        if la is None or _tail(la.get("type_id")) != "GetActorLocation":
+                            problems.append("BP_OpeningProjectile 射程距离左侧不是 GetActorLocation")
+                        if lb is None or _tail(lb.get("type_id")) != "GetStartLocation":
+                            problems.append("BP_OpeningProjectile 射程距离右侧不是 GetStartLocation")
+                if b_src is None or _tail(b_src.get("type_id")) != "GetMaxRange":
+                    problems.append("BP_OpeningProjectile 射程上限不是变量 MaxRange")
+    set_max = next((i for i in proj_infos if _tail(i.get("type_id")) == "SetMaxRange"), None)
+    if set_max is None:
+        problems.append("BP_OpeningProjectile BeginPlay 没写 MaxRange")
+    else:
+        src, idx = _r5_src(qby, set_max, "MaxRange")
+        out_pin = _r5_out_by_index(src, idx)
+        if src is None or _tail(src.get("type_id")) != "GetClassDefaults" or not out_pin or out_pin.get("name") != "OpeningProjectileRange":
+            problems.append("BP_OpeningProjectile MaxRange 不是读配置 OpeningProjectileRange")
+    set_start = next((i for i in proj_infos if _tail(i.get("type_id")) == "SetStartLocation"), None)
+    if set_start is None:
+        problems.append("BP_OpeningProjectile BeginPlay 没写 StartLocation")
+    else:
+        src, _ = _r5_src(qby, set_start, "StartLocation")
+        if src is None or _tail(src.get("type_id")) != "GetActorLocation":
+            problems.append("BP_OpeningProjectile StartLocation 不是出生 GetActorLocation")
+
+    print(
+        "R5_BASE 字段=%d 问题=%d" % (len(R5C_BASE_FIELDS), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
 def spawn_pacing_formal_check(_mcp):
     import spawn_pacing_check
 
     return list(spawn_pacing_check.check_formal().get("problems") or [])
+
+
+def pause_menu_check(mcp):
+    problems = []
+    PW = "/Game/Game/UI/WBP_Pause.WBP_Pause"
+    UI = "/Game/Game/UI/AC_UIFlow.AC_UIFlow"
+    GM = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    PC = "/Game/Game/Core/BP_PlayerController.BP_PlayerController"
+    PROJ = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
+    PLAYER = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
+
+    def dsl(bp, graph):
+        try:
+            val = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": bp + ":" + graph}}, 180))
+        except Exception as exc:
+            problems.append("%s:%s 读不到：%s" % (bp.rsplit(".", 1)[-1], graph, str(exc)[:120]))
+            return ""
+        return val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": PW}}, 120)) or {}
+    wmap = {w.get("widgetName"): w.get("widget") for w in (widgets.get("widgets") or [])}
+
+    def wprop(name, prop):
+        ref = wmap.get(name)
+        if not ref:
+            return None
+        try:
+            got = unwrap(mcp.call(TS_OBJECT, "get_properties", {"instance": ref, "properties": [prop]}, 30))
+        except Exception:
+            return None
+        return got.get(prop) if isinstance(got, dict) else None
+
+    want_texts = {"TxtPause": "游戏暂停", "TxtContinue": "继续游戏", "TxtMenu": "退出本局返回主菜单"}
+    texts_ok = 0
+    for name, want in want_texts.items():
+        got = wprop(name, "text")
+        if got == want:
+            texts_ok += 1
+        else:
+            problems.append("WBP_Pause.%s 文本是 %r，应为 %r" % (name, got, want))
+
+    color = wprop("BtnContinue", "colorAndOpacity")
+    color_ok = False
+    if isinstance(color, dict):
+        nums = [color.get(k) for k in ("r", "g", "b", "a")]
+        color_ok = all(isinstance(v, (int, float)) and math.isfinite(v) for v in nums) and min(nums) >= 0.99
+    if not color_ok:
+        problems.append("WBP_Pause.BtnContinue colorAndOpacity 不是不透明白色：%s" % json.dumps(color, ensure_ascii=False))
+
+    for name in ("BtnContinue", "BtnMenu"):
+        if wprop(name, "visibility") != "Visible":
+            problems.append("WBP_Pause.%s 不可见" % name)
+
+    pw_dsl = dsl(PW, "EventGraph")
+    for token in ("OnClicked(BtnContinue)", "OnClicked(BtnMenu)", "Class|ACUIFlow|RequestTogglePause", "Class|ACUIFlow|RequestOpenMenu"):
+        if token not in pw_dsl:
+            problems.append("WBP_Pause 缺少 %s" % token)
+    for bad in ("OpenLevel", "SetGamePaused", "RequestStartRun", "RequestRetry", "EndRun", "BankGold"):
+        if bad in pw_dsl:
+            problems.append("WBP_Pause 出现禁止的 %s" % bad)
+
+    pc_dsl = dsl(PC, "EventGraph")
+    for key in ("Escape", "P"):
+        if not re.search(r'WasInputKeyJustPressed[^\n]*"%s"' % key, pc_dsl):
+            problems.append("BP_PlayerController.EventTick 没有读取暂停键 %s" % key)
+    if "Class|ACUIFlow|RequestTogglePause" not in pc_dsl:
+        problems.append("BP_PlayerController.EventTick 没有调用 UIFlow.RequestTogglePause")
+
+    show = dsl(UI, "ShowPause")
+    if not re.search(r"ApplyInputMode\s+\S+\s+2\s+true", show):
+        problems.append("UIFlow.ShowPause 没切到 UIOnly（2,true）")
+    if "SetKeyboardFocus" not in show or "GetBtnContinue" not in show:
+        problems.append("UIFlow.ShowPause 没把键盘焦点放到「继续游戏」按钮")
+
+    hide = dsl(UI, "HidePause")
+    if not re.search(r"ApplyInputMode\s+\S+\s+1(?:\s+false)?\s*\)", hide):
+        problems.append("UIFlow.HidePause 没切回 GameOnly（1,false）")
+    if not re.search(r'SetUserWidgetClassVisibility "/Game/Game/UI/WBP_HUD\.WBP_HUD_C"\s+true', hide):
+        problems.append("UIFlow.HidePause 没把 HUD 重新设为可见")
+    if "FlushPlayerInput" not in hide:
+        problems.append("UIFlow.HidePause 没清掉暂停期间残留的按键状态")
+
+    onkey = dsl(PW, "OnKeyDown")
+    for token in ("GetKey", "IsPauseToggleKey", "RequestTogglePause", "EventReply|Handled"):
+        if token not in onkey:
+            problems.append("WBP_Pause.OnKeyDown 缺少 %s" % token)
+
+    run_h = (ROOT / "Source" / "BigFishRoguelike" / "Public" / "BigFishRunLibrary.h").read_text(encoding="utf-8")
+    run_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+    if "static bool IsPauseToggleKey(const FKey& Key);" not in run_h:
+        problems.append("BigFishRunLibrary.h 缺 BlueprintPure IsPauseToggleKey")
+    if "bool UBigFishRunLibrary::IsPauseToggleKey(const FKey& Key)" not in run_cpp or "Key == EKeys::Escape || Key == EKeys::P" not in run_cpp:
+        problems.append("BigFishRunLibrary.cpp 缺 IsPauseToggleKey Escape/P 判定")
+
+    tog = dsl(GM, "ToggleManualPause")
+    for token in ("GetbRunEnded", "GetbLevelUpOpen", "GetbRunActive", "SetbManualPaused true", "SetGateMode 1", "ShowPause",
+                  "SetbManualPaused false", "SetGateMode 0", "HidePause"):
+        if token not in tog:
+            problems.append("BP_GameMode.ToggleManualPause 缺少 %s" % token)
+    if "OpenLevel" in tog:
+        problems.append("BP_GameMode.ToggleManualPause 直接调用了 OpenLevel")
+
+    proj = dsl(PROJ, "EventGraph")
+    if "EventTick" not in proj or "GetbManualPaused" not in proj:
+        problems.append("BP_OpeningProjectile 没有按 GameMode.bManualPaused 冻结")
+    if "SetComponentTickEnabled" not in proj or "GetProjectileMovement" not in proj:
+        problems.append("BP_OpeningProjectile 没按 bManualPaused 关/恢复 ProjectileMovement 的 tick")
+
+    player = dsl(PLAYER, "EventGraph")
+    if "GetbManualPaused" not in player or "StopMovementImmediately" not in player:
+        problems.append("BP_PlayerCharacter 暂停分支没有 StopMovementImmediately 清掉残余速度")
+
+    open_menu = dsl(UI, "RequestOpenMenu")
+    if 'OpenLevel(byName) "/Game/Game/Maps/L_MainMenu"' not in open_menu:
+        problems.append("UIFlow.RequestOpenMenu 不是最后 OpenLevel L_MainMenu")
+    if "Teardown" not in open_menu:
+        problems.append("UIFlow.RequestOpenMenu 没有 Teardown")
+    for bad in ("EndRun", "BankGold", "ShowResult", "AddGold", "RequestRetry"):
+        if bad in open_menu:
+            problems.append("UIFlow.RequestOpenMenu 出现 %s（退出不应结算/发奖励）" % bad)
+
+    print("PAUSE_MENU texts=%d/3 btn=%s esc=%s resume=%s freeze=%s openmenu=%s 问题=%d" % (
+        texts_ok, color_ok, "Escape" in pc_dsl and "RequestTogglePause" in pc_dsl,
+        "ApplyInputMode" in hide and "WBP_HUD_C" in hide, "SetComponentTickEnabled" in proj and "StopMovementImmediately" in player,
+        "L_MainMenu" in open_menu, len(problems)), flush=True)
+    return problems
+
+
+def timeline_countdown_check(mcp):
+    from formal_defaults import CFG_CDO, FORMAL_CFG
+
+    problems = []
+    GM = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    HUD = "/Game/Game/UI/WBP_HUD.WBP_HUD"
+    STRUCT = "/Game/Game/Data/S_HUDView.S_HUDView"
+    WAVE = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner"
+
+    cache = {}
+
+    def read_dsl(bp, graph):
+        key = bp + ":" + graph
+        if key in cache:
+            return cache[key]
+        try:
+            value = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": bp + ":" + graph}}, 180))
+        except Exception as exc:
+            problems.append("%s:%s 读不到：%s" % (bp.rsplit(".", 1)[-1], graph, str(exc)[:120]))
+            cache[key] = ""
+            return cache[key]
+        cache[key] = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        return cache[key]
+
+    if FORMAL_CFG.get("FinalBossSpawnTime") != 720.0:
+        problems.append("FORMAL_CFG.FinalBossSpawnTime=%s，应为 720" % FORMAL_CFG.get("FinalBossSpawnTime"))
+    if FORMAL_CFG.get("BossCountdownSeconds") != 180.0:
+        problems.append("FORMAL_CFG.BossCountdownSeconds=%s，应为 180" % FORMAL_CFG.get("BossCountdownSeconds"))
+    cfg = get_props(mcp, {"refPath": CFG_CDO}, ["FinalBossSpawnTime", "BossCountdownSeconds"])
+    if cfg.get("FinalBossSpawnTime") != 720.0 or cfg.get("BossCountdownSeconds") != 180.0:
+        problems.append("BP_GameConfig 默认显示 FinalBossSpawnTime=%s BossCountdownSeconds=%s，应为 720/180" % (
+            cfg.get("FinalBossSpawnTime"), cfg.get("BossCountdownSeconds")))
+
+    struct_vars = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": STRUCT}}, 120)) or []
+    if "BossCountdown" not in struct_vars:
+        problems.append("S_HUDView 缺 BossCountdown 展示字段")
+    gm_vars = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": GM}}, 120)) or []
+    if "Elapsed" not in gm_vars:
+        problems.append("BP_GameMode 缺 Elapsed 单一时间状态")
+    for name in ("BossCountdown", "BossCountdownRemaining", "BossTimer", "bBossPhase"):
+        if name in gm_vars:
+            problems.append("BP_GameMode 另造了计时状态 %s，应只由 Elapsed 推导" % name)
+
+    header = (ROOT / "Source" / "BigFishRoguelike" / "Public" / "BigFishRunLibrary.h").read_text(encoding="utf-8")
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8")
+    for token in ("GetBossCountdown(", "IsBossCountdownExpired(", "FormatRunTime(", "FormatBossCountdown(", "TickRunTimeline("):
+        if token not in header or token not in cpp:
+            problems.append("BigFishRunLibrary 缺 %s" % token)
+    for token in ('TEXT("Elapsed")', 'TEXT("GateMode")', 'TEXT("bRunEnded")', "GateMode != 0",
+                  'TEXT("FinalBossSpawnTime")', 'TEXT("BossCountdownSeconds")', "CallEndRun(GameMode, false)"):
+        if token not in cpp:
+            problems.append("TickRunTimeline 缺 %s（计时未复用 GameMode 单一门控或未判负）" % token)
+
+    build = read_dsl(GM, "BuildHUDView")
+    if build.count("BigFish|Run|GetBossCountdown") != 2:
+        problems.append("BuildHUDView 的两条分支必须各调一次 GetBossCountdown")
+    if build.count("SetBossCountdown") != 2:
+        problems.append("BuildHUDView 的两条分支必须各写一次 BossCountdown")
+
+    tick = read_dsl(GM, "EventGraph")
+    for token in ("BigFish|Run|TickRunTimeline", "Variables|Default|SetElapsed"):
+        if token not in tick:
+            problems.append("BP_GameMode.EventTick 缺 %s" % token)
+
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD}}, 120)) or {}
+    names = {str(w.get("widgetName") or "") for w in widgets.get("widgets") or []}
+    if "TxtBossTime" not in names:
+        problems.append("WBP_HUD 缺 TxtBossTime 控件")
+    apply_dsl = read_dsl(HUD, "ApplyHUDView")
+    if "BigFish|Run|FormatRunTime" not in apply_dsl or "TxtTime" not in apply_dsl:
+        problems.append("WBP_HUD.ApplyHUDView 没把 Elapsed 转成 mm:ss 写入 TxtTime")
+    if "BigFish|Run|FormatBossCountdown" not in apply_dsl or "GetTxtBossTime" not in apply_dsl:
+        problems.append("WBP_HUD.ApplyHUDView 没把 BossCountdown 转成 Boss mm:ss 写入 TxtBossTime")
+
+    win_paths = []
+    for name in ("NotifyGPTDefeated", "NotifyGLMDefeated", "NotifyPlayerDead", "NotifyGPTSpawned", "EndRun", "EventGraph"):
+        script = read_dsl(GM, name)
+        if "CallFunction|EndRun true" in script or "SetbWon true" in script:
+            win_paths.append(name)
+    if win_paths != ["NotifyGPTDefeated"]:
+        problems.append("BP_GameMode 唯一通关入口应是 NotifyGPTDefeated→EndRun(true)，实际 %s" % win_paths)
+
+    wave_infos = _infos(mcp, WAVE, "EventGraph")
+    by = _by(wave_infos)
+
+    def member_of(node_ref, index_id):
+        for pin in (by.get(node_ref) or {}).get("output_pins") or []:
+            if (pin.get("pin_id") or {}).get("index_id") == index_id:
+                return str(pin.get("name") or "")
+        return ""
+
+    def upstream(start_ref, start_index):
+        tokens = set()
+        members = set()
+        seen = set()
+        stack = [(start_ref, start_index, 0)]
+        while stack:
+            current, index, depth = stack.pop()
+            if not current or (current, index) in seen or depth > 12:
+                continue
+            seen.add((current, index))
+            info = by.get(current) or {}
+            tokens.add(_tail(info.get("type_id")))
+            if index is not None:
+                members.add(member_of(current, index))
+            for pin in info.get("input_pins") or []:
+                for conn in pin.get("connected_pins") or []:
+                    stack.append((str((conn.get("node") or {}).get("refPath", "")), conn.get("index_id"), depth + 1))
+        return tokens, members
+
+    stop_ok = {}
+    for label in ("Grok", "GLM", "GPT"):
+        found = next((r for r, i in by.items() if ("SpawnActorBPEnemy" + label) in str(i.get("type_id") or "")), "")
+        if not found:
+            problems.append("BP_WaveSpawner 找不到 %s 生成节点" % label)
+            continue
+        branch = _pin_src(by, found, "execute")[0]
+        cond, cond_idx = "", None
+        for pin in (by.get(branch) or {}).get("input_pins") or []:
+            if pin.get("name") == "Condition":
+                for conn in pin.get("connected_pins") or []:
+                    cond = str((conn.get("node") or {}).get("refPath", ""))
+                    cond_idx = conn.get("index_id")
+                break
+        tokens, members = upstream(cond, cond_idx)
+        gate_ok = "GetbGptSpawned" in tokens and "NOTBoolean" in tokens
+        if label in ("Grok", "GLM"):
+            gate_ok = gate_ok and "FinalBossSpawnTime" in members
+        stop_ok[label] = gate_ok
+        if not gate_ok:
+            problems.append("%s 新刷条件没有同时受 GPT 出场和 FinalBossSpawnTime 闸门保护" % label)
+    stop_count = sum(1 for ok in stop_ok.values() if ok)
+
+    print("TIMELINE_COUNTDOWN cfg=%s/%s state=%s hud=%s stop=%d win=%s 问题=%d" % (
+        FORMAL_CFG.get("FinalBossSpawnTime"), FORMAL_CFG.get("BossCountdownSeconds"),
+        "Elapsed" in gm_vars, "TxtBossTime" in names, stop_count, ",".join(win_paths) or "-",
+        len(problems)), flush=True)
+    return problems
+
+
+def tower_hud_check(mcp):
+    problems = []
+    GM = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    HUD = "/Game/Game/UI/WBP_HUD.WBP_HUD"
+    STRUCT = "/Game/Game/Data/S_HUDView.S_HUDView"
+
+    vars_ = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": STRUCT}}, 120)) or []
+    for name in ("TowerDefeated", "TowerTotal"):
+        if name not in vars_:
+            problems.append("S_HUDView 缺塔进度字段 %s" % name)
+    defaults = get_props(mcp, {"refPath": "/Game/Game/Data/S_HUDView.Default__S_HUDView_C"}, ["TowerDefeated", "TowerTotal"])
+    if "TowerDefeated" not in defaults or "TowerTotal" not in defaults:
+        problems.append("S_HUDView 塔进度字段读不到默认值：%s" % defaults)
+
+    try:
+        build = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": GM + ":BuildHUDView"}}, 180)) or ""
+    except Exception as exc:
+        build = ""
+        problems.append("BP_GameMode:BuildHUDView 读不到：%s" % str(exc)[:120])
+    for token, want in (("BigFish|Tower|GetTowerDefeatedCount", 2), ("BigFish|Tower|GetTowerTotalCount", 2),
+                        ("SetTowerDefeated", 2), ("SetTowerTotal", 2)):
+        got = build.count(token)
+        if got != want:
+            problems.append("BuildHUDView 的 %s 出现=%d，应为 %d（复用/新建两条分支各一处）" % (token, got, want))
+
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD}}, 120)) or {}
+    entries = widgets.get("widgets") or []
+    tower_entry = next((w for w in entries if w.get("widgetName") == "TxtTower"), None)
+    txt_ok = False
+    if tower_entry is None:
+        problems.append("WBP_HUD 缺 TxtTower 控件")
+    else:
+        if not tower_entry.get("bIsVariable"):
+            problems.append("TxtTower 没暴露为变量，ApplyHUDView 读不到")
+        cls = str((tower_entry.get("widgetClassPath") or {}).get("refPath") or "")
+        if cls != "/Script/UMG.TextBlock":
+            problems.append("TxtTower 不是 TextBlock：%s" % cls)
+        wpath = (tower_entry.get("widget") or {}).get("refPath") or (HUD + ":WidgetTree.TxtTower")
+        slot = tower_entry.get("slot") or {}
+        slot_path = slot.get("refPath") if isinstance(slot, dict) else None
+        wprops = get_props(mcp, {"refPath": wpath}, ["text", "font", "colorAndOpacity", "visibility", "justification"])
+        if wprops.get("text") != "塔 0/8":
+            problems.append("TxtTower 初始文本=%r，应为 塔 0/8（未 Apply 时也要可见）" % wprops.get("text"))
+        if str(wprops.get("visibility")) in ("Collapsed", "Hidden", ""):
+            problems.append("TxtTower visibility=%s，应正常显示" % wprops.get("visibility"))
+        if str(wprops.get("justification")) != "Right":
+            problems.append("TxtTower justification=%s，应与地图右对齐（Right）" % wprops.get("justification"))
+        font = wprops.get("font") or {}
+        if int(font.get("size") or 0) < 16:
+            problems.append("TxtTower 字号=%s 太小" % font.get("size"))
+        mini_entry = next((w for w in entries if w.get("widgetName") == "Minimap"), None)
+        if not slot_path or mini_entry is None:
+            problems.append("TxtTower 或 Minimap 缺 slot，无法核对右对齐/地图下方布局")
+        else:
+            t_layout = (get_props(mcp, {"refPath": slot_path}, ["layoutData", "bAutoSize"]) or {}).get("layoutData") or {}
+            m_slot = mini_entry.get("slot") or {}
+            m_layout = (get_props(mcp, {"refPath": (m_slot or {}).get("refPath", "")}, ["layoutData"]) or {}).get("layoutData") or {}
+            ta = t_layout.get("anchors") or {}
+            tmin = ta.get("minimum") or {}
+            tmax = ta.get("maximum") or {}
+            tpos = t_layout.get("offsets") or {}
+            malign = m_layout.get("alignment") or {}
+            toff = t_layout.get("alignment") or {}
+            mpos = m_layout.get("offsets") or {}
+            manch = m_layout.get("anchors") or {}
+            anchored_right = (abs(float(tmin.get("x") or 0.0) - 1.0) < 1e-4 and abs(float(tmax.get("x") or 0.0) - 1.0) < 1e-4
+                             and abs(float(tmin.get("y") or 0.0)) < 1e-4 and abs(float(tmax.get("y") or 0.0)) < 1e-4
+                             and abs(float(toff.get("x") or 0.0) - 1.0) < 1e-4 and abs(float(toff.get("y") or 0.0)) < 1e-4)
+            same_column = abs(float(tpos.get("left") or 0.0) - float(mpos.get("left") or 0.0)) < 0.5 and \
+                           abs(float(tpos.get("right") or 0.0) - float(mpos.get("right") or 0.0)) < 0.5
+            map_bottom = float(mpos.get("top") or 0.0) + float(mpos.get("bottom") or 0.0)
+            below = float(tpos.get("top") or 0.0) >= map_bottom and 16.0 <= float(tpos.get("bottom") or 0.0) <= 80.0
+            if not (anchored_right and same_column and below):
+                problems.append("TxtTower 未在右侧 Minimap 下方右对齐：anchors=%s/%s alignment=%s offsets=%s（Minimap 下沿=%s，要求 top>=该值且高度=%s 合理）；Minimap anchors=%s offsets=%s" % (
+                    tmin, tmax, toff, tpos, map_bottom, tpos.get("bottom"), manch.get("minimum"), mpos))
+            txt_ok = anchored_right and same_column and below
+
+    apply_dsl = ""
+    try:
+        apply_dsl = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": HUD + ":ApplyHUDView"}}, 180)) or ""
+    except Exception as exc:
+        problems.append("WBP_HUD:ApplyHUDView 读不到：%s" % str(exc)[:120])
+    apply_by = _by(_infos(mcp, HUD, "ApplyHUDView"))
+    fmt_nodes = [r for r, i in apply_by.items() if _tail(i.get("type_id")) == "FormatTowerProgress"]
+    if len(fmt_nodes) != 1:
+        problems.append("ApplyHUDView 的 FormatTowerProgress 节点数=%d，应为 1" % len(fmt_nodes))
+    elif "SetText(Text)" not in apply_dsl or "GetTxtTower" not in apply_dsl:
+        problems.append("ApplyHUDView 未见 TxtTower 的 SetText 接线")
+    else:
+        fmt = fmt_nodes[0]
+        fi = apply_by[fmt]
+        def src_of(info, direction, pname):
+            for p in info.get(direction + "_pins") or []:
+                if p.get("name") == pname:
+                    for c in p.get("connected_pins") or []:
+                        return str((c.get("node") or {}).get("refPath") or ""), c.get("index_id")
+            return "", None
+        dsrc, didx = src_of(fi, "input", "Defeated")
+        tsrc, tidx = src_of(fi, "input", "Total")
+        di = apply_by.get(dsrc) or {}
+        ti = apply_by.get(tsrc) or {}
+        def field_of(info, index, want_name, want_self):
+            if _tail(info.get("type_id")) != want_name:
+                return False
+            for p in info.get("output_pins") or []:
+                if (p.get("pin_id") or {}).get("index_id") == index and p.get("name") == want_self:
+                    break
+            else:
+                return False
+            for p in info.get("input_pins") or []:
+                if p.get("name") == "self":
+                    return "S HUDView" in str(p.get("type_id") or "")
+            return False
+        if not field_of(di, didx, "GetTowerDefeated", "TowerDefeated"):
+            problems.append("FormatTowerProgress.Defeated 没接 S_HUDView.TowerDefeated（来源=%s）" % str(di.get("type_id"))[:80])
+        if not field_of(ti, tidx, "GetTowerTotal", "TowerTotal"):
+            problems.append("FormatTowerProgress.Total 没接 S_HUDView.TowerTotal（来源=%s）" % str(ti.get("type_id"))[:80])
+        out_ref = ""
+        for p in fi.get("output_pins") or []:
+            if p.get("name") == "ReturnValue":
+                for c in p.get("connected_pins") or []:
+                    out_ref = str((c.get("node") or {}).get("refPath") or "")
+        oi = apply_by.get(out_ref) or {}
+        if _tail(oi.get("type_id")) != "SetText(Text)":
+            problems.append("FormatTowerProgress.ReturnValue 没直接接 SetText（接到 %s）" % _tail(oi.get("type_id")))
+        else:
+            ssrc, _si = src_of(oi, "input", "self")
+            si = apply_by.get(ssrc) or {}
+            if _tail(si.get("type_id")) != "GetTxtTower":
+                problems.append("FormatTowerProgress 后的 SetText 目标不是 TxtTower（self 来源=%s）" % _tail(si.get("type_id")))
+    if "FormatTowerProgress" in apply_dsl:
+        line = next((l for l in apply_dsl.splitlines() if "FormatTowerProgress" in l), "")
+        if "GetTxtTower" not in line or not line.strip().startswith("(Widget|SetText(Text) (Variables|WBP_HUD|GetTxtTower)"):
+            problems.append("ApplyHUDView 的塔进度应只经 FormatTowerProgress 直接 SetText：%s" % line.strip()[:200])
+
+    print("TOWER_HUD fields=%s defaults=%s build_def=%d build_total=%d txt=%s problems=%d" % (
+        [v for v in vars_ if v in ("TowerDefeated", "TowerTotal")], defaults,
+        build.count("GetTowerDefeatedCount"), build.count("GetTowerTotalCount"), txt_ok, len(problems)), flush=True)
+    return problems
 
 
 def minimap_wiring_check(mcp):
@@ -1824,9 +2714,328 @@ def blade_formation_static_check(mcp):
     return list(report.problems)
 
 
+def _exec_reaches_entry(infos, target):
+    by = _by(infos)
+    seen = set()
+    stack = [target]
+    while stack:
+        cur = stack.pop()
+        info = by.get(cur)
+        if not info:
+            continue
+        tid = str(info.get("type_id") or "")
+        if "K2Node_FunctionEntry" in cur or "FunctionEntry" in tid or tid.startswith("AddEvent"):
+            return True
+        if cur in seen:
+            continue
+        seen.add(cur)
+        for pin in info.get("input_pins") or []:
+            if str(pin.get("type_id")) in ("Exec", "执行"):
+                for conn in pin.get("connected_pins") or []:
+                    stack.append(conn["node"]["refPath"])
+    return False
+
+
+def hit_feedback_check(mcp):
+    problems = []
+    run_path = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp"
+    run = run_path.read_text(encoding="utf-8", errors="replace") if run_path.is_file() else ""
+    weapon_path = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp"
+    weapon = weapon_path.read_text(encoding="utf-8", errors="replace") if weapon_path.is_file() else ""
+    library_path = ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp"
+    library = library_path.read_text(encoding="utf-8", errors="replace") if library_path.is_file() else ""
+    feedback_path = ROOT / "Source" / "BigFishRoguelike" / "Private" / "PlayerFeedbackActor.cpp"
+    feedback = feedback_path.read_text(encoding="utf-8", errors="replace") if feedback_path.is_file() else ""
+
+    flash_by = _infos(mcp, ENEMY_BP, "FlashBody")
+    flash_end_by = _infos(mcp, ENEMY_BP, "FlashBodyEnd")
+    take_hit_by = _infos(mcp, ENEMY_BP, "TakeHit")
+
+    def calls(infos, name):
+        return [i for i in infos if _tail(i.get("type_id")) == name]
+
+    flash_calls = calls(flash_by, "BeginEnemyHitFlash")
+    if not flash_calls:
+        problems.append("BP_EnemyBase.FlashBody 没调用 BeginEnemyHitFlash（闪白不由受击入口驱动）")
+    elif not any(_exec_reaches_entry(flash_by, i["node"]["refPath"]) for i in flash_calls):
+        problems.append("BP_EnemyBase.FlashBody 的 BeginEnemyHitFlash 没接在函数入口执行链上")
+    end_calls = calls(flash_end_by, "EndEnemyHitFlash")
+    if not end_calls:
+        problems.append("BP_EnemyBase.FlashBodyEnd 没调用 EndEnemyHitFlash（计时结束不恢复材质）")
+    elif not any(_exec_reaches_entry(flash_end_by, i["node"]["refPath"]) for i in end_calls):
+        problems.append("BP_EnemyBase.FlashBodyEnd 的 EndEnemyHitFlash 没接在函数入口执行链上")
+    sound_calls = calls(take_hit_by, "PlayEnemyHitSound")
+    if not sound_calls:
+        problems.append("BP_EnemyBase.TakeHit 没调用 PlayEnemyHitSound（命中音效没走轮换入口）")
+    elif not any(_exec_reaches_entry(take_hit_by, i["node"]["refPath"]) for i in sound_calls):
+        problems.append("BP_EnemyBase.TakeHit 的 PlayEnemyHitSound 没接在函数入口执行链上")
+
+    checks = (
+        ("闪白硬上限", "HitFlashHardCap" in run and "FMath::Clamp(FlashTime, 0.0, HitFlashHardCap)" in run, "C++ 闪白时长没钳到 HitFlashHardCap"),
+        ("连续命中不续期", "State.bFlashing || Now < State.NextAllowedTime" in run and "State.NextAllowedTime = Now + HitFlashCooldown" in run, "C++ 闪白没挡住进行中/冷却中的重复触发"),
+        ("原材质只存一次", "State.OriginalMaterial = Original" in run and "Body->SetMaterial(0, Flash)" in run, "C++ 没在换白前保存原材质"),
+        ("计时结束恢复", "Body->SetMaterial(0, Original)" in run and "ClearTimer(State.Timer)" in run, "C++ 闪白计时结束没恢复原材质/清计时器"),
+        ("死亡清理", "SweepDestroyedHitFlash" in run and "death cleanup active=1" in run and "It.RemoveCurrent()" in run and "SweepDestroyedHitFlash();" in run.split("UBigFishRunLibrary::TickEnemy", 1)[-1], "C++ 没在敌人死亡后清掉闪白状态并记录清理"),
+        ("受击挤压", "HitReactDuration" in run and "SetRelativeScale3D_Direct" in run, "C++ 没做受击挤压/回弹"),
+        ("命中火星", "HitSpark" in feedback and "NextEnemyHitSpark" in run, "命中火星池没接到受击事件"),
+        ("轻震", "GetEnemyHitShake" in feedback and "SocketOffset.Z" in feedback and "HitShakeWindow" in run, "轻震脉冲没接到相机"),
+        ("轻震按世界隔离", "WorldHitFxStates" in run and "GHitShakeTime" not in run and "FxState.LastShakeTime" in run and "FxState->LastShakeTime" in run, "轻震时间戳不是按 UWorld 保存（第二次 PIE 世界时间归零后可能失效）"),
+        ("火星按世界隔离且同一时钟", "Record.World = World" in run and "Record.World.Get() == World" in run and "NextEnemyHitSpark(GetWorld()" in feedback and "GetWorld()->GetTimeSeconds()" in feedback, "火星事件没按世界隔离或与反馈时钟不一致"),
+        ("轻震保留相机原值", "BaseSocketOffsetZ = Boom->SocketOffset.Z" in feedback and "BaseSocketOffsetZ + ShakeOffsetZ" in feedback and "bSocketOffsetCaptured" in feedback, "轻震写相机 SocketOffset.Z 前没保存原值/结束后没回填原值"),
+        ("轻震可观测计数", "ShakeActivationCount" in feedback and "ShakePeakOffsetZ" in feedback and "bShakeActive" in feedback, "反馈演员没记录轻震激活次数/峰值"),
+        ("普通命中三变体", "NextVariant % 3" in run and "S_SFX_HitB" in run and "S_SFX_HitC" in run, "C++ 普通命中没在三个音色间轮换"),
+        ("Boss 命中有别", "EnemyKind" in run and "S_SFX_BossHit" in run, "C++ 没给精英/头目命中换专属音色"),
+        ("镰刀命中音", "S_SFX_BladeHit" in weapon, "镰刀命中没播专属音色"),
+        ("冲击波音", "S_SFX_Shockwave" in library, "冲击波释放没播专属音色"),
+    )
+    for label, ok, message in checks:
+        if not ok:
+            problems.append("%s：%s" % (label, message))
+
+    sfx_names = ("S_SFX_Hit", "S_SFX_HitB", "S_SFX_HitC", "S_SFX_BladeHit", "S_SFX_BossHit", "S_SFX_Shockwave")
+    for name in sfx_names:
+        if not (ROOT / "Content" / "Game" / "Audio" / "SFX" / (name + ".uasset")).is_file():
+            problems.append("缺命中音效资产 S_SFX 资产：%s.uasset" % name)
+        if not (ROOT / "设计" / "美术" / "音频源" / (name + ".wav")).is_file():
+            problems.append("缺命中音效源 WAV：%s.wav" % name)
+    gen_path = ROOT / "Tools" / "gen_sfx.py"
+    gen = gen_path.read_text(encoding="utf-8", errors="replace") if gen_path.is_file() else ""
+    imp_path = ROOT / "Tools" / "import_audio.py"
+    imp = imp_path.read_text(encoding="utf-8", errors="replace") if imp_path.is_file() else ""
+    for name in ("S_SFX_HitB", "S_SFX_HitC", "S_SFX_BladeHit", "S_SFX_BossHit", "S_SFX_Shockwave"):
+        if name not in gen:
+            problems.append("gen_sfx.py 没合成 %s（来源不可追溯）" % name)
+        if name not in imp:
+            problems.append("import_audio.py 没列出 %s（资产导入不可重复）" % name)
+    readme = ROOT / "Content" / "Game" / "Audio" / "SFX" / "README.md"
+    readme_text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
+    if "gen_sfx.py" not in readme_text or "CC0" not in readme_text:
+        problems.append("音效 README 没写明程序化合成来源与可自由使用许可")
+
+    print(
+        "HIT_FEEDBACK flash=%d end=%d sound=%d variants=3 问题=%d"
+        % (len(flash_calls), len(end_calls), len(sound_calls), len(problems)),
+        flush=True,
+    )
+    return problems
+
+
+PLAYER_MODEL_FOLDER = "/Game/Game/Player/Dafeiyu_Q"
+PLAYER_MODEL_MESH = PLAYER_MODEL_FOLDER + "/SM_Player_Dafeiyu_Q"
+PLAYER_MODEL_MIC = PLAYER_MODEL_FOLDER + "/dafeiyu_q_mat"
+PLAYER_MODEL_TEXTURE = PLAYER_MODEL_FOLDER + "/dafeiyu_q_basecolor"
+PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
+PLAYER_CDO = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
+PLAYER_OLD_MESH = "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan"
+PLAYER_OLD_MIC = "/Game/Game/Player/M_Player_Dafeiyu_Hunyuan"
+PLAYER_MODEL_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "hunyuan_dafeiyu_q_web.glb"
+PLAYER_MODEL_README = ROOT / "Content" / "Game" / "Player" / "Dafeiyu_Q" / "README.md"
+PLAYER_WORLD_HEIGHT = 140.0
+PLAYER_HEIGHT_TOLERANCE = 2.0
+PLAYER_STAND_Z = 100.0
+PLAYER_FOOT_TOLERANCE = 1.5
+PLAYER_MAX_LOD0_TRIS = 200000
+PLAYER_MIN_LODS = 3
+
+
+def _pm_obj(asset):
+    return {"refPath": asset + "." + asset.rsplit("/", 1)[-1]}
+
+
+def player_model_check(mcp):
+    problems = []
+    MI = "editor_toolset.toolsets.material_instance.MaterialInstanceTools"
+    TI = "editor_toolset.toolsets.texture.TextureTools"
+
+    def exists(path):
+        try:
+            return bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": path}, 120)))
+        except McpError:
+            return False
+
+    def referencers(asset):
+        try:
+            got = mcp.call(TS_ASSET, "get_referencers", {"asset_path": asset}, 120)
+            return [ref_path(item).split(".")[0] for item in got] if isinstance(got, list) else []
+        except McpError:
+            return []
+
+    if not PLAYER_MODEL_SOURCE.is_file() or PLAYER_MODEL_SOURCE.stat().st_size <= 0:
+        problems.append("缺 #126 源模型 %s" % PLAYER_MODEL_SOURCE.name)
+    if not PLAYER_MODEL_README.is_file():
+        problems.append("缺玩家模型目录 README.md（源模型/导入参数/许可来源未记录）")
+
+    mesh_name = PLAYER_MODEL_MESH.rsplit("/", 1)[-1]
+    slots = []
+    tris = 0
+    lods = 0
+    z_lo = z_hi = 0.0
+    bounds_ok = False
+    if not exists(PLAYER_MODEL_MESH):
+        problems.append("%s 不存在（新模型没导入或没保存）" % mesh_name)
+    else:
+        mesh_ref = _pm_obj(PLAYER_MODEL_MESH)
+        try:
+            slots = [str(item) for item in (mcp.call(TS_STATICMESH, "get_material_slots", {"mesh": mesh_ref}, 120) or [])]
+        except McpError as exc:
+            problems.append("%s 材质槽读不到：%s" % (mesh_name, str(exc)[:120]))
+        if not slots:
+            problems.append("%s 没有材质槽（白模上阵）" % mesh_name)
+        for slot in slots:
+            if not exists(PLAYER_MODEL_FOLDER + "/" + slot):
+                problems.append("%s 的材质 %s 不在 %s" % (mesh_name, slot, PLAYER_MODEL_FOLDER.rsplit("/", 1)[-1]))
+            try:
+                assigned = ref_path(unwrap(mcp.call(TS_STATICMESH, "get_material", {"mesh": mesh_ref, "slot_name": slot}, 120))).split(".")[0]
+            except McpError:
+                assigned = ""
+            if assigned != PLAYER_MODEL_MIC:
+                problems.append("%s 槽 %s 的材质是 %s，应为 dafeiyu_q_mat" % (mesh_name, slot, assigned.rsplit("/", 1)[-1] or "空"))
+        try:
+            tris = int(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": mesh_ref}, 120))
+        except (McpError, TypeError, ValueError) as exc:
+            problems.append("%s 三角面数读不到：%s" % (mesh_name, str(exc)[:120]))
+        if tris <= 0:
+            problems.append("%s 没有三角面（空网格）" % mesh_name)
+        if tris > PLAYER_MAX_LOD0_TRIS:
+            problems.append("%s LOD0 面数 %d，超过 %d（没降面）" % (mesh_name, tris, PLAYER_MAX_LOD0_TRIS))
+        try:
+            lods = int(mcp.call(TS_STATICMESH, "get_lod_count", {"mesh": mesh_ref}, 120))
+        except (McpError, TypeError, ValueError) as exc:
+            problems.append("%s LOD 数读不到：%s" % (mesh_name, str(exc)[:120]))
+        if lods < PLAYER_MIN_LODS:
+            problems.append("%s LOD 只有 %d 级，应至少 %d 级" % (mesh_name, lods, PLAYER_MIN_LODS))
+        try:
+            bounds = mcp.call(TS_STATICMESH, "get_bounds", {"mesh": mesh_ref}, 120) or {}
+            z_lo = float((bounds.get("min") or {}).get("z"))
+            z_hi = float((bounds.get("max") or {}).get("z"))
+            bounds_ok = True
+        except (McpError, TypeError, ValueError) as exc:
+            problems.append("%s 包围盒读不到：%s" % (mesh_name, str(exc)[:120]))
+
+    mi_name = PLAYER_MODEL_MIC.rsplit("/", 1)[-1]
+    if not exists(PLAYER_MODEL_MIC):
+        problems.append("%s 不存在（材质实例没导入或没保存）" % mi_name)
+    else:
+        try:
+            cls = mcp.call(TS_ASSET, "get_asset_class", {"asset_path": PLAYER_MODEL_MIC}, 60)
+        except McpError:
+            cls = ""
+        if cls != "MaterialInstanceConstant":
+            problems.append("%s 不是 MaterialInstanceConstant（应为 M_Q_Char 实例）" % mi_name)
+        parent = ref_path(get_props(mcp, _pm_obj(PLAYER_MODEL_MIC), ["Parent"]).get("Parent")).split(".")[0]
+        if parent != "/Game/Game/Characters/M_Q_Char":
+            problems.append("%s 的父材质是 %s，应为 Characters/M_Q_Char" % (mi_name, parent.rsplit("/", 1)[-1] or "空"))
+        try:
+            tex = ref_path(unwrap(mcp.call(MI, "get_texture_parameter", {"instance": _pm_obj(PLAYER_MODEL_MIC), "name": "Param"}, 60))).split(".")[0]
+        except McpError:
+            tex = ""
+        if tex != PLAYER_MODEL_TEXTURE:
+            problems.append("%s 的 Param 贴图是 %s，应为 dafeiyu_q_basecolor" % (mi_name, tex.rsplit("/", 1)[-1] or "空"))
+        if not exists(PLAYER_MODEL_TEXTURE):
+            problems.append("缺玩家基础贴图 dafeiyu_q_basecolor")
+        else:
+            try:
+                size = unwrap(mcp.call(TI, "get_size", {"texture": _pm_obj(PLAYER_MODEL_TEXTURE)}, 60)) or {}
+                if int(size.get("x") or 0) != 4096 or int(size.get("y") or 0) != 4096:
+                    problems.append("dafeiyu_q_basecolor 尺寸 %sx%s，应为导入的 4096x4096" % (size.get("x"), size.get("y")))
+            except McpError as exc:
+                problems.append("dafeiyu_q_basecolor 尺寸读不到：%s" % str(exc)[:120])
+
+    try:
+        params = mcp.call(MI, "list_parameters", {"material": _pm_obj("/Game/Game/Characters/M_Q_Char")}, 60) or []
+        if not any(isinstance(item, dict) and item.get("name") == "Param" for item in params):
+            problems.append("共享主材质 M_Q_Char 的 Param 贴图参数丢了")
+    except McpError as exc:
+        problems.append("共享主材质 M_Q_Char 参数读不到：%s" % str(exc)[:120])
+    for label, mat, tex_asset in (
+        ("Grok", "/Game/Game/Characters/Grok_Q/grok_q_mat", "/Game/Game/Characters/Grok_Q/grok_q_basecolor"),
+        ("GLM", "/Game/Game/Characters/GLM_Q/glm_q_mat", "/Game/Game/Characters/GLM_Q/glm_q_basecolor"),
+    ):
+        try:
+            got_tex = ref_path(unwrap(mcp.call(MI, "get_texture_parameter", {"instance": _pm_obj(mat), "name": "Param"}, 60))).split(".")[0]
+        except McpError:
+            got_tex = ""
+        if got_tex != tex_asset:
+            problems.append("共享主材质 M_Q_Char 的 %s 实例贴图被改坏：%s" % (label, got_tex.rsplit("/", 1)[-1] or "空"))
+
+    templates = []
+    own = ""
+    try:
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": PLAYER_CDO}}, 120)) or []
+        templates = [ref_path(item) for item in comps if isinstance(item, dict)] if isinstance(comps, list) else []
+        own = next((item for item in templates if item.endswith(":BodyMesh_GEN_VARIABLE")), "")
+    except McpError as exc:
+        problems.append("BP_PlayerCharacter 组件读不到：%s" % str(exc)[:120])
+    if any("PlayerShadow" in item for item in templates):
+        problems.append("BP_PlayerCharacter 又出现 PlayerShadow 组件（#115 去脚影回退）")
+    if not own:
+        problems.append("BP_PlayerCharacter 没有 BodyMesh 组件模板")
+    else:
+        props = get_props(mcp, {"refPath": own}, ["StaticMesh", "RelativeScale3D", "RelativeLocation", "overrideMaterials"])
+        got_mesh = ref_path(props.get("StaticMesh")).split(".")[0]
+        if got_mesh != PLAYER_MODEL_MESH:
+            problems.append("BP_PlayerCharacter BodyMesh 外观模型是 %s，应为 %s" % (got_mesh.rsplit("/", 1)[-1] or "空", mesh_name))
+        scale = props.get("RelativeScale3D") or {}
+        try:
+            sx = float(scale.get("x"))
+            sy = float(scale.get("y"))
+            sz = float(scale.get("z"))
+        except (TypeError, ValueError):
+            sx = sy = sz = 0.0
+            problems.append("BP_PlayerCharacter BodyMesh 缩放读不到")
+        if max(abs(sx - sy), abs(sy - sz), abs(sx - sz)) > 1e-3:
+            problems.append("BP_PlayerCharacter BodyMesh 三轴缩放不等（%.4f/%.4f/%.4f）" % (sx, sy, sz))
+        if sx <= 0.0:
+            problems.append("BP_PlayerCharacter BodyMesh 缩放非正（模型看不到）")
+        if bounds_ok and sx > 0.0:
+            height = (z_hi - z_lo) * sx
+            if abs(height - PLAYER_WORLD_HEIGHT) > PLAYER_HEIGHT_TOLERANCE:
+                problems.append("BP_PlayerCharacter 世界高度 %.2f，应约 %.0f" % (height, PLAYER_WORLD_HEIGHT))
+            rel_z = float((props.get("RelativeLocation") or {}).get("z") or 0.0)
+            foot_z = PLAYER_STAND_Z + rel_z + z_lo * sx
+            if abs(foot_z) > PLAYER_FOOT_TOLERANCE:
+                problems.append("BP_PlayerCharacter 脚底静止世界 Z=%.2f，应≈0（站立高度 100 + 组件相对 Z %.2f + 网格 min.z×缩放）" % (foot_z, rel_z))
+        overrides = props.get("overrideMaterials")
+        if isinstance(overrides, list) and overrides:
+            got_mat = ref_path(overrides[0]).split(".")[0]
+            if got_mat != PLAYER_MODEL_MIC:
+                problems.append("BP_PlayerCharacter BodyMesh overrideMaterials[0] 是 %s，应为 dafeiyu_q_mat" % (got_mat.rsplit("/", 1)[-1] or "空"))
+        elif slots and not problems:
+            problems.append("BP_PlayerCharacter BodyMesh 没有指定新材质实例")
+
+    for asset, label in ((PLAYER_OLD_MESH, "旧网格 SM_Player_Dafeiyu_Hunyuan"), (PLAYER_OLD_MIC, "旧材质 M_Player_Dafeiyu_Hunyuan")):
+        if exists(asset) and PLAYER_BP in referencers(asset):
+            problems.append("BP_PlayerCharacter 仍引用%s（旧外观没解除）" % label)
+
+    print(
+        "PLAYER_MODEL mesh=%s slots=%s tris=%d lods=%d height=%.2f 问题=%d"
+        % (mesh_name if exists(PLAYER_MODEL_MESH) else "missing", slots, tris, lods, (z_hi - z_lo) if bounds_ok else 0.0, len(problems)),
+        flush=True,
+    )
+    return problems
+
+
+def input_facing_static_check(mcp):
+    import input_facing_check
+
+    return input_facing_check.static_check(mcp)
+
+
+def shockwave_fx_static_check(_mcp):
+    import shockwave_fx_check
+
+    return shockwave_fx_check.source_problems(ROOT)
+
+
+def upgrade_audit_static_check(_mcp):
+    import upgrade_audit_check
+
+    return upgrade_audit_check.source_problems(ROOT)
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("八塔进度HUD", tower_hud_check), ("玩家新模型与落地", player_model_check), ("GPT 技能 25 字段", gpt_skill_gate.config_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

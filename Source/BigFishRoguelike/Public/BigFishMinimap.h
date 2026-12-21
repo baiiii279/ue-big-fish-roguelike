@@ -13,7 +13,8 @@ enum class EMinimapMarkerKind : uint8
 	Player,
 	Normal,
 	Elite,
-	Boss
+	Boss,
+	Tower
 };
 
 USTRUCT(BlueprintType)
@@ -23,6 +24,9 @@ struct FMinimapMarker
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Minimap")
 	FVector2D WorldPosition = FVector2D::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Minimap")
+	FVector2D MapPosition = FVector2D::ZeroVector;
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Minimap")
 	EMinimapMarkerKind Kind = EMinimapMarkerKind::Normal;
@@ -38,6 +42,9 @@ struct FMinimapView
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Minimap")
 	TArray<FMinimapMarker> Markers;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Minimap")
+	double CameraYaw = 0.0;
 };
 
 UCLASS(BlueprintType, Blueprintable)
@@ -66,4 +73,7 @@ class BIGFISHROGUELIKE_API UBigFishMinimapLibrary : public UBlueprintFunctionLib
 public:
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Minimap", meta = (WorldContext = "WorldContextObject"))
 	static FMinimapView BuildMinimapSnapshot(UObject* WorldContextObject, bool bVisible, AActor* PlayerActor);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Minimap")
+	static FVector2D ProjectWorldToMap(const FVector2D& WorldPosition, double CameraYaw);
 };

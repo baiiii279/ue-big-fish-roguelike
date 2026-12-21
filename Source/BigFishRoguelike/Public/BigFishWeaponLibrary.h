@@ -6,6 +6,7 @@
 #include "BigFishWeaponLibrary.generated.h"
 
 class AWeaponBase;
+class AActor;
 class APawn;
 
 UCLASS()
@@ -36,6 +37,30 @@ public:
 	static bool AddWeaponDamageUpgrade(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetRunUpgradeLevel(UObject* WorldContextObject, int32 CardId);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double GetRunFireInterval(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double GetRunProjectileSpeed(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double GetRunLifestealFraction(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double DealPlayerDamage(UObject* WorldContextObject, AActor* Target, double Damage);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static double ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool ApplyRunProjectileSpeed(UObject* WorldContextObject, AActor* Projectile);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
+	static bool RefreshOpeningFireTimer(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static bool CanStartLevelUp(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
@@ -60,4 +85,40 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Weapon")
 	static FVector GetOpeningShotDirection(FVector BaseDirection, float YawDegrees);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static double GetTowerDamageMultiplier(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetTowerBuffStacks(UObject* WorldContextObject, int32 BuffId);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetTowerSpawnedCount(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetTowerDefeatedCount(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetTowerTotalCount(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool FillTowerBuffOptions(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool ApplyTowerBuffOption(UObject* WorldContextObject, int32 BuffId);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool TryBeginTowerReward(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool IsTowerRewardOpen(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool ClearTowerReward(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool PickTowerRewardOption(UObject* WorldContextObject, int32 SlotIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower", meta = (WorldContext = "WorldContextObject"))
+	static bool NotifyTowerDefeated(UObject* WorldContextObject, AActor* Tower);
 };

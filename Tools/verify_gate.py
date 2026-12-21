@@ -54,6 +54,7 @@ from formal_defaults import (  # noqa: E402
     ENEMY_KINDS,
     FINALBOSS_CLASS,
     FORMAL_CFG,
+    FORMAL_CLASS_CFG,
     FORMAL_WAVE,
     MIDBOSS_CLASS,
     MOVE_SPEED_FUNC,
@@ -177,6 +178,10 @@ def config_formal_check() -> list[str]:
 CFG_BP = CFG_ASSET + "." + CFG_ASSET.rsplit("/", 1)[-1]
 
 
+def config_member_names() -> set[str]:
+    return set(FORMAL_CFG) | set(FORMAL_CLASS_CFG)
+
+
 def config_member_check() -> list[str]:
     try:
         mcp = Mcp(client_name="verify-gate-member-check")
@@ -188,14 +193,15 @@ def config_member_check() -> list[str]:
     except McpError as exc:
         return ["GameConfig 成员集合读不到，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
     names = [n if isinstance(n, str) else str(n.get("name", "")) for n in names or []]
+    members = config_member_names()
     problems: list[str] = []
-    for name in sorted(set(names) - set(FORMAL_CFG)):
-        problems.append("GameConfig 多出成员 %s，FORMAL_CFG 里没有（同步 formal_defaults 或删掉该成员）" % name)
-    for name in sorted(set(FORMAL_CFG) - set(names)):
-        problems.append("GameConfig 缺少成员 %s（FORMAL_CFG 要求它存在）" % name)
+    for name in sorted(set(names) - members):
+        problems.append("GameConfig 多出成员 %s，formal_defaults 里没有（同步 formal_defaults 或删掉该成员）" % name)
+    for name in sorted(members - set(names)):
+        problems.append("GameConfig 缺少成员 %s（formal_defaults 要求它存在）" % name)
     print(
-        "MEMBERS GameConfig=%d FORMAL_CFG=%d 多=%d 少=%d"
-        % (len(names), len(FORMAL_CFG), len(set(names) - set(FORMAL_CFG)), len(set(FORMAL_CFG) - set(names))),
+        "MEMBERS GameConfig=%d FORMAL_CFG=%d FORMAL_CLASS_CFG=%d 多=%d 少=%d"
+        % (len(names), len(FORMAL_CFG), len(FORMAL_CLASS_CFG), len(set(names) - members), len(members - set(names))),
         flush=True,
     )
     return problems
@@ -1502,11 +1508,22 @@ T8_CPP_TOKENS = (
     "UpgradeWeightSplit",
     "UpgradeWeightBladeSpeed",
     "UpgradeWeightBladeRadius",
+    "UpgradeWeightFireRate",
+    "UpgradeWeightProjectileSpeed",
+    "UpgradeWeightLifesteal",
     "UpgradeSplitCount",
     "UpgradeShockwaveCooldown",
     'WriteBoolField(Missile, TEXT("bCanSplit"), false)',
     "CardId == 8",
     "CardId == 9",
+    "PlayerFireIntervalMin",
+    "LifestealPerHitCap",
+    "LifestealPerSecondCap",
+    "GetRunFireInterval",
+    "GetRunProjectileSpeed",
+    "GetRunLifestealFraction",
+    "DealPlayerDamage",
+    "ApplyLifestealFromActualDamage",
 )
 
 
@@ -1563,8 +1580,8 @@ def upgrade_skill_check(mcp) -> list[str]:
     for ref in split_refs:
         short = ref.rsplit(".", 1)[-1]
         ups = [_tail((proj_by.get(r) or {}).get("type_id")) for r in _exec_upstream_refs(proj_by, ref)]
-        if "TakeHit" not in ups:
-            problems.append("%s 的 exec 上游没有 TakeHit（分裂没挂在命中之后）" % short)
+        if not any(name in ups for name in ("TakeHit", "DealPlayerDamage")):
+            problems.append("%s 的 exec 上游没有 TakeHit/DealPlayerDamage（分裂没挂在命中之后）" % short)
         if not any(_tail((proj_by.get(r) or {}).get("type_id")) == "DestroyActor" for r in _pin_downstream(proj_by, ref, "then") + _pin_downstream(proj_by, ref, "ReturnValue")):
             problems.append("%s 下游没有 DestroyActor（命中后主弹不消失）" % short)
         src = _pin_source(proj_by, ref, "Source")
@@ -1695,9 +1712,26 @@ def hud_stats_check(mcp) -> list[str]:
             continue
         if move_ref not in _pin_downstream(gm_by, ref, "then"):
             problems.append("%s 的 then 没接 SetMoveSpeed（移到移速那步断了）" % short)
-        tails = [_tail((gm_by.get(r) or {}).get("type_id")) for r in _pin_downstream(gm_by, move_ref, "then")]
-        if not any(t in RETURN_NODE_TIDS for t in tails):
-            problems.append("%s 的 then 没接返回节点（HUD 视图没交回调用方）" % short)
+        seen = set()
+        stack = [move_ref]
+        reaches_return = False
+        while stack and len(seen) < 32:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            if g_tail(cur) in RETURN_NODE_TIDS:
+                reaches_return = True
+                break
+            for pin in (gm_by.get(cur) or {}).get("output_pins") or []:
+                if str(pin.get("type_id") or "") not in ("Exec", "执行"):
+                    continue
+                for conn in pin.get("connected_pins") or []:
+                    nxt = str((conn.get("node") or {}).get("refPath", ""))
+                    if nxt:
+                        stack.append(nxt)
+        if not reaches_return:
+            problems.append("%s 的 then 下游 exec 链没到返回节点（HUD 视图没交回调用方）" % short)
 
     try:
         w_infos = _graph_infos(mcp, HUD_WIDGET_BP, "ApplyHUDView")
@@ -1836,34 +1870,19 @@ def enemy_hitfx_check(mcp) -> list[str]:
             problems.append("TakeHit 的 ShowEnemyHPBar 伤害来源不是入口 Damage（飘字数值不对）")
 
     flash_by = table(HITFX_ENEMY_BP, "FlashBody")
-    hit_sets = [r for r in with_tail(flash_by, "SetMaterial") if HITFX_FLASH_MATERIAL in _pin_value(flash_by, r, "Material")]
-    if flash_by and not hit_sets:
-        problems.append("FlashBody 没把材质换成 M_HitFlash（受击不闪白）")
-    for ref in hit_sets:
-        if _pin_value(flash_by, ref, "ElementIndex") != "0":
-            problems.append("FlashBody 的 SetMaterial 不是 0 号材质槽（换错槽位不闪）")
-        ups = [tail(flash_by, r) for r in _exec_upstream_refs(flash_by, ref)]
-        if "SetBodyMaterial0" not in ups:
-            problems.append("FlashBody 换材质前没存原材质（还原不回去）")
-    flash_sets = with_tail(flash_by, "SetHitFlashTime")
-    if flash_by and not flash_sets:
-        problems.append("FlashBody 没读 HitFlashTime（闪白时长写死在蓝图）")
-    for ref in flash_sets:
-        _, _, member = src(flash_by, ref, "HitFlashTime")
-        if member != "HitFlashTime":
-            problems.append("FlashBody 的 HitFlashTime 不是 BP_GameConfig 的 HitFlashTime（%s）" % (member or "空"))
-    timers = [r for r in with_tail(flash_by, "SetTimerbyFunctionName") if _pin_value(flash_by, r, "FunctionName") == "FlashBodyEnd"]
-    if flash_by and not timers:
-        problems.append("FlashBody 没起 FlashBodyEnd 计时器（白闪不会收）")
-    for ref in timers:
-        _, st, _ = src(flash_by, ref, "Time")
-        if st != "GetHitFlashTime":
-            problems.append("FlashBody 的计时器时长不是 HitFlashTime 变量（%s）" % (st or "空"))
-
+    begin_calls = [r for r in flash_by if tail(flash_by, r) == "BeginEnemyHitFlash"]
+    if flash_by and not begin_calls:
+        problems.append("FlashBody 没调 BeginEnemyHitFlash（受击闪白不走硬上限状态机）")
+    for ref in begin_calls:
+        if not _exec_source(flash_by, ref):
+            problems.append("FlashBody 的 BeginEnemyHitFlash 没接 exec（受击不触发闪白）")
     end_by = table(HITFX_ENEMY_BP, "FlashBodyEnd")
-    restored = [r for r in with_tail(end_by, "SetMaterial") if src(end_by, r, "Material")[1] == "GetBodyMaterial0"]
-    if end_by and not restored:
-        problems.append("FlashBodyEnd 没把原材质还原回去（敌人一直白）")
+    end_calls = [r for r in end_by if tail(end_by, r) == "EndEnemyHitFlash"]
+    if end_by and not end_calls:
+        problems.append("FlashBodyEnd 没调 EndEnemyHitFlash（计时结束不恢复原材质）")
+    for ref in end_calls:
+        if not _exec_source(end_by, ref):
+            problems.append("FlashBodyEnd 的 EndEnemyHitFlash 没接 exec（白闪不会收）")
 
     init_by = table(HITFX_ENEMY_BP, "InitEnemyData")
     if init_by and not with_tail(init_by, "SpawnActorBPEnemyHPBar"):
@@ -2032,7 +2051,7 @@ def enemy_hitfx_check(mcp) -> list[str]:
 
     print(
         "HITFX TakeHit=%d 闪白=%d 血条=%d 飘字=%d 问题=%d"
-        % (len(hit_calls), len(hit_sets), len(with_tail(bar_by, "ApplyEnemyHPBarView")), len(text_applies), len(problems)),
+        % (len(hit_calls), len(begin_calls), len(with_tail(bar_by, "ApplyEnemyHPBarView")), len(text_applies), len(problems)),
         flush=True,
     )
     return problems
@@ -2454,11 +2473,16 @@ AUDIO_SFX = (
     "S_SFX_GptSpawn",
     "S_SFX_ResultWin",
     "S_SFX_ResultLose",
+    "S_SFX_HitB",
+    "S_SFX_HitC",
+    "S_SFX_BladeHit",
+    "S_SFX_BossHit",
+    "S_SFX_Shockwave",
 )
 AUDIO_BGM = "S_BGM_Loop"
 AUDIO_SITES = (
     ("导弹射出", "/Game/Game/Weapons/BP_Projectile.BP_Projectile", "EventGraph", ("S_SFX_Shot",)),
-    ("命中/击杀", "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", "TakeHit", ("S_SFX_Hit", "S_SFX_Kill")),
+    ("命中/击杀", "/Game/Game/Enemies/BP_EnemyBase.BP_EnemyBase", "TakeHit", ("S_SFX_Kill",)),
     ("受伤", "/Game/Game/Core/BP_GameMode.BP_GameMode", "ApplyPlayerDamage", ("S_SFX_Hurt",)),
     ("升级弹出", "/Game/Game/Core/BP_GameMode.BP_GameMode", "BeginLevelUp", ("S_SFX_LevelUp",)),
     ("选卡确认", "/Game/Game/Core/BP_GameMode.BP_GameMode", "PickOption", ("S_SFX_CardConfirm",)),
@@ -2583,6 +2607,15 @@ def audio_check(mcp) -> list[str]:
         if not spawn or not _exec_reachable(edges, spawn[0], kill):
             problems.append("击杀音效不在死亡分支（应在生成经验球之后）")
 
+    hit_infos = infos_of(eb, "TakeHit")
+    hit_edges = _exec_edges(hit_infos)
+    hit_roots = _exec_roots(hit_infos)
+    hit_calls = [i["node"]["refPath"] for i in hit_infos if "PlayEnemyHitSound" in str(i.get("type_id") or "")]
+    if not hit_calls:
+        problems.append("命中/击杀：BP_EnemyBase:TakeHit 没有调 PlayEnemyHitSound（普通命中不出声）")
+    elif not any(_exec_reachable(hit_edges, r, h) for r in hit_roots for h in hit_calls):
+        problems.append("命中/击杀：BP_EnemyBase:TakeHit 的 PlayEnemyHitSound 没接在入口执行链上")
+
     hurt = found.get((gm, "ApplyPlayerDamage", "S_SFX_Hurt"))
     if hurt:
         infos = infos_of(gm, "ApplyPlayerDamage")
@@ -2660,7 +2693,7 @@ def review_fix_check(mcp) -> list[str]:
     formal_text = (TOOLS / "formal_defaults.py").read_text(encoding="utf-8", errors="replace")
     for token in ("含波次出场号", "第 8 波出场"):
         if token in formal_text:
-            problems.append("formal_defaults.py 残留旧波次措辞「%s」，应改为 ADR-0017 的 15 分钟时间线说法" % token)
+            problems.append("formal_defaults.py 残留旧波次措辞「%s」，应改为 ADR-0026 的 15 分钟时间线与 Boss 倒计时说法" % token)
 
     if REVIEW_LIB_CPP.is_file():
         lib_text = REVIEW_LIB_CPP.read_text(encoding="utf-8", errors="replace")
@@ -2678,10 +2711,12 @@ def review_fix_check(mcp) -> list[str]:
         offsets_sec = _cpp_section(
             lib_text, "TArray<float> UBigFishWeaponLibrary::GetOpeningShotOffsets", "FVector UBigFishWeaponLibrary::GetOpeningShotDirection"
         )
-        if "const int32 Count = 1 + MultiShot;" not in offsets_sec:
-            problems.append("C++ GetOpeningShotOffsets 的弹数不是 1 + MultiShot（扩散不能再贡献弹数）")
+        if "const int32 Count = 1 + MultiShot + ExtraProjectiles;" not in offsets_sec:
+            problems.append("C++ GetOpeningShotOffsets 的弹数不是 1 + MultiShot + 塔进化弹数（扩散不能再贡献弹数）")
         if "MultiShot + SpreadLevel" in offsets_sec:
             problems.append("C++ GetOpeningShotOffsets 仍把 SpreadLevel 计入弹数（扩散偷偷加弹）")
+        if "TowerBuffExtraProjectiles" not in offsets_sec:
+            problems.append("C++ GetOpeningShotOffsets 没读 TowerBuffExtraProjectiles（塔进化不生效）")
         if "SpreadLevel * SpreadAdd" not in offsets_sec:
             problems.append("C++ GetOpeningShotOffsets 的扇形角没含 SpreadLevel * SpreadAdd（扩散不是纯角度）")
         blade_sec = _cpp_section(lib_text, "double ReadBladeDamageBonus(", "double ReadWeaponDamageBonus(")
@@ -2751,6 +2786,7 @@ def main() -> int:
     ap.add_argument("--pie-seconds", type=float, default=12.0)
     ap.add_argument("--sim-wall", type=float, default=90.0)
     ap.add_argument("--tag", default="gate")
+    ap.add_argument("--gpt-r5", action="store_true", help="额外运行 #128 GPT R5 外观回读门禁（默认不跑；导入前会红）")
     args = ap.parse_args()
 
     lock = GateLock()
@@ -2875,6 +2911,17 @@ def main() -> int:
     except McpError as exc:
         hunyuan_problems = ["混元外观核对连不上 MCP，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
 
+    gpt_r5_problems: list[str] = []
+    if args.gpt_r5:
+        try:
+            from gpt_r5_model_check import gpt_r5_model_check
+
+            mcp_gpt_r5 = Mcp(client_name="verify-gate-gpt-r5")
+            mcp_gpt_r5.initialize()
+            gpt_r5_problems = gpt_r5_model_check(mcp_gpt_r5)
+        except Exception as exc:
+            gpt_r5_problems = ["GPT R5 外观核对连不上 MCP 或异常：%s" % str(exc)[:160]]
+
     anim_problems: list[str] = []
     try:
         mcp_anim = Mcp(client_name="verify-gate-anim")
@@ -2998,7 +3045,7 @@ def main() -> int:
             print("FAIL " + text)
         worst = 1
     else:
-        print("PASS GameConfig 成员集合恰好等于 FORMAL_CFG（%d 项，多一少一都 FAIL）" % len(FORMAL_CFG))
+        print("PASS GameConfig 成员集合恰好等于 FORMAL_CFG + FORMAL_CLASS_CFG（%d 项，多一少一都 FAIL）" % len(config_member_names()))
     if enemy_problems:
         for text in enemy_problems:
             print("FAIL " + text)
@@ -3075,7 +3122,7 @@ def main() -> int:
             print("FAIL " + text)
         worst = 1
     else:
-        print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，精英头目按 EnemyKind>=4 常显，M_HitFlash 闪白按 HitFlashTime 还原，控件只吃 Apply*View 的派生值")
+        print("PASS T5 受击反馈：TakeHit 在 SetHealth 后调 ShowEnemyHPBar(Damage)，血条/飘字挂到敌人身上并在 EnemyHPBarShowTime 后消失，精英头目按 EnemyKind>=4 常显，FlashBody/FlashBodyEnd 调 C++ BeginEnemyHitFlash/EndEnemyHitFlash（0.15s 硬上限+0.12s 冷却+恢复原材质），控件只吃 Apply*View 的派生值")
     if hunyuan_problems:
         for text in hunyuan_problems:
             print("FAIL " + text)
@@ -3084,6 +3131,17 @@ def main() -> int:
         print(
             "PASS T11 混元外观：Grok/GLM 的 Body_0 模板改用各自 SM_*_Q，占位 SM_GPT_Q_Bailong_V7 不再被两只引用，材质槽接得上、缩放三轴相等、世界高约 180、脚底 Z=0"
         )
+    if args.gpt_r5:
+        if gpt_r5_problems:
+            for text in gpt_r5_problems:
+                print("FAIL " + text)
+            worst = 1
+        else:
+            print(
+                "PASS T11b GPT R5 外观：Body_0 模板指向 SM_GPT_Q_Bailong_R5，唯一槽指 MIC_GPT_Q_Bailong_R5，Param=T_GPT_Q_Bailong_R5_BaseColor，LOD0 149,866 面（OBJ 149,999，UE 导入去掉 133 个近零面积三角）、3 级 LOD 与阈值正确，缩放 1.732801、世界高约 180，CastShadow=false，BP_Enemy_GPT 不再引用 V7，四件资产已保存"
+            )
+    else:
+        print("PENDING #128 GPT R5 外观：未加 --gpt-r5，本项未检查")
     if anim_problems:
         for text in anim_problems:
             print("FAIL " + text)
@@ -3098,7 +3156,7 @@ def main() -> int:
         worst = 1
     else:
         print(
-            "PASS T13 音效/BGM：11 个 SoundWave 与 S_BGM_Loop 在盘且 bLooping，15 个触发点（10 类事件含 6 个按钮入口）各挂指向正确资产的 PlaySound2D 并在入口执行链上，击杀在死亡分支、受伤在扣血后、拾取在 TryConsume 之后 Destroy 之前，EventBeginPlay 的 SpawnSound2D 播循环 BGM 且 VolumeMultiplier 来自 BP_GameConfig.BgmVolume"
+            "PASS T13 音效/BGM：16 个 SoundWave 与 S_BGM_Loop 在盘且 bLooping，15 个触发点（10 类事件含 6 个按钮入口）各挂指向正确资产的 PlaySound2D 并在入口执行链上（命中走 PlayEnemyHitSound 三变体轮换 + Boss/镰刀/冲击波专属音），击杀在死亡分支、受伤在扣血后、拾取在 TryConsume 之后 Destroy 之前，EventBeginPlay 的 SpawnSound2D 播循环 BGM 且 VolumeMultiplier 来自 BP_GameConfig.BgmVolume"
         )
     if review_problems:
         for text in review_problems:
@@ -3154,6 +3212,10 @@ def main() -> int:
     lines.append("hunyuan_problems=%d" % len(hunyuan_problems))
     for text in hunyuan_problems:
         lines.append("hunyuan " + text)
+    if args.gpt_r5:
+        lines.append("gpt_r5_problems=%d" % len(gpt_r5_problems))
+        for text in gpt_r5_problems:
+            lines.append("gpt_r5 " + text)
     lines.append("anim_problems=%d" % len(anim_problems))
     for text in anim_problems:
         lines.append("anim " + text)

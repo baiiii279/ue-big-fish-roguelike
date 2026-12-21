@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "BigFishRunLibrary.generated.h"
 
@@ -22,12 +23,59 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
 	static double PercentOf(double Value, double Max);
 
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static double GetBossCountdown(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static bool IsBossCountdownExpired(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static FString FormatRunTime(double Seconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static FString FormatBossCountdown(double RemainingSeconds);
+
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool IsCombatBlocked(UObject* WorldContextObject);
+
+	static void ApplyPlayerDamageFromWorld(UObject* WorldContextObject, double Damage);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static bool TickTowerTimeline(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static void TickRunTimeline(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static FText FormatTowerProgress(int32 Defeated, int32 Total);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static bool IsPauseToggleKey(const FKey& Key);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static void RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
 	static void TickEnemy(AActor* Enemy, double DeltaSeconds);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static int32 EnforceProjectileBounds(UObject* WorldContextObject, double DeltaSeconds);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Feedback", meta = (DefaultToSelf = "Enemy"))
+	static void BeginEnemyHitFlash(AActor* Enemy);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Feedback", meta = (DefaultToSelf = "Enemy"))
+	static void EndEnemyHitFlash(AActor* Enemy);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Feedback", meta = (DefaultToSelf = "Enemy"))
+	static void PlayEnemyHitSound(AActor* Enemy);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Feedback", meta = (WorldContext = "WorldContextObject"))
+	static double GetEnemyHitShake(UObject* WorldContextObject);
+
+	static bool NextEnemyHitSpark(UWorld* World, uint64 InSerial, FVector& OutLocation, double& OutTime, uint64& OutSerial);
+
+	static uint64 GetEnemyHitSparkSerial();
+
+	static void LogHitFxOnce(UWorld* World, const TCHAR* Key);
 };

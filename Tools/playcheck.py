@@ -21,8 +21,69 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
-    print("step 2 test_session_log")
+    print("step 2 check_no_custom_ui_input")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "check_no_custom_ui_input.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 3 test_no_custom_ui_input")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_no_custom_ui_input.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 4 test_session_log")
     result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_session_log.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 5 test_base_growth_cards")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_base_growth_cards.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 6 shockwave_fx_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "shockwave_fx_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 7 test_shockwave_fx_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_shockwave_fx_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 8 upgrade_audit_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "upgrade_audit_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 9 test_upgrade_audit_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_upgrade_audit_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 10 test_tower_loop")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_tower_loop.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 11 test_editor_121_script")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_editor_121_script.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 12 test_eight_towers")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_eight_towers.py")], cwd=str(ROOT))
+
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 13 test_rt_perf")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_rt_perf.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 14 test_123_gpt_skills")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_123_gpt_skills.py")], cwd=str(ROOT))
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1

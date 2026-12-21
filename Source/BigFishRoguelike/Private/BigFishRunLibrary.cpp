@@ -1,4 +1,13 @@
-#include "BigFishRunLibrary.h"
+﻿#include "BigFishRunLibrary.h"
+#include "EnemyAttackPose.h"
+#include "BigFishEnemyProjectile.h"
+#include "BigFishGptSkillWarning.h"
+#include "BigFishWeaponLibrary.h"
+#include "ArenaWallSkin.h"
+#include "BigFishRunUpgradeState.h"
+#include "BigFishTargetTower.h"
+#include "BigFishTowerPlacement.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
@@ -7,7 +16,11 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "Sound/SoundBase.h"
+#include "TimerManager.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
@@ -114,6 +127,11 @@ namespace
 		FNumValue ContactDamage;
 		FNumValue ContactInterval;
 		FNumValue ContactCooldown;
+		FNumValue MoveSpeed;
+		FNumValue ChargeSpeed;
+		FNumValue ChargeDuration;
+		FBoolProperty* MidBossProperty = nullptr;
+		FBoolProperty* FinalBossProperty = nullptr;
 		UFunction* MoveSpeedFunction = nullptr;
 		FNumericProperty* MoveSpeedReturn = nullptr;
 	};
@@ -143,6 +161,11 @@ namespace
 		Info.ContactDamage.Resolve(Class, TEXT("ContactDamage"));
 		Info.ContactInterval.Resolve(Class, TEXT("ContactInterval"));
 		Info.ContactCooldown.Resolve(Class, TEXT("ContactCooldown"));
+		Info.MoveSpeed.Resolve(Class, TEXT("MoveSpeed"));
+		Info.ChargeSpeed.Resolve(Class, TEXT("ChargeSpeed"));
+		Info.ChargeDuration.Resolve(Class, TEXT("ChargeDuration"));
+		Info.MidBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bMidBoss"));
+		Info.FinalBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bFinalBoss"));
 		Info.MoveSpeedFunction = Class->FindFunctionByName(TEXT("GetCurrentMoveSpeed"));
 		Info.MoveSpeedReturn = nullptr;
 		if (Info.MoveSpeedFunction)
@@ -449,6 +472,41 @@ namespace
 		return false;
 	}
 
+	void CallEndRun(UObject* GameMode, bool bWon)
+	{
+		UFunction* Func = GameMode ? GameMode->FindFunction(TEXT("EndRun")) : nullptr;
+		if (!Func)
+		{
+			return;
+		}
+
+		FStructOnScope Parms(Func);
+		if (FBoolProperty* WonProperty = FindFProperty<FBoolProperty>(Func, TEXT("bWon")))
+		{
+			WonProperty->SetPropertyValue_InContainer(Parms.GetStructMemory(), bWon);
+		}
+		GameMode->ProcessEvent(Func, Parms.GetStructMemory());
+	}
+
+	bool ReadActorDouble(const UObject* Object, const TCHAR* Field, double& OutValue)
+	{
+		if (Object)
+		{
+			if (const FDoubleProperty* DoubleProperty = FindFProperty<FDoubleProperty>(Object->GetClass(), Field))
+			{
+				OutValue = DoubleProperty->GetPropertyValue_InContainer(Object);
+				return true;
+			}
+			if (const FFloatProperty* FloatProperty = FindFProperty<FFloatProperty>(Object->GetClass(), Field))
+			{
+				OutValue = static_cast<double>(FloatProperty->GetPropertyValue_InContainer(Object));
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	void CallApplyPlayerDamage(UObject* GameMode, double Damage)
 	{
 		UFunction* Func = GameMode ? GameMode->FindFunction(TEXT("ApplyPlayerDamage")) : nullptr;
@@ -469,6 +527,282 @@ namespace
 		GameMode->ProcessEvent(Func, Parms.GetStructMemory());
 	}
 
+	constexpr double HitFlashHardCap = 0.15;
+	constexpr double HitFlashCooldown = 0.12;
+	constexpr double HitReactDuration = 0.09;
+	constexpr double HitReactGrowXY = 0.06;
+	constexpr double HitReactSquashZ = 0.10;
+	constexpr double HitShakeWindow = 0.08;
+	constexpr double HitShakeMinInterval = 0.06;
+	constexpr int32 HitSparkRecords = 64;
+
+	struct FHitFlashState
+	{
+		TWeakObjectPtr<UPrimitiveComponent> Body;
+		TWeakObjectPtr<UMaterialInterface> OriginalMaterial;
+		FTimerHandle Timer;
+		double NextAllowedTime = 0.0;
+		double LastHitTime = -1000.0;
+		FVector BaseScale = FVector::OneVector;
+		TWeakObjectPtr<UWorld> World;
+		int32 FlashId = 0;
+		bool bFlashing = false;
+		bool bBaseScaleSet = false;
+	};
+
+	TMap<TWeakObjectPtr<AActor>, FHitFlashState>& HitFlashStates()
+	{
+		static TMap<TWeakObjectPtr<AActor>, FHitFlashState> States;
+		return States;
+	}
+
+	struct FHitSparkRecord
+	{
+		FVector Location = FVector::ZeroVector;
+		TWeakObjectPtr<UWorld> World;
+		double Time = -1.0;
+		uint64 Serial = 0;
+	};
+
+	FHitSparkRecord GHitSparkRecords[HitSparkRecords];
+	uint64 GHitSparkSerial = 0;
+	int32 GFlashSerial = 0;
+
+	struct FWorldHitFxState
+	{
+		double LastShakeTime = -1000.0;
+	};
+
+	TMap<TWeakObjectPtr<UWorld>, FWorldHitFxState>& WorldHitFxStates()
+	{
+		static TMap<TWeakObjectPtr<UWorld>, FWorldHitFxState> States;
+		return States;
+	}
+
+	void SweepWorldHitFxStates()
+	{
+		for (auto It = WorldHitFxStates().CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	void LogFlashEvent(UWorld* World, const FString& Message)
+	{
+		if (!World)
+		{
+			return;
+		}
+		static TMap<TWeakObjectPtr<UWorld>, int32> Counts;
+		int32& Count = Counts.FindOrAdd(World);
+		if (Count >= 24)
+		{
+			return;
+		}
+		++Count;
+		UE_LOG(LogTemp, Display, TEXT("HITFX %s"), *Message);
+	}
+
+	UPrimitiveComponent* FindEnemyHitBody(AActor* Enemy)
+	{
+		if (!IsValid(Enemy))
+		{
+			return nullptr;
+		}
+
+		FObjectProperty* BodyProperty = FindFProperty<FObjectProperty>(Enemy->GetClass(), TEXT("BodyMesh"));
+		if (BodyProperty)
+		{
+			UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(BodyProperty->GetObjectPropertyValue_InContainer(Enemy));
+			if (IsValid(Body))
+			{
+				return Body;
+			}
+		}
+
+		return Enemy->FindComponentByClass<UStaticMeshComponent>();
+	}
+
+	void RestoreHitFlash(AActor* Enemy, FHitFlashState& State, double Now, bool bHasTime)
+	{
+		if (State.bFlashing)
+		{
+			if (UPrimitiveComponent* Body = State.Body.Get())
+			{
+				if (UMaterialInterface* Original = State.OriginalMaterial.Get())
+				{
+					Body->SetMaterial(0, Original);
+				}
+			}
+			State.bFlashing = false;
+			if (bHasTime)
+			{
+				State.NextAllowedTime = Now + HitFlashCooldown;
+			}
+			LogFlashEvent(State.World.Get(), FString::Printf(TEXT("flash end id=%d"), State.FlashId));
+		}
+
+		if (UWorld* World = Enemy ? Enemy->GetWorld() : nullptr)
+		{
+			World->GetTimerManager().ClearTimer(State.Timer);
+		}
+	}
+
+	void PushHitSpark(UWorld* World, const FVector& Location, double Time)
+	{
+		if (!World)
+		{
+			return;
+		}
+		++GHitSparkSerial;
+		FHitSparkRecord& Record = GHitSparkRecords[GHitSparkSerial % HitSparkRecords];
+		Record.Location = Location;
+		Record.World = World;
+		Record.Time = Time;
+		Record.Serial = GHitSparkSerial;
+	}
+
+	void SweepDestroyedHitFlash()
+	{
+		for (auto It = HitFlashStates().CreateIterator(); It; ++It)
+		{
+			if (It.Key().IsValid() && IsValid(It.Key().Get()))
+			{
+				continue;
+			}
+			const bool bWasFlashing = It.Value().bFlashing;
+			UWorld* DeadWorld = It.Value().World.Get();
+			It.Value().bFlashing = false;
+			It.RemoveCurrent();
+			if (bWasFlashing)
+			{
+				UBigFishRunLibrary::LogHitFxOnce(DeadWorld, TEXT("death cleanup active=1"));
+			}
+		}
+	}
+
+	constexpr double ContactAttackPoseDuration = 0.28;
+
+	struct FEnemyAttackAnimState
+	{
+		double Remaining = 0.0;
+		double Duration = 0.0;
+		EEnemyAttackPoseStyle Style = EEnemyAttackPoseStyle::None;
+		bool bTimed = false;
+	};
+
+	TMap<TWeakObjectPtr<AActor>, FEnemyAttackAnimState>& EnemyAttackPoseStates()
+	{
+		static TMap<TWeakObjectPtr<AActor>, FEnemyAttackAnimState> States;
+		return States;
+	}
+
+	void ClearEnemyAttackPose(AActor* Enemy)
+	{
+		if (Enemy)
+		{
+			EnemyAttackPoseStates().Remove(Enemy);
+		}
+	}
+
+	void SyncEnemyAttackPose(AActor* Enemy, EEnemyAttackPoseStyle Style, double Remaining, double Duration)
+	{
+		if (!Enemy)
+		{
+			return;
+		}
+		if (Style == EEnemyAttackPoseStyle::None || !(Remaining > 0.0) || !(Duration > 0.0))
+		{
+			ClearEnemyAttackPose(Enemy);
+			return;
+		}
+		FEnemyAttackAnimState& State = EnemyAttackPoseStates().FindOrAdd(Enemy);
+		State.Remaining = Remaining;
+		State.Duration = Duration;
+		State.Style = Style;
+		State.bTimed = false;
+	}
+
+	void TriggerEnemyAttackPose(AActor* Enemy, EEnemyAttackPoseStyle Style, double Duration)
+	{
+		if (!Enemy || Style == EEnemyAttackPoseStyle::None || !(Duration > 0.0))
+		{
+			return;
+		}
+		FEnemyAttackAnimState& State = EnemyAttackPoseStates().FindOrAdd(Enemy);
+		State.Remaining = Duration;
+		State.Duration = Duration;
+		State.Style = Style;
+		State.bTimed = true;
+	}
+
+	void DriveTimedEnemyAttackPose(AActor* Enemy, bool bActive, EEnemyAttackPoseStyle Style, double Duration)
+	{
+		FEnemyAttackAnimState* State = EnemyAttackPoseStates().Find(Enemy);
+		if (!bActive || !(Duration > 0.0))
+		{
+			if (State && State->bTimed && State->Style == Style)
+			{
+				EnemyAttackPoseStates().Remove(Enemy);
+			}
+			return;
+		}
+		if (!State || !State->bTimed || State->Style != Style)
+		{
+			TriggerEnemyAttackPose(Enemy, Style, Duration);
+		}
+	}
+
+	void AdvanceEnemyAttackPose(AActor* Enemy, double DeltaSeconds)
+	{
+		if (FEnemyAttackAnimState* State = EnemyAttackPoseStates().Find(Enemy))
+		{
+			if (!State->bTimed)
+			{
+				return;
+			}
+			State->Remaining -= DeltaSeconds;
+			if (State->Remaining <= 0.0)
+			{
+				EnemyAttackPoseStates().Remove(Enemy);
+			}
+		}
+	}
+
+	FEnemyAttackPoseSample CurrentEnemyAttackPose(AActor* Enemy)
+	{
+		if (const FEnemyAttackAnimState* State = EnemyAttackPoseStates().Find(Enemy))
+		{
+			return EvaluateEnemyAttackPose(State->Style, State->Duration - State->Remaining, State->Duration);
+		}
+		return FEnemyAttackPoseSample();
+	}
+
+	void SweepDestroyedEnemyAttackPoses()
+	{
+		for (auto It = EnemyAttackPoseStates().CreateIterator(); It; ++It)
+		{
+			AActor* Enemy = It.Key().Get();
+			if (!IsValid(Enemy) || Enemy->IsActorBeingDestroyed())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	USoundBase* CachedEnemyHitSound(int32 Slot, const TCHAR* Path)
+	{
+		static TWeakObjectPtr<USoundBase> Cache[8];
+		if (!Cache[Slot].IsValid())
+		{
+			Cache[Slot] = LoadObject<USoundBase>(nullptr, Path);
+		}
+		return Cache[Slot].Get();
+	}
+
 	void TickEnemyAnim(AActor* Enemy, const FEnemyClassInfo& Info, double DeltaSeconds)
 	{
 		if (!IsValid(Enemy))
@@ -482,6 +816,7 @@ namespace
 			return;
 		}
 		DeltaSeconds *= 2.0;
+		AdvanceEnemyAttackPose(Enemy, DeltaSeconds);
 
 		USceneComponent* Body = Info.BodyProperty ? Cast<USceneComponent>(Info.BodyProperty->GetObjectPropertyValue_InContainer(Enemy)) : nullptr;
 		if (!IsValid(Body))
@@ -529,10 +864,840 @@ namespace
 		const double Roll = SwayAngle * SinPhase * (0.4 * Wobble + Blend);
 		const double Pitch = NodAngle * SinPhase * (0.25 * Wobble + Blend);
 		const double Yaw = TailAngle * SinPhase * (0.5 * Wobble + Blend);
+		const FEnemyAttackPoseSample AttackPose = CurrentEnemyAttackPose(Enemy);
 
-		Body->SetRelativeLocation_Direct(FVector(0.0, 0.0, Bob));
-		Body->SetRelativeRotation_Direct(FRotator(Pitch, Yaw, Roll));
+		Body->SetRelativeLocation_Direct(FVector(0.0, 0.0, Bob + AttackPose.LocationZ));
+		Body->SetRelativeRotation_Direct(FRotator(Pitch + AttackPose.Pitch, Yaw + AttackPose.Yaw, Roll + AttackPose.Roll));
+		if (const FHitFlashState* HitState = HitFlashStates().Find(Enemy))
+		{
+			const UWorld* World = Enemy->GetWorld();
+			const double Now = World ? World->GetTimeSeconds() : 0.0;
+			const double Age = Now - HitState->LastHitTime;
+			if (Age >= 0.0 && Age < HitReactDuration)
+			{
+				const double Alpha = 1.0 - Age / HitReactDuration;
+				const double Grow = HitReactGrowXY * Alpha;
+				const double Squash = HitReactSquashZ * Alpha;
+				Body->SetRelativeScale3D_Direct(HitState->BaseScale * FVector(1.0 + Grow, 1.0 + Grow, 1.0 - Squash));
+			}
+			else
+			{
+				Body->SetRelativeScale3D_Direct(HitState->BaseScale);
+			}
+		}
 		Body->UpdateComponentToWorld();
+	}
+
+	constexpr double GptEnrageScaleMin = 0.5;
+	constexpr double GptEnrageScaleMax = 1.0;
+
+	enum class EGptSkillPhase : uint8
+	{
+		Idle,
+		FanWindup,
+		FanRecover,
+		ChargeWindup,
+		Charging,
+		ChargeRecover,
+		SummonWindup,
+		SummonRecover
+	};
+
+	EEnemyAttackPoseStyle GptAttackPoseStyle(EGptSkillPhase Phase)
+	{
+		switch (Phase)
+		{
+		case EGptSkillPhase::FanWindup:
+		case EGptSkillPhase::ChargeWindup:
+		case EGptSkillPhase::SummonWindup:
+			return EEnemyAttackPoseStyle::Cast;
+		case EGptSkillPhase::Charging:
+			return EEnemyAttackPoseStyle::Lunge;
+		case EGptSkillPhase::FanRecover:
+		case EGptSkillPhase::ChargeRecover:
+		case EGptSkillPhase::SummonRecover:
+			return EEnemyAttackPoseStyle::Contact;
+		default:
+			return EEnemyAttackPoseStyle::None;
+		}
+	}
+
+	struct FGptSkillState
+	{
+		EGptSkillPhase Phase = EGptSkillPhase::Idle;
+		double PhaseRemaining = 0.0;
+		double PhaseDuration = 0.0;
+		double FanCooldown = 0.0;
+		double ChargeCooldown = 0.0;
+		double SummonCooldown = -1.0;
+		double EnrageRate = 1.0;
+		double FanDamage = 0.0;
+		double FanProjectileSpeed = 0.0;
+		double FanProjectileRange = 0.0;
+		double FanSpreadDeg = 0.0;
+		double FanProjectileRadius = 0.0;
+		double ChargeDamage = 0.0;
+		double ChargeSpeed = 0.0;
+		double ChargeDuration = 0.0;
+		double SummonHealth = 0.0;
+		double SummonRadius = 0.0;
+		double RecoverDuration = 0.0;
+		FVector LockedDirection = FVector::ZeroVector;
+		TWeakObjectPtr<AActor> Warning;
+		TWeakObjectPtr<UClass> FanProjectileClass;
+		TWeakObjectPtr<UClass> SummonClass;
+		int32 FanVolley = 0;
+		int32 SummonCount = 0;
+		int32 SummonTotal = 0;
+		int32 SummonedTotal = 0;
+		bool bChargeHit = false;
+		bool bEnraged = false;
+		bool bInitialized = false;
+	};
+
+	TMap<TWeakObjectPtr<AActor>, FGptSkillState>& GptSkillStates()
+	{
+		static TMap<TWeakObjectPtr<AActor>, FGptSkillState> States;
+		return States;
+	}
+
+	struct FGptSkillConfig
+	{
+		bool bFanValid = false;
+		bool bChargeValid = false;
+		bool bSummonValid = false;
+		bool bEnrageValid = false;
+		double FanCooldown = 0.0;
+		double FanDamage = 0.0;
+		double FanWindup = 0.0;
+		double FanSpreadDeg = 0.0;
+		double FanProjectileSpeed = 0.0;
+		double FanProjectileRange = 0.0;
+		double FanProjectileRadius = 0.0;
+		double ChargeCooldown = 0.0;
+		double ChargeDamage = 0.0;
+		double ChargeSpeed = 0.0;
+		double ChargeWindup = 0.0;
+		double ChargeDuration = 0.0;
+		double SummonCooldown = 0.0;
+		double SummonHealth = 0.0;
+		double SummonWindup = 0.0;
+		double SummonRadius = 0.0;
+		double EnrageHealthRatio = 0.0;
+		double EnrageCooldownScale = 0.0;
+		double Recover = 0.0;
+		int32 FanVolley = 0;
+		int32 SummonCount = 0;
+		int32 SummonTotal = 0;
+		UClass* FanProjectileClass = nullptr;
+		UClass* SummonClass = nullptr;
+		UClass* WarningClass = nullptr;
+	};
+
+	void LogGptSkillIssue(const UObject* Config, const TCHAR* Field, const TCHAR* Reason)
+	{
+		static TSet<FString> Logged;
+		const FString Key = FString::Printf(TEXT("%s:%s:%s"), *GetNameSafe(Config ? Config->GetClass() : nullptr), Field, Reason);
+		if (Logged.Contains(Key))
+		{
+			return;
+		}
+		Logged.Add(Key);
+		UE_LOG(LogTemp, Error, TEXT("GPT_SKILL config=%s field=%s issue=%s; skill disabled"), *GetNameSafe(Config), Field, Reason);
+	}
+
+	bool ReadGptDouble(const UObject* Config, const TCHAR* Field, double& OutValue)
+	{
+		if (ReadActorDouble(Config, Field, OutValue))
+		{
+			return true;
+		}
+		LogGptSkillIssue(Config, Field, TEXT("missing"));
+		return false;
+	}
+
+	bool ReadGptInt(const UObject* Config, const TCHAR* Field, int32& OutValue)
+	{
+		if (ReadActorInt(Config, Field, OutValue))
+		{
+			return true;
+		}
+		LogGptSkillIssue(Config, Field, TEXT("missing"));
+		return false;
+	}
+
+	UClass* ReadGptClass(const UObject* Config, const TCHAR* Field)
+	{
+		UClass* Class = nullptr;
+		if (Config)
+		{
+			if (const FClassProperty* ClassProperty = FindFProperty<FClassProperty>(Config->GetClass(), Field))
+			{
+				Class = Cast<UClass>(ClassProperty->GetObjectPropertyValue_InContainer(Config));
+			}
+			else if (const FSoftClassProperty* SoftProperty = FindFProperty<FSoftClassProperty>(Config->GetClass(), Field))
+			{
+				Class = Cast<UClass>(SoftProperty->GetPropertyValue_InContainer(Config).LoadSynchronous());
+			}
+			else if (const FObjectPropertyBase* ObjectProperty = FindFProperty<FObjectPropertyBase>(Config->GetClass(), Field))
+			{
+				UObject* Object = ObjectProperty->GetObjectPropertyValue_InContainer(Config);
+				Class = Cast<UClass>(Object);
+				if (!Class && Object)
+				{
+					Class = Object->GetClass();
+				}
+			}
+		}
+		if (!Class)
+		{
+			LogGptSkillIssue(Config, Field, TEXT("missing or empty"));
+		}
+		return Class;
+	}
+
+	const UObject* ReadGptConfigCDO(const AGameModeBase* GameMode)
+	{
+		if (!GameMode)
+		{
+			return nullptr;
+		}
+		const FObjectPropertyBase* ConfigClassProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass"));
+		const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+		return ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+	}
+
+	bool HasNumericActorField(const UClass* Class, const TCHAR* Field)
+	{
+		return Class && (FindFProperty<FDoubleProperty>(Class, Field) || FindFProperty<FFloatProperty>(Class, Field));
+	}
+
+	FGptSkillConfig ReadGptSkillConfig(const UObject* ConfigCDO)
+	{
+		FGptSkillConfig Cfg;
+		if (!ConfigCDO)
+		{
+			LogGptSkillIssue(nullptr, TEXT("GameConfigClass"), TEXT("missing"));
+			return Cfg;
+		}
+
+		const bool bRecoverRead = ReadGptDouble(ConfigCDO, TEXT("GptSkillRecover"), Cfg.Recover);
+		if (bRecoverRead && Cfg.Recover <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptSkillRecover"), TEXT("must be positive"));
+		}
+		const bool bRecoverOk = bRecoverRead && Cfg.Recover > 0.0;
+
+		Cfg.WarningClass = ReadGptClass(ConfigCDO, TEXT("GptWarningActorClass"));
+		bool bWarningOk = Cfg.WarningClass && Cfg.WarningClass->IsChildOf(ABigFishGptSkillWarning::StaticClass()) && !Cfg.WarningClass->HasAnyClassFlags(CLASS_Abstract);
+		if (Cfg.WarningClass && !bWarningOk)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptWarningActorClass"), TEXT("must inherit ABigFishGptSkillWarning and be spawnable"));
+		}
+		bWarningOk = bWarningOk && bRecoverOk;
+
+		bool bFanOk = bWarningOk;
+		Cfg.FanProjectileClass = ReadGptClass(ConfigCDO, TEXT("GptFanProjectileClass"));
+		const bool bFanClassOk = Cfg.FanProjectileClass && Cfg.FanProjectileClass->IsChildOf(ABigFishEnemyProjectile::StaticClass()) && !Cfg.FanProjectileClass->HasAnyClassFlags(CLASS_Abstract);
+		if (Cfg.FanProjectileClass && !bFanClassOk)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanProjectileClass"), TEXT("must inherit ABigFishEnemyProjectile and be spawnable"));
+		}
+		bFanOk &= bFanClassOk;
+		const bool bFanVolleyRead = ReadGptInt(ConfigCDO, TEXT("GptFanVolley"), Cfg.FanVolley);
+		if (bFanVolleyRead && Cfg.FanVolley < 1)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanVolley"), TEXT("must be at least 1"));
+		}
+		bFanOk &= bFanVolleyRead && Cfg.FanVolley >= 1;
+		const bool bFanCooldownRead = ReadGptDouble(ConfigCDO, TEXT("GptFanCooldown"), Cfg.FanCooldown);
+		if (bFanCooldownRead && Cfg.FanCooldown <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanCooldown"), TEXT("must be positive"));
+		}
+		bFanOk &= bFanCooldownRead && Cfg.FanCooldown > 0.0;
+		const bool bFanDamageRead = ReadGptDouble(ConfigCDO, TEXT("GptFanDamage"), Cfg.FanDamage);
+		if (bFanDamageRead && Cfg.FanDamage <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanDamage"), TEXT("must be positive"));
+		}
+		bFanOk &= bFanDamageRead && Cfg.FanDamage > 0.0;
+		const bool bFanWindupRead = ReadGptDouble(ConfigCDO, TEXT("GptFanWindup"), Cfg.FanWindup);
+		if (bFanWindupRead && Cfg.FanWindup <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanWindup"), TEXT("must be positive"));
+		}
+		bFanOk &= bFanWindupRead && Cfg.FanWindup > 0.0;
+		const bool bFanSpreadRead = ReadGptDouble(ConfigCDO, TEXT("GptFanSpreadDeg"), Cfg.FanSpreadDeg);
+		if (bFanSpreadRead && (Cfg.FanSpreadDeg < 0.0 || Cfg.FanSpreadDeg > 360.0))
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanSpreadDeg"), TEXT("must be within 0..360"));
+		}
+		bFanOk &= bFanSpreadRead && Cfg.FanSpreadDeg >= 0.0 && Cfg.FanSpreadDeg <= 360.0;
+		const bool bFanSpeedRead = ReadGptDouble(ConfigCDO, TEXT("GptFanProjectileSpeed"), Cfg.FanProjectileSpeed);
+		if (bFanSpeedRead && Cfg.FanProjectileSpeed <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanProjectileSpeed"), TEXT("must be positive"));
+		}
+		bFanOk &= bFanSpeedRead && Cfg.FanProjectileSpeed > 0.0;
+		const bool bFanRangeRead = ReadGptDouble(ConfigCDO, TEXT("GptFanProjectileRange"), Cfg.FanProjectileRange);
+		if (bFanRangeRead && Cfg.FanProjectileRange <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanProjectileRange"), TEXT("must be positive"));
+		}
+		bFanOk &= bFanRangeRead && Cfg.FanProjectileRange > 0.0;
+		const bool bFanRadiusRead = ReadGptDouble(ConfigCDO, TEXT("GptFanProjectileRadius"), Cfg.FanProjectileRadius);
+		if (bFanRadiusRead && Cfg.FanProjectileRadius <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptFanProjectileRadius"), TEXT("must be positive"));
+		}
+		bFanOk &= bFanRadiusRead && Cfg.FanProjectileRadius > 0.0;
+		Cfg.bFanValid = bFanOk;
+
+		bool bChargeOk = bWarningOk;
+		const bool bChargeCooldownRead = ReadGptDouble(ConfigCDO, TEXT("GptChargeCooldown"), Cfg.ChargeCooldown);
+		if (bChargeCooldownRead && Cfg.ChargeCooldown <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptChargeCooldown"), TEXT("must be positive"));
+		}
+		bChargeOk &= bChargeCooldownRead && Cfg.ChargeCooldown > 0.0;
+		const bool bChargeDamageRead = ReadGptDouble(ConfigCDO, TEXT("GptChargeDamage"), Cfg.ChargeDamage);
+		if (bChargeDamageRead && Cfg.ChargeDamage <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptChargeDamage"), TEXT("must be positive"));
+		}
+		bChargeOk &= bChargeDamageRead && Cfg.ChargeDamage > 0.0;
+		const bool bChargeSpeedRead = ReadGptDouble(ConfigCDO, TEXT("GptChargeSpeed"), Cfg.ChargeSpeed);
+		if (bChargeSpeedRead && Cfg.ChargeSpeed <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptChargeSpeed"), TEXT("must be positive"));
+		}
+		bChargeOk &= bChargeSpeedRead && Cfg.ChargeSpeed > 0.0;
+		const bool bChargeWindupRead = ReadGptDouble(ConfigCDO, TEXT("GptChargeWindup"), Cfg.ChargeWindup);
+		if (bChargeWindupRead && Cfg.ChargeWindup <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptChargeWindup"), TEXT("must be positive"));
+		}
+		bChargeOk &= bChargeWindupRead && Cfg.ChargeWindup > 0.0;
+		const bool bChargeDurationRead = ReadGptDouble(ConfigCDO, TEXT("GptChargeDuration"), Cfg.ChargeDuration);
+		if (bChargeDurationRead && Cfg.ChargeDuration <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptChargeDuration"), TEXT("must be positive"));
+		}
+		bChargeOk &= bChargeDurationRead && Cfg.ChargeDuration > 0.0;
+		Cfg.bChargeValid = bChargeOk;
+
+		bool bSummonOk = bWarningOk;
+		Cfg.SummonClass = ReadGptClass(ConfigCDO, TEXT("GptSummonEnemyClass"));
+		const bool bSummonClassOk = Cfg.SummonClass && Cfg.SummonClass->IsChildOf(AActor::StaticClass()) && !Cfg.SummonClass->HasAnyClassFlags(CLASS_Abstract)
+			&& HasNumericActorField(Cfg.SummonClass, TEXT("Health")) && HasNumericActorField(Cfg.SummonClass, TEXT("MaxHealth"));
+		if (Cfg.SummonClass && !bSummonClassOk)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptSummonEnemyClass"), TEXT("must be a spawnable actor with Health and MaxHealth fields"));
+		}
+		bSummonOk &= bSummonClassOk;
+		const bool bSummonCooldownRead = ReadGptDouble(ConfigCDO, TEXT("GptSummonCooldown"), Cfg.SummonCooldown);
+		if (bSummonCooldownRead && Cfg.SummonCooldown <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptSummonCooldown"), TEXT("must be positive"));
+		}
+		bSummonOk &= bSummonCooldownRead && Cfg.SummonCooldown > 0.0;
+		const bool bSummonCountRead = ReadGptInt(ConfigCDO, TEXT("GptSummonCount"), Cfg.SummonCount);
+		if (bSummonCountRead && Cfg.SummonCount < 1)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptSummonCount"), TEXT("must be at least 1"));
+		}
+		bSummonOk &= bSummonCountRead && Cfg.SummonCount >= 1;
+		const bool bSummonTotalRead = ReadGptInt(ConfigCDO, TEXT("GptSummonTotal"), Cfg.SummonTotal);
+		if (bSummonTotalRead && Cfg.SummonTotal < 1)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptSummonTotal"), TEXT("must be at least 1"));
+		}
+		bSummonOk &= bSummonTotalRead && Cfg.SummonTotal >= 1;
+		const bool bSummonHealthRead = ReadGptDouble(ConfigCDO, TEXT("GptSummonHealth"), Cfg.SummonHealth);
+		if (bSummonHealthRead && Cfg.SummonHealth <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptSummonHealth"), TEXT("must be positive"));
+		}
+		bSummonOk &= bSummonHealthRead && Cfg.SummonHealth > 0.0;
+		const bool bSummonWindupRead = ReadGptDouble(ConfigCDO, TEXT("GptSummonWindup"), Cfg.SummonWindup);
+		if (bSummonWindupRead && Cfg.SummonWindup <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptSummonWindup"), TEXT("must be positive"));
+		}
+		bSummonOk &= bSummonWindupRead && Cfg.SummonWindup > 0.0;
+		const bool bSummonRadiusRead = ReadGptDouble(ConfigCDO, TEXT("GptSummonRadius"), Cfg.SummonRadius);
+		if (bSummonRadiusRead && Cfg.SummonRadius <= 0.0)
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptSummonRadius"), TEXT("must be positive"));
+		}
+		bSummonOk &= bSummonRadiusRead && Cfg.SummonRadius > 0.0;
+		Cfg.bSummonValid = bSummonOk;
+
+		const bool bRatioRead = ReadGptDouble(ConfigCDO, TEXT("GptEnrageHealthRatio"), Cfg.EnrageHealthRatio);
+		if (bRatioRead && (Cfg.EnrageHealthRatio <= 0.0 || Cfg.EnrageHealthRatio > 1.0))
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptEnrageHealthRatio"), TEXT("must be within 0..1"));
+		}
+		const bool bScaleRead = ReadGptDouble(ConfigCDO, TEXT("GptEnrageCooldownScale"), Cfg.EnrageCooldownScale);
+		if (bScaleRead && (Cfg.EnrageCooldownScale < GptEnrageScaleMin || Cfg.EnrageCooldownScale > GptEnrageScaleMax))
+		{
+			LogGptSkillIssue(ConfigCDO, TEXT("GptEnrageCooldownScale"), TEXT("must be within 0.5..1"));
+		}
+		Cfg.bEnrageValid = bRatioRead && Cfg.EnrageHealthRatio > 0.0 && Cfg.EnrageHealthRatio <= 1.0
+			&& bScaleRead && Cfg.EnrageCooldownScale >= GptEnrageScaleMin && Cfg.EnrageCooldownScale <= GptEnrageScaleMax;
+		return Cfg;
+	}
+
+	FVector GptAimDirection(const AActor* Enemy, const FVector& From, const FVector& PlayerLocation)
+	{
+		FVector ToPlayer(PlayerLocation.X - From.X, PlayerLocation.Y - From.Y, 0.0);
+		if (!ToPlayer.IsNearlyZero())
+		{
+			return ToPlayer.GetSafeNormal();
+		}
+		return FRotator(0.0, Enemy->GetActorRotation().Yaw + 90.0, 0.0).Vector();
+	}
+
+	void FaceGptDirection(AActor* Enemy, const FVector& Direction)
+	{
+		const FRotator Rotation(0.0, Direction.Rotation().Yaw - 90.0, 0.0);
+		SetEnemyRootTransform(Enemy, Enemy->GetActorLocation(), &Rotation);
+	}
+
+	ABigFishGptSkillWarning* SpawnGptWarning(UWorld* World, UClass* WarningClass, EGptSkillWarningShape Shape, const FVector& Origin, const FVector& Direction, double Range, double SpreadDegrees, double Duration)
+	{
+		if (!World || !WarningClass)
+		{
+			return nullptr;
+		}
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ABigFishGptSkillWarning* Warning = World->SpawnActor<ABigFishGptSkillWarning>(WarningClass, Origin, FRotator::ZeroRotator, Params);
+		if (Warning)
+		{
+			Warning->BeginGptWarning(Shape, Origin, Direction, Range, SpreadDegrees, Duration);
+		}
+		return Warning;
+	}
+
+	void EndGptWarning(FGptSkillState& State)
+	{
+		if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(State.Warning.Get()))
+		{
+			Warning->FinishGptWarning();
+		}
+		State.Warning.Reset();
+	}
+
+	void EndGptSkillState(AActor* Enemy)
+	{
+		if (FGptSkillState* State = GptSkillStates().Find(Enemy))
+		{
+			EndGptWarning(*State);
+			GptSkillStates().Remove(Enemy);
+		}
+		ClearEnemyAttackPose(Enemy);
+	}
+
+	void SweepGptSkillStates()
+	{
+		for (auto It = GptSkillStates().CreateIterator(); It; ++It)
+		{
+			AActor* Boss = It.Key().Get();
+			if (IsValid(Boss) && !Boss->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+			EndGptWarning(It.Value());
+			It.RemoveCurrent();
+		}
+	}
+
+	bool BeginGptFan(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection)
+	{
+		const FVector Origin = Enemy->GetActorLocation();
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Origin, AimDirection, Cfg.FanProjectileRange, Cfg.FanSpreadDeg, Cfg.FanWindup);
+		if (!Warning)
+		{
+			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			return false;
+		}
+		FaceGptDirection(Enemy, AimDirection);
+		State.Phase = EGptSkillPhase::FanWindup;
+		State.PhaseRemaining = Cfg.FanWindup;
+		State.PhaseDuration = Cfg.FanWindup;
+		State.RecoverDuration = Cfg.Recover;
+		State.LockedDirection = AimDirection;
+		State.FanCooldown = Cfg.FanCooldown;
+		State.FanVolley = Cfg.FanVolley;
+		State.FanDamage = Cfg.FanDamage;
+		State.FanProjectileSpeed = Cfg.FanProjectileSpeed;
+		State.FanProjectileRange = Cfg.FanProjectileRange;
+		State.FanSpreadDeg = Cfg.FanSpreadDeg;
+		State.FanProjectileRadius = Cfg.FanProjectileRadius;
+		State.FanProjectileClass = Cfg.FanProjectileClass;
+		State.Warning = Warning;
+		return true;
+	}
+
+	bool BeginGptCharge(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection)
+	{
+		const FVector Origin = Enemy->GetActorLocation();
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Charge, Origin, AimDirection, Cfg.ChargeSpeed * Cfg.ChargeDuration, 0.0, Cfg.ChargeWindup);
+		if (!Warning)
+		{
+			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			return false;
+		}
+		FaceGptDirection(Enemy, AimDirection);
+		State.Phase = EGptSkillPhase::ChargeWindup;
+		State.PhaseRemaining = Cfg.ChargeWindup;
+		State.PhaseDuration = Cfg.ChargeWindup;
+		State.RecoverDuration = Cfg.Recover;
+		State.LockedDirection = AimDirection;
+		State.ChargeCooldown = Cfg.ChargeCooldown;
+		State.ChargeDamage = Cfg.ChargeDamage;
+		State.ChargeSpeed = Cfg.ChargeSpeed;
+		State.ChargeDuration = Cfg.ChargeDuration;
+		State.bChargeHit = false;
+		State.Warning = Warning;
+		return true;
+	}
+
+	bool BeginGptSummon(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World)
+	{
+		const FVector Origin = Enemy->GetActorLocation();
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Summon, Origin, FVector::ZeroVector, Cfg.SummonRadius, 0.0, Cfg.SummonWindup);
+		if (!Warning)
+		{
+			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			return false;
+		}
+		State.Phase = EGptSkillPhase::SummonWindup;
+		State.PhaseRemaining = Cfg.SummonWindup;
+		State.PhaseDuration = Cfg.SummonWindup;
+		State.RecoverDuration = Cfg.Recover;
+		State.SummonCooldown = Cfg.SummonCooldown;
+		State.SummonCount = Cfg.SummonCount;
+		State.SummonTotal = Cfg.SummonTotal;
+		State.SummonHealth = Cfg.SummonHealth;
+		State.SummonRadius = Cfg.SummonRadius;
+		State.SummonClass = Cfg.SummonClass;
+		State.Warning = Warning;
+		return true;
+	}
+
+	bool TryStartGptSkill(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& PlayerLocation)
+	{
+		const FVector AimDirection = GptAimDirection(Enemy, Enemy->GetActorLocation(), PlayerLocation);
+		if (Cfg.bFanValid && State.FanCooldown <= 0.0)
+		{
+			if (BeginGptFan(Enemy, State, Cfg, World, AimDirection))
+			{
+				return true;
+			}
+		}
+		if (Cfg.bChargeValid && State.ChargeCooldown <= 0.0)
+		{
+			if (BeginGptCharge(Enemy, State, Cfg, World, AimDirection))
+			{
+				return true;
+			}
+		}
+		if (Cfg.bSummonValid && State.SummonCooldown <= 0.0 && State.SummonedTotal < Cfg.SummonTotal)
+		{
+			if (BeginGptSummon(Enemy, State, Cfg, World))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void EnterGptRecover(FGptSkillState& State, EGptSkillPhase RecoverPhase)
+	{
+		State.Phase = RecoverPhase;
+		State.PhaseRemaining = State.RecoverDuration;
+		State.PhaseDuration = State.RecoverDuration;
+	}
+
+	void ReleaseGptFan(AActor* Enemy, const FGptSkillState& State, UWorld* World, const FEnemyClassInfo& Info)
+	{
+		const int32 Volley = State.FanVolley;
+		UClass* ProjectileClass = State.FanProjectileClass.Get();
+		if (!World || !ProjectileClass || Volley <= 0)
+		{
+			return;
+		}
+		const FVector Origin = Enemy->GetActorLocation();
+		const double SpawnOffset = Info.ContactRadius.Get(Enemy);
+		for (int32 Index = 0; Index < Volley; ++Index)
+		{
+			double Yaw = 0.0;
+			if (Volley > 1)
+			{
+				Yaw = -State.FanSpreadDeg * 0.5 + State.FanSpreadDeg * static_cast<double>(Index) / static_cast<double>(Volley - 1);
+			}
+			const FVector ShotDirection = UBigFishWeaponLibrary::GetOpeningShotDirection(State.LockedDirection, static_cast<float>(Yaw));
+			const FVector SpawnLocation = Origin + ShotDirection * SpawnOffset;
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			ABigFishEnemyProjectile* Projectile = World->SpawnActor<ABigFishEnemyProjectile>(ProjectileClass, SpawnLocation, ShotDirection.Rotation(), Params);
+			if (Projectile && !Projectile->Launch(ShotDirection, State.FanProjectileSpeed, State.FanProjectileRange, State.FanProjectileRadius, State.FanDamage))
+			{
+				Projectile->Destroy();
+			}
+		}
+	}
+
+	void ReleaseGptSummon(AActor* Enemy, FGptSkillState& State, UWorld* World, const FEnemyClassInfo& Info, const FVector& PlayerLocation)
+	{
+		UClass* SummonClass = State.SummonClass.Get();
+		if (!World || !SummonClass)
+		{
+			return;
+		}
+		const int32 Remaining = State.SummonTotal - State.SummonedTotal;
+		const int32 Count = FMath::Min(State.SummonCount, Remaining);
+		if (Count <= 0)
+		{
+			return;
+		}
+		const FVector Origin = Enemy->GetActorLocation();
+		const double EnemyLimit = AArenaWallSkin::HalfExtent - 50.0;
+		const double Clearance = Info.SeparationRadius.Get(Enemy);
+		const double PlayerClearance = Info.ContactRadius.Get(Enemy);
+		const FName EnemyTag(TEXT("Enemy"));
+		TArray<FVector> Placed;
+		int32 Spawned = 0;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const double Angle = 2.0 * UE_PI * static_cast<double>(State.SummonedTotal + Index) / static_cast<double>(FMath::Max(State.SummonTotal, Count));
+			FVector Candidate = Origin + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0) * State.SummonRadius;
+			Candidate.Z = Origin.Z;
+			Candidate.X = FMath::Clamp(Candidate.X, -EnemyLimit, EnemyLimit);
+			Candidate.Y = FMath::Clamp(Candidate.Y, -EnemyLimit, EnemyLimit);
+			if (FVector::Dist2D(Candidate, PlayerLocation) < PlayerClearance || FVector::Dist2D(Candidate, Origin) < Clearance)
+			{
+				continue;
+			}
+			bool bBlocked = false;
+			for (const FVector& Other : Placed)
+			{
+				if (FVector::Dist2D(Candidate, Other) < Clearance)
+				{
+					bBlocked = true;
+					break;
+				}
+			}
+			if (!bBlocked)
+			{
+				for (TActorIterator<AActor> It(World); It; ++It)
+				{
+					AActor* Other = *It;
+					if (Other == Enemy || !IsValid(Other) || !Other->ActorHasTag(EnemyTag))
+					{
+						continue;
+					}
+					if (FVector::Dist2D(Candidate, Other->GetActorLocation()) < Clearance)
+					{
+						bBlocked = true;
+						break;
+					}
+				}
+			}
+			if (bBlocked)
+			{
+				continue;
+			}
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AActor* Summon = World->SpawnActor<AActor>(SummonClass, Candidate, FRotator::ZeroRotator, Params);
+			if (!Summon)
+			{
+				continue;
+			}
+			FNumValue MaxHealthField;
+			FNumValue HealthField;
+			MaxHealthField.Resolve(Summon->GetClass(), TEXT("MaxHealth"));
+			HealthField.Resolve(Summon->GetClass(), TEXT("Health"));
+			MaxHealthField.Set(Summon, State.SummonHealth);
+			HealthField.Set(Summon, State.SummonHealth);
+			Placed.Add(Candidate);
+			++Spawned;
+		}
+		State.SummonedTotal += Spawned;
+	}
+
+	bool StepGptCharge(AActor* Enemy, FGptSkillState& State, const FEnemyClassInfo& Info, UObject* GameMode, const APawn* Player, double DeltaSeconds)
+	{
+		const FVector Start = Enemy->GetActorLocation();
+		const FVector Next = Start + State.LockedDirection * (State.ChargeSpeed * DeltaSeconds);
+		const double EnemyLimit = AArenaWallSkin::HalfExtent - 50.0;
+		const FVector Bounded(
+			FMath::Clamp(Next.X, -EnemyLimit, EnemyLimit),
+			FMath::Clamp(Next.Y, -EnemyLimit, EnemyLimit),
+			Next.Z);
+		SetEnemyRootTransform(Enemy, Bounded, nullptr);
+		if (!State.bChargeHit && Player)
+		{
+			const FVector PlayerLocation = Player->GetActorLocation();
+			const FVector Closest = FMath::ClosestPointOnSegment(PlayerLocation, Start, Bounded);
+			if (FVector::Dist2D(Closest, PlayerLocation) <= Info.ContactRadius.Get(Enemy))
+			{
+				CallApplyPlayerDamage(GameMode, State.ChargeDamage);
+				State.bChargeHit = true;
+			}
+		}
+		return !Bounded.Equals(Next);
+	}
+
+	EGptSkillPhase TickGptSkillState(AActor* Enemy, AGameModeBase* GameMode, UWorld* World, const APawn* Player, const FEnemyClassInfo& Info, double DeltaSeconds)
+	{
+		if (!IsValid(Enemy) || !Player || !World || !GameMode)
+		{
+			return EGptSkillPhase::Idle;
+		}
+		double Health = 0.0;
+		double MaxHealth = 0.0;
+		const bool bHasHealth = ReadActorDouble(Enemy, TEXT("Health"), Health) && ReadActorDouble(Enemy, TEXT("MaxHealth"), MaxHealth) && MaxHealth > 0.0;
+		if (bHasHealth && Health <= 0.0)
+		{
+			EndGptSkillState(Enemy);
+			return EGptSkillPhase::Idle;
+		}
+
+		const FGptSkillConfig Cfg = ReadGptSkillConfig(ReadGptConfigCDO(GameMode));
+		FGptSkillState& State = GptSkillStates().FindOrAdd(Enemy);
+		if (!State.bInitialized)
+		{
+			State.bInitialized = true;
+			State.FanCooldown = 0.0;
+			State.ChargeCooldown = 0.0;
+			State.SummonCooldown = Cfg.bSummonValid ? Cfg.SummonCooldown : -1.0;
+		}
+		if (State.SummonCooldown < 0.0 && Cfg.bSummonValid)
+		{
+			State.SummonCooldown = Cfg.SummonCooldown;
+		}
+		if (Cfg.bEnrageValid && bHasHealth && !State.bEnraged && Health <= MaxHealth * Cfg.EnrageHealthRatio)
+		{
+			State.bEnraged = true;
+			State.EnrageRate = 1.0 / Cfg.EnrageCooldownScale;
+		}
+		const double CooldownRate = State.bEnraged ? State.EnrageRate : 1.0;
+		State.FanCooldown = FMath::Max(0.0, State.FanCooldown - DeltaSeconds * CooldownRate);
+		State.ChargeCooldown = FMath::Max(0.0, State.ChargeCooldown - DeltaSeconds * CooldownRate);
+		if (State.SummonCooldown >= 0.0)
+		{
+			State.SummonCooldown = FMath::Max(0.0, State.SummonCooldown - DeltaSeconds * CooldownRate);
+		}
+
+		if (State.Phase == EGptSkillPhase::Idle)
+		{
+			TryStartGptSkill(Enemy, State, Cfg, World, Player->GetActorLocation());
+			return State.Phase;
+		}
+
+		State.PhaseRemaining -= DeltaSeconds;
+		const double Elapsed = State.PhaseDuration - FMath::Max(State.PhaseRemaining, 0.0);
+		if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(State.Warning.Get()))
+		{
+			Warning->UpdateGptWarning(Elapsed, State.PhaseDuration);
+		}
+		switch (State.Phase)
+		{
+		case EGptSkillPhase::FanWindup:
+			if (State.PhaseRemaining <= 0.0)
+			{
+				ReleaseGptFan(Enemy, State, World, Info);
+				EndGptWarning(State);
+				EnterGptRecover(State, EGptSkillPhase::FanRecover);
+			}
+			break;
+		case EGptSkillPhase::ChargeWindup:
+			if (State.PhaseRemaining <= 0.0)
+			{
+				EndGptWarning(State);
+				State.Phase = EGptSkillPhase::Charging;
+				State.PhaseRemaining = State.ChargeDuration;
+				State.PhaseDuration = State.ChargeDuration;
+			}
+			break;
+		case EGptSkillPhase::Charging:
+		{
+			const bool bBlockedByWall = StepGptCharge(Enemy, State, Info, GameMode, Player, DeltaSeconds);
+			if (State.PhaseRemaining <= 0.0 || bBlockedByWall)
+			{
+				EnterGptRecover(State, EGptSkillPhase::ChargeRecover);
+			}
+			break;
+		}
+		case EGptSkillPhase::SummonWindup:
+			if (State.PhaseRemaining <= 0.0)
+			{
+				ReleaseGptSummon(Enemy, State, World, Info, Player->GetActorLocation());
+				EndGptWarning(State);
+				EnterGptRecover(State, EGptSkillPhase::SummonRecover);
+			}
+			break;
+		case EGptSkillPhase::FanRecover:
+		case EGptSkillPhase::ChargeRecover:
+		case EGptSkillPhase::SummonRecover:
+			if (State.PhaseRemaining <= 0.0)
+			{
+				State.Phase = EGptSkillPhase::Idle;
+				State.PhaseRemaining = 0.0;
+				State.PhaseDuration = 0.0;
+				TryStartGptSkill(Enemy, State, Cfg, World, Player->GetActorLocation());
+			}
+			break;
+		default:
+			break;
+		}
+		return State.Phase;
+	}
+
+	bool ApplyGenericEnemyContact(AActor* Enemy, const FEnemyClassInfo& Info, UObject* GameMode, double FlatDistance, double DeltaSeconds)
+	{
+		bool bApplied = false;
+		const double ContactRadius = Info.ContactRadius.Get(Enemy);
+		const double ContactDamage = Info.ContactDamage.Get(Enemy);
+		const double ContactInterval = Info.ContactInterval.Get(Enemy);
+		double ContactCooldown = Info.ContactCooldown.Get(Enemy);
+		if (FlatDistance <= ContactRadius)
+		{
+			if (ContactCooldown <= 0.0)
+			{
+				if (ContactDamage > 0.0)
+				{
+					CallApplyPlayerDamage(GameMode, ContactDamage);
+					bApplied = true;
+				}
+				ContactCooldown = ContactInterval;
+			}
+			else
+			{
+				ContactCooldown -= DeltaSeconds;
+			}
+			Info.ContactCooldown.Set(Enemy, ContactCooldown);
+		}
+		return bApplied;
+	}
+
+	void ClampEnemyToArena(AActor* Enemy)
+	{
+		const double EnemyLimit = AArenaWallSkin::HalfExtent - 50.0;
+		const FVector FinalLocation = Enemy->GetActorLocation();
+		const FVector Bounded(
+			FMath::Clamp(FinalLocation.X, -EnemyLimit, EnemyLimit),
+			FMath::Clamp(FinalLocation.Y, -EnemyLimit, EnemyLimit),
+			FinalLocation.Z);
+		if (!Bounded.Equals(FinalLocation))
+		{
+			SetEnemyRootTransform(Enemy, Bounded, nullptr);
+		}
 	}
 }
 
@@ -541,6 +1706,18 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	if (!IsValid(Enemy) || DeltaSeconds <= 0.0)
 	{
 		return;
+	}
+	if (!HitFlashStates().IsEmpty())
+	{
+		SweepDestroyedHitFlash();
+	}
+	if (!GptSkillStates().IsEmpty())
+	{
+		SweepGptSkillStates();
+	}
+	if (!EnemyAttackPoseStates().IsEmpty())
+	{
+		SweepDestroyedEnemyAttackPoses();
 	}
 
 	const FEnemyClassInfo* Info = GetEnemyClassInfo(Enemy->GetClass());
@@ -578,10 +1755,40 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	const double FlatDistance = ToPlayer.Size();
 	const FVector Direction = FlatDistance > KINDA_SMALL_NUMBER ? ToPlayer / FlatDistance : FVector::ZeroVector;
 
+	const bool bFinalBoss = Info->FinalBossProperty && Info->FinalBossProperty->GetPropertyValue_InContainer(Enemy);
+	EGptSkillPhase BossPhase = EGptSkillPhase::Idle;
+	if (bFinalBoss)
+	{
+		BossPhase = TickGptSkillState(Enemy, GameMode, World, Player, *Info, DeltaSeconds);
+		if (BossPhase == EGptSkillPhase::Idle)
+		{
+			ClearEnemyAttackPose(Enemy);
+		}
+		else if (const FGptSkillState* SkillState = GptSkillStates().Find(Enemy))
+		{
+			SyncEnemyAttackPose(Enemy, GptAttackPoseStyle(BossPhase), SkillState->PhaseRemaining, SkillState->PhaseDuration);
+		}
+	}
+	if (BossPhase != EGptSkillPhase::Idle)
+	{
+		const bool bChargePhase = BossPhase == EGptSkillPhase::ChargeWindup || BossPhase == EGptSkillPhase::Charging || BossPhase == EGptSkillPhase::ChargeRecover;
+		if (!bChargePhase)
+		{
+			ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
+		}
+		ClampEnemyToArena(Enemy);
+		TickEnemyAnim(Enemy, *Info, DeltaSeconds);
+		return;
+	}
+
 	const double StopDistance = Info->PlayerStopDistance.Get(Enemy);
 	const double ApproachBand = Info->PlayerApproachBand.Get(Enemy);
 	const bool bMoving = FlatDistance > StopDistance + ApproachBand;
 	const double Speed = bMoving ? GetEnemyMoveSpeedFast(Enemy, *Info) : 0.0;
+	const double BaseMoveSpeed = Info->MoveSpeed.Get(Enemy);
+	const double ChargeSpeed = Info->ChargeSpeed.Get(Enemy);
+	const bool bChargeActive = bMoving && BaseMoveSpeed > 0.0 && ChargeSpeed > BaseMoveSpeed && Speed > BaseMoveSpeed;
+	DriveTimedEnemyAttackPose(Enemy, bChargeActive, EEnemyAttackPoseStyle::Lunge, Info->ChargeDuration.Get(Enemy));
 	FVector FrameOffset = (bMoving && FlatDistance > KINDA_SMALL_NUMBER) ? Direction * (Speed * DeltaSeconds) : FVector::ZeroVector;
 
 	if (FlatDistance > KINDA_SMALL_NUMBER)
@@ -708,9 +1915,6 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	}
 
 	const double ContactRadius = Info->ContactRadius.Get(Enemy);
-	const double ContactDamage = Info->ContactDamage.Get(Enemy);
-	const double ContactInterval = Info->ContactInterval.Get(Enemy);
-	double ContactCooldown = Info->ContactCooldown.Get(Enemy);
 
 	const double MinCrowdDistance = FMath::Max(0.0, FMath::Min(StopDistance, ContactRadius) - 2.0);
 	if (MinCrowdDistance > 0.0)
@@ -787,26 +1991,164 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		}
 	}
 
-	if (FlatDistance <= ContactRadius)
+	const bool bContactAttack = ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
+	if (bContactAttack && !bFinalBoss && Info->MidBossProperty && Info->MidBossProperty->GetPropertyValue_InContainer(Enemy))
 	{
-		if (ContactCooldown <= 0.0)
-		{
-			if (ContactDamage > 0.0)
-			{
-				CallApplyPlayerDamage(GameMode, ContactDamage);
-			}
-			ContactCooldown = ContactInterval;
-		}
-		else
-		{
-			ContactCooldown -= DeltaSeconds;
-		}
-		Info->ContactCooldown.Set(Enemy, ContactCooldown);
+		TriggerEnemyAttackPose(Enemy, EEnemyAttackPoseStyle::Contact, ContactAttackPoseDuration);
 	}
+	ClampEnemyToArena(Enemy);
 
 	TickEnemyAnim(Enemy, *Info, DeltaSeconds);
 }
 
+int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, double DeltaSeconds)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World)
+	{
+		return 0;
+	}
+	const double Limit = AArenaWallSkin::HalfExtent - 40.0;
+	const double Step = FMath::Max(0.0, DeltaSeconds);
+	int32 ClampedCount = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor) || Actor->GetClass()->GetName() != TEXT("BP_OpeningProjectile_C"))
+		{
+			continue;
+		}
+		UProjectileMovementComponent* Movement = Actor->FindComponentByClass<UProjectileMovementComponent>();
+		const FVector Location = Actor->GetActorLocation();
+		const FVector Velocity = Movement ? Movement->Velocity : FVector::ZeroVector;
+		const FVector Next = Location + Velocity * Step;
+		if (FMath::Abs(Next.X) > Limit || FMath::Abs(Next.Y) > Limit)
+		{
+			const FVector Clamped(FMath::Clamp(Next.X, -Limit, Limit), FMath::Clamp(Next.Y, -Limit, Limit), Location.Z);
+			Actor->SetActorLocation(Clamped, false, nullptr, ETeleportType::TeleportPhysics);
+			if (Movement)
+			{
+				Movement->StopMovementImmediately();
+			}
+			++ClampedCount;
+		}
+	}
+	return ClampedCount;
+}
+
+namespace
+{
+	struct FRunFrameCapture
+	{
+		TWeakObjectPtr<UWorld> World;
+		TArray<float> Deltas;
+		int32 Serial = 0;
+		int32 NextLogIndex = 0;
+		bool bStarted = false;
+		bool bEnded = false;
+	};
+
+	FRunFrameCapture& RunFrameCapture()
+	{
+		static FRunFrameCapture Capture;
+		return Capture;
+	}
+
+	int32& RunFrameCaptureSerial()
+	{
+		static int32 Serial = 0;
+		return Serial;
+	}
+
+	void FlushRunFrameCapture(FRunFrameCapture& Capture)
+	{
+		const int32 Count = Capture.Deltas.Num() - Capture.NextLogIndex;
+		if (Count <= 0)
+		{
+			return;
+		}
+		FString Samples;
+		Samples.Reserve(Count * 10);
+		for (int32 Index = Capture.NextLogIndex; Index < Capture.Deltas.Num(); ++Index)
+		{
+			if (!Samples.IsEmpty())
+			{
+				Samples += TEXT(" ");
+			}
+			Samples += FString::Printf(TEXT("%.6f"), static_cast<double>(Capture.Deltas[Index]));
+		}
+		UE_LOG(LogTemp, Display, TEXT("RT_PERF_CHUNK %d %d %d %s"), Capture.Serial, Capture.NextLogIndex, Count, *Samples);
+		Capture.NextLogIndex = Capture.Deltas.Num();
+	}
+
+	void RecordRunFrameCapture(UWorld* World, double DeltaSeconds)
+	{
+		if (!World)
+		{
+			return;
+		}
+		FRunFrameCapture& Capture = RunFrameCapture();
+		if (Capture.World.Get() != World)
+		{
+			Capture = FRunFrameCapture();
+			Capture.World = World;
+		}
+		if (Capture.bEnded)
+		{
+			return;
+		}
+		UObject* GameMode = UGameplayStatics::GetGameMode(World);
+		bool bRunActive = false;
+		bool bManualPaused = false;
+		bool bLevelUpOpen = false;
+		bool bRunEnded = false;
+		int32 GateMode = 0;
+		if (!GameMode
+			|| !ReadActorBool(GameMode, TEXT("bRunActive"), bRunActive)
+			|| !ReadActorBool(GameMode, TEXT("bManualPaused"), bManualPaused)
+			|| !ReadActorBool(GameMode, TEXT("bLevelUpOpen"), bLevelUpOpen)
+			|| !ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded)
+			|| !ReadActorInt(GameMode, TEXT("GateMode"), GateMode))
+		{
+			return;
+		}
+		if (!Capture.bStarted)
+		{
+			if (!bRunActive || bRunEnded)
+			{
+				return;
+			}
+			Capture.bStarted = true;
+			Capture.Serial = ++RunFrameCaptureSerial();
+			Capture.Deltas.Reserve(8192);
+			UE_LOG(LogTemp, Display, TEXT("RT_PERF_BEGIN %d"), Capture.Serial);
+		}
+		if (bRunEnded)
+		{
+			FlushRunFrameCapture(Capture);
+			Capture.bEnded = true;
+			double Duration = 0.0;
+			for (const float Delta : Capture.Deltas)
+			{
+				Duration += static_cast<double>(Delta);
+			}
+			UE_LOG(LogTemp, Display, TEXT("RT_PERF_END %d %d %.6f"), Capture.Serial, Capture.Deltas.Num(), Duration);
+			return;
+		}
+		if (!bRunActive || bManualPaused || bLevelUpOpen || GateMode != 0)
+		{
+			return;
+		}
+		if (DeltaSeconds > 0.0 && FMath::IsFinite(DeltaSeconds))
+		{
+			Capture.Deltas.Add(static_cast<float>(DeltaSeconds));
+			if (Capture.Deltas.Num() - Capture.NextLogIndex >= 128)
+			{
+				FlushRunFrameCapture(Capture);
+			}
+		}
+	}
+}
 void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds)
 {
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
@@ -814,6 +2156,8 @@ void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double Del
 	{
 		return;
 	}
+
+	RecordRunFrameCapture(World, DeltaSeconds);
 
 	FPerfWindow& Window = PerfWindow();
 	if (Window.World.Get() != World)
@@ -916,6 +2260,240 @@ bool UBigFishRunLibrary::IsCombatBlocked(UObject* WorldContextObject)
 	return !bRunActive || bManualPaused || bLevelUpOpen || bRunEnded || GateMode != 0;
 }
 
+bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World || !World->IsGameWorld())
+	{
+		return false;
+	}
+
+	AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
+	UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
+	if (!GameMode || !State)
+	{
+		return false;
+	}
+
+	if (IsCombatBlocked(World))
+	{
+		return false;
+	}
+
+	const FObjectPropertyBase* ConfigClassProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass"));
+	const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+	const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+	double Elapsed = 0.0;
+	double FinalBossSpawnTime = 0.0;
+	if (!ConfigCDO
+		|| !ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed)
+		|| !ReadActorDouble(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime))
+	{
+		return false;
+	}
+
+	if (Elapsed >= FinalBossSpawnTime)
+	{
+		if (State->bTowersCleared)
+		{
+			return false;
+		}
+		TArray<ABigFishTargetTower*> Towers;
+		for (TActorIterator<ABigFishTargetTower> It(World); It; ++It)
+		{
+			ABigFishTargetTower* Tower = *It;
+			if (IsValid(Tower) && !Tower->IsActorBeingDestroyed() && !Tower->bDefeated)
+			{
+				Towers.Add(Tower);
+			}
+		}
+		for (ABigFishTargetTower* Tower : Towers)
+		{
+			if (IsValid(Tower) && !Tower->bDefeated)
+			{
+				Tower->ClearWithoutReward();
+			}
+		}
+		State->bTowersCleared = true;
+		return true;
+	}
+
+	double TowerFirstSpawnTime = 0.0;
+	double TowerSpawnInterval = 0.0;
+	double TowerMaxHealth = 0.0;
+	double TowerHitRadius = 0.0;
+	double TowerPlayerMinDistance = 0.0;
+	double TowerEdgeMargin = 0.0;
+	double TowerSpacingMin = 0.0;
+	int32 TowerCount = 0;
+	int32 TowerRandomSeed = 0;
+	if (!ReadActorDouble(ConfigCDO, TEXT("TowerFirstSpawnTime"), TowerFirstSpawnTime)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerSpawnInterval"), TowerSpawnInterval)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerMaxHealth"), TowerMaxHealth)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerHitRadius"), TowerHitRadius)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerPlayerMinDistance"), TowerPlayerMinDistance)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerEdgeMargin"), TowerEdgeMargin)
+		|| !ReadActorDouble(ConfigCDO, TEXT("TowerSpacingMin"), TowerSpacingMin)
+		|| !ReadActorInt(ConfigCDO, TEXT("TowerCount"), TowerCount))
+	{
+		return false;
+	}
+	if (TowerCount <= 0 || TowerMaxHealth <= 0.0 || TowerHitRadius <= 0.0
+		|| TowerSpawnInterval < 0.0 || Elapsed < TowerFirstSpawnTime
+		|| State->TowerSpawned >= TowerCount)
+	{
+		return false;
+	}
+
+	ReadActorInt(ConfigCDO, TEXT("TowerRandomSeed"), TowerRandomSeed);
+	UClass* TowerClass = nullptr;
+	if (const FClassProperty* TowerClassProperty = FindFProperty<FClassProperty>(GameMode->GetClass(), TEXT("TowerClass")))
+	{
+		TowerClass = Cast<UClass>(TowerClassProperty->GetObjectPropertyValue_InContainer(GameMode));
+	}
+	if (!TowerClass)
+	{
+		const FObjectPropertyBase* TowerTemplateProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("TowerClassTemplate"));
+		const ABigFishTargetTower* TowerTemplate = TowerTemplateProperty ? Cast<ABigFishTargetTower>(TowerTemplateProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+		TowerClass = TowerTemplate ? TowerTemplate->GetClass() : nullptr;
+	}
+	if (!TowerClass || !TowerClass->IsChildOf(ABigFishTargetTower::StaticClass()))
+	{
+		return false;
+	}
+
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!Pawn)
+	{
+		return false;
+	}
+
+	if (State->TowerRunSeed == 0)
+	{
+		State->TowerRunSeed = TowerRandomSeed != 0 ? TowerRandomSeed : (FMath::Rand() | 1);
+	}
+
+	TArray<BigFishTowerPlacement::FPoint> ExistingPositions;
+	for (TActorIterator<ABigFishTargetTower> It(World); It; ++It)
+	{
+		const ABigFishTargetTower* Tower = *It;
+		if (IsValid(Tower) && !Tower->IsActorBeingDestroyed() && !Tower->bDefeated)
+		{
+			const FVector TowerLocation = Tower->GetActorLocation();
+			BigFishTowerPlacement::FPoint Position;
+			Position.X = static_cast<double>(TowerLocation.X);
+			Position.Y = static_cast<double>(TowerLocation.Y);
+			ExistingPositions.Add(Position);
+		}
+	}
+
+	bool bSpawnedAny = false;
+	const FVector PlayerLocation = Pawn->GetActorLocation();
+	while (State->TowerSpawned < TowerCount)
+	{
+		const double NextSpawnTime = TowerFirstSpawnTime + State->TowerSpawned * TowerSpawnInterval;
+		if (Elapsed < NextSpawnTime)
+		{
+			break;
+		}
+
+		BigFishTowerPlacement::FPoint Position;
+		if (!BigFishTowerPlacement::FindLocation(
+				State->TowerRunSeed,
+				State->TowerSpawned,
+				static_cast<double>(PlayerLocation.X),
+				static_cast<double>(PlayerLocation.Y),
+				ExistingPositions.GetData(),
+				ExistingPositions.Num(),
+				static_cast<double>(AArenaWallSkin::HalfExtent),
+				FMath::Max(0.0, TowerEdgeMargin),
+				FMath::Max(0.0, TowerPlayerMinDistance),
+				FMath::Max(0.0, TowerSpacingMin),
+				Position))
+		{
+			break;
+		}
+
+		const FTransform Transform(FRotator::ZeroRotator, FVector(Position.X, Position.Y, static_cast<double>(PlayerLocation.Z)));
+		ABigFishTargetTower* Tower = World->SpawnActorDeferred<ABigFishTargetTower>(TowerClass, Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Tower)
+		{
+			break;
+		}
+		Tower->TowerIndex = State->TowerSpawned;
+		UGameplayStatics::FinishSpawningActor(Tower, Transform);
+		if (!IsValid(Tower))
+		{
+			break;
+		}
+		Tower->InitializeTower(TowerMaxHealth, static_cast<float>(TowerHitRadius));
+		ExistingPositions.Add(Position);
+		State->TowerSpawned += 1;
+		bSpawnedAny = true;
+	}
+	return bSpawnedAny;
+}
+
+FText UBigFishRunLibrary::FormatTowerProgress(int32 Defeated, int32 Total)
+{
+	const int32 SafeTotal = FMath::Max(0, Total);
+	const int32 SafeDefeated = FMath::Clamp(Defeated, 0, SafeTotal);
+	return FText::FromString(FString::Printf(TEXT("塔 %d/%d"), SafeDefeated, SafeTotal));
+}
+
+void UBigFishRunLibrary::ApplyPlayerDamageFromWorld(UObject* WorldContextObject, double Damage)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode || Damage <= 0.0 || IsCombatBlocked(WorldContextObject))
+	{
+		return;
+	}
+	CallApplyPlayerDamage(GameMode, Damage);
+}
+
+void UBigFishRunLibrary::TickRunTimeline(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode)
+	{
+		return;
+	}
+
+	bool bRunEnded = false;
+	int32 GateMode = 0;
+	double Elapsed = 0.0;
+	ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded);
+	ReadActorInt(GameMode, TEXT("GateMode"), GateMode);
+	ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed);
+	if (bRunEnded || GateMode != 0)
+	{
+		return;
+	}
+
+	const FObjectPropertyBase* ConfigClassProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass"));
+	const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+	const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+	double FinalBossSpawnTime = 0.0;
+	double BossCountdownSeconds = 0.0;
+	if (!ReadActorDouble(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime)
+		|| !ReadActorDouble(ConfigCDO, TEXT("BossCountdownSeconds"), BossCountdownSeconds))
+	{
+		return;
+	}
+
+	if (IsBossCountdownExpired(Elapsed, FinalBossSpawnTime, BossCountdownSeconds))
+	{
+		CallEndRun(GameMode, false);
+	}
+}
+
+bool UBigFishRunLibrary::IsPauseToggleKey(const FKey& Key)
+{
+	return Key == EKeys::Escape || Key == EKeys::P;
+}
+
 void UBigFishRunLibrary::ApplyEnemyBodyAnim(AActor* Enemy, FVector RelativeLocation, FRotator RelativeRotation)
 {
 	if (!IsValid(Enemy))
@@ -949,6 +2527,38 @@ double UBigFishRunLibrary::PercentOf(double Value, double Max)
 	return FMath::Clamp(Value / Max, 0.0, 1.0);
 }
 
+double UBigFishRunLibrary::GetBossCountdown(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds)
+{
+	if (Elapsed < FinalBossSpawnTime)
+	{
+		return -1.0;
+	}
+
+	return FMath::Max(0.0, FinalBossSpawnTime + FMath::Max(BossCountdownSeconds, 0.0) - Elapsed);
+}
+
+bool UBigFishRunLibrary::IsBossCountdownExpired(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds)
+{
+	return Elapsed >= FinalBossSpawnTime + FMath::Max(BossCountdownSeconds, 0.0);
+}
+
+FString UBigFishRunLibrary::FormatRunTime(double Seconds)
+{
+	const int32 Whole = FMath::Max(0, FMath::FloorToInt(Seconds));
+	return FString::Printf(TEXT("%02d:%02d"), Whole / 60, Whole % 60);
+}
+
+FString UBigFishRunLibrary::FormatBossCountdown(double RemainingSeconds)
+{
+	if (RemainingSeconds < 0.0)
+	{
+		return FString();
+	}
+
+	const int32 Whole = FMath::Max(0, FMath::FloorToInt(RemainingSeconds));
+	return FString::Printf(TEXT("Boss %02d:%02d"), Whole / 60, Whole % 60);
+}
+
 double UBigFishRunLibrary::GetEnemyMoveSpeed(UObject* Enemy)
 {
 	if (!IsValid(Enemy))
@@ -964,4 +2574,215 @@ double UBigFishRunLibrary::GetEnemyMoveSpeed(UObject* Enemy)
 	}
 
 	return GetEnemyMoveSpeedFast(Enemy, *Info);
+}
+
+void UBigFishRunLibrary::BeginEnemyHitFlash(AActor* Enemy)
+{
+	if (!IsValid(Enemy))
+	{
+		return;
+	}
+
+	UWorld* World = Enemy->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	SweepDestroyedHitFlash();
+	FHitFlashState& State = HitFlashStates().FindOrAdd(Enemy);
+
+	State.LastHitTime = Now;
+	if (!State.bBaseScaleSet)
+	{
+		if (UPrimitiveComponent* Body = FindEnemyHitBody(Enemy))
+		{
+			State.BaseScale = Body->GetRelativeScale3D();
+			State.bBaseScaleSet = true;
+		}
+	}
+	SweepWorldHitFxStates();
+	FWorldHitFxState& FxState = WorldHitFxStates().FindOrAdd(World);
+	if (Now - FxState.LastShakeTime >= HitShakeMinInterval)
+	{
+		FxState.LastShakeTime = Now;
+	}
+	PushHitSpark(World, Enemy->GetActorLocation() + FVector(0.0, 0.0, 60.0), Now);
+	if (State.bFlashing || Now < State.NextAllowedTime)
+	{
+		return;
+	}
+
+	UPrimitiveComponent* Body = FindEnemyHitBody(Enemy);
+	if (!Body)
+	{
+		return;
+	}
+	UMaterialInterface* Original = Body->GetMaterial(0);
+	UMaterialInterface* Flash = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Art/M_HitFlash.M_HitFlash"));
+	if (!Original || !Flash)
+	{
+		return;
+	}
+
+	AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
+	const FObjectPropertyBase* ConfigClassProperty = GameMode ? FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass")) : nullptr;
+	const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+	const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+	double FlashTime = 0.0;
+	ReadActorDouble(ConfigCDO, TEXT("HitFlashTime"), FlashTime);
+	const double Duration = FMath::Clamp(FlashTime, 0.0, HitFlashHardCap);
+	if (Duration <= 0.0)
+	{
+		return;
+	}
+
+	State.Body = Body;
+	State.OriginalMaterial = Original;
+	State.World = World;
+	State.bFlashing = true;
+	State.FlashId = ++GFlashSerial;
+	Body->SetMaterial(0, Flash);
+	LogFlashEvent(World, FString::Printf(TEXT("flash begin id=%d duration=%.3f"), State.FlashId, Duration));
+	TWeakObjectPtr<AActor> WeakEnemy(Enemy);
+	World->GetTimerManager().SetTimer(State.Timer, FTimerDelegate::CreateWeakLambda(Enemy, [WeakEnemy]()
+	{
+		UBigFishRunLibrary::EndEnemyHitFlash(WeakEnemy.Get());
+	}), Duration, false);
+}
+
+void UBigFishRunLibrary::EndEnemyHitFlash(AActor* Enemy)
+{
+	if (!Enemy)
+	{
+		return;
+	}
+
+	FHitFlashState* State = HitFlashStates().Find(Enemy);
+	if (!State)
+	{
+		return;
+	}
+
+	UWorld* World = Enemy->GetWorld();
+	RestoreHitFlash(Enemy, *State, World ? World->GetTimeSeconds() : 0.0, World != nullptr);
+}
+
+void UBigFishRunLibrary::PlayEnemyHitSound(AActor* Enemy)
+{
+	if (!IsValid(Enemy))
+	{
+		return;
+	}
+
+	UWorld* World = Enemy->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	static int32 NextVariant = 0;
+	static const TCHAR* VariantPaths[3] = {
+		TEXT("/Game/Game/Audio/SFX/S_SFX_Hit.S_SFX_Hit"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_HitB.S_SFX_HitB"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_HitC.S_SFX_HitC")
+	};
+
+	int32 Kind = 0;
+	ReadActorInt(Enemy, TEXT("EnemyKind"), Kind);
+	if (Kind >= 4)
+	{
+		if (USoundBase* Sound = CachedEnemyHitSound(3, TEXT("/Game/Game/Audio/SFX/S_SFX_BossHit.S_SFX_BossHit")))
+		{
+			UGameplayStatics::PlaySound2D(World, Sound);
+		}
+		LogHitFxOnce(World, TEXT("sound kind=boss"));
+		return;
+	}
+
+	const int32 Variant = NextVariant % 3;
+	NextVariant = Variant + 1;
+	if (USoundBase* Sound = CachedEnemyHitSound(Variant, VariantPaths[Variant]))
+	{
+		UGameplayStatics::PlaySound2D(World, Sound, 1.0f, FMath::FRandRange(0.97f, 1.03f));
+	}
+	LogHitFxOnce(World, *FString::Printf(TEXT("sound variant=%d"), Variant));
+}
+
+double UBigFishRunLibrary::GetEnemyHitShake(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World)
+	{
+		return 0.0;
+	}
+
+	const FWorldHitFxState* FxState = WorldHitFxStates().Find(World);
+	if (!FxState)
+	{
+		return 0.0;
+	}
+	const double Age = World->GetTimeSeconds() - FxState->LastShakeTime;
+	if (Age < 0.0 || Age >= HitShakeWindow)
+	{
+		return 0.0;
+	}
+
+	return 1.0 - Age / HitShakeWindow;
+}
+
+bool UBigFishRunLibrary::NextEnemyHitSpark(UWorld* World, uint64 InSerial, FVector& OutLocation, double& OutTime, uint64& OutSerial)
+{
+	if (!World || InSerial >= GHitSparkSerial)
+	{
+		return false;
+	}
+
+	uint64 Candidate = InSerial + 1;
+	if (GHitSparkSerial - Candidate >= HitSparkRecords)
+	{
+		Candidate = GHitSparkSerial - HitSparkRecords + 1;
+	}
+	while (Candidate <= GHitSparkSerial)
+	{
+		const FHitSparkRecord& Record = GHitSparkRecords[Candidate % HitSparkRecords];
+		if (Record.Serial != Candidate)
+		{
+			OutSerial = GHitSparkSerial;
+			return false;
+		}
+		if (Record.World.Get() == World)
+		{
+			OutLocation = Record.Location;
+			OutTime = Record.Time;
+			OutSerial = Candidate;
+			return true;
+		}
+		++Candidate;
+	}
+
+	OutSerial = GHitSparkSerial;
+	return false;
+}
+
+uint64 UBigFishRunLibrary::GetEnemyHitSparkSerial()
+{
+	return GHitSparkSerial;
+}
+
+void UBigFishRunLibrary::LogHitFxOnce(UWorld* World, const TCHAR* Key)
+{
+	if (!World || !Key)
+	{
+		return;
+	}
+	static TMap<TWeakObjectPtr<UWorld>, TSet<FString>> Logged;
+	TSet<FString>& Keys = Logged.FindOrAdd(World);
+	if (Keys.Contains(Key))
+	{
+		return;
+	}
+	Keys.Add(Key);
+	UE_LOG(LogTemp, Display, TEXT("HITFX %s"), Key);
 }
