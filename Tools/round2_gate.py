@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp_ue import TS_ACTOR, TS_ASSET, TS_BP, TS_OBJECT, TS_STATICMESH, TS_UMG, McpError, current_level, find_actors, get_props, load_level, ref_path, set_props, unwrap
 
 import gpt_skill_gate
+import xp_orb_check
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
 HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
@@ -1195,6 +1196,8 @@ def lighting_check(mcp):
                     problems.append("BP_XPGem 网格组件仍开 CastShadow")
     except Exception as exc:
         problems.append("BP_XPGem 组件核对异常：%s" % str(exc)[:100])
+    if gem_meshes < 1:
+        problems.append("BP_XPGem 没有可见网格组件（gem_meshes=0）")
 
     print("LIGHTING DL_old=%.2f DL=%.2f ratio=%.1f%% shadows=%s spec=%.2f sky=%.2f fog=(%.3f,%.2f,%.0f) pp_ov=%s shadow=%s enemy_meshes=%d enemies_bad=%d walls_ok=%d gem_meshes=%d 问题=%d" % (
         DL_OLD, float(dl.get("Intensity", 0.0)), (float(dl.get("Intensity", 0.0)) / DL_OLD * 100.0) if DL_OLD else 0.0,
@@ -3034,7 +3037,7 @@ def upgrade_audit_static_check(_mcp):
 
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("八塔进度HUD", tower_hud_check), ("玩家新模型与落地", player_model_check), ("GPT 技能 25 字段", gpt_skill_gate.config_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("八塔进度HUD", tower_hud_check), ("玩家新模型与落地", player_model_check), ("经验球外观与50cm入账", xp_orb_check.static_check), ("GPT 技能 25 字段", gpt_skill_gate.config_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

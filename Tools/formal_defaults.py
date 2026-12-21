@@ -175,6 +175,8 @@ FORMAL_CFG: dict[str, Any] = {
     "PlayerMaxHealth": 20.0,
     "BaseXPToLevel": 10,
     "EnemyXP": 1,
+    "GemPickupRadius": 50.0,
+    "GemPickupAnimDuration": 0.2,
     # 升级价与上限：用户定稿值 15/30/50/20、MaxUpgradeLevel=3
     "UpgradePrice_Health": 15,
     "UpgradePrice_Sharp": 30,

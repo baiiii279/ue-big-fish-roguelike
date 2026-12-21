@@ -2504,8 +2504,16 @@ def audio_check(mcp) -> list[str]:
         destroy = [i["node"]["refPath"] for i in infos if str(i.get("type_id") or "") == "Actor|DestroyActor"]
         if not consume or not _exec_reachable(edges, consume[0], pickup):
             problems.append("拾取音效不在 TryConsumePendingLevelUps 之后")
-        if not destroy or not _exec_reachable(edges, pickup, destroy[0]):
-            problems.append("拾取音效没接回 DestroyActor（经验球不会消失）")
+        if destroy:
+            if not _exec_reachable(edges, pickup, destroy[0]):
+                problems.append("拾取音效没接回 DestroyActor（经验球不会消失）")
+        else:
+            ev_infos = infos_of(xg, "EventGraph")
+            ev_edges = _exec_edges(ev_infos)
+            ev_roots = _exec_roots(ev_infos)
+            ev_destroy = [i["node"]["refPath"] for i in ev_infos if str(i.get("type_id") or "") == "Actor|DestroyActor"]
+            if not ev_destroy or not any(_exec_reachable(ev_edges, r, d) for r in ev_roots for d in ev_destroy):
+                problems.append("经验球没有销毁出口（ApplyPickup 无 DestroyActor，EventGraph 动画结束也没接 DestroyActor）")
 
     eg = infos_of(gm, "EventGraph")
     spawn_nodes = [i for i in eg if "SpawnSound2D" in str(i.get("type_id") or "")]

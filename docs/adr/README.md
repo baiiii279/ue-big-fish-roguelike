@@ -37,6 +37,7 @@
 | [0027](0027-round5-review-card-levels-and-presentation-exceptions.md) | 改版 5 review：卡等级显式计数与表现层例外 |
 | [0028](0028-round6-remove-grok-glm.md) | 改版 6：删除 Grok、GLM 与精英/中途头目 |
 | [0029](0029-round6-tower-health.md) | 改版 6：目标塔按座次血量，镰刀路线未达标 |
+| [0030](0030-round6-xp-orb-pickup-rule.md) | 改版 6：经验球 50 厘米单一入账与原地吸取动画 |
 
 ## 新增一条时
 

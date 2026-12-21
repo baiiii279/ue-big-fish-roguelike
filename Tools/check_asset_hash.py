@@ -29,6 +29,8 @@ ASSETS = [
     "Content/Game/Enemies/BP_EnemyBase.uasset",
     "Content/Game/Enemies/BP_Enemy_GPT.uasset",
     "Content/Game/Enemies/BP_GptSkillWarning.uasset",
+    "Content/Game/Pickups/BP_XPGem.uasset",
+    "Content/Game/Pickups/M_XPGem.uasset",
     "Content/Game/Player/BP_PlayerCharacter.uasset",
     "Content/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q.uasset",
     "Content/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor.uasset",

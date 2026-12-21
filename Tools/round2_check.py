@@ -6149,6 +6149,408 @@ def phase_whitedragon(run, m):
 
 
 
+def phase_xp_orbs(run, m):
+    from formal_defaults import FORMAL_CFG, GI_CDO, START_WEAPON_BLADE
+
+    GEM = "/Game/Game/Pickups/BP_XPGem.BP_XPGem_C"
+    XP_PROPS = ["XP", "Level", "XPToNext", "bLevelUpOpen", "bManualPaused", "bRunEnded", "bRunActive", "GateMode"]
+    GEM_PROPS = ["XPAmount", "bPicked", "AnimTime", "AnimGlow"]
+
+    def gems():
+        return [ref_path(a) for a in find_actors(m, actor_type=GEM) if "UEDPIE" in ref_path(a)]
+
+    def gem_state(ref):
+        try:
+            return get_props(m, ref, GEM_PROPS)
+        except Exception:
+            return {}
+
+    def mesh_of(ref):
+        comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": {"refPath": ref}}, 60)) or []
+        for comp in comps:
+            cr = ref_path(comp)
+            head = get_props(m, cr, ["StaticMesh", "CastShadow", "bVisible"])
+            if not head.get("StaticMesh"):
+                continue
+            tailp = get_props(m, cr, ["relativeScale3D", "overrideMaterials"])
+            if not tailp:
+                tailp = get_props(m, cr, ["RelativeScale3D", "OverrideMaterials"])
+            merged = dict(head)
+            merged.update(tailp or {})
+            return cr, merged
+        return "", {}
+
+    def scale_of(props):
+        s = props.get("relativeScale3D") or props.get("RelativeScale3D") or {}
+        try:
+            return [float(s.get("x")), float(s.get("y")), float(s.get("z"))]
+        except Exception:
+            return [0.0, 0.0, 0.0]
+
+    def set_cfg(values):
+        return set_props(m, {"refPath": CFG_CDO}, values)
+
+    def place(gem, pl, dx):
+        set_actor_loc(m, gem, {"x": float(pl["x"]) + float(dx), "y": float(pl["y"]), "z": float(pl["z"])})
+
+    def loc3(ref):
+        l = actor_loc(m, ref)
+        if not isinstance(l, dict):
+            return None
+        try:
+            return (float(l.get("x") or 0.0), float(l.get("y") or 0.0), float(l.get("z") or 0.0))
+        except Exception:
+            return None
+
+    def busy_gems():
+        out = []
+        for g in gems():
+            if gem_state(g).get("bPicked"):
+                out.append(g)
+        return out
+
+    def wait_for(fn, timeout, step=0.02):
+        deadline = time.time() + timeout
+        while True:
+            val = fn()
+            if val:
+                return val
+            if time.time() >= deadline:
+                return val
+            time.sleep(step)
+
+    def spawn_gem(known):
+        set_cfg({"SpawnTierEnd1": 99999.0, "SpawnInterval1": 0.3, "SpawnBatch1": 1, "SpawnCap1": 60})
+        deadline = time.time() + 12.0
+        enemies = []
+        while time.time() < deadline:
+            enemies = []
+            for cls in resolve_enemy_classes(m, WAVE_CDO):
+                enemies.extend(ref_path(a) for a in find_actors(m, actor_type=cls) if "UEDPIE" in ref_path(a))
+            if enemies:
+                break
+            time.sleep(0.05)
+        if not enemies:
+            return None
+        for i, e in enumerate(enemies[1:]):
+            _r5_pose(m, e, 3800.0, -3800.0 - (i % 4) * 90.0, 100.0)
+        set_cfg({"SpawnInterval1": 9999.0, "SpawnBatch1": 0})
+        pl = actor_loc(m, pawn_ref)
+        _r5_pose(m, enemies[0], float(pl["x"]) + 150.0, float(pl["y"]), float(pl["z"]))
+        deadline = time.time() + 12.0
+        while time.time() < deadline:
+            new = [g for g in gems() if g not in known]
+            if new:
+                return new[0]
+            time.sleep(0.03)
+        return None
+
+    def dismiss_levelup():
+        for _ in range(4):
+            st = get_props(m, gm_ref, XP_PROPS)
+            if not st.get("bLevelUpOpen"):
+                return st
+            try:
+                click_option(m, 1)
+            except Exception:
+                try:
+                    unwrap(m.call(SLATE, "PressKey", {"key": "One"}, 30))
+                except Exception:
+                    pass
+            for _ in range(40):
+                time.sleep(0.1)
+                st = get_props(m, gm_ref, XP_PROPS)
+                if not st.get("bLevelUpOpen"):
+                    return st
+        return get_props(m, gm_ref, XP_PROPS)
+
+    ov = {
+        "PlayerMaxHealth": 99999.0,
+        "EnemyContactDamage": 0.0,
+        "EnemyContactInterval": 5.0,
+        "EnemyNormalHealth": 1.0,
+        "EnemyFastHealth": 1.0,
+        "EnemyHeavyHealth": 1.0,
+        "EnemyMaxHealth": 1.0,
+        "EnemyNormalMoveSpeed": 0.0,
+        "EnemyFastMoveSpeed": 0.0,
+        "EnemyHeavyMoveSpeed": 0.0,
+        "EnemyMoveSpeed": 0.0,
+        "EnemyXP": 1,
+        "BaseXPToLevel": 1,
+        "GemPickupRadius": 50.0,
+        "GemPickupAnimDuration": 0.2,
+        "SpawnTierEnd1": 99999.0,
+        "SpawnInterval1": 0.3,
+        "SpawnBatch1": 1,
+        "SpawnCap1": 60,
+        "FinalBossSpawnTime": 99999.0,
+        "BossCountdownSeconds": FORMAL_CFG["BossCountdownSeconds"],
+        "TowerFirstSpawnTime": 99999.0,
+        "TowerSpawnInterval": 99999.0,
+        "SpawnProtectSeconds": 0.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        pawn = find_pawn(m)
+        if not gm or not pawn:
+            run.record(False, "经验球 PIE：找不到 GameMode 或玩家")
+            return
+        gm_ref = ref_path(gm)
+        pawn_ref = ref_path(pawn)
+        time.sleep(0.8)
+        p0 = get_props(m, gm_ref, XP_PROPS)
+        run.record(bool(p0.get("bRunActive")) and p0.get("Level") == 0 and p0.get("XPToNext") == 1,
+                   "经验球 PIE 开局：bRunActive=%s Level=%s XP=%s XPToNext=%s（BaseXPToLevel=1 借用）" % (
+                       p0.get("bRunActive"), p0.get("Level"), p0.get("XP"), p0.get("XPToNext")))
+
+        known = set(gems())
+        gem1 = spawn_gem(known)
+        if not gem1:
+            run.record(False, "经验球 PIE：击杀敌人后没有生成 BP_XPGem")
+            return
+        st1 = gem_state(gem1)
+        gxp = int(st1.get("XPAmount") or 0)
+        run.record(gxp == 1 and st1.get("bPicked") is not True, "怪物死亡生成经验球 %s：XPAmount=%s bPicked=%s" % (
+            gem1.rsplit(".", 1)[-1], st1.get("XPAmount"), st1.get("bPicked")))
+        mc, mp = mesh_of(gem1)
+        mesh_path = ref_path(mp.get("StaticMesh"))
+        mats = mp.get("overrideMaterials") or mp.get("OverrideMaterials") or []
+        mat_path = ref_path(mats[0]) if mats else ""
+        run.record(bool(mc) and bool(mesh_path) and mp.get("CastShadow") is False and mp.get("bVisible") is not False
+                   and "M_XPGem" in mat_path and max(scale_of(mp)) > 0.0,
+                   "运行期经验球可见外观：组件=%s 网格=%s 材质=%s CastShadow=%s bVisible=%s 缩放=%s" % (
+                       bool(mc), mesh_path.rsplit("/", 1)[-1] or "空", mat_path.rsplit("/", 1)[-1] or "空",
+                       mp.get("CastShadow"), mp.get("bVisible"), scale_of(mp)))
+
+        pl = actor_loc(m, pawn_ref)
+        place(gem1, pl, 150.0)
+        time.sleep(0.12)
+        loc_a = loc3(gem1)
+        p_a = get_props(m, gm_ref, XP_PROPS)
+        g_a = gem_state(gem1)
+        time.sleep(0.5)
+        loc_b = loc3(gem1)
+        p_b = get_props(m, gm_ref, XP_PROPS)
+        g_b = gem_state(gem1)
+        moved = max(abs(loc_a[i] - loc_b[i]) for i in range(3)) if loc_a and loc_b else -1.0
+        run.record(p_a.get("XP") == p_b.get("XP") and g_b.get("bPicked") is not True
+                   and abs(float(g_b.get("AnimTime") or 0.0)) < 1e-6 and gem1 in gems() and moved <= 0.05,
+                   "150cm（旧距离阈值）不拾取、球不动：XP %s→%s bPicked=%s AnimTime=%s 位移=%.3fcm" % (
+                       p_a.get("XP"), p_b.get("XP"), g_b.get("bPicked"), g_b.get("AnimTime"), moved))
+
+        place(gem1, pl, 60.0)
+        time.sleep(0.4)
+        p_c = get_props(m, gm_ref, XP_PROPS)
+        g_c = gem_state(gem1)
+        run.record(p_c.get("XP") == p_b.get("XP") and g_c.get("bPicked") is not True and gem1 in gems(),
+                   "60cm（旧碰撞球半径）不提前入账：XP=%s bPicked=%s 仍在场=%s" % (
+                       p_c.get("XP"), g_c.get("bPicked"), gem1 in gems()))
+
+        place(gem1, pl, 52.0)
+        time.sleep(0.35)
+        p_d = get_props(m, gm_ref, XP_PROPS)
+        g_d = gem_state(gem1)
+        run.record(p_d.get("XP") == p_c.get("XP") and g_d.get("bPicked") is not True,
+                   "52cm 仍在 50cm 外不入账：XP=%s bPicked=%s" % (p_d.get("XP"), g_d.get("bPicked")))
+
+        xp_before = p_d.get("XP")
+        place(gem1, pl, 49.0)
+        t_pick = time.time()
+        seen = None
+        while time.time() - t_pick < 0.8:
+            st = get_props(m, gm_ref, XP_PROPS)
+            if st.get("bLevelUpOpen") or st.get("XP") != xp_before:
+                seen = st
+                break
+            time.sleep(0.01)
+        pick_delay = time.time() - t_pick
+        p_pick = get_props(m, gm_ref, XP_PROPS)
+        g_pick = gem_state(gem1)
+        run.record(seen is not None and bool(p_pick.get("bLevelUpOpen")) and p_pick.get("XP") == xp_before + gxp
+                   and g_pick.get("bPicked") is True,
+                   "进入 50cm 内立即入账：49cm 后 %.3fs 弹选卡，XP %s→%s（球 XP=%d），bPicked=%s，升级没等动画" % (
+                       pick_delay, xp_before, p_pick.get("XP"), gxp, g_pick.get("bPicked")))
+
+        sc0 = scale_of(mesh_of(gem1)[1])
+        at0 = float(g_pick.get("AnimTime") or 0.0)
+        glow0 = float(g_pick.get("AnimGlow") or 0.0)
+        loc0 = loc3(gem1)
+        time.sleep(0.5)
+        g_frozen = gem_state(gem1)
+        sc1 = scale_of(mesh_of(gem1)[1])
+        loc1 = loc3(gem1)
+        d_scale = max(abs(sc0[i] - sc1[i]) for i in range(3))
+        d_loc = max(abs(loc0[i] - loc1[i]) for i in range(3)) if loc0 and loc1 else -1.0
+        run.record(gem1 in gems() and abs(float(g_frozen.get("AnimTime") or 0.0) - at0) < 1e-6
+                   and abs(float(g_frozen.get("AnimGlow") or 0.0) - glow0) < 1e-6 and d_scale < 1e-5 and d_loc <= 0.01,
+                   "选卡期间动画冻结：AnimTime %.3f 不变、Glow %.2f 不变、缩放 %s 不变、原位置位移=%.3fcm、球仍在场" % (
+                       at0, glow0, sc1, d_loc))
+
+        st_after = dismiss_levelup()
+        want_level = int(p_pick.get("Level") or 0) + 1
+        for _ in range(30):
+            if st_after.get("Level") == want_level:
+                break
+            time.sleep(0.05)
+            st_after = get_props(m, gm_ref, XP_PROPS)
+        expect_xp = int(p_pick.get("XP") or 0) - int(p_pick.get("XPToNext") or 0)
+        run.record(bool(p_pick.get("bLevelUpOpen")) and st_after.get("Level") == want_level
+                   and st_after.get("XP") == expect_xp and st_after.get("XPToNext") == want_level + 1,
+                   "选卡后单次入账结清：Level %s→%s XP %s→%s（需求 %s） XPToNext=%s" % (
+                       p_pick.get("Level"), st_after.get("Level"), p_pick.get("XP"), st_after.get("XP"),
+                       p_pick.get("XPToNext"), st_after.get("XPToNext")))
+        t_gone = time.time()
+        gone = wait_for(lambda: gem1 not in gems(), 1.5, 0.02)
+        gone_delay = time.time() - t_gone
+        p_gone = get_props(m, gm_ref, XP_PROPS)
+        run.record(bool(gone) and gone_delay < 1.2,
+                   "选卡关闭后动画恢复并自销毁：%.3fs 内消失（GemPickupAnimDuration=0.2）" % gone_delay)
+        run.record(p_gone.get("XP") == expect_xp and p_gone.get("Level") == want_level and not busy_gems(),
+                   "动画结束不重复入账且无残留：XP=%s Level=%s bPicked残留=%s" % (
+                       p_gone.get("XP"), p_gone.get("Level"), busy_gems()[:2]))
+
+        set_cfg({"GemPickupAnimDuration": 4.0})
+        dur_read = get_props(m, {"refPath": CFG_CDO}, ["GemPickupAnimDuration"]).get("GemPickupAnimDuration")
+        run.record(dur_read is not None and abs(float(dur_read) - 4.0) < 1e-6,
+                   "临时把 GemPickupAnimDuration 借为 4.0s 以便采样动画（PropsLease 结束还原）：%s" % dur_read)
+        known = set(gems())
+        gem2 = spawn_gem(known)
+        if not gem2:
+            run.record(False, "经验球 PIE：暂停段没拿到新经验球")
+            return
+        p_pre2 = get_props(m, gm_ref, XP_PROPS)
+        run.record(not p_pre2.get("bLevelUpOpen") and p_pre2.get("XP") == 0 and p_pre2.get("Level") == 1,
+                   "暂停段前状态：Level=%s XP=%s XPToNext=%s bLevelUpOpen=%s" % (
+                       p_pre2.get("Level"), p_pre2.get("XP"), p_pre2.get("XPToNext"), p_pre2.get("bLevelUpOpen")))
+        place(gem2, pl, 40.0)
+        t0 = time.time()
+        picked2 = None
+        while time.time() - t0 < 0.8:
+            gs = gem_state(gem2)
+            if gs.get("bPicked"):
+                picked2 = get_props(m, gm_ref, XP_PROPS)
+                break
+            time.sleep(0.01)
+        run.record(picked2 is not None and not picked2.get("bLevelUpOpen") and picked2.get("XP") == 1,
+                   "40cm 入账 1 点经验未到升级需求 2：XP=%s bLevelUpOpen=%s" % (
+                       (picked2 or {}).get("XP"), (picked2 or {}).get("bLevelUpOpen")))
+        ok_pause2, st_pause2 = _timeline_toggle_pause(m, gm_ref, True)
+        g_a2 = gem_state(gem2)
+        sc_a2 = scale_of(mesh_of(gem2)[1])
+        at_a2 = float(g_a2.get("AnimTime") or 0.0)
+        glow_a2 = float(g_a2.get("AnimGlow") or 0.0)
+        time.sleep(0.5)
+        g_b2 = gem_state(gem2)
+        sc_b2 = scale_of(mesh_of(gem2)[1])
+        at_b2 = float(g_b2.get("AnimTime") or 0.0)
+        glow_b2 = float(g_b2.get("AnimGlow") or 0.0)
+        st_mid2 = get_props(m, gm_ref, XP_PROPS)
+        d_scale2 = max(abs(sc_a2[i] - sc_b2[i]) for i in range(3))
+        run.record(ok_pause2 and bool(st_pause2.get("bManualPaused")) and gem2 in gems()
+                   and abs(at_b2 - at_a2) < 1e-6 and abs(glow_b2 - glow_a2) < 1e-6 and d_scale2 < 1e-5
+                   and st_mid2.get("XP") == (picked2 or {}).get("XP"),
+                   "手动暂停冻结吸取动画：AnimTime %.3f 不变、Glow %.2f 不变、缩放 %s 不变、球仍在场、XP=%s" % (
+                       at_a2, glow_a2, sc_b2, st_mid2.get("XP")))
+        ok_resume2, st_resume2 = _timeline_toggle_pause(m, gm_ref, False)
+        time.sleep(0.25)
+        g_c2 = gem_state(gem2)
+        at_c2 = float(g_c2.get("AnimTime") or 0.0)
+        run.record(ok_resume2 and not bool(st_resume2.get("bManualPaused")) and at_c2 > at_b2 + 1e-4,
+                   "继续后动画从 %.3fs 接着走到 %.3fs" % (at_b2, at_c2))
+        gone2 = wait_for(lambda: gem2 not in gems(), 6.0, 0.05)
+        st_end2 = get_props(m, gm_ref, XP_PROPS)
+        run.record(bool(gone2) and st_end2.get("XP") == (picked2 or {}).get("XP")
+                   and st_end2.get("Level") == (picked2 or {}).get("Level") and not st_end2.get("bLevelUpOpen"),
+                   "暂停恢复后动画播完自销毁且不重复入账：gone=%s XP=%s Level=%s" % (
+                       bool(gone2), st_end2.get("XP"), st_end2.get("Level")))
+        set_cfg({"GemPickupAnimDuration": 0.2})
+
+        known = set(gems())
+        gem3 = spawn_gem(known)
+        if not gem3:
+            run.record(False, "经验球 PIE：暂停拦截段没拿到新经验球")
+            return
+        st_before_p3 = get_props(m, gm_ref, XP_PROPS)
+        ok_pause3, st_pause3 = _timeline_toggle_pause(m, gm_ref, True)
+        place(gem3, pl, 40.0)
+        time.sleep(0.45)
+        gs3 = gem_state(gem3)
+        st_mid3 = get_props(m, gm_ref, XP_PROPS)
+        run.record(ok_pause3 and bool(st_pause3.get("bManualPaused")) and gs3.get("bPicked") is not True
+                   and abs(float(gs3.get("AnimTime") or 0.0)) < 1e-6 and st_mid3.get("XP") == st_before_p3.get("XP")
+                   and gem3 in gems(),
+                   "暂停中进入 50cm 不入账也不推进：XP=%s→%s bPicked=%s AnimTime=%s" % (
+                       st_before_p3.get("XP"), st_mid3.get("XP"), gs3.get("bPicked"), gs3.get("AnimTime")))
+        ok_resume3, st_resume3 = _timeline_toggle_pause(m, gm_ref, False)
+        t0 = time.time()
+        st_pick3 = None
+        while time.time() - t0 < 0.8:
+            st = get_props(m, gm_ref, XP_PROPS)
+            if st.get("bLevelUpOpen"):
+                st_pick3 = st
+                break
+            time.sleep(0.01)
+        run.record(ok_resume3 and st_pick3 is not None and st_pick3.get("XP") == int(st_before_p3.get("XP") or 0) + 1,
+                   "继续后立即入账并弹选卡：XP %s→%s bLevelUpOpen=%s" % (
+                       st_before_p3.get("XP"), (st_pick3 or {}).get("XP"), (st_pick3 or {}).get("bLevelUpOpen")))
+        st_after3 = dismiss_levelup()
+        want3 = int((st_pick3 or {}).get("Level") or 0) + 1
+        for _ in range(30):
+            if st_after3.get("Level") == want3:
+                break
+            time.sleep(0.05)
+            st_after3 = get_props(m, gm_ref, XP_PROPS)
+        run.record(st_after3.get("Level") == want3 and st_after3.get("XP") == 0 and st_after3.get("XPToNext") == want3 + 1,
+                   "第二次升级单次结清：Level=%s XP=%s XPToNext=%s" % (
+                       st_after3.get("Level"), st_after3.get("XP"), st_after3.get("XPToNext")))
+        gone3 = wait_for(lambda: gem3 not in gems(), 1.5, 0.02)
+        run.record(bool(gone3) and not busy_gems(), "暂停恢复后的动画播完自销毁，无 bPicked 残留：gone=%s 残留=%s" % (
+            bool(gone3), busy_gems()[:2]))
+
+        known = set(gems())
+        gem4 = spawn_gem(known)
+        if not gem4:
+            run.record(False, "经验球 PIE：结算锁段没拿到新经验球")
+            return
+        place(gem4, pl, 150.0)
+        time.sleep(0.12)
+        gs_pre_end = gem_state(gem4)
+        set_cfg({"FinalBossSpawnTime": 0.01, "BossCountdownSeconds": 0.01})
+        ended = False
+        t_end = time.time()
+        while time.time() - t_end < 4.0:
+            st = get_props(m, gm_ref, XP_PROPS)
+            if st.get("bRunEnded"):
+                ended = True
+                break
+            time.sleep(0.05)
+        st_end = get_props(m, gm_ref, XP_PROPS)
+        run.record(bool(ended) and st_end.get("bRunEnded") is True and gs_pre_end.get("bPicked") is not True,
+                   "压缩 Boss 倒计时进入结算锁：bRunEnded=%s GateMode=%s bPicked(球前)=%s" % (
+                       st_end.get("bRunEnded"), st_end.get("GateMode"), gs_pre_end.get("bPicked")))
+        place(gem4, pl, 40.0)
+        time.sleep(0.4)
+        gs4b = gem_state(gem4)
+        st_end2b = get_props(m, gm_ref, XP_PROPS)
+        run.record(bool(ended) and gs4b.get("bPicked") is not True
+                   and abs(float(gs4b.get("AnimTime") or 0.0)) < 1e-6 and st_end2b.get("XP") == st_end.get("XP")
+                   and gem4 in gems(),
+                   "结算锁（自然 EndRun(false)）进入 50cm 不入账不推进：XP=%s→%s bPicked=%s AnimTime=%s 仍在场=%s" % (
+                       st_end.get("XP"), st_end2b.get("XP"), gs4b.get("bPicked"), gs4b.get("AnimTime"), gem4 in gems()))
+        run.notes.append("未开局(bRunActive=false)无法用 ObjectTools 写活 PIE GameMode 属性；由统一 IsCombatBlocked 静态 combat_gate_check 与 xp_orb_check 门控接线覆盖")
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "经验球阶段配置已还原读回一致：%s" % json.dumps(
+                   get_props(m, {"refPath": CFG_CDO}, ["GemPickupRadius", "GemPickupAnimDuration", "BaseXPToLevel", "EnemyNormalHealth"]),
+                   ensure_ascii=False))
+
+
+
 def write_report(run, tag, extra):
     out = ROOT / "Tools" / "out" / ("round2_check_%s_%s_report.txt" % (tag, datetime.now().strftime("%Y%m%d-%H%M%S")))
     ok = sum(1 for good, _ in run.results if good)
@@ -6165,7 +6567,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,tower,eighttowers,towerhp,timeline,gptskills")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,tower,eighttowers,towerhp,timeline,gptskills,xp")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -6259,6 +6661,9 @@ def main():
         if "gptskills" in phases:
             phase = "gptskills"
             gpt_skill_pie.phase_gptskills(run, m)
+        if "xp" in phases:
+            phase = "xp"
+            phase_xp_orbs(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:
