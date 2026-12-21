@@ -1744,10 +1744,10 @@ def _hitfx_gather_body_materials(m, enemies, limit=6):
     return rows
 
 
-PLAYER_MODEL_MESH_PIE = "/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q"
-PLAYER_MODEL_MIC_PIE = "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"
-PLAYER_MODEL_SCALE_PIE = 1.2100715185976627
-PLAYER_MODEL_HEIGHT_PIE = 140.0
+PLAYER_MODEL_MESH_PIE = "/Game/Game/Player/Dafeiyu_Q_R6/SM_Player_Dafeiyu_Q_R6"
+PLAYER_MODEL_MIC_PIE = "/Game/Game/Player/Dafeiyu_Q_R6/dafeiyu_q_r6_mat"
+PLAYER_MODEL_SCALE_PIE = 1.0
+PLAYER_MODEL_HEIGHT_PIE = 180.0
 
 
 def _pm_body_of(m, pawn):
@@ -1807,6 +1807,129 @@ def _pm_shot(m, out_dir, name):
     path.write_bytes(raw)
     Path(str(path.with_suffix("")) + "_slate.txt").write_text(snap, encoding="utf-8")
     return str(path), len(raw)
+
+
+def phase_player_model(run, m, evidence_dir=None):
+    from formal_defaults import START_WEAPON_MISSILE
+
+    mesh_ref = {"refPath": PLAYER_MODEL_MESH_PIE + "." + PLAYER_MODEL_MESH_PIE.rsplit("/", 1)[-1]}
+    try:
+        bounds = unwrap(m.call(TS_STATICMESH, "get_bounds", {"mesh": mesh_ref}, 60)) or {}
+        z_lo = float((bounds.get("min") or {}).get("z"))
+        z_hi = float((bounds.get("max") or {}).get("z"))
+    except Exception as exc:
+        run.record(False, "玩家模型阶段：读不到新网格包围盒：%s" % str(exc)[:160])
+        return
+    run.record(abs((z_hi - z_lo) - PLAYER_MODEL_HEIGHT_PIE) <= 2.0 and abs(z_lo + 100.0) <= 1.5,
+               "新网格包围盒 Z=%.2f..%.2f，高 %.2fcm，脚底偏移 %.2f" % (z_lo, z_hi, z_hi - z_lo, z_lo + 100.0))
+
+    ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 1.0, "BaseXPToLevel": 999999.0, "EnemyXP": 0.0,
+        "FinalBossSpawnTime": 99999.0, "SpawnTierEnd1": 9999.0, "SpawnInterval1": 0.6, "SpawnBatch1": 1, "SpawnCap1": 2,
+        "EnemyMaxHealth": 999999.0, "EnemyNormalHealth": 999999.0, "EnemyFastHealth": 999999.0, "EnemyHeavyHealth": 999999.0,
+        "OpeningProjectileDamage": 0.0, "OrbitBladeDamage": 0.0, "UpgradeShockwaveDamage": 0.0,
+        "EnemyWeightNormal": 1.0, "EnemyWeightFast": 1.0, "EnemyWeightHeavy": 1.0,
+    }
+    lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        time.sleep(1.0)
+        pawn = find_pawn(m)
+        if not pawn:
+            raise RuntimeError("PIE 找不到玩家")
+        body = _pm_body_of(m, pawn)
+        if body is None:
+            raise RuntimeError("PIE 找不到 BodyMesh")
+        comps = unwrap(m.call(TS_ACTOR, "get_components", {"actor": {"refPath": ref_path(pawn)}}, 60)) or []
+        shadow = [ref_path(c) for c in comps if "PlayerShadow" in ref_path(c)]
+        run.record(not shadow, "PIE 玩家组件没有 PlayerShadow（#115 去脚影保持）：%s" % shadow)
+
+        idle = _pm_state(m, body, pawn, z_lo, z_hi)
+        run.record(_pm_ok(idle), "PIE BodyMesh 默认外观为新模型：mesh=%s 材质=%s 可见=%s 缩放=%.4f 世界高=%.2f" % (
+            idle["mesh"].rsplit("/", 1)[-1], [x.rsplit("/", 1)[-1] for x in idle["mats"]], idle["visible"], idle["scale"], idle["height"]))
+        samples = []
+        t0 = time.time()
+        while time.time() - t0 < 1.8:
+            samples.append(_pm_state(m, body, pawn, z_lo, z_hi))
+            time.sleep(0.08)
+        z_span = max(s["rel_z"] for s in samples) - min(s["rel_z"] for s in samples)
+        p_span = max(s["pitch"] for s in samples) - min(s["pitch"] for s in samples)
+        r_span = max(s["roll"] for s in samples) - min(s["roll"] for s in samples)
+        bottoms = [s["bottom"] for s in samples]
+        run.record(all(_pm_ok(s) for s in samples), "PIE 待机全程 BodyMesh 仍是新网格/新材质/可见/缩放一致（%d 样本）" % len(samples))
+        run.record(z_span >= 8.0 and p_span >= 1.5 and r_span >= 2.0,
+                   "PIE 待机既有弹跳与摆角仍驱动 BodyMesh：Z 摆幅 %.2fcm，pitch %.2f°，roll %.2f°（%d 样本）" % (z_span, p_span, r_span, len(samples)))
+        run.record(min(bottoms) >= -8.0 and max(bottoms) <= 8.0,
+                   "PIE 待机脚底世界 Z 采样 min=%.2f max=%.2f（地面≈0，±8cm 内为既有弹跳，不悬空）" % (min(bottoms), max(bottoms)))
+        run.notes.append("玩家待机 bottoms=%s" % json.dumps([round(v, 2) for v in bottoms]))
+
+        h0 = get_props(m, gm, ["Health"]).get("Health")
+        hurt = None
+        if h0 is None:
+            run.record(False, "PIE 受击：读不到 BP_GameMode.Health")
+        else:
+            t0 = time.time()
+            while time.time() - t0 < 25.0:
+                for cls in resolve_enemy_classes(m, WAVE_CDO):
+                    found = find_actors(m, actor_type=cls)
+                    if found:
+                        ploc = actor_loc(m, pawn) or {}
+                        set_actor_loc(m, found[0], {"x": float(ploc.get("x") or 0.0) + 40.0, "y": float(ploc.get("y") or 0.0), "z": float(ploc.get("z") or 100.0)})
+                        break
+                hp = get_props(m, gm, ["Health", "LastHurtTime"])
+                if hp.get("Health") is not None and float(hp["Health"]) < float(h0):
+                    hurt = hp
+                    break
+                time.sleep(0.15)
+            run.record(hurt is not None, "PIE 受击：EnemyContactDamage=1 下玩家生命 %s→%s（LastHurtTime=%s）" % (h0, hurt.get("Health") if hurt else "未掉血", hurt.get("LastHurtTime") if hurt else "-"))
+            if hurt:
+                hs = _pm_state(m, body, pawn, z_lo, z_hi)
+                run.record(_pm_ok(hs), "PIE 受击时 BodyMesh 仍是新网格/新材质/可见且缩放一致：Health=%s" % hurt.get("Health"))
+                post = []
+                for _ in range(8):
+                    post.append(_pm_state(m, body, pawn, z_lo, z_hi))
+                    time.sleep(0.08)
+                pz = max(s["rel_z"] for s in post) - min(s["rel_z"] for s in post)
+                run.record(all(_pm_ok(s) for s in post) and pz > 1.0, "PIE 受击后既有弹跳继续：采样 %d 次，Z 摆幅 %.2fcm" % (len(post), pz))
+
+        cms = unwrap(m.call(TS_ACTOR, "get_components", {"actor": {"refPath": ref_path(pawn)}, "component_type": {"refPath": "/Script/Engine.CharacterMovementComponent"}}, 60)) or []
+        cm = ref_path(cms[0]) if cms else ""
+        if not cm:
+            run.record(False, "PIE 找不到 CharacterMovementComponent")
+        else:
+            loc0 = actor_loc(m, pawn) or {}
+            x0 = float(loc0.get("x") or 0.0)
+            move = []
+            t0 = time.time()
+            last = 0.0
+            while time.time() - t0 < 1.8:
+                now = time.time()
+                if now - last >= 0.04:
+                    set_props(m, {"refPath": cm}, {"Velocity": {"x": 500.0, "y": 0.0, "z": 0.0}})
+                    last = now
+                move.append(_pm_state(m, body, pawn, z_lo, z_hi))
+                time.sleep(0.03)
+            loc1 = actor_loc(m, pawn) or {}
+            dx = float(loc1.get("x") or 0.0) - x0
+            mz = max(s["rel_z"] for s in move) - min(s["rel_z"] for s in move)
+            mp = max(s["pitch"] for s in move) - min(s["pitch"] for s in move)
+            mr = max(s["roll"] for s in move) - min(s["roll"] for s in move)
+            changed = max(
+                max(abs(s["rel_z"] - idle["rel_z"]) for s in move),
+                max(abs(s["pitch"] - idle["pitch"]) for s in move),
+                max(abs(s["roll"] - idle["roll"]) for s in move),
+            )
+            run.record(dx >= 60.0, "PIE 移动：CharacterMovement 速度驱动，玩家位移 %.1fcm" % dx)
+            run.record(all(_pm_ok(s) for s in move), "PIE 移动全程 BodyMesh 仍是新网格/新材质/可见/缩放一致（%d 样本）" % len(move))
+            run.record(changed > 0.2, "PIE 移动中既有程序化动画仍驱动 BodyMesh：相对待机姿势最大变化 %.2f，Z 摆幅 %.2fcm，pitch %.2f°，roll %.2f°（%d 样本；步频高，欠采样不按峰值判）" % (changed, mz, mp, mr, len(move)))
+    finally:
+        try:
+            stop_and_settle(m)
+        finally:
+            lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems,
+               "玩家模型阶段临时配置已还原读回一致：%s" % json.dumps(get_props(m, {"refPath": CFG_CDO}, ["PlayerMaxHealth", "EnemyContactDamage", "SpawnCap1"]), ensure_ascii=False))
 
 
 def phase_hitfx(run, m):
@@ -6731,7 +6854,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,fence,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,tower,eighttowers,towerhp,timeline,gptskills,xp")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,fence,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,playermodel,tower,eighttowers,towerhp,timeline,gptskills,xp")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -6810,6 +6933,9 @@ def main():
         if "whitedragon" in phases:
             phase = "whitedragon"
             phase_whitedragon(run, m)
+        if "playermodel" in phases:
+            phase = "playermodel"
+            phase_player_model(run, m, args.evidence_dir or None)
         if "pause" in phases:
             phase = "pause"
             phase_pause(run, m)
