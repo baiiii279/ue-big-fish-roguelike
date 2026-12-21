@@ -1039,6 +1039,15 @@ namespace
 			{
 				Class = Cast<UClass>(SoftProperty->GetPropertyValue_InContainer(Config).LoadSynchronous());
 			}
+			else if (const FObjectPropertyBase* ObjectProperty = FindFProperty<FObjectPropertyBase>(Config->GetClass(), Field))
+			{
+				UObject* Object = ObjectProperty->GetObjectPropertyValue_InContainer(Config);
+				Class = Cast<UClass>(Object);
+				if (!Class && Object)
+				{
+					Class = Object->GetClass();
+				}
+			}
 		}
 		if (!Class)
 		{

@@ -136,6 +136,17 @@ def main() -> int:
     if "Cfg.bFanValid = bFanOk;" not in section or "Cfg.bChargeValid = bChargeOk;" not in section or "Cfg.bSummonValid = bSummonOk;" not in section:
         problems.append("missing config fields do not disable the affected skill")
 
+    class_reader = flat(block(section, "UClass* ReadGptClass("))
+    class_at = class_reader.find("FindFProperty<FClassProperty>")
+    soft_class_at = class_reader.find("FindFProperty<FSoftClassProperty>")
+    object_at = class_reader.find("FindFProperty<FObjectPropertyBase>")
+    if class_at < 0 or soft_class_at < 0 or object_at < 0:
+        problems.append("ReadGptClass must keep FClassProperty, FSoftClassProperty and an FObjectPropertyBase fallback")
+    elif not (class_at < soft_class_at < object_at):
+        problems.append("ReadGptClass fallback order must be FClassProperty, FSoftClassProperty, FObjectPropertyBase")
+    if "Cast<UClass>(Object)" not in class_reader or "Object->GetClass()" not in class_reader:
+        problems.append("ReadGptClass object fallback must accept UClass objects and otherwise use Object->GetClass()")
+
     for forbidden in ("GetTimeSeconds", "SetTimer", "FTimerHandle", "InitialLifeSpan", "FPlatformTime", "GetGameTimeSinceCreation"):
         if forbidden in section:
             problems.append("skill timing must not use world clock or engine timers: %s" % forbidden)

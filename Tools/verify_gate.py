@@ -54,6 +54,7 @@ from formal_defaults import (  # noqa: E402
     ENEMY_KINDS,
     FINALBOSS_CLASS,
     FORMAL_CFG,
+    FORMAL_CLASS_CFG,
     FORMAL_WAVE,
     MIDBOSS_CLASS,
     MOVE_SPEED_FUNC,
@@ -177,6 +178,10 @@ def config_formal_check() -> list[str]:
 CFG_BP = CFG_ASSET + "." + CFG_ASSET.rsplit("/", 1)[-1]
 
 
+def config_member_names() -> set[str]:
+    return set(FORMAL_CFG) | set(FORMAL_CLASS_CFG)
+
+
 def config_member_check() -> list[str]:
     try:
         mcp = Mcp(client_name="verify-gate-member-check")
@@ -188,14 +193,15 @@ def config_member_check() -> list[str]:
     except McpError as exc:
         return ["GameConfig 成员集合读不到，判 FAIL（读不到不兜底）：%s" % str(exc)[:160]]
     names = [n if isinstance(n, str) else str(n.get("name", "")) for n in names or []]
+    members = config_member_names()
     problems: list[str] = []
-    for name in sorted(set(names) - set(FORMAL_CFG)):
-        problems.append("GameConfig 多出成员 %s，FORMAL_CFG 里没有（同步 formal_defaults 或删掉该成员）" % name)
-    for name in sorted(set(FORMAL_CFG) - set(names)):
-        problems.append("GameConfig 缺少成员 %s（FORMAL_CFG 要求它存在）" % name)
+    for name in sorted(set(names) - members):
+        problems.append("GameConfig 多出成员 %s，formal_defaults 里没有（同步 formal_defaults 或删掉该成员）" % name)
+    for name in sorted(members - set(names)):
+        problems.append("GameConfig 缺少成员 %s（formal_defaults 要求它存在）" % name)
     print(
-        "MEMBERS GameConfig=%d FORMAL_CFG=%d 多=%d 少=%d"
-        % (len(names), len(FORMAL_CFG), len(set(names) - set(FORMAL_CFG)), len(set(FORMAL_CFG) - set(names))),
+        "MEMBERS GameConfig=%d FORMAL_CFG=%d FORMAL_CLASS_CFG=%d 多=%d 少=%d"
+        % (len(names), len(FORMAL_CFG), len(FORMAL_CLASS_CFG), len(set(names) - members), len(members - set(names))),
         flush=True,
     )
     return problems
@@ -3010,7 +3016,7 @@ def main() -> int:
             print("FAIL " + text)
         worst = 1
     else:
-        print("PASS GameConfig 成员集合恰好等于 FORMAL_CFG（%d 项，多一少一都 FAIL）" % len(FORMAL_CFG))
+        print("PASS GameConfig 成员集合恰好等于 FORMAL_CFG + FORMAL_CLASS_CFG（%d 项，多一少一都 FAIL）" % len(config_member_names()))
     if enemy_problems:
         for text in enemy_problems:
             print("FAIL " + text)

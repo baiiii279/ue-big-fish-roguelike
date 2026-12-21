@@ -1,0 +1,56 @@
+{
+  "origin": "procedural, project original",
+  "license": "CC0-1.0",
+  "generator": "python Tools/gen_123_gpt_skill_meshes.py",
+  "axes": "UE X forward (fan axis / lane start toward +X), Y right, Z up; units cm",
+  "material": "/Game/Game/Art/Env/M_DustRing.M_DustRing",
+  "meshes": {
+    "SM_GptSkillFan": {
+      "file": "SM_GptSkillFan.obj",
+      "triangles": 24,
+      "bounds_cm": {
+        "min": [
+          0.0,
+          -50.0,
+          0.0
+        ],
+        "max": [
+          100.0,
+          50.0,
+          0.0
+        ]
+      },
+      "z_plane": 0.0,
+      "pivot": "origin"
+    },
+    "SM_GptSkillLane": {
+      "file": "SM_GptSkillLane.obj",
+      "triangles": 2,
+      "bounds_cm": {
+        "min": [
+          0.0,
+          -100.0,
+          0.0
+        ],
+        "max": [
+          100.0,
+          100.0,
+          0.0
+        ]
+      },
+      "z_plane": 0.0,
+      "pivot": "origin"
+    }
+  },
+  "import": {
+    "tool": "editor_toolset.toolsets.static_mesh.StaticMeshTools.import_file",
+    "folder_path": "/Game/Game/Art/Env",
+    "import_materials": false,
+    "import_textures": false,
+    "combine_meshes": true
+  },
+  "scale": {
+    "SM_GptSkillFan": "XY = Range / 100, Z = 1; calibrated for SpreadDegrees=60",
+    "SM_GptSkillLane": "X = Range / 100, Y = 1, Z = 1; width 200 cm"
+  }
+}
