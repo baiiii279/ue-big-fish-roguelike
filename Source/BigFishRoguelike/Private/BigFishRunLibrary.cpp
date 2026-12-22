@@ -2585,8 +2585,8 @@ void UBigFishRunLibrary::FillHUDShowValues(UObject* WorldContextObject)
 		return;
 	}
 	void* ViewMemory = ViewProperty->ContainerPtrToValuePtr<void>(GameMode);
-	FFloatProperty* SpeedField = FindFProperty<FFloatProperty>(ViewProperty->Struct, TEXT("MoveSpeedDisplay"));
-	FFloatProperty* TimeField = FindFProperty<FFloatProperty>(ViewProperty->Struct, TEXT("TimeRemaining"));
+	FDoubleProperty* SpeedField = FindFProperty<FDoubleProperty>(ViewProperty->Struct, TEXT("MoveSpeedDisplay"));
+	FDoubleProperty* TimeField = FindFProperty<FDoubleProperty>(ViewProperty->Struct, TEXT("TimeRemaining"));
 	FIntProperty* ToastField = FindFProperty<FIntProperty>(ViewProperty->Struct, TEXT("TowerToastIndex"));
 	if (!SpeedField || !TimeField || !ToastField)
 	{
@@ -2624,8 +2624,8 @@ void UBigFishRunLibrary::FillHUDShowValues(UObject* WorldContextObject)
 	{
 		TowerSpawned = State->TowerSpawned;
 	}
-	SpeedField->SetPropertyValue_InContainer(ViewMemory, static_cast<float>(GetMoveSpeedDisplay(MoveSpeed)));
-	TimeField->SetPropertyValue_InContainer(ViewMemory, static_cast<float>(GetGlobalCountdown(Elapsed, FinalBossSpawnTime, BossCountdownSeconds)));
+	SpeedField->SetPropertyValue_InContainer(ViewMemory, GetMoveSpeedDisplay(MoveSpeed));
+	TimeField->SetPropertyValue_InContainer(ViewMemory, GetGlobalCountdown(Elapsed, FinalBossSpawnTime, BossCountdownSeconds));
 	ToastField->SetPropertyValue_InContainer(ViewMemory, GetTowerToastIndex(Elapsed, TowerFirstSpawnTime, TowerSpawnInterval, TowerSpawned, TowerToastSeconds));
 }
 

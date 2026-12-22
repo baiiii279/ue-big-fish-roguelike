@@ -6227,6 +6227,166 @@ def phase_timeline(run, m):
                "压缩通关阶段配置已还原读回一致")
 
 
+
+def phase_ui137(run, m):
+    from formal_defaults import CFG_CDO as CFG, GI_CDO, START_WEAPON_MISSILE
+    import ui137_check as U137
+
+    GM_PROPS = ["Elapsed", "bRunActive", "bRunEnded", "bWon", "bManualPaused", "GateMode", "bLevelUpOpen", "Level", "XP", "XPToNext"]
+    TOWER = "/Game/Game/Towers/BP_TargetTower.BP_TargetTower_C"
+
+    def state_ref(gm):
+        prefix = ref_path(gm).split(":PersistentLevel")[0]
+        for nm in ("BigFishRunUpgradeState_0", "BigFishRunUpgradeState", "BigFishRunUpgradeState_1", "BigFishRunUpgradeState_2"):
+            cand = prefix + ":" + nm
+            try:
+                cls = unwrap(m.call("editor_toolset.toolsets.object.ObjectTools", "get_class", {"instance": {"refPath": cand}}, 30))
+            except Exception:
+                continue
+            if "BigFishRunUpgradeState" in ref_path(cls):
+                return cand
+        return ""
+
+    def hud_view(gm):
+        hud = get_props(m, gm, ["HUDViewRef"]).get("HUDViewRef")
+        if not isinstance(hud, dict) or not hud.get("refPath"):
+            return {}
+        return get_props(m, {"refPath": hud["refPath"]},
+                         ["MoveSpeed", "MoveSpeedDisplay", "TimeRemaining", "BossCountdown", "TowerToastIndex", "TowerTotal"])
+
+    base_ov = {
+        "PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0, "EnemyXP": 0,
+        "BaseXPToLevel": 999999, "OpeningProjectileDamage": 0.0, "OrbitBladeDamage": 0.0,
+        "SpawnTierEnd1": 99999.0, "SpawnInterval1": 9.0, "SpawnBatch1": 1, "SpawnCap1": 0,
+    }
+
+    for speed in (520.0, 740.0):
+        lease = PropsLease(m, {CFG: dict(base_ov, PlayerMoveSpeed=speed), GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+        lease.enter()
+        try:
+            gm = start_and_wait(m)
+            time.sleep(1.0)
+            st = get_props(m, gm, GM_PROPS)
+            view = hud_view(gm)
+            want = round(speed / 10.0) / 10.0
+            delta = abs(float(view.get("MoveSpeed") or 0.0) - speed) <= 0.05
+            shown = abs(float(view.get("MoveSpeedDisplay") or 0.0) - want) <= 0.051
+            run.record(delta and shown, "ui137 移速显示：有效 %s → View.MoveSpeed=%s，MoveSpeedDisplay=%s（期望 %s）" % (
+                speed, view.get("MoveSpeed"), view.get("MoveSpeedDisplay"), want))
+            run.record(abs(float(st.get("Elapsed") or 0.0)) >= 0.0 and float(view.get("TimeRemaining") or 0.0) > 0.0,
+                       "ui137 倒计时视图存在：Elapsed=%s TimeRemaining=%s" % (st.get("Elapsed"), view.get("TimeRemaining")))
+        finally:
+            stop_and_settle(m)
+            lease.exit()
+        run.record(lease.restored and lease.restore_ok and not lease.problems, "ui137 移速 %s 配置已还原" % speed)
+
+    lease = PropsLease(m, {CFG: dict(base_ov, PlayerMoveSpeed=500.0, TowerFirstSpawnTime=2.0, TowerSpawnInterval=4.0,
+                                     TowerToastSeconds=5.0, FinalBossSpawnTime=10.0, BossCountdownSeconds=3.0),
+                           GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        t0 = time.time()
+        first = {}
+        while time.time() - t0 < 12.0:
+            st = get_props(m, gm, GM_PROPS)
+            view = hud_view(gm)
+            if int(view.get("TowerToastIndex") or 0) >= 1:
+                first = {"gm": st, "view": view}
+                break
+            time.sleep(0.1)
+        run.record(bool(first), "ui137 塔提示：首塔生成后 TowerToastIndex=%s" % (first.get("view", {}).get("TowerToastIndex")))
+        ok_pause, pst = _timeline_toggle_pause(m, gm, True)
+        view_p1 = hud_view(gm)
+        gst1 = get_props(m, gm, GM_PROPS)
+        time.sleep(1.3)
+        view_p2 = hud_view(gm)
+        gst2 = get_props(m, gm, GM_PROPS)
+        frozen = (ok_pause and abs(float(gst2.get("Elapsed") or 0.0) - float(gst1.get("Elapsed") or 0.0)) <= 0.05
+                  and view_p1.get("TowerToastIndex") == view_p2.get("TowerToastIndex")
+                  and abs(float(view_p1.get("TimeRemaining") or 0.0) - float(view_p2.get("TimeRemaining") or 0.0)) <= 0.05)
+        run.record(frozen, "ui137 暂停冻结塔提示/倒计时：Elapsed %.2f→%.2f，Toast=%s→%s，TimeRemaining=%s→%s" % (
+            float(gst1.get("Elapsed") or 0.0), float(gst2.get("Elapsed") or 0.0),
+            view_p1.get("TowerToastIndex"), view_p2.get("TowerToastIndex"), view_p1.get("TimeRemaining"), view_p2.get("TimeRemaining")))
+        _timeline_toggle_pause(m, gm, False)
+        expired = False
+        second = False
+        t1 = time.time()
+        saw_boss = None
+        while time.time() - t1 < 22.0:
+            st = get_props(m, gm, GM_PROPS)
+            view = hud_view(gm)
+            spawn_time = 2.0 + max(0, int(view.get("TowerToastIndex") or 1) - 1) * 4.0 if int(view.get("TowerToastIndex") or 0) > 0 else -99.0
+            if st.get("bRunEnded"):
+                break
+            if float(st.get("Elapsed") or 0.0) >= 10.0 and saw_boss is None:
+                saw_boss = {"gm": st, "view": view}
+            if saw_boss is not None and int(view.get("TowerToastIndex") or 0) == 0:
+                expired = True
+            if saw_boss is not None and int(view.get("TowerToastIndex") or 0) == 3:
+                second = True
+            time.sleep(0.1)
+        if saw_boss:
+            run.record(abs(float(saw_boss["view"].get("TimeRemaining") or 0.0) + 1.0) <= 0.001
+                       and float(saw_boss["view"].get("BossCountdown") or 0.0) > 0.0,
+                       "ui137 Boss 出场后：TimeRemaining=%s（主时间隐藏），BossCountdown=%s（仅 Boss 倒计时）" % (
+                           saw_boss["view"].get("TimeRemaining"), saw_boss["view"].get("BossCountdown")))
+        run.record(expired or second, "ui137 塔提示 5 秒后消失/下一座刷新：expired=%s third=%s" % (expired, second))
+        end = get_props(m, gm, GM_PROPS)
+        run.record(end.get("bRunEnded") is True and end.get("bWon") is False,
+                   "ui137 倒计时归零 GPT 存活失败：bRunEnded=%s bWon=%s Elapsed=%s" % (end.get("bRunEnded"), end.get("bWon"), end.get("Elapsed")))
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "ui137 塔提示/倒计时配置已还原")
+
+    weights = {"UpgradeWeightDamage": 0.0, "UpgradeWeightHealth": 1.0, "UpgradeWeightSpeed": 1.0,
+               "UpgradeWeightMultiShot": 0.0, "UpgradeWeightBlade": 0.0, "UpgradeWeightSpread": 0.0,
+               "UpgradeWeightShockwave": 0.0, "UpgradeWeightSplit": 0.0, "UpgradeWeightBladeSpeed": 0.0,
+               "UpgradeWeightBladeRadius": 0.0, "UpgradeWeightFireRate": 0.0, "UpgradeWeightProjectileSpeed": 0.0,
+               "UpgradeWeightLifesteal": 3.0}
+    ov = {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0, "EnemyMaxHealth": 1.0, "EnemyMoveSpeed": 0.0,
+          "BaseXPToLevel": 1, "EnemyXP": 1, "PlayerMoveSpeed": 500.0}
+    ov.update(weights)
+    lease = PropsLease(m, {CFG: ov, GI_CDO: {"StartWeaponId": START_WEAPON_MISSILE}})
+    lease.enter()
+    try:
+        gm = start_and_wait(m)
+        deadline = time.time() + 60.0
+        panel = False
+        while time.time() < deadline:
+            st = get_props(m, gm, GM_PROPS)
+            if st.get("bLevelUpOpen"):
+                panel = True
+                break
+            feed(m)
+        run.record(panel, "ui137 升级面板在 60 秒内打开")
+        opts = options_of(m, gm) if panel else []
+        lifesteal = next((o for o in opts if int(o.get("OptionId") if o.get("OptionId") is not None else -1) == 12), None)
+        want_desc = "吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点"
+        run.record(lifesteal is not None and str(lifesteal.get("Description") or "") == want_desc,
+                   "ui137 吸血卡文案：%r（应为 %r）" % ((lifesteal or {}).get("Description"), want_desc))
+        report_text = ""
+        sref = state_ref(gm)
+        for _ in range(12):
+            report_text = str(get_props(m, {"refPath": sref}, ["LevelUpLayoutReport"]).get("LevelUpLayoutReport") or "") if sref else ""
+            if report_text.strip():
+                break
+            time.sleep(0.4)
+        rows = U137.parse_layout_report(report_text)
+        problems = U137.layout_problems(rows)
+        run.record(bool(rows) and not problems, "ui137 三选一真实 UMG 文字边界 lint：rows=%d problems=%d %s" % (
+            len(rows), len(problems), "；".join(problems[:4])))
+        texts = {(r["card"], r["kind"]): r["text"] for r in rows}
+        run.record(len(texts) > 0 and all(chr(10) not in t for t in texts.values()),
+                   "ui137 实时几何文本采样=%s" % {("%d/%s" % k): v[:28] for k, v in list(texts.items())[:9]})
+        run.notes.append("ui137 layout report:\n" + report_text[:5000])
+    finally:
+        stop_and_settle(m)
+        lease.exit()
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "ui137 卡面/吸血文案配置已还原")
+
+
 def phase_towerhp(run, m):
     import os
 
@@ -6908,7 +7068,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="gate")
     ap.add_argument("--levels", type=int, default=5)
-    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,fence,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,playermodel,tower,eighttowers,towerhp,timeline,gptskills,xp")
+    ap.add_argument("--phases", default="hud,levelup,hpbar,anchor,perf,pool,aim,walls,fence,spawnsafety,r5base,basecards,upgradeaudit,shockwavefx,weaponmodels,art89,art91,pause,hitfx,whitedragon,playermodel,tower,eighttowers,towerhp,timeline,gptskills,xp,ui137")
     ap.add_argument("--evidence-dir", default="")
     args = ap.parse_args()
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
@@ -7011,6 +7171,9 @@ def main():
         if "xp" in phases:
             phase = "xp"
             phase_xp_orbs(run, m)
+        if "ui137" in phases:
+            phase = "ui137"
+            phase_ui137(run, m)
     except Exception as exc:
         run.record(False, "阶段 %s 异常：%s" % (phase, str(exc)[:300]))
         try:
