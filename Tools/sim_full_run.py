@@ -82,7 +82,7 @@ from session_log import (  # noqa: E402
 )
 
 EVIDENCE_DIR = Path(os.environ.get("TEMP") or os.environ.get("TMP") or ".") / "dsh-ue-pie" / "verify-gate"
-HUD_VIEW_PROPS = ["Health", "MaxHealth", "AttackPower", "MoveSpeed"]
+HUD_VIEW_PROPS = ["Health", "MaxHealth", "AttackPower", "MoveSpeed", "MoveSpeedDisplay"]
 
 SAMPLE_SCRIPT = r'''
 import json
@@ -417,6 +417,15 @@ def assert_hud_view(world: dict, live: list[str], live_err: str, cfg: dict) -> t
     pc_speed = float((world.get("pc") or {}).get("MoveSpeedRef") or 0.0)
     if pc_speed and abs(spd - pc_speed) > 1e-3:
         return False, "HUD：移速 %s 与角色 MoveSpeedRef %s 不一致" % (fmt_num(spd), fmt_num(pc_speed))
+    try:
+        speed_display = float(hud["MoveSpeedDisplay"])
+    except (TypeError, ValueError):
+        return False, "HUD：MoveSpeedDisplay 不是数字 %s" % hud.get("MoveSpeedDisplay")
+    want_display = round(pc_speed / 10.0) / 10.0
+    if pc_speed and abs(speed_display - want_display) > 0.051:
+        return False, "HUD：移速显示 %s 不等于 有效移速 %s ÷ 100 的一位小数 %s" % (
+            fmt_num(speed_display), fmt_num(pc_speed), fmt_num(want_display))
+    display_text = ("%.1f" % speed_display).rstrip("0").rstrip(".")
     if not (world.get("pc_move_ref") or ""):
         return False, "HUD：读不到玩家 CharacterMovement 组件，MaxWalkSpeed 无法核对"
     max_walk_raw = (world.get("pc_move") or {}).get("MaxWalkSpeed")
@@ -437,12 +446,13 @@ def assert_hud_view(world: dict, live: list[str], live_err: str, cfg: dict) -> t
         if label not in blob:
             return False, "HUD：活文本缺标签「%s」。读到：%s" % (label, blob[:300])
     pair = "%s/%s" % (fmt_num(hp), fmt_num(maxhp))
-    for token, name in ((pair, "生命"), (fmt_num(atk), "攻击"), (fmt_num(spd), "移速")):
+    for token, name in ((pair, "生命"), (fmt_num(atk), "攻击"), (display_text, "移速")):
         if not re.search(r"(?<![\d.])%s(?![\d.])" % re.escape(token), blob):
             return False, "HUD：活文本没有「%s」的%s数值。读到：%s" % (token, name, blob[:300])
-    return True, "HUD：活文本 %s / 攻击 %s / 移速 %s；视图与 GameMode 一致，伤害加成 %s、移速加成 %s、MaxWalkSpeed %s" % (
+    return True, "HUD：活文本 %s / 攻击 %s / 移速 %s（有效移速 %s）；视图与 GameMode 一致，伤害加成 %s、移速加成 %s、MaxWalkSpeed %s" % (
         pair,
         fmt_num(atk),
+        display_text,
         fmt_num(spd),
         fmt_num(run_bonus if run_bonus > 0 else blade_bonus),
         fmt_num(pc_speed - base_speed),

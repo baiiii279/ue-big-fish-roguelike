@@ -1640,7 +1640,7 @@ def upgrade_skill_check(mcp) -> list[str]:
 
 HUD_VIEW_BP = "/Game/Game/Data/S_HUDView.S_HUDView"
 HUD_WIDGET_BP = "/Game/Game/UI/WBP_HUD.WBP_HUD"
-HUD_VIEW_FIELDS = ("AttackPower", "MoveSpeed")
+HUD_VIEW_FIELDS = ("AttackPower", "MoveSpeed", "MoveSpeedDisplay", "TimeRemaining", "TowerToastIndex")
 HUD_LEGACY_TEXTS = ("TxtTime", "TxtLevel", "TxtXP", "TxtKills", "TxtRunGold")
 
 
@@ -1789,7 +1789,7 @@ def hud_stats_check(mcp) -> list[str]:
             continue
         settext.setdefault(w_src(ref, "self")[2], []).append(ref)
 
-    for pin_name, field, label in (("TxtAttack", "AttackPower", "攻击力"), ("TxtSpeed", "MoveSpeed", "移速")):
+    for pin_name, field, label in (("TxtAttack", "AttackPower", "攻击力"), ("TxtSpeed", "MoveSpeedDisplay", "移速")):
         refs = settext.get(pin_name) or []
         if not refs:
             problems.append("ApplyHUDView 没有给 %s 赋值的 SetText（%s不上屏）" % (pin_name, label))
@@ -1807,6 +1807,42 @@ def hud_stats_check(mcp) -> list[str]:
                 continue
             if w_src(value_ref, "self")[2] != "View":
                 problems.append("%s 的数值不是从 ApplyHUDView 的 View 参数取（控件自己拿数，违反 Apply 契约）" % pin_name)
+
+    fill_nodes = g_with("FillHUDShowValues")
+    if len(fill_nodes) != 2:
+        problems.append("BuildHUDView 的 FillHUDShowValues 不是 2 处（复用与新建两条分支各调一次，实际 %d）" % len(fill_nodes))
+    for ref in fill_nodes:
+        up = [g_tail(r) for r in _exec_upstream_refs(gm_by, ref)]
+        if not any(t in ("SetTowerTotal", "SetMoveSpeed", "SetTowerDefeated") for t in up):
+            problems.append("%s 的 FillHUDShowValues 没接在 HUD 同步链上" % ref.rsplit(".", 1)[-1])
+
+    time_nodes = [r for r in w_by if w_tail(r) == "FormatRunTime"]
+    if len(time_nodes) != 1:
+        problems.append("ApplyHUDView 的 FormatRunTime 节点数=%d，应为 1（主时间用全局倒计时）" % len(time_nodes))
+    else:
+        seconds_src, _, seconds_pin = w_src(time_nodes[0], "Seconds")
+        if w_tail(seconds_src) != "GetTimeRemaining" or seconds_pin != "TimeRemaining":
+            problems.append("TxtTime 的 FormatRunTime 没吃 View.TimeRemaining（实际来源 %s.%s）" % (w_tail(seconds_src), seconds_pin))
+        elif w_src(seconds_src, "self")[2] != "View":
+            problems.append("TxtTime 的 TimeRemaining 不是从 View 参数取")
+
+    toast_nodes = [r for r in w_by if w_tail(r) == "FormatTowerToast"]
+    if len(toast_nodes) != 1:
+        problems.append("ApplyHUDView 的 FormatTowerToast 节点数=%d，应为 1" % len(toast_nodes))
+    else:
+        idx_src, _, idx_pin = w_src(toast_nodes[0], "Index")
+        tot_src, _, tot_pin = w_src(toast_nodes[0], "Total")
+        if w_tail(idx_src) != "GetTowerToastIndex" or idx_pin != "TowerToastIndex":
+            problems.append("FormatTowerToast.Index 没接 View.TowerToastIndex（实际 %s.%s）" % (w_tail(idx_src), idx_pin))
+        if w_tail(tot_src) != "GetTowerTotal" or tot_pin != "TowerTotal":
+            problems.append("FormatTowerToast.Total 没接 View.TowerTotal（实际 %s.%s）" % (w_tail(tot_src), tot_pin))
+    toast_refs = settext.get("TxtTowerToast") or []
+    if not toast_refs:
+        problems.append("ApplyHUDView 没有给 TxtTowerToast 赋值的 SetText（塔提示不上屏）")
+    for ref in toast_refs:
+        _, text_ref, _ = w_src(ref, "InText")
+        if w_tail(text_ref) != "FormatTowerToast":
+            problems.append("TxtTowerToast 的文本不是 FormatTowerToast 的直接输出（%s）" % w_tail(text_ref))
 
     health_refs = settext.get("TxtHealth") or []
     if not health_refs:

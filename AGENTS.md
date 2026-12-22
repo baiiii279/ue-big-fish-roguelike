@@ -15,6 +15,7 @@
 - 结算时先把本局金币和奖励交给 GI 写入存档，再由 `AC_UIFlow.ShowResult` 展示。
 - 单局按 15:00 设计。通关只靠击败最终头目 GPT：它在 12:00 出场并进入 180 秒 Boss 倒计时（ADR-0026）。12:00 起停止普通怪新刷新，已有敌人保留；倒计时内击杀 GPT 通关，归零且 GPT 存活判负。时段内时间驱动连续刷怪、不再按波次（ADR-0017），RunDuration 不是结束条件。不要把旧抄录 BossSpawnTime=420 当成正式出场条件。敌人只有普通、快速、重型三怪与最终 Boss GPT（ADR-0028），Grok、GLM 已整块删除。
 - 经验球只在玩家距其不超过 50 厘米时自动入账，半径只读 `BP_GameConfig.GemPickupRadius`；不追玩家、不磁吸。入账立即加一次经验并原地播收缩、变亮、消失动画，时长读 `GemPickupAnimDuration`，暂停、选卡、结算、未开局由 `IsCombatBlocked` 冻结（ADR-0030）。
+- HUD 移速显示有效移速 ÷100 的一位小数（GameMode 写 `S_HUDView.MoveSpeedDisplay`）；Boss 前主时间显示全局剩余 `mm:ss`，Boss 出现后只显示 `Boss mm:ss`；塔生成顶部提示 `目标塔出现（x/8）` 显示 `TowerToastSeconds` 秒；控制面文字只消费视图数据（ADR-0031）。
 - 刷怪入口是 `BP_WaveSpawner`。武器写成 `BP_WeaponBase` 的子类，投射物走统一的 `BP_Projectile`。敌人写成 `BP_EnemyBase` 的子类。角色差异只走数据，不复制整套角色蓝图。
 - 游戏实例是持久对象，不是一堆全局函数。不要做成上帝类。
 - 引擎内的资产路径和文件名只用英文、数字、下划线。
