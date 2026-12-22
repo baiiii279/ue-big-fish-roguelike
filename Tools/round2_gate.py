@@ -1985,12 +1985,28 @@ R5C_BASE_FIELDS = (
 R5C_PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 R5C_PROJECTILE_BP = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
 R5W_ROOT = "/Game/Game/Weapons"
-R5W_SCYTHE_MESH = R5W_ROOT + "/SM_Scythe.SM_Scythe"
-R5W_BULLET_MESH = R5W_ROOT + "/SM_Bullet.SM_Bullet"
-R5W_SCYTHE_MAT = R5W_ROOT + "/M_Scythe.M_Scythe"
-R5W_BULLET_MAT = R5W_ROOT + "/M_Bullet.M_Bullet"
-R5W_SCYTHE_TEX = R5W_ROOT + "/T_Scythe_BaseColor.T_Scythe_BaseColor"
-R5W_BULLET_TEX = R5W_ROOT + "/T_Bullet_BaseColor.T_Bullet_BaseColor"
+R5W_LEGACY_SCYTHE_MESH = R5W_ROOT + "/SM_Scythe.SM_Scythe"
+R5W_LEGACY_BULLET_MESH = R5W_ROOT + "/SM_Bullet.SM_Bullet"
+R5W_LEGACY_SCYTHE_MAT = R5W_ROOT + "/M_Scythe.M_Scythe"
+R5W_LEGACY_BULLET_MAT = R5W_ROOT + "/M_Bullet.M_Bullet"
+R5W_LEGACY_SCYTHE_TEX = R5W_ROOT + "/T_Scythe_BaseColor.T_Scythe_BaseColor"
+R5W_LEGACY_BULLET_TEX = R5W_ROOT + "/T_Bullet_BaseColor.T_Bullet_BaseColor"
+R5W_SCYTHE_MESH = R5W_ROOT + "/SM_WhaleTailBlade.SM_WhaleTailBlade"
+R5W_BULLET_MESH = R5W_ROOT + "/SM_WhaleProjectile.SM_WhaleProjectile"
+R5W_SCYTHE_MAT = R5W_ROOT + "/M_WhaleTailBlade.M_WhaleTailBlade"
+R5W_BULLET_MAT = R5W_ROOT + "/M_WhaleProjectile.M_WhaleProjectile"
+R5W_SCYTHE_TEX = R5W_ROOT + "/T_WhaleTailBlade_BaseColor.T_WhaleTailBlade_BaseColor"
+R5W_BULLET_TEX = R5W_ROOT + "/T_WhaleProjectile_BaseColor.T_WhaleProjectile_BaseColor"
+R5W_SCYTHE_EMISSIVE = R5W_ROOT + "/T_WhaleTailBlade_Emissive.T_WhaleTailBlade_Emissive"
+R5W_BULLET_EMISSIVE = R5W_ROOT + "/T_WhaleProjectile_Emissive.T_WhaleProjectile_Emissive"
+R5W_MESH_SPECS = {
+    R5W_SCYTHE_MESH: {"triangles": 3828, "min": (-79.5, -46.07, -7.39), "max": (88.0, 46.07, 7.39)},
+    R5W_BULLET_MESH: {"triangles": 3928, "min": (-30.0, -7.42, -7.8), "max": (32.0, 7.42, 7.8)},
+}
+R5W_MAT_SPECS = {
+    R5W_SCYTHE_MAT: {"base": R5W_SCYTHE_TEX, "emissive": R5W_SCYTHE_EMISSIVE, "roughness": 0.34, "metallic": 0.10, "emissive_strength": 1.5},
+    R5W_BULLET_MAT: {"base": R5W_BULLET_TEX, "emissive": R5W_BULLET_EMISSIVE, "roughness": 0.30, "metallic": 0.05, "emissive_strength": 1.3},
+}
 TS_MATERIAL = "editor_toolset.toolsets.material.MaterialTools"
 TS_TEXTURE = "editor_toolset.toolsets.texture.TextureTools"
 
@@ -1999,7 +2015,7 @@ def _r5w_package(ref):
     return str(ref).split(".", 1)[0]
 
 
-def _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind):
+def _r5w_material_check(mcp, mesh_ref, mat_ref, spec, problems, kind):
     pkg = _r5w_package(mesh_ref)
     if not truthy_asset(mcp, pkg):
         problems.append("%s 静态网格不存在：%s" % (kind, mesh_ref))
@@ -2020,31 +2036,74 @@ def _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind):
             problems.append("%s 材料槽 %s 指向 %s，应为 %s" % (kind, slot, got_path, mat_ref))
         if "WorldGridMaterial" in got_path or "/Engine/BasicShapes/" in got_path:
             problems.append("%s 材料槽 %s 仍是占位材质 %s" % (kind, slot, got_path))
-        inputs = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": "MP_BaseColor"}, 60)) or {}
-        expr = ref_path(inputs.get("expression"))
-        if not expr or expr == "None" or "TextureSample" not in expr:
-            problems.append("%s 材质 %s 的 BaseColor 未直接接贴图采样（读到 %s）" % (kind, got_path, expr or "空"))
         exprs = unwrap(mcp.call(TS_MATERIAL, "get_expressions", {"material_or_function": {"refPath": got_path}}, 60)) or []
+        classes = {}
+        tex_by_expr = {}
+        r_by_expr = {}
         for e in exprs:
             ep = ref_path(e)
-            if "TextureSample" not in ep:
+            try:
+                raw_cls = unwrap(mcp.call(TS_OBJECT, "get_class", {"instance": {"refPath": ep}}, 60))
+                cls = ref_path(raw_cls) if isinstance(raw_cls, dict) else str(raw_cls)
+                cls = cls.rsplit("/", 1)[-1].rsplit(".", 1)[-1]
+            except McpError:
+                cls = ""
+            if cls.startswith("MaterialExpression"):
+                cls = cls[len("MaterialExpression"):]
+            classes[ep] = cls
+            if "TextureSample" in cls:
+                tref = ref_path(get_props(mcp, {"refPath": ep}, ["texture"]).get("texture"))
+                if tref and tref != "None":
+                    tex_by_expr[ep] = _r5w_package(tref)
+                    textures.append(tref)
+            elif cls == "Constant":
+                rv = get_props(mcp, {"refPath": ep}, ["r"]).get("r")
+                if isinstance(rv, (int, float)):
+                    r_by_expr[ep] = float(rv)
+        base_input = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": "MP_BaseColor"}, 60)) or {}
+        base_src = ref_path(base_input.get("expression"))
+        if "TextureSample" not in classes.get(base_src, "") or tex_by_expr.get(base_src) != _r5w_package(spec["base"]):
+            problems.append("%s 材质 %s 的 BaseColor 未直接接基色 TextureSample %s（读到 %s）" % (kind, got_path, spec["base"], base_src or "空"))
+        em_input = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": "MP_EmissiveColor"}, 60)) or {}
+        em_src = ref_path(em_input.get("expression"))
+        upstream = set()
+        todo = [em_src] if em_src else []
+        while todo:
+            cur = todo.pop()
+            if not cur or cur in upstream:
                 continue
-            tp = get_props(mcp, {"refPath": ep}, ["texture"]).get("texture")
-            tref = ref_path(tp)
-            if tref and tref != "None":
-                textures.append(tref)
-    if tex_ref not in textures:
-        problems.append("%s 材质没有采样贴图 %s（采样到 %s）" % (kind, tex_ref, textures))
-    tex_pkg = _r5w_package(tex_ref)
-    if not truthy_asset(mcp, tex_pkg):
-        problems.append("%s 贴图不存在：%s" % (kind, tex_ref))
-    else:
-        cls = unwrap(mcp.call(TS_ASSET, "get_asset_class", {"asset_path": tex_ref}, 60))
-        size = unwrap(mcp.call(TS_TEXTURE, "get_size", {"texture": {"refPath": tex_ref}}, 60)) or {}
-        if str(cls) != "Texture2D":
-            problems.append("%s 贴图 %s 类型是 %s" % (kind, tex_ref, cls))
-        if int(size.get("x") or 0) <= 0 or int(size.get("y") or 0) <= 0:
-            problems.append("%s 贴图 %s 尺寸为空：%s" % (kind, tex_ref, size))
+            upstream.add(cur)
+            rows = unwrap(mcp.call(TS_MATERIAL, "get_expression_inputs", {"material_or_function": {"refPath": got_path}, "expression": {"refPath": cur}}, 60)) or []
+            for row in rows:
+                if isinstance(row, dict):
+                    nxt = ref_path(row.get("expression"))
+                    if nxt and nxt != "None":
+                        todo.append(nxt)
+        if not any("TextureSample" in classes.get(r, "") and tex_by_expr.get(r) == _r5w_package(spec["emissive"]) for r in upstream):
+            problems.append("%s 材质 %s 的 EmissiveColor 上游没有采样 %s（源=%s）" % (kind, got_path, spec["emissive"], em_src or "空"))
+        consts = [r_by_expr[r] for r in upstream if r in r_by_expr]
+        if not any(abs(v - spec["emissive_strength"]) <= 0.02 for v in consts):
+            problems.append("%s 材质 %s 的自发光强度常量不是 %.2f（读到 %s）" % (kind, got_path, spec["emissive_strength"], consts))
+        for prop, key in (("MP_Roughness", "roughness"), ("MP_Metallic", "metallic")):
+            pin = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": prop}, 60)) or {}
+            src = ref_path(pin.get("expression"))
+            val = r_by_expr.get(src)
+            if classes.get(src) != "Constant" or val is None or abs(val - spec[key]) > 0.02:
+                problems.append("%s 材质 %s 的 %s 不是 Constant %.2f（读到 %s）" % (kind, got_path, prop, spec[key], val))
+    for key in ("base", "emissive"):
+        tex_ref = spec[key]
+        tex_pkg = _r5w_package(tex_ref)
+        if tex_pkg not in [_r5w_package(t) for t in textures]:
+            problems.append("%s 材质没有采样贴图 %s（采样到 %s）" % (kind, tex_ref, textures))
+        if not truthy_asset(mcp, tex_pkg):
+            problems.append("%s 贴图不存在：%s" % (kind, tex_ref))
+        else:
+            cls = unwrap(mcp.call(TS_ASSET, "get_asset_class", {"asset_path": tex_ref}, 60))
+            size = unwrap(mcp.call(TS_TEXTURE, "get_size", {"texture": {"refPath": tex_ref}}, 60)) or {}
+            if str(cls) != "Texture2D":
+                problems.append("%s 贴图 %s 类型是 %s" % (kind, tex_ref, cls))
+            if int(size.get("x") or 0) != 1024 or int(size.get("y") or 0) != 1024:
+                problems.append("%s 贴图 %s 尺寸不是 1024x1024：%s" % (kind, tex_ref, size))
     deps = unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": pkg}, 60)) or []
     deps = [str(d) for d in deps]
     if any("/Engine/BasicShapes/" in d for d in deps):
@@ -2053,7 +2112,7 @@ def _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind):
         problems.append("%s 仍依赖默认占位材质 WorldGridMaterial" % kind)
     if not any(d == _r5w_package(mat_ref) for d in deps):
         problems.append("%s 没有依赖正式材质 %s（依赖=%s）" % (kind, _r5w_package(mat_ref), deps))
-    return len(textures)
+    return sum(1 for key in ("base", "emissive") if _r5w_package(spec[key]) in [_r5w_package(t) for t in textures])
 
 
 def truthy_asset(mcp, package_path):
@@ -2076,19 +2135,22 @@ def weapon_models_check(mcp):
     problems = []
     textures = 0
     slots_ok = 0
-    for kind, mesh_ref, mat_ref, tex_ref in (
-        ("镰刀", R5W_SCYTHE_MESH, R5W_SCYTHE_MAT, R5W_SCYTHE_TEX),
-        ("子弹", R5W_BULLET_MESH, R5W_BULLET_MAT, R5W_BULLET_TEX),
+    for kind, mesh_ref, mat_ref in (
+        ("鲸尾刃", R5W_SCYTHE_MESH, R5W_SCYTHE_MAT),
+        ("鲸鱼弹", R5W_BULLET_MESH, R5W_BULLET_MAT),
     ):
-        n = _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind)
-        textures += 1 if n else 0
-        if n:
+        spec = R5W_MESH_SPECS[mesh_ref]
+        n = _r5w_material_check(mcp, mesh_ref, mat_ref, R5W_MAT_SPECS[mat_ref], problems, kind)
+        textures += n
+        if n == 2:
             slots_ok += 1
         if not truthy_asset(mcp, _r5w_package(mesh_ref)):
             continue
         tris = unwrap(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": {"refPath": mesh_ref}}, 60))
         if not isinstance(tris, (int, float)) or float(tris) <= 0:
             problems.append("%s 静态网格三角面数非正：%s" % (kind, tris))
+        elif int(round(float(tris))) != int(spec["triangles"]):
+            problems.append("%s 静态网格三角面 %s，应为候选 %d" % (kind, tris, spec["triangles"]))
         b = _r5w_mesh_bounds(mcp, mesh_ref)
         if b is None:
             problems.append("%s 静态网格包围盒无效" % kind)
@@ -2097,18 +2159,22 @@ def weapon_models_check(mcp):
         dx = float(hi.get("x", 0.0)) - float(lo.get("x", 0.0))
         dy = float(hi.get("y", 0.0)) - float(lo.get("y", 0.0))
         dz = float(hi.get("z", 0.0)) - float(lo.get("z", 0.0))
-        if kind == "镰刀":
+        got_bounds = tuple(float(lo.get(k, 0.0)) for k in "xyz") + tuple(float(hi.get(k, 0.0)) for k in "xyz")
+        want_bounds = tuple(spec["min"]) + tuple(spec["max"])
+        if any(abs(a - b) > 0.25 for a, b in zip(got_bounds, want_bounds)):
+            problems.append("%s 包围盒 %s 偏离候选 %s 超过 0.25cm" % (kind, got_bounds, want_bounds))
+        if kind == "鲸尾刃":
             if not (110.0 <= dx <= 240.0 and 60.0 <= dy <= 140.0 and 0.0 < dz <= 32.0):
-                problems.append("镰刀包围盒 %.1f x %.1f x %.1f 不在预期（长 110–240、宽 60–140、厚 ≤32）" % (dx, dy, dz))
+                problems.append("鲸尾刃包围盒 %.1f x %.1f x %.1f 不在预期（长 110–240、宽 60–140、厚 ≤32）" % (dx, dy, dz))
             if float(hi.get("x", 0.0)) <= abs(float(lo.get("x", 0.0))):
-                problems.append("镰刀刃尖没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
+                problems.append("鲸尾刃朝向没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
         else:
             if not (30.0 <= dx <= 90.0 and dy <= 28.0 and dz <= 28.0):
-                problems.append("子弹包围盒 %.1f x %.1f x %.1f 不在预期（长 30–90、宽高 ≤28）" % (dx, dy, dz))
+                problems.append("鲸鱼弹包围盒 %.1f x %.1f x %.1f 不在预期（长 30–90、宽高 ≤28）" % (dx, dy, dz))
             if float(hi.get("x", 0.0)) <= abs(float(lo.get("x", 0.0))):
-                problems.append("子弹弹头没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
+                problems.append("鲸鱼弹头没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
             if dx < dy * 1.8 or dx < dz * 1.8:
-                problems.append("子弹不是沿 +X 的细长弹体（长 %.1f，宽 %.1f，高 %.1f）" % (dx, dy, dz))
+                problems.append("鲸鱼弹不是沿 +X 的细长弹体（长 %.1f，宽 %.1f，高 %.1f）" % (dx, dy, dz))
 
     def cdo_ref(bp):
         cdo = unwrap(mcp.call(TS_BP, "get_default_object", {"blueprint": {"refPath": bp}}, 120))
@@ -2131,9 +2197,9 @@ def weapon_models_check(mcp):
             return 0.0, 0.0, 0.0
 
     for bp, comp, mesh_ref, kind in (
-        ("/Game/Game/Weapons/BP_WeaponBase.BP_WeaponBase", "BladeMesh", R5W_SCYTHE_MESH, "镰刀"),
-        ("/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade", "BladeMesh", R5W_SCYTHE_MESH, "镰刀"),
-        (R5C_PROJECTILE_BP, "Body_GEN_VARIABLE", R5W_BULLET_MESH, "子弹"),
+        ("/Game/Game/Weapons/BP_WeaponBase.BP_WeaponBase", "BladeMesh", R5W_SCYTHE_MESH, "鲸尾刃"),
+        ("/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade", "BladeMesh", R5W_SCYTHE_MESH, "鲸尾刃"),
+        (R5C_PROJECTILE_BP, "Body_GEN_VARIABLE", R5W_BULLET_MESH, "鲸鱼弹"),
     ):
         p = comp_props(bp, comp)
         if not p:
@@ -2155,14 +2221,17 @@ def weapon_models_check(mcp):
         if b:
             dx = float((b.get("max") or {}).get("x", 0.0)) - float((b.get("min") or {}).get("x", 0.0))
             eff = dx * max(sx, 0.0)
-            if kind == "镰刀" and not (110.0 <= eff <= 250.0):
-                problems.append("镰刀组件模板有效长度 %.1fcm 超出 110–250" % eff)
-            if kind == "子弹" and not (30.0 <= eff <= 90.0):
-                problems.append("子弹组件模板有效长度 %.1fcm 超出 30–90" % eff)
+            if kind == "鲸尾刃" and not (110.0 <= eff <= 250.0):
+                problems.append("鲸尾刃组件模板有效长度 %.1fcm 超出 110–250" % eff)
+            if kind == "鲸鱼弹" and not (30.0 <= eff <= 90.0):
+                problems.append("鲸鱼弹组件模板有效长度 %.1fcm 超出 30–90" % eff)
         deps_bp = unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": _r5w_package(bp)}, 60)) or []
         if any("/Engine/BasicShapes/" in str(d) for d in deps_bp):
             problems.append("%s 蓝图 %s 仍引用 BasicShapes 占位" % (kind, bp.rsplit("/", 1)[-1]))
 
+    for legacy_ref in (R5W_LEGACY_SCYTHE_MESH, R5W_LEGACY_BULLET_MESH, R5W_LEGACY_SCYTHE_MAT, R5W_LEGACY_BULLET_MAT, R5W_LEGACY_SCYTHE_TEX, R5W_LEGACY_BULLET_TEX):
+        if not truthy_asset(mcp, _r5w_package(legacy_ref)):
+            problems.append("旧武器资产未保留：%s" % _r5w_package(legacy_ref))
     base_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp").read_text(encoding="utf-8", errors="replace")
     if "SM_Scythe" not in base_cpp:
         problems.append("AWeaponBase 构造函数没有默认指向 SM_Scythe")
@@ -2178,9 +2247,21 @@ def weapon_models_check(mcp):
             problems.append("缺武器美术源/记录：设计/美术/武器源/%s" % name)
     readme = src_dir / "README.md"
     text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
-    for token in ("CC0", "gen_weapon_models.py", "SM_Scythe", "SM_Bullet", "import_file"):
+    for token in ("CC0", "gen_weapon_models.py", "SM_Scythe", "SM_Bullet", "import_file", "SM_WhaleTailBlade", "SM_WhaleProjectile", "import_136_whale_preview.py"):
         if token not in text:
             problems.append("武器源 README 缺来源/许可/导入记录：%s" % token)
+    whale_dir = ROOT / "设计" / "美术" / "武器候选" / "R6_136_鲸尾武器"
+    for name in ("SM_WhaleTailBlade_Candidate.obj", "SM_WhaleProjectile_Candidate.obj", "T_WhaleTailBlade_Candidate_BaseColor.png", "T_WhaleTailBlade_Candidate_Emissive.png", "T_WhaleProjectile_Candidate_BaseColor.png", "T_WhaleProjectile_Candidate_Emissive.png", "SHA256SUMS.txt"):
+        if not (whale_dir / name).is_file():
+            problems.append("缺鲸尾候选源/记录：%s" % name)
+    import_script = ROOT / "Tools" / "import_136_whale_preview.py"
+    if not import_script.is_file():
+        problems.append("缺鲸尾预览导入脚本 Tools/import_136_whale_preview.py")
+    else:
+        itext = import_script.read_text(encoding="utf-8", errors="replace")
+        for token in ("SM_WhaleTailBlade", "SM_WhaleProjectile", "M_WhaleTailBlade", "M_WhaleProjectile", "T_WhaleTailBlade_BaseColor", "T_WhaleTailBlade_Emissive", "T_WhaleProjectile_BaseColor", "T_WhaleProjectile_Emissive"):
+            if token not in itext:
+                problems.append("鲸尾预览导入脚本缺 %s" % token)
     gen = ROOT / "Tools" / "gen_weapon_models.py"
     if not gen.is_file():
         problems.append("缺程序化源生成脚本 Tools/gen_weapon_models.py")
@@ -2191,7 +2272,7 @@ def weapon_models_check(mcp):
                 problems.append("gen_weapon_models.py 缺 %s" % token)
     weapons_readme = ROOT / "Content" / "Game" / "Weapons" / "README.md"
     wtext = weapons_readme.read_text(encoding="utf-8", errors="replace") if weapons_readme.is_file() else ""
-    for token in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet"):
+    for token in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet", "SM_WhaleTailBlade", "SM_WhaleProjectile", "M_WhaleTailBlade", "M_WhaleProjectile", "T_WhaleTailBlade_BaseColor", "T_WhaleTailBlade_Emissive", "T_WhaleProjectile_BaseColor", "T_WhaleProjectile_Emissive"):
         if token not in wtext:
             problems.append("Content/Game/Weapons/README.md 缺模型/材质记录：%s" % token)
 

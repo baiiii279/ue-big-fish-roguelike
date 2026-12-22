@@ -1,0 +1,46 @@
+round2_check 报告  2026-12-21 22:36:26 Asia/Shanghai
+tag=r6_136_preview3 通过=35 失败=0 共=35
+[PASS] 武器模型 PIE 镰刀：对局内找到 2 把环绕刃
+[PASS] 武器模型 PIE 鲸尾刃：运行期 2/2 把刃的 BladeMesh.StaticMesh 为 SM_WhaleTailBlade（异常=[]）
+[PASS] 武器模型 PIE 鲸尾刃朝向：216 个样本刃尖朝环绕切线，最大偏角 0.00°（≤5°，旧锥体/朝向固定时约 90°）
+[PASS] 武器模型 PIE 鲸尾刃实际位移：214 段弦方向与切线朝向一致（误差≤8°或超限=[]）
+[PASS] 武器模型 PIE 鲸尾刃可见：组件可见、不隐藏、无材料覆盖（根组件相对旋转随 actor 切线朝向变化，模板旋转已由静态判据核为 0；异常=[]）
+[PASS] 武器模型 PIE 鲸尾刃数值不回归：OrbitRadius=140.0 AngularSpeed=180.0 WeaponDamage=8.0 ContactRadius=40.0 HitInterval=0.40（异常=[]）
+[PASS] 武器模型 PIE 鲸尾刃截图已落盘：Tools\out\r6_136_preview\pie_whale_blade_default_20261221-223519-699635.png
+[PASS] 武器模型 PIE 镰刀：临时配置/武器选择已还原
+[PASS] 武器模型 PIE 鲸鱼弹：运行期 Body.StaticMesh 为 SM_WhaleProjectile 的投射物 6/6（异常=[]）
+[PASS] 武器模型 PIE 鲸鱼弹朝向瞄准：6 个样本 actor yaw 朝 AimDirection=(0,1,0)（90°），异常=[]
+[PASS] 武器模型 PIE 鲸鱼弹朝前：6 个样本 ProjectileMovement.Velocity 与 actor 前向、AimDirection=(0,1,0) 的角度差都 ≤3°（异常=[]）
+[PASS] 武器模型 PIE 鲸鱼弹实际飞行：18 次位置位移采样，最大 983.6cm
+[PASS] 武器模型 PIE 鲸鱼弹可见：组件可见、不隐藏、无材料覆盖或相对旋转、缩放统一（异常=[]）
+[PASS] 武器模型 PIE 鲸鱼弹数值不回归：Damage=2 Speed=1100 MaxRange=1000（异常=[]）
+[PASS] 武器模型 PIE 鲸鱼弹飞行截图已落盘：Tools\out\r6_136_preview\pie_whale_projectile_a_20261221-223531-708816.png / Tools\out\r6_136_preview\pie_whale_projectile_b_20261221-223534-371759.png 帧差=0.748
+[PASS] 武器模型 PIE 鲸鱼弹：临时配置/瞄准注入已还原
+[PASS] 鲸尾刃 2 刃 PIE：运行期找到 2/2 把，全为 SM_WhaleTailBlade 且可见无覆盖（异常=[]）
+[PASS] 鲸尾刃 2 刃等角排布：采样时刻归一后极角间隔=['180.54', '179.46'] 偏差≤4°，SlotAngle 间隔=['180.00', '180.00'] 期望180.0
+[PASS] 鲸尾刃 2 刃实际环绕：OrbitAngle 速率=['177.8', '179.5'] 期望=180.0（dt=['0.97', '0.97']）
+[PASS] 鲸尾刃 2 刃数值不回归：半径/角速度/伤害/接触半径/命中间隔与配置一致（异常=[]）
+[PASS] 鲸尾刃 2 刃 PIE 截图 A/B 已落盘：Tools\out\r6_136_preview\pie_whale_orbit2_a_20261221-223545-543347.png / Tools\out\r6_136_preview\pie_whale_orbit2_b_20261221-223548-181905.png 帧差=1.448
+[PASS] 鲸尾刃 2 刃 PIE：临时 OrbitBladeCount=2 已还原
+[PASS] 鲸尾刃 3 刃 PIE：运行期找到 3/3 把，全为 SM_WhaleTailBlade 且可见无覆盖（异常=[]）
+[PASS] 鲸尾刃 3 刃等角排布：采样时刻归一后极角间隔=['120.06', '120.01', '119.93'] 偏差≤4°，SlotAngle 间隔=['120.00', '120.00', '120.00'] 期望120.0
+[PASS] 鲸尾刃 3 刃实际环绕：OrbitAngle 速率=['180.0', '180.6', '180.4'] 期望=180.0（dt=['1.00', '1.00', '1.00']）
+[PASS] 鲸尾刃 3 刃数值不回归：半径/角速度/伤害/接触半径/命中间隔与配置一致（异常=[]）
+[PASS] 鲸尾刃 3 刃 PIE 截图 A/B 已落盘：Tools\out\r6_136_preview\pie_whale_orbit3_a_20261221-223600-155941.png / Tools\out\r6_136_preview\pie_whale_orbit3_b_20261221-223602-698862.png 帧差=1.583
+[PASS] 鲸尾刃 3 刃 PIE：临时 OrbitBladeCount=3 已还原
+[PASS] 鲸尾刃 4 刃 PIE：运行期找到 4/4 把，全为 SM_WhaleTailBlade 且可见无覆盖（异常=[]）
+[PASS] 鲸尾刃 4 刃等角排布：采样时刻归一后极角间隔=['91.16', '88.49', '90.00', '90.35'] 偏差≤4°，SlotAngle 间隔=['90.00', '90.00', '90.00', '90.00'] 期望90.0
+[PASS] 鲸尾刃 4 刃实际环绕：OrbitAngle 速率=['181.1', '179.8', '181.2', '180.6'] 期望=180.0（dt=['1.14', '1.14', '1.12', '1.11']）
+[PASS] 鲸尾刃 4 刃数值不回归：半径/角速度/伤害/接触半径/命中间隔与配置一致（异常=[]）
+[PASS] 鲸尾刃 4 刃 PIE 截图 A/B 已落盘：Tools\out\r6_136_preview\pie_whale_orbit4_a_20261221-223615-340588.png / Tools\out\r6_136_preview\pie_whale_orbit4_b_20261221-223617-591029.png 帧差=1.944
+[PASS] 鲸尾刃 4 刃 PIE：临时 OrbitBladeCount=4 已还原
+[PASS] PIE 零蓝图运行时错误（蓝图运行时错误=0、Accessed None=0、PIE Error=0；总 Error 行=0）path=D:\Projects\BigFishRoguelike.worktrees\r6-136p\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (907517→1103585)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=1620
+
+摘记：
+  武器模型鲸尾刃截图=Tools\out\r6_136_preview\pie_whale_blade_default_20261221-223519-699635.png
+  武器模型鲸鱼弹截图=Tools\out\r6_136_preview\pie_whale_projectile_a_20261221-223531-708816.png / Tools\out\r6_136_preview\pie_whale_projectile_b_20261221-223534-371759.png 采样=6 位移样本=18
+  鲸尾刃2刃截图=Tools\out\r6_136_preview\pie_whale_orbit2_a_20261221-223545-543347.png / Tools\out\r6_136_preview\pie_whale_orbit2_b_20261221-223548-181905.png 极角间隔=['180.54', '179.46'] 速率=['177.8', '179.5']
+  鲸尾刃3刃截图=Tools\out\r6_136_preview\pie_whale_orbit3_a_20261221-223600-155941.png / Tools\out\r6_136_preview\pie_whale_orbit3_b_20261221-223602-698862.png 极角间隔=['120.06', '120.01', '119.93'] 速率=['180.0', '180.6', '180.4']
+  鲸尾刃4刃截图=Tools\out\r6_136_preview\pie_whale_orbit4_a_20261221-223615-340588.png / Tools\out\r6_136_preview\pie_whale_orbit4_b_20261221-223617-591029.png 极角间隔=['91.16', '88.49', '90.00', '90.35'] 速率=['181.1', '179.8', '181.2', '180.6']
+  session_log forced_path=D:\Projects\BigFishRoguelike.worktrees\r6-136p\Saved\Logs\BigFishRoguelike.log existed=True grew=True delta=196068 baseline_size=907517 reason=ok
+  path=D:\Projects\BigFishRoguelike.worktrees\r6-136p\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (907517→1103585)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=1620
