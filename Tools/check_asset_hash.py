@@ -38,6 +38,7 @@ ASSETS = [
     "Content/Game/Player/Dafeiyu_Q_R6/SM_Player_Dafeiyu_Q_R6.uasset",
     "Content/Game/Player/Dafeiyu_Q_R6/dafeiyu_q_r6_basecolor.uasset",
     "Content/Game/Player/Dafeiyu_Q_R6/dafeiyu_q_r6_mat.uasset",
+    "Content/Game/Player/Dafeiyu_Q_R6/M_R6_Player_Color.uasset",
     "Content/Game/Towers/BP_TargetTower.uasset",
     "Content/Game/UI/AC_UIFlow.uasset",
     "Content/Game/UI/WBP_HUD.uasset",
