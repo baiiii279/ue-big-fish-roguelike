@@ -17,7 +17,7 @@ uasset 当前字节数 / SHA-256：`SM_Player_Dafeiyu_Q_R6.uasset` 6,985,161 / `
 
 ## 转换与导入
 
-- `python Tools/import_135_dafeiyu_r6.py --prepare`：套候选根节点缩放 2.003943，转 UE 厘米坐标（Z 向上），整体下移 100cm。1,999,892 三角面经 pymeshlab `meshing_decimation_quadric_edge_collapse_with_texture(targetfacenum=150000, planarquadric=True)` 降为 149,999 面 OBJ（144,183 顶点、144,180 UV、144,183 法线），保存开顶点法线与 wedge UV，清未引用顶点并归一化法线。材质名 `dafeiyu_q_r6_mat`，基色取候选 `source/dafeiyu_q_r6_basecolor.jpg`，法线取同目录 normal 图。中间 OBJ/MTL、贴图和 `prepare.json` 在 `Tools/out/art-20261221/135_dafeiyu/`，不入库。日志 `Tools/out/r6_135_prepare.log`。
+- `python Tools/import_135_dafeiyu_r6.py --prepare`：套候选根节点缩放 2.003943，转 UE 厘米坐标（Z 向上），整体下移 100cm。1,999,892 三角面经 pymeshlab `meshing_decimation_quadric_edge_collapse_with_texture(targetfacenum=150000, planarquadric=True)` 降为 149,999 面 OBJ（144,183 顶点、144,180 UV、144,183 法线；2026-12-22 起 vt 重排并预翻转 V，见「上色反馈：UV 根因与最终修复」），保存开顶点法线与 wedge UV，清未引用顶点并归一化法线。材质名 `dafeiyu_q_r6_mat`，基色取候选 `source/dafeiyu_q_r6_basecolor.jpg`，法线取同目录 normal 图。中间 OBJ/MTL、贴图和 `prepare.json` 在 `Tools/out/art-20261221/135_dafeiyu/`，不入库。日志 `Tools/out/r6_135_prepare.log`。
 - `python Tools/import_135_dafeiyu_r6.py --apply --replace --mcp-url http://127.0.0.1:8135/mcp`：导入贴图、创建 MIC、导入网格、挂材质、生成 LOD、改指 BP 并保存。`--replace` 只删新目录三件。日志 `Tools/out/r6_135_apply4.log`（`IMPORT_135 PASS tris=149996 lods=3 height=179.99 foot_z=0.00`）。
 - 第一次导入在 `set_lod_thresholds` 时 MCP 连接被重置、编辑器退出；在网格导入、挂材质、`generate_lods` 后加等待再重导成功。该过程未改资产语义。
 
@@ -37,25 +37,15 @@ uasset 当前字节数 / SHA-256：`SM_Player_Dafeiyu_Q_R6.uasset` 6,985,161 / `
 1. 游戏内截图是否接受新外观。自动检查通过不等于用户验收。
 2. 实机截图通过后，另开步骤删除旧 `Dafeiyu_Q` 三件并处理旧源与记录。本轮不删旧资产，不写 issue，不合并集成分支。
 
-## 上色反馈修复（2026-12-22）
+## 上色反馈：UV 根因与最终修复（2026-12-22）
 
-用户反馈「UE 的上色错了」。复现后确认：修前 PIE 玩家整体偏暗、偏深蓝，白色与浅色几乎全丢；贴图、UV、材质参数绑定和 LOD 本身没有错。
+用户反馈「UE 的上色错了」。第一轮按亮度误判为「低光 + 基色偏深蓝」，先给 R6 加了专用补亮父材质；后来用 qwen3.8-max 看原 PIE 图与修后图，确认玩家是蓝白碎块/马赛克，没有五官与围裙分区，不是暗、不是小。第一轮的 UV「无错」结论与亮度档位作废。
 
-- 复核：`Param` 仍为 `dafeiyu_q_r6_basecolor`；新贴图 `SRGB=true`、`TC_Default`、`LODGroup=World`，与旧贴图设置一致；共享 `M_Q_Char` 只有一张 `Param` 贴图接 BaseColor。OBJ 14.4 万个 vt 全在 0..1，UV 退化面 2/149,999，按 UV 采样均值 `[94.4,105.0,150.4]` 与源贴图均值 `[94.2,104.6,149.7]` 一致；GLB 内嵌三图与 `source/` 同字节。强制 `ForcedLodModel=1/2/3` 的 LOD0/1/2 截图配色分布一致。诊断用 V 翻转临时网格（vt `v→1-v`，未保存）把玩家区平均亮度从 66 拉到 48，浅色更少，排除 V 方向错误。
-- 受控 PIE：修前同布光同曝光下玩家区平均亮度 66、中位 53.6、近白 0.6%、饱和度 0.47；Blender 三点强光清漆渲染约 170–180、近白 34–40%；旧 `Dafeiyu_Q` 同光下 106。L_Arena 现行设定是 DirectionalLight 3.5、SkyLight 0.8、锁定曝光 bias -0.3，`lighting_check` 通过。根因是批准渲染的高光与游戏低光照不匹配，加上基色本身偏深蓝。
-
-修复只作用于 R6 玩家，不改共享 `M_Q_Char`、全局灯光、源贴图与 UV：
-
-- 新建 `/Game/Game/Player/Dafeiyu_Q_R6/M_R6_Player_Color`：复制 `M_Q_Char` 的 `Param` 贴图节点，BaseColor = Tex × `Brightness`，EmissiveColor = Tex × `EmissiveBoost`。
-- `dafeiyu_q_r6_mat` 父材质改为 `M_R6_Player_Color`；`Param=dafeiyu_q_r6_basecolor`，`Brightness=1.0`，`EmissiveBoost=2.3`。`BP_PlayerCharacter.BodyMesh` 仍指向 `SM_Player_Dafeiyu_Q_R6` 和该 MIC；旧 `Dafeiyu_Q` 三件保留。
-- 档位扫描（PIE 同布光，玩家区平均亮度）：原样 66、E0.4 85.7、E0.6 95.7、E0.85 105.3、E1.15 115.7、E1.5 126.1、E1.9 135.5、E2.3 144.0。E2.3 近白 24.1%、>180 占 31.4%、p99 240、无 ≥254 像素，亮部均值 `[206,213,225]`，因此选 2.3。
-- 修后 PIE：`Tools/out/r6_135_color_fix/final_pie_auto_a_viewport.png`（自动 LOD，读回 `ForcedLodModel=0`）和 `final_pie_lod0_a_viewport.png`（强制 LOD0）；两者均读到新网格 + `dafeiyu_q_r6_mat`。玩家区平均亮度 145、中位 146、近白 24.1%、p99 241、无 ≥254。对比图 `r6_135_color_final_before_after.png`、`r6_135_color_final_context.png`，档位图 `r6_135_color_tune_candidates.png`，原始整窗图保留同目录。
-- 门禁：`python Tools/playcheck.py` PASS；`round2_check.py --phases playermodel --tag r6_135_color_fix` PASS 14/14（报告 `Tools/out/round2_check_r6_135_color_fix_20261222-091653_report.txt`）；`round2_gate.player_model_check` 直接调用 PASS（问题 0）；`check_asset_hash.py record --force` → `backup` → `verify` PASS checked=40（manifest `D5F37ED2BDB632D41AB81EB27F51E4FF2C8D231CC4BA52F23BC64902EB9F7320`）；`lighting_check` PASS。全量 `verify_gate --skip-pie --skip-sim` 两次在 8135 MCP 上静默卡住（第一次 9 分钟、重启 8135 后第二次 8 分钟，日志停在武器/瞄准静态段），已中止，未验。
-- 门禁同步：`round2_gate.player_model_check` 新增父材质 `M_R6_Player_Color`、`Brightness=1.0`、`EmissiveBoost=2.3` 与父材质参数检查；`check_asset_hash.ASSETS` 加入 `M_R6_Player_Color.uasset`。
-- 资产字节：`M_R6_Player_Color.uasset` 13,029 / `9a9dc7f73a9436c86b5218a30254061f2fab3632b3bb25524a521174a7fa36e9`；`dafeiyu_q_r6_mat.uasset` 17,530 / `2998597f85fa7876bc9109395f9186b8e1448eca4c323074d0d29f42c9ba8e6e`。网格、基色、`BP_PlayerCharacter` 字节未变。
-- 复用注意：`Tools/import_135_dafeiyu_r6.py --apply` 仍按旧 `M_Q_Char` 父级创建 MIC；重跑后需重做本节专用父材质与参数，否则 `player_model_check` 会报父材质/标量不符。
-
-用户已确认修后 PIE 图并批准删除旧资产，清理记录见下节。
+- 直接读 UE 真实 UV：在 8135 用 `-ExecutePythonScript` 启动脚本，`mesh.get_static_mesh_description(0)` 读 LOD0（顶点 144,183、顶点实例 449,988、三角 149,996、1 节），采 2,000 三角的 6,000 个顶点实例写 `Tools/out/uvfix/ue_uv_sample.json`。首批样本：UE pos `[-60.971218,-6.108090,-60.949905]`、uv `(0.985080,0.291788)`；源 OBJ 同位置（UE 导入把 Y 镜像，按 `x,-y,z` 对回）uv `(0.985080,0.708212)`，正好 V=1-v。按同位置全部源顶点比对（有重复位置，避免 KDTree 任取一个造成假红），6,000/6,000 都匹配 `(u,1-v)`。所以根因是 UE OBJ 导入器翻转 V，而候选预览与源 glTF 按原 V，整张贴图被上下颠倒采样。v=144,183 与 vt=144,180、索引独立，但 UE 读到的 UV 与源 `v→vt` 映射一致；不是索引错配。
+- 修复：`Tools/import_135_dafeiyu_r6.py --prepare` 现在按 face 的 v→vt 单值映射把 vt 重排为每顶点一条（144,183 条，3 个重复 UV），面写 `i/i/i`，并预翻转 `vt.y=1-v`；`prepare.json` 记 `uv_vertex_aligned=true`、`uv_v_flipped_for_ue=true`。重新 `--prepare` 后，用该 OBJ 删除并重导正式 `SM_Player_Dafeiyu_Q_R6`（槽 `dafeiyu_q_r6_mat`、LOD 149,996/37,499/12,000、阈值 [1,0.3,0.1]），重指 `BP_PlayerCharacter.BodyMesh` 并保存；基色、`dafeiyu_q_r6_mat`、`M_R6_Player_Color` 未重建。
+- 修后回读：同法再读 `ue_uv_sample_after.json`，首样本 uv `(0.985080,0.708212)`，6,000/6,000 样本与源 `(u,v)` 相同；LOD0 顶点 144,183、顶点实例 449,988、三角 149,996。新网格 6,989,371 字节 / `f29e99b0b754da6fac115cfcf4292a58b6d7ceac2017b2e1ef54c6d6c119c63b`，`BP_PlayerCharacter` 1,234,783 / `7f319a060274835faada3cb412ff4e13960ae6d341441c6492ad82678713c808`；`M_R6_Player_Color` 与 `dafeiyu_q_r6_mat` 字节未变。
+- 视觉复核：`bailian_vision.py --model qwen3.8-max` 对照修前/修后（`Tools/out/r6_135_uvfix2/uv2_before_orig_a_crop_x3.png`、`uv2_after_fixed_a_crop_x3.png`）与候选俯视/正面图，修后蓝发、白色头饰/裙边、深蓝鳍尾、裙面橙金纹样都出现，碎块迷彩消失，无镜像/破洞，颜色不偏暗、无脏白/过曝，只有发面细白线等轻微接缝。正式资产修后再拍 `Tools/out/r6_135_uvfix_final/final_auto_a_crop_x3.png`（auto LOD）、`final_lod0_a_crop_x3.png`、`final_lod2_a_crop_x3.png`（整窗/视口同目录），qwen 逐图确认三档一致、正是候选角色（回复 `vision_final_result.txt`）。`M_R6_Player_Color` 的 `EmissiveBoost=2.3` 在 UV 修对后保留；qwen 判为自然，不再改参数。
+- 门禁：`round2_check --phases playermodel --tag r6_135_uvfix` PASS 15/15（`Tools/out/round2_check_r6_135_uvfix_20261222-132508_report.txt`）；`round2_gate.player_model_check` PASS 问题 0；`python Tools/playcheck.py` PASS；`check_asset_hash record --force` → `backup` → `verify` PASS checked=37，manifest `A717887542EFF780DE5EDB0DFDC916C27543C2A6C10F14BFF7E392FE8D473507`。读 UV 的 `-ExecutePythonScript` 启动器会自行退出；最终只剩主编辑器 23972。全量 `verify_gate` 仍因前轮 MCP 卡住未跑完，本轮用定向门禁替代。
 
 ## 旧大肥鱼清理（2026-12-22）
 
@@ -65,5 +55,5 @@ uasset 当前字节数 / SHA-256：`SM_Player_Dafeiyu_Q_R6.uasset` 6,985,161 / `
 - 旧源与备份：删掉 `设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_web.glb`、`hunyuan_dafeiyu_q_preview.png`、`hunyuan_dafeiyu_q_result.png`、`hunyuan_dafeiyu_q_setup.png`、`ref_dafeiyu_whale_q_front.png` 和 `Tools/out/backup/{SM_Player_Dafeiyu_Q,dafeiyu_q_basecolor,dafeiyu_q_mat}.uasset`。记录保留并标历史：`3D/大肥鱼鲸鱼娘模型生成记录.md`、`3D/模型生成记录.md` 的 #127 节、`生成记录/hunyuan_dafeiyu_q_work.json`、`记录/旧版对照离线检查.json`；候选 README、生成记录、3D README、`Tools/README.md`、`模块记录.md` 已同步。
 - 候选 manifest：`user_visual_approval.old_asset_deletion_approved=true`，加 `old_asset_deletion_approved_on=2026-12-22`；`in_game_visual_review=approved_after_color_fix_2026-12-22`；加 `old_asset_cleanup` 清单，旧来源路径标为历史；`README.md`、`记录/生成记录.md`、`记录/旧版对照离线检查.json`、检查工具与测试的 bytes/SHA-256 以及 `SHA256SUMS.txt` 已重发。`r6_135_dafeiyu_candidate_check.py --records` 通过。
 - 新玩家回读：`dafeiyu_q_r6_mat` 父 `M_R6_Player_Color`、`Param=dafeiyu_q_r6_basecolor`、`Brightness=1.0`、`EmissiveBoost=2.3`；网格槽 `dafeiyu_q_r6_mat`；`BodyMesh` 仍为 `SM_Player_Dafeiyu_Q_R6` + `dafeiyu_q_r6_mat`，缩放 1.0、相对 Z 0。`BP_PlayerCharacter` 的依赖不含 `/Game/Game/Player/Dafeiyu_Q/`。旧 Dafeiyu_Q 三件的 `exists` 全 False。
-- 门禁：`round2_gate.player_model_check` 新增「旧 Dafeiyu_Q 三件必须不存在」与「BP 依赖不含旧目录」检查，并删 `check_asset_hash.ASSETS` 的旧三件；`round2_check.py --phases playermodel` 新增旧三件不存在断言。`round2_check --phases playermodel --tag r6_135_cleanup` PASS 15/15（报告 `Tools/out/round2_check_r6_135_cleanup_20261222-100033_report.txt`）；`round2_gate.player_model_check` 直接调用 PASS 问题 0；`python Tools/playcheck.py` PASS；`check_asset_hash record --force` → `backup` → `verify` PASS checked=37（manifest `EA89607D9CE89F9410B98B04B189C36D0F858FAF91EAC79F12535084984871A7`）。全量 `verify_gate` 本轮未跑；上一轮两次在 MCP 上卡住，本轮用以上定向门禁代替。
+- 门禁：`round2_gate.player_model_check` 新增「旧 Dafeiyu_Q 三件必须不存在」与「BP 依赖不含旧目录」检查，并删 `check_asset_hash.ASSETS` 的旧三件；`round2_check.py --phases playermodel` 新增旧三件不存在断言。`round2_check --phases playermodel --tag r6_135_cleanup` PASS 15/15（报告 `Tools/out/round2_check_r6_135_cleanup_20261222-100033_report.txt`）；`round2_gate.player_model_check` 直接调用 PASS 问题 0；`python Tools/playcheck.py` PASS；`check_asset_hash record --force` → `backup` → `verify` PASS checked=37（manifest `EA89607D9CE89F9410B98B04B189C36D0F858FAF91EAC79F12535084984871A7`（UV 修复后基线见上节））。全量 `verify_gate` 本轮未跑；上一轮两次在 MCP 上卡住，本轮用以上定向门禁代替。
 - 范围：#136 的旧镰刀/旧子弹未动；未合并、未 push；隐藏 8135 已关闭。
