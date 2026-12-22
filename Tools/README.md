@@ -185,6 +185,8 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/R6_Dafeiyu_Q_Candidate/can
 
 一个 GLB 配一个输出目录，可给多组。顶点按 `x*100 / -z*100 / y*100` 换成 UE 坐标系（GLB 是 Y 朝上、UE 是 Z 朝上），材质名取文件名加 `_mat`，贴图另存 `<名>_basecolor.jpg`，同时写 `.mtl`。末尾打印 `模型高` 与 `缩放 = 180/模型高`，这个缩放就是换外观时 `RelativeScale3D` 要填的值。实测与手写转换结果字节一致。
 
+`model_uv_check.py` 核 glTF 源 GLB 与给 UE 的 OBJ 的 UV 约定：`vt.y` 应已预翻转成 `1-v`，且面角 v/vt 同索引；读实际文件，不相信 `prepare.json` 自报字段。`test_model_uv_check.py` 覆盖正反例，`playcheck` 第 24/25 步；`player_uv_check.py` 是 `round2_gate` 在线项的校验器，`ue_player_uv_extract.py` 在已打开的编辑器里用 `StaticMeshDescription` 采玩家 LOD0 UV 写 `Tools/out/r6_model_uv/ue_uv_sample.json`。规则与造红见 `Tools/VERIFY_GATE.md` 的 #135 UV 判据。
+
 旧工程的 `verify_pie.py` / `sim_full_run.py` / `sim_probe.py` 只作模式参考；本工程已按新资产路径自备对应脚本，不改旧工程文件。
 
 #89 光照与玩家圆影：`Tools/art89_lighting.py` 抓含 Slate HUD 的 PIE Preview 窗口图（GPT 提前出场、普通刷怪关闭、PropsLease 还原）并计算裁掉标题栏后的平均亮度与过曝比例；`--prefix` 可改证据名前缀（默认 art89，#90 用 art90）。`round2_gate.lighting_check()` 做静态核对，`round2_check.py --phases art89` 做运行期核对。判据与证据见 `Tools/VERIFY_GATE.md`。
