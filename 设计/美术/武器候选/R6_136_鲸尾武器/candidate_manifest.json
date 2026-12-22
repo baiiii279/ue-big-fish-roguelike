@@ -1,0 +1,988 @@
+{
+  "schema": "bigfish-r6-136-whale-candidate-v1",
+  "ticket": "136",
+  "revision": "whale-tail orbiting blade and whale-shaped projectile",
+  "branch": "r6/136-whale-weapon",
+  "base_commit": "16b87ba",
+  "status": "candidate_pending_user_visual_review",
+  "created": "2026-12-21",
+  "license": "CC0-1.0",
+  "origin": "procedural, project original; numpy + Pillow; no external download, no online generative model",
+  "generator": "python Tools/gen_whale_weapon_candidates.py",
+  "renderer": "python Tools/render_whale_weapon_previews.py",
+  "checker": "python Tools/whale_weapon_candidate_check.py",
+  "generator_seed": 13620,
+  "not_imported": true,
+  "units": "cm",
+  "axes": "UE coordinates: +X forward (whale-tail fluke lobe tips and whale nose), +Y right, +Z up; pivot and AABB match active SM_Scythe and SM_Bullet",
+  "supersedes": "R6_136 no-handle crescent candidate rejected by the user on 2026-12-21; this revision shows whale designs only and copies no crescent asset or preview",
+  "visual_review": {
+    "required": true,
+    "gate": "candidate_pending_user_visual_review",
+    "note": "离线渲染只证明文件存在且可读，造型与配色是否通过由用户目视决定"
+  },
+  "reference": {
+    "directory": "C:\\Users\\baiiii\\Desktop\\ai娘\\ai-chan-sheets\\设定图\\03_DeepSeek娘_鲸鱼娘",
+    "prompts": [
+      {
+        "id": "D02_道具_鲸鱼尾",
+        "file": "D02_道具_鲸鱼尾.json",
+        "sha256": "1e3db03fecf82e03c757c6eec6ebe91f1b4a2a414ae7fd5371881c4ca01319eb"
+      },
+      {
+        "id": "D05_道具_围裙鲸鱼刺绣",
+        "file": "D05_道具_围裙鲸鱼刺绣.json",
+        "sha256": "2f22b3a8842713162132396f9fb582ec89a4c1ab99b3f292de7c1259d1c13370"
+      }
+    ],
+    "images_directly_viewed": false,
+    "note": "本候选会话的模型不支持图像输入，未直接目视设定图 JPG；按用户允许的方式读取 D02、D05 提示词文本作为造型与配色依据。是否贴近参考图仍待用户目视确认。"
+  },
+  "active_reference": {
+    "scythe": {
+      "mesh": "/Game/Game/Weapons/SM_Scythe.SM_Scythe",
+      "material": "/Game/Game/Weapons/M_Scythe.M_Scythe",
+      "source_obj": "设计/美术/武器源/SM_Scythe.obj",
+      "source_obj_sha256": "cc15edd2eacc32c648558a473cff9c9f5259debfd94aaffdc4a23cc588fd9316",
+      "source_texture": "设计/美术/武器源/T_Scythe_BaseColor.png",
+      "source_texture_sha256": "9c9dedac0017845439107c115e5912fddaa94c36262140ca2782057a2819a222",
+      "engine_mesh_uasset": "Content/Game/Weapons/SM_Scythe.uasset",
+      "engine_mesh_uasset_sha256": "1b2cc9e03403578f1cf006de7a395d9596c71d2976ca4cd5f9dc63580cc132d8",
+      "bounds_min_cm": [
+        -79.5,
+        -46.07,
+        -7.39
+      ],
+      "bounds_max_cm": [
+        88.0,
+        46.07,
+        7.39
+      ]
+    },
+    "bullet": {
+      "mesh": "/Game/Game/Weapons/SM_Bullet.SM_Bullet",
+      "material": "/Game/Game/Weapons/M_Bullet.M_Bullet",
+      "source_obj": "设计/美术/武器源/SM_Bullet.obj",
+      "source_obj_sha256": "014fe21b5532940a9950e04efe090e9837234be2f6e1961b0698e099f852cbba",
+      "source_texture": "设计/美术/武器源/T_Bullet_BaseColor.png",
+      "source_texture_sha256": "5d9caec6e97bd7bd7a07efc2cfd182c09515ca14a9f18a2835c3f69e450b2abb",
+      "engine_mesh_uasset": "Content/Game/Weapons/SM_Bullet.uasset",
+      "engine_mesh_uasset_sha256": "6556474a806b8ea2544624f3d50d1969fff7bb5f2d760bc6da2e06737b6bbfd6",
+      "bounds_min_cm": [
+        -30.0,
+        -7.42,
+        -7.8
+      ],
+      "bounds_max_cm": [
+        32.0,
+        7.42,
+        7.8
+      ]
+    },
+    "note": "现役网格和源文件只读；uasset 仅记录哈希，未导入、未替换、未删除。"
+  },
+  "materials": {
+    "blade": {
+      "name": "M_WhaleTailBlade",
+      "basecolor": "T_WhaleTailBlade_Candidate_BaseColor",
+      "emissive": "T_WhaleTailBlade_Candidate_Emissive",
+      "metallic": 0.1,
+      "roughness": 0.34,
+      "emissive_strength": 1.5,
+      "shading_model": "DefaultLit",
+      "blend_mode": "Opaque",
+      "intent_only": true,
+      "note": "候选材质意图，未在引擎创建或导入"
+    },
+    "projectile": {
+      "name": "M_WhaleProjectile",
+      "basecolor": "T_WhaleProjectile_Candidate_BaseColor",
+      "emissive": "T_WhaleProjectile_Candidate_Emissive",
+      "metallic": 0.05,
+      "roughness": 0.3,
+      "emissive_strength": 1.3,
+      "shading_model": "DefaultLit",
+      "blend_mode": "Opaque",
+      "intent_only": true,
+      "note": "候选材质意图，未在引擎创建或导入"
+    }
+  },
+  "design": {
+    "whale_tail_blade": {
+      "form": "single organic whale-tail fluke with a tapered peduncle; no handle, grip, guard, pommel, leather wrap or detached crescent",
+      "lobes": "two horizontal fluke lobes with a deep central notch opening toward +X",
+      "local_axes": "+X toward fluke lobe tips, +Y right, +Z up; pivot keeps active SM_Scythe placement",
+      "silhouette": {
+        "slices": {
+          "-76.0": [
+            [
+              -1.844,
+              1.844
+            ]
+          ],
+          "-70.0": [
+            [
+              -2.281,
+              2.281
+            ]
+          ],
+          "-50.0": [
+            [
+              -3.057,
+              3.057
+            ]
+          ],
+          "-35.0": [
+            [
+              -3.431,
+              3.431
+            ]
+          ],
+          "-20.0": [
+            [
+              -3.944,
+              3.944
+            ]
+          ],
+          "0.0": [
+            [
+              -6.663,
+              6.663
+            ]
+          ],
+          "20.0": [
+            [
+              -15.738,
+              15.738
+            ]
+          ],
+          "40.0": [
+            [
+              -24.301,
+              24.301
+            ]
+          ],
+          "55.0": [
+            [
+              -30.445,
+              30.445
+            ]
+          ],
+          "62.0": [
+            [
+              -33.294,
+              -1.467
+            ],
+            [
+              1.467,
+              33.294
+            ]
+          ],
+          "65.0": [
+            [
+              -34.53,
+              -4.033
+            ],
+            [
+              4.033,
+              34.53
+            ]
+          ],
+          "72.0": [
+            [
+              -37.546,
+              -11.821
+            ],
+            [
+              11.821,
+              37.546
+            ]
+          ],
+          "80.0": [
+            [
+              -41.515,
+              -24.95
+            ],
+            [
+              24.95,
+              41.515
+            ]
+          ],
+          "86.0": [
+            [
+              -44.931,
+              -39.663
+            ],
+            [
+              39.663,
+              44.931
+            ]
+          ]
+        },
+        "notch_x_cm": 60.25,
+        "fork_depth_cm": 27.749899999999997,
+        "gap_at_65_cm": 4.033,
+        "stock_widths_cm": {
+          "-70.0": 4.562,
+          "-50.0": 6.114,
+          "-35.0": 6.862,
+          "-20.0": 7.888
+        },
+        "projected_area_cm2": 4150.576119994681,
+        "fill_ratio": 0.2689345290430057,
+        "projected_centroid_xy": [
+          37.40150141455702,
+          -0.010562673771815412
+        ],
+        "max_abs_y_cm": 46.0699,
+        "max_abs_y_at_x_cm": 87.9999
+      }
+    },
+    "whale_projectile": {
+      "form": "chibi blue whale: rounded head toward +X, oval body, side flippers, tapered peduncle, two horizontal rear fluke lobes",
+      "face": "painted large eyes, cheek blush, small w mouth and a three-jet water spout on the back; no text or logos",
+      "belly": "pale blue underside with longitudinal ventral pleats",
+      "local_axes": "+X toward nose, +Y right, +Z up; pivot keeps active SM_Bullet placement",
+      "silhouette": {
+        "slices": {
+          "30.0": [
+            [
+              -1.699,
+              1.699
+            ]
+          ],
+          "28.0": [
+            [
+              -2.532,
+              2.532
+            ]
+          ],
+          "24.0": [
+            [
+              -3.677,
+              3.677
+            ]
+          ],
+          "20.0": [
+            [
+              -4.383,
+              4.383
+            ]
+          ],
+          "15.0": [
+            [
+              -4.864,
+              4.864
+            ]
+          ],
+          "10.0": [
+            [
+              -6.437,
+              6.437
+            ]
+          ],
+          "8.0": [
+            [
+              -7.1,
+              7.1
+            ]
+          ],
+          "0.0": [
+            [
+              -4.402,
+              4.402
+            ]
+          ],
+          "-8.0": [
+            [
+              -3.355,
+              3.355
+            ]
+          ],
+          "-15.0": [
+            [
+              -2.113,
+              2.113
+            ]
+          ],
+          "-20.0": [
+            [
+              -2.272,
+              2.272
+            ]
+          ],
+          "-24.0": [
+            [
+              -4.283,
+              -1.901
+            ],
+            [
+              1.901,
+              4.283
+            ]
+          ],
+          "-26.0": [
+            [
+              -5.344,
+              -3.897
+            ],
+            [
+              3.897,
+              5.344
+            ]
+          ],
+          "-28.0": [
+            [
+              -6.404,
+              -5.68
+            ],
+            [
+              5.68,
+              6.404
+            ]
+          ]
+        },
+        "notch_x_cm": -24.25,
+        "fork_depth_cm": 5.75,
+        "gap_at_-26_cm": 3.897,
+        "width_at_8_cm": 14.2,
+        "width_at_0_cm": 8.804,
+        "width_at_-15_cm": 4.226,
+        "width_at_28_cm": 5.064,
+        "width_at_15_cm": 9.728,
+        "projected_area_cm2": 448.7734567901234,
+        "fill_ratio": 0.48775482217864036,
+        "projected_centroid_xy": [
+          4.481957044326123,
+          0.004101383178689133
+        ]
+      }
+    }
+  },
+  "assets": {
+    "blade_obj": {
+      "path": "SM_WhaleTailBlade_Candidate.obj",
+      "sha256": "5814946c4c66f8a5f44fc6ce9725a4d3aad590af9f7473a752c6d8d070ac9c38",
+      "bytes": 1020175,
+      "triangles": 3828,
+      "positions": 11484,
+      "uvs": 11484,
+      "normals": 11484,
+      "material_slots": 1
+    },
+    "blade_basecolor": {
+      "path": "T_WhaleTailBlade_Candidate_BaseColor.png",
+      "sha256": "688b27a18fc45fa866125db744a53226d485690f343fecef97ff6f101dafe189",
+      "bytes": 253947,
+      "width": 1024,
+      "height": 1024,
+      "format": "RGB",
+      "stats": {
+        "mean_lum": 47.282,
+        "std_lum": 58.811,
+        "unique_colors": 22576,
+        "bright_fraction_160": 0.0805,
+        "max_lum": 247.462,
+        "rgb_mean": [
+          28.69,
+          48.73,
+          78.75
+        ]
+      }
+    },
+    "blade_emissive": {
+      "path": "T_WhaleTailBlade_Candidate_Emissive.png",
+      "sha256": "cdc3f30f64211cc54bdfd37c335ea103a7719a61670eeb5237312f8e8865c82d",
+      "bytes": 188175,
+      "width": 1024,
+      "height": 1024,
+      "format": "RGB",
+      "stats": {
+        "mean_lum": 10.636,
+        "std_lum": 44.842,
+        "unique_colors": 5487,
+        "bright_fraction_160": 0.0329,
+        "max_lum": 255.0,
+        "rgb_mean": [
+          8.41,
+          11.09,
+          12.7
+        ]
+      }
+    },
+    "projectile_obj": {
+      "path": "SM_WhaleProjectile_Candidate.obj",
+      "sha256": "a8a4ab120e2f71635458b501694f836b5749d2d9a7e1871e84e969617a8cd77a",
+      "bytes": 1043656,
+      "triangles": 3928,
+      "positions": 11784,
+      "uvs": 11784,
+      "normals": 11784,
+      "material_slots": 1
+    },
+    "projectile_basecolor": {
+      "path": "T_WhaleProjectile_Candidate_BaseColor.png",
+      "sha256": "fa3c58ba7c0604dabed66083e3c19538d2c2332ecec6837d499622d73804c1e0",
+      "bytes": 332080,
+      "width": 1024,
+      "height": 1024,
+      "format": "RGB",
+      "stats": {
+        "mean_lum": 141.745,
+        "std_lum": 60.998,
+        "unique_colors": 26203,
+        "bright_fraction_160": 0.5291,
+        "max_lum": 255.0,
+        "rgb_mean": [
+          95.53,
+          149.02,
+          199.5
+        ]
+      }
+    },
+    "projectile_emissive": {
+      "path": "T_WhaleProjectile_Candidate_Emissive.png",
+      "sha256": "0c10a3ecfece7fa539f8bad0d8591e29b21c7f778374e0bf2184bc4914f27bf9",
+      "bytes": 201009,
+      "width": 1024,
+      "height": 1024,
+      "format": "RGB",
+      "stats": {
+        "mean_lum": 19.15,
+        "std_lum": 60.962,
+        "unique_colors": 6326,
+        "bright_fraction_160": 0.0643,
+        "max_lum": 255.0,
+        "rgb_mean": [
+          15.48,
+          19.96,
+          22.04
+        ]
+      }
+    }
+  },
+  "meshes": {
+    "whale_tail_blade": {
+      "obj": "SM_WhaleTailBlade_Candidate.obj",
+      "triangles": 3828,
+      "positions": 11484,
+      "bounds_min_cm": [
+        -79.5,
+        -46.0699,
+        -7.39
+      ],
+      "bounds_max_cm": [
+        87.9999,
+        46.0699,
+        7.39
+      ],
+      "size_cm": [
+        167.4999,
+        92.1398,
+        14.78
+      ],
+      "solid": {
+        "components": 1,
+        "boundary_edges": 0,
+        "non_manifold_edges": 0,
+        "inconsistent_edges": 0,
+        "euler_characteristic": 2,
+        "degenerate_faces": 0,
+        "welded_vertices": 1916,
+        "volume_cm3": 27111.28,
+        "projected_area_cm2": 4150.58
+      },
+      "shape": {
+        "slices": {
+          "-76.0": [
+            [
+              -1.844,
+              1.844
+            ]
+          ],
+          "-70.0": [
+            [
+              -2.281,
+              2.281
+            ]
+          ],
+          "-50.0": [
+            [
+              -3.057,
+              3.057
+            ]
+          ],
+          "-35.0": [
+            [
+              -3.431,
+              3.431
+            ]
+          ],
+          "-20.0": [
+            [
+              -3.944,
+              3.944
+            ]
+          ],
+          "0.0": [
+            [
+              -6.663,
+              6.663
+            ]
+          ],
+          "20.0": [
+            [
+              -15.738,
+              15.738
+            ]
+          ],
+          "40.0": [
+            [
+              -24.301,
+              24.301
+            ]
+          ],
+          "55.0": [
+            [
+              -30.445,
+              30.445
+            ]
+          ],
+          "62.0": [
+            [
+              -33.294,
+              -1.467
+            ],
+            [
+              1.467,
+              33.294
+            ]
+          ],
+          "65.0": [
+            [
+              -34.53,
+              -4.033
+            ],
+            [
+              4.033,
+              34.53
+            ]
+          ],
+          "72.0": [
+            [
+              -37.546,
+              -11.821
+            ],
+            [
+              11.821,
+              37.546
+            ]
+          ],
+          "80.0": [
+            [
+              -41.515,
+              -24.95
+            ],
+            [
+              24.95,
+              41.515
+            ]
+          ],
+          "86.0": [
+            [
+              -44.931,
+              -39.663
+            ],
+            [
+              39.663,
+              44.931
+            ]
+          ]
+        },
+        "notch_x_cm": 60.25,
+        "fork_depth_cm": 27.749899999999997,
+        "gap_at_65_cm": 4.033,
+        "stock_widths_cm": {
+          "-70.0": 4.562,
+          "-50.0": 6.114,
+          "-35.0": 6.862,
+          "-20.0": 7.888
+        },
+        "projected_area_cm2": 4150.576119994681,
+        "fill_ratio": 0.2689345290430057,
+        "projected_centroid_xy": [
+          37.40150141455702,
+          -0.010562673771815412
+        ],
+        "max_abs_y_cm": 46.0699,
+        "max_abs_y_at_x_cm": 87.9999
+      },
+      "shape_checks": {
+        "blade has two separated forward fluke lobes": true,
+        "blade fork gap is open between lobes": true,
+        "blade fork notch is deep and opens toward +X": true,
+        "blade stock is a single tapered whale peduncle": true,
+        "blade silhouette symmetric about local X axis": true,
+        "blade widest span sits at forward lobe tips": true,
+        "blade projected area is fluke-like, not a thin stick": true,
+        "blade projected centroid on X axis": true
+      },
+      "uv": {
+        "min_u": 0.015,
+        "max_u": 0.985,
+        "min_v": 0.02,
+        "max_v": 0.98,
+        "zero_area_faces": 0,
+        "coverage_384": 0.245849609375
+      },
+      "mapped_basecolor": {
+        "samples": 3828,
+        "mean_lum": 112.30094146728516,
+        "std_lum": 53.751922607421875,
+        "min_lum": 30.566598892211914,
+        "max_lum": 233.85980224609375
+      }
+    },
+    "whale_projectile": {
+      "obj": "SM_WhaleProjectile_Candidate.obj",
+      "triangles": 3928,
+      "positions": 11784,
+      "bounds_min_cm": [
+        -30.0,
+        -7.42,
+        -7.8
+      ],
+      "bounds_max_cm": [
+        32.0,
+        7.42,
+        7.8
+      ],
+      "size_cm": [
+        62.0,
+        14.84,
+        15.6
+      ],
+      "solid": {
+        "components": 4,
+        "boundary_edges": 0,
+        "non_manifold_edges": 0,
+        "inconsistent_edges": 0,
+        "euler_characteristic": 8,
+        "degenerate_faces": 0,
+        "welded_vertices": 1972,
+        "volume_cm3": 3963.31,
+        "projected_area_cm2": 448.77
+      },
+      "shells": [
+        "body loft",
+        "horizontal fluke",
+        "right flipper",
+        "left flipper"
+      ],
+      "shape": {
+        "slices": {
+          "30.0": [
+            [
+              -1.699,
+              1.699
+            ]
+          ],
+          "28.0": [
+            [
+              -2.532,
+              2.532
+            ]
+          ],
+          "24.0": [
+            [
+              -3.677,
+              3.677
+            ]
+          ],
+          "20.0": [
+            [
+              -4.383,
+              4.383
+            ]
+          ],
+          "15.0": [
+            [
+              -4.864,
+              4.864
+            ]
+          ],
+          "10.0": [
+            [
+              -6.437,
+              6.437
+            ]
+          ],
+          "8.0": [
+            [
+              -7.1,
+              7.1
+            ]
+          ],
+          "0.0": [
+            [
+              -4.402,
+              4.402
+            ]
+          ],
+          "-8.0": [
+            [
+              -3.355,
+              3.355
+            ]
+          ],
+          "-15.0": [
+            [
+              -2.113,
+              2.113
+            ]
+          ],
+          "-20.0": [
+            [
+              -2.272,
+              2.272
+            ]
+          ],
+          "-24.0": [
+            [
+              -4.283,
+              -1.901
+            ],
+            [
+              1.901,
+              4.283
+            ]
+          ],
+          "-26.0": [
+            [
+              -5.344,
+              -3.897
+            ],
+            [
+              3.897,
+              5.344
+            ]
+          ],
+          "-28.0": [
+            [
+              -6.404,
+              -5.68
+            ],
+            [
+              5.68,
+              6.404
+            ]
+          ]
+        },
+        "notch_x_cm": -24.25,
+        "fork_depth_cm": 5.75,
+        "gap_at_-26_cm": 3.897,
+        "width_at_8_cm": 14.2,
+        "width_at_0_cm": 8.804,
+        "width_at_-15_cm": 4.226,
+        "width_at_28_cm": 5.064,
+        "width_at_15_cm": 9.728,
+        "projected_area_cm2": 448.7734567901234,
+        "fill_ratio": 0.48775482217864036,
+        "projected_centroid_xy": [
+          4.481957044326123,
+          0.004101383178689133
+        ]
+      },
+      "shape_checks": {
+        "whale projectile rounded head points to +X": true,
+        "whale projectile has flipper bulge at midbody": true,
+        "whale projectile narrows to a peduncle": true,
+        "whale projectile has two separated rear fluke lobes": true,
+        "whale projectile silhouette symmetric about local X axis": true,
+        "whale projectile silhouette area is chibi-whale-like": true,
+        "whale projectile projected centroid on X axis": true
+      },
+      "uv": {
+        "min_u": 0.015,
+        "max_u": 0.985,
+        "min_v": 0.02,
+        "max_v": 0.98,
+        "zero_area_faces": 0,
+        "coverage_384": 0.4433119032118056
+      },
+      "mapped_basecolor": {
+        "samples": 3928,
+        "mean_lum": 166.2860565185547,
+        "std_lum": 61.3522834777832,
+        "min_lum": 17.39820098876953,
+        "max_lum": 250.5157928466797
+      }
+    }
+  },
+  "textures": {
+    "blade_basecolor": {
+      "mean_lum": 47.282,
+      "std_lum": 58.811,
+      "unique_colors": 22576,
+      "bright_fraction_160": 0.0805,
+      "max_lum": 247.462,
+      "rgb_mean": [
+        28.69,
+        48.73,
+        78.75
+      ]
+    },
+    "blade_emissive": {
+      "mean_lum": 10.636,
+      "std_lum": 44.842,
+      "unique_colors": 5487,
+      "bright_fraction_160": 0.0329,
+      "max_lum": 255.0,
+      "rgb_mean": [
+        8.41,
+        11.09,
+        12.7
+      ]
+    },
+    "projectile_basecolor": {
+      "mean_lum": 141.745,
+      "std_lum": 60.998,
+      "unique_colors": 26203,
+      "bright_fraction_160": 0.5291,
+      "max_lum": 255.0,
+      "rgb_mean": [
+        95.53,
+        149.02,
+        199.5
+      ]
+    },
+    "projectile_emissive": {
+      "mean_lum": 19.15,
+      "std_lum": 60.962,
+      "unique_colors": 6326,
+      "bright_fraction_160": 0.0643,
+      "max_lum": 255.0,
+      "rgb_mean": [
+        15.48,
+        19.96,
+        22.04
+      ]
+    },
+    "note": "1024x1024 RGB：左半为背侧平面投影，右半为腹侧平面投影；基色 + 自发光候选，未在引擎创建材质"
+  },
+  "uv_layout": {
+    "atlas": "u 0..0.5 背侧，u 0.5..1 腹侧；v 沿局部 +X；平面投影按世界厘米坐标程序化上色",
+    "blade": "背侧深蓝尾鳍、浅蓝鳍条细纹与冰蓝边缘；腹侧较浅并保留鳍条",
+    "projectile": "背侧深蓝小鲸鱼、眼睛、腮红、小嘴、背部喷水纹；腹侧浅蓝白并带纵向腹褶纹"
+  },
+  "orbit_preview_contract": {
+    "radius_cm": 140.0,
+    "angular_speed_deg_s": 180.0,
+    "counts": [
+      2,
+      3,
+      4
+    ],
+    "slot_rule": "SlotAngle = 360 / Total * Index",
+    "index_base": 0,
+    "yaw_rule_at_orbit_angle_0": "TangentYaw = SlotAngle + 90 (positive angular speed)",
+    "source": "Tools/formal_defaults.py OrbitBladeRadius=140.0 / OrbitBladeAngularSpeed=180.0；BigFishWeaponBase.cpp Tick 的 TangentYaw；BigFishWeaponLibrary.cpp 的 SlotAngle=360/Total*Index；仅用于预览，未改动游戏逻辑"
+  },
+  "previews": [
+    {
+      "path": "预览/00_overview.png",
+      "role": "总览：鲸尾刃与鲸鱼弹近景",
+      "width": 2000,
+      "height": 1310,
+      "bytes": 893364,
+      "sha256": "ac8ab3fd53bb174114bfbccee161b90cf94331d273e30091befb9a9d3273b355"
+    },
+    {
+      "path": "预览/01_whale_tail_hero_closeup.png",
+      "role": "鲸尾刃单刃 3/4 近景",
+      "width": 1600,
+      "height": 1200,
+      "bytes": 362453,
+      "sha256": "4e14c5992673a68aa40c512238e7c25366fbdc098a75dbd91e4b20716b5c59f2"
+    },
+    {
+      "path": "预览/02_whale_tail_topdown_closeup.png",
+      "role": "鲸尾刃俯视正投影近景",
+      "width": 1600,
+      "height": 1080,
+      "bytes": 521061,
+      "sha256": "c87a878df0f77c619ec2c4fb4910190a2aba410d33ecb21a36ca70e3878718c5"
+    },
+    {
+      "path": "预览/03_whale_tail_topdown_before_after.png",
+      "role": "俯视前后对照：现役有柄 SM_Scythe 与候选鲸尾刃",
+      "width": 1840,
+      "height": 1120,
+      "bytes": 439060,
+      "sha256": "7a1b1cc600edf14858d5b315f4937164d5747848597c5b67795af7764943f44d"
+    },
+    {
+      "path": "预览/04_whale_tail_formation_2_3_4_topdown.png",
+      "role": "2/3/4 刃等角排布俯视",
+      "width": 1960,
+      "height": 984,
+      "bytes": 705450,
+      "sha256": "6e8b6503d40bf16350d4cca0d3fa97ae46c04f63ed5df682b32b917fd5301494"
+    },
+    {
+      "path": "预览/05_whale_projectile_hero_closeup.png",
+      "role": "小鲸鱼弹 3/4 近景",
+      "width": 1600,
+      "height": 1200,
+      "bytes": 421468,
+      "sha256": "2923d16fad4d50af7b36d116af7a99f1288cbfd1590bd387e93fdc90fd29094e"
+    },
+    {
+      "path": "预览/06_whale_projectile_topdown_size_compare.png",
+      "role": "鲸鱼弹俯视大小对照：现役 SM_Bullet 与候选鲸鱼弹",
+      "width": 1840,
+      "height": 1080,
+      "bytes": 387158,
+      "sha256": "902c966a57690d1ffdd7cb2e97aeb5b604686ad2090f17198c56e9381113c48f"
+    },
+    {
+      "path": "预览/07_whale_projectile_flight.png",
+      "role": "鲸鱼弹朝 +X 飞行示意",
+      "width": 1840,
+      "height": 1080,
+      "bytes": 320422,
+      "sha256": "4d52f0639a600e307ff6902a220f45e22dd63cc08bedc207f3640ea95525fab6"
+    },
+    {
+      "path": "预览/08_game_camera_overview.png",
+      "role": "游戏镜头近似总览：4 刃环绕与发射鲸鱼弹",
+      "width": 1840,
+      "height": 1100,
+      "bytes": 1414499,
+      "sha256": "820d640d440ec4bad11ee443523f6494b1e36242afbd2ce0d0802d88e4b46117"
+    },
+    {
+      "path": "预览/09_texture_overview.png",
+      "role": "四张纹理与结构速览",
+      "width": 1900,
+      "height": 1180,
+      "bytes": 541142,
+      "sha256": "ac6142ab601d21de7933858320d9481081d9e7d08e12a90772519f12c9e56e2a"
+    }
+  ],
+  "source_record": "SOURCE_RECORD.md",
+  "not_done": [
+    "未导入 UE",
+    "未修改 Content/Config/Source",
+    "未替换或删除现役 SM_Scythe 或 SM_Bullet",
+    "未跑引擎门禁或 PIE",
+    "未合并、未 push、未改 GitHub issue"
+  ],
+  "pending": [
+    "用户目视确认鲸尾刃俯视轮廓：弯分叉尾叶加收窄尾柄，且不像有柄镰刀或普通月牙",
+    "用户目视确认鲸尾刃近景配色、鳍面细纹与边缘高光",
+    "用户目视确认 2/3/4 刃等角排布与俯视可读性",
+    "用户目视确认小鲸鱼弹近景、俯视大小关系与 +X 飞行方向",
+    "通过后才导入、接线、做实机截图并清理旧资产"
+  ]
+}

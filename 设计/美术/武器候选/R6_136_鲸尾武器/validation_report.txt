@@ -1,0 +1,199 @@
+PASS [manifest] candidate_manifest.json parses
+PASS [files] candidate blade_obj exists  SM_WhaleTailBlade_Candidate.obj
+PASS [files] candidate blade_basecolor exists  T_WhaleTailBlade_Candidate_BaseColor.png
+PASS [files] candidate blade_emissive exists  T_WhaleTailBlade_Candidate_Emissive.png
+PASS [files] candidate projectile_obj exists  SM_WhaleProjectile_Candidate.obj
+PASS [files] candidate projectile_basecolor exists  T_WhaleProjectile_Candidate_BaseColor.png
+PASS [files] candidate projectile_emissive exists  T_WhaleProjectile_Candidate_Emissive.png
+PASS [files] README.md exists
+PASS [files] SOURCE_RECORD.md exists
+PASS [files] 预览/README.md exists
+PASS [previews] exists 预览/00_overview.png
+PASS [previews] readable 预览/00_overview.png  2000x1310
+PASS [previews] size 预览/00_overview.png  2000x1310
+PASS [previews] non-blank 预览/00_overview.png  std=52.5 unique=101956
+PASS [previews] exists 预览/01_whale_tail_hero_closeup.png
+PASS [previews] readable 预览/01_whale_tail_hero_closeup.png  1600x1200
+PASS [previews] size 预览/01_whale_tail_hero_closeup.png  1600x1200
+PASS [previews] non-blank 预览/01_whale_tail_hero_closeup.png  std=33.8 unique=36873
+PASS [previews] exists 预览/02_whale_tail_topdown_closeup.png
+PASS [previews] readable 预览/02_whale_tail_topdown_closeup.png  1600x1080
+PASS [previews] size 预览/02_whale_tail_topdown_closeup.png  1600x1080
+PASS [previews] non-blank 预览/02_whale_tail_topdown_closeup.png  std=39.7 unique=53633
+PASS [previews] exists 预览/03_whale_tail_topdown_before_after.png
+PASS [previews] readable 预览/03_whale_tail_topdown_before_after.png  1840x1120
+PASS [previews] size 预览/03_whale_tail_topdown_before_after.png  1840x1120
+PASS [previews] non-blank 预览/03_whale_tail_topdown_before_after.png  std=39.9 unique=39391
+PASS [previews] exists 预览/04_whale_tail_formation_2_3_4_topdown.png
+PASS [previews] readable 预览/04_whale_tail_formation_2_3_4_topdown.png  1960x984
+PASS [previews] size 预览/04_whale_tail_formation_2_3_4_topdown.png  1960x984
+PASS [previews] non-blank 预览/04_whale_tail_formation_2_3_4_topdown.png  std=43.3 unique=33502
+PASS [previews] exists 预览/05_whale_projectile_hero_closeup.png
+PASS [previews] readable 预览/05_whale_projectile_hero_closeup.png  1600x1200
+PASS [previews] size 预览/05_whale_projectile_hero_closeup.png  1600x1200
+PASS [previews] non-blank 预览/05_whale_projectile_hero_closeup.png  std=49.4 unique=52069
+PASS [previews] exists 预览/06_whale_projectile_topdown_size_compare.png
+PASS [previews] readable 预览/06_whale_projectile_topdown_size_compare.png  1840x1080
+PASS [previews] size 预览/06_whale_projectile_topdown_size_compare.png  1840x1080
+PASS [previews] non-blank 预览/06_whale_projectile_topdown_size_compare.png  std=48.8 unique=40162
+PASS [previews] exists 预览/07_whale_projectile_flight.png
+PASS [previews] readable 预览/07_whale_projectile_flight.png  1840x1080
+PASS [previews] size 预览/07_whale_projectile_flight.png  1840x1080
+PASS [previews] non-blank 预览/07_whale_projectile_flight.png  std=21.8 unique=21452
+PASS [previews] exists 预览/08_game_camera_overview.png
+PASS [previews] readable 预览/08_game_camera_overview.png  1840x1100
+PASS [previews] size 预览/08_game_camera_overview.png  1840x1100
+PASS [previews] non-blank 预览/08_game_camera_overview.png  std=26.0 unique=12822
+PASS [previews] exists 预览/09_texture_overview.png
+PASS [previews] readable 预览/09_texture_overview.png  1900x1180
+PASS [previews] size 预览/09_texture_overview.png  1900x1180
+PASS [previews] non-blank 预览/09_texture_overview.png  std=48.9 unique=41720
+PASS [mesh] whale_tail_blade OBJ parses  vertices=11484 faces=3828
+PASS [mesh] whale_tail_blade all faces are indexed triangles
+PASS [mesh] whale_tail_blade vertex/uv/normal data finite
+PASS [mesh] whale_tail_blade normals are unit length  min=1.0000 max=1.0000
+PASS [mesh] whale_tail_blade single material slot M_WhaleTailBlade  ['M_WhaleTailBlade']
+PASS [mesh] whale_tail_blade single object name SM_WhaleTailBlade_Candidate  ['SM_WhaleTailBlade_Candidate']
+PASS [mesh] whale_tail_blade triangle count matches manifest  3828 vs 3828
+PASS [mesh] whale_tail_blade triangle budget <= 6000  3828
+PASS [footprint] whale_tail_blade min matches active SM_Scythe  measured [-79.5, -46.07, -7.39]
+PASS [footprint] whale_tail_blade max matches active SM_Scythe  measured [88.0, 46.07, 7.39]
+PASS [footprint] whale_tail_blade dimensions match active 167.5 x 92.14 x 14.78 cm  167.50 x 92.14 x 14.78
+PASS [footprint] whale_tail_blade tips point to local +X  max.x=88.00 |min.x|=79.50
+PASS [topology] whale_tail_blade connected shell count matches manifest  components=1 expected=1
+PASS [topology] whale_tail_blade all shells are closed manifold  boundary=0 non_manifold=0
+PASS [topology] whale_tail_blade consistent outward winding  inconsistent=0 volume=27111.3
+PASS [topology] whale_tail_blade genus 0 shells (Euler = 2 x components)  V=1916 E=5742 F=3828 euler=2
+PASS [topology] whale_tail_blade no degenerate faces  min_area=0.26014
+PASS [topology] whale_tail_blade volume matches manifest  measured 27111.3 manifest 27111.28
+PASS [blade-shape] blade has two separated forward fluke lobes  {'-76.0': 1, '-70.0': 1, '-50.0': 1, '-35.0': 1, '-20.0': 1, '0.0': 1, '20.0': 1, '40.0': 1, '55.0': 1, '62.0': 2, '65.0': 2, '72.0': 2, '80.0': 2, '86.0': 2}
+PASS [blade-shape] blade fork gap is open between lobes  gap at x=65: 4.03 cm
+PASS [blade-shape] blade fork notch is deep and opens toward +X  notch_x=60.25 depth=27.75
+PASS [blade-shape] blade stock is a single tapered whale peduncle  {'-70.0': 4.56, '-50.0': 6.11, '-35.0': 6.86, '-20.0': 7.89}
+PASS [blade-shape] blade silhouette symmetric about local X axis  {'-76.0': [(-1.844, 1.844)], '-70.0': [(-2.281, 2.281)], '-50.0': [(-3.057, 3.057)], '-35.0': [(-3.431, 3.431)], '-20.0': [(-3.944, 3.944)], '0.0': [(-6.663, 6.663)], '20.0': [(-15.738, 15.738)], '40.0': [(-24.301, 24.301)], '55.0': [(-30.445, 30.445)], '62.0': [(-33.294, -1.467), (1.467, 33.294)], '65.0': [(-34.53, -4.033), (4.033, 34.53)], '72.0': [(-37.546, -11.821), (11.821, 37.546)], '80.0': [(-41.515, -24.95), (24.95, 41.515)], '86.0': [(-44.931, -39.663), (39.663, 44.931)]}
+PASS [blade-shape] blade widest span sits at forward lobe tips  max|y|=46.07 at x=88.00
+PASS [blade-shape] blade projected area is fluke-like, not a thin stick  area=4151 cm2 fill=0.269
+PASS [blade-shape] blade projected centroid on X axis  centroid=(37.40, -0.01)
+PASS [uv] whale_tail_blade UVs inside [0,1]  u 0.0150..0.9850 v 0.0200..0.9800
+PASS [uv] whale_tail_blade no zero-area UV triangles  0
+PASS [uv] whale_tail_blade UV islands cover usable atlas area  coverage=0.246
+PASS [texture] whale_tail_blade mapped texels vary across the surface  std=53.8 mean=112.3 range=31..234
+PASS [mesh] whale_projectile OBJ parses  vertices=11784 faces=3928
+PASS [mesh] whale_projectile all faces are indexed triangles
+PASS [mesh] whale_projectile vertex/uv/normal data finite
+PASS [mesh] whale_projectile normals are unit length  min=1.0000 max=1.0000
+PASS [mesh] whale_projectile single material slot M_WhaleProjectile  ['M_WhaleProjectile']
+PASS [mesh] whale_projectile single object name SM_WhaleProjectile_Candidate  ['SM_WhaleProjectile_Candidate']
+PASS [mesh] whale_projectile triangle count matches manifest  3928 vs 3928
+PASS [mesh] whale_projectile triangle budget <= 6000  3928
+PASS [footprint] whale_projectile min matches active SM_Bullet  measured [-30.0, -7.42, -7.8]
+PASS [footprint] whale_projectile max matches active SM_Bullet  measured [32.0, 7.42, 7.8]
+PASS [footprint] whale_projectile dimensions match active 62.0 x 14.84 x 15.6 cm  62.00 x 14.84 x 15.60
+PASS [footprint] whale_projectile tips point to local +X  max.x=32.00 |min.x|=30.00
+PASS [topology] whale_projectile connected shell count matches manifest  components=4 expected=4
+PASS [topology] whale_projectile all shells are closed manifold  boundary=0 non_manifold=0
+PASS [topology] whale_projectile consistent outward winding  inconsistent=0 volume=3963.3
+PASS [topology] whale_projectile genus 0 shells (Euler = 2 x components)  V=1972 E=5892 F=3928 euler=8
+PASS [topology] whale_projectile no degenerate faces  min_area=0.00288
+PASS [topology] whale_projectile volume matches manifest  measured 3963.3 manifest 3963.31
+PASS [projectile-shape] whale projectile rounded head points to +X  width@28=5.06 @15=9.73 nose_on_axis=True
+PASS [projectile-shape] whale projectile has flipper bulge at midbody  width@8=14.20 @0=8.80 @-8=6.71
+PASS [projectile-shape] whale projectile narrows to a peduncle  width@-15=4.23 @0=8.80
+PASS [projectile-shape] whale projectile has two separated rear fluke lobes  widths={'-24.0': 2, '-26.0': 2, '-28.0': 2} gap@-26=3.90 notch_x=-24.25 depth=5.75
+PASS [projectile-shape] whale projectile silhouette symmetric about local X axis  {'30.0': [(-1.699, 1.699)], '28.0': [(-2.532, 2.532)], '24.0': [(-3.677, 3.677)], '20.0': [(-4.383, 4.383)], '15.0': [(-4.864, 4.864)], '10.0': [(-6.437, 6.437)], '8.0': [(-7.1, 7.1)], '0.0': [(-4.402, 4.402)], '-8.0': [(-3.355, 3.355)], '-15.0': [(-2.113, 2.113)], '-20.0': [(-2.272, 2.272)], '-24.0': [(-4.283, -1.901), (1.901, 4.283)], '-26.0': [(-5.344, -3.897), (3.897, 5.344)], '-28.0': [(-6.404, -5.68), (5.68, 6.404)]}
+PASS [projectile-shape] whale projectile silhouette area is chibi-whale-like  area=449 cm2 fill=0.488
+PASS [projectile-shape] whale projectile projected centroid on X axis  centroid=(4.48, 0.00)
+PASS [uv] whale_projectile UVs inside [0,1]  u 0.0150..0.9850 v 0.0200..0.9800
+PASS [uv] whale_projectile no zero-area UV triangles  0
+PASS [uv] whale_projectile UV islands cover usable atlas area  coverage=0.443
+PASS [texture] whale_projectile mapped texels vary across the surface  std=61.4 mean=166.3 range=17..251
+PASS [texture] blade basecolor readable 1024x1024  1024x1024 RGB
+PASS [texture] blade basecolor non-empty and colour rich  std=58.8 unique=22576 mean=47.3
+PASS [texture] blade basecolor opaque  alpha_min=255
+PASS [texture] blade basecolor palette is cool whale blue  rgb mean=[28.7, 48.7, 78.7]
+PASS [texture] blade basecolor described in manifest  {'width': 1024, 'height': 1024, 'format': 'RGB'}
+PASS [texture] blade emissive readable 1024x1024  1024x1024 RGB
+PASS [texture] blade emissive is a mask, not a second basecolor  mean=10.6 bright=0.033 max=255
+PASS [texture] blade emissive described in manifest  {'width': 1024, 'height': 1024, 'format': 'RGB'}
+PASS [texture] projectile basecolor readable 1024x1024  1024x1024 RGB
+PASS [texture] projectile basecolor non-empty and colour rich  std=61.0 unique=26203 mean=141.7
+PASS [texture] projectile basecolor opaque  alpha_min=255
+PASS [texture] projectile basecolor palette is cool whale blue  rgb mean=[95.5, 149.0, 199.5]
+PASS [texture] projectile basecolor described in manifest  {'width': 1024, 'height': 1024, 'format': 'RGB'}
+PASS [texture] projectile emissive readable 1024x1024  1024x1024 RGB
+PASS [texture] projectile emissive is a mask, not a second basecolor  mean=19.1 bright=0.064 max=255
+PASS [texture] projectile emissive described in manifest  {'width': 1024, 'height': 1024, 'format': 'RGB'}
+PASS [manifest] asset exists blade_obj  SM_WhaleTailBlade_Candidate.obj
+PASS [manifest] asset sha256 blade_obj  5814946c4c66f8a5 vs manifest 5814946c4c66f8a5
+PASS [manifest] asset bytes blade_obj  1020175 bytes
+PASS [manifest] asset exists blade_basecolor  T_WhaleTailBlade_Candidate_BaseColor.png
+PASS [manifest] asset sha256 blade_basecolor  688b27a18fc45fa8 vs manifest 688b27a18fc45fa8
+PASS [manifest] asset bytes blade_basecolor  253947 bytes
+PASS [manifest] asset exists blade_emissive  T_WhaleTailBlade_Candidate_Emissive.png
+PASS [manifest] asset sha256 blade_emissive  cdc3f30f64211cc5 vs manifest cdc3f30f64211cc5
+PASS [manifest] asset bytes blade_emissive  188175 bytes
+PASS [manifest] asset exists projectile_obj  SM_WhaleProjectile_Candidate.obj
+PASS [manifest] asset sha256 projectile_obj  a8a4ab120e2f7163 vs manifest a8a4ab120e2f7163
+PASS [manifest] asset bytes projectile_obj  1043656 bytes
+PASS [manifest] asset exists projectile_basecolor  T_WhaleProjectile_Candidate_BaseColor.png
+PASS [manifest] asset sha256 projectile_basecolor  fa3c58ba7c0604da vs manifest fa3c58ba7c0604da
+PASS [manifest] asset bytes projectile_basecolor  332080 bytes
+PASS [manifest] asset exists projectile_emissive  T_WhaleProjectile_Candidate_Emissive.png
+PASS [manifest] asset sha256 projectile_emissive  0c10a3ecfece7fa5 vs manifest 0c10a3ecfece7fa5
+PASS [manifest] asset bytes projectile_emissive  201009 bytes
+PASS [manifest] status is candidate only  candidate_pending_user_visual_review
+PASS [manifest] ticket is 136  136
+PASS [manifest] branch is r6/136-whale-weapon  r6/136-whale-weapon
+PASS [manifest] license CC0-1.0  CC0-1.0
+PASS [manifest] origin is procedural, project original  procedural, project original; numpy + Pillow; no external download, no online generative model
+PASS [manifest] generator is Tools/gen_whale_weapon_candidates.py  python Tools/gen_whale_weapon_candidates.py
+PASS [manifest] renderer is Tools/render_whale_weapon_previews.py  python Tools/render_whale_weapon_previews.py
+PASS [manifest] checker is Tools/whale_weapon_candidate_check.py  python Tools/whale_weapon_candidate_check.py
+PASS [manifest] units are cm with +X UE axes  UE coordinates: +X forward (whale-tail fluke lobe tips and whale nose), +Y right, +Z up; pivot and AABB match active SM_Scythe and SM_Bullet
+PASS [manifest] not_imported flag is true
+PASS [manifest] marks the rejected crescent candidate as superseded  R6_136 no-handle crescent candidate rejected by the user on 2026-12-21; this revision shows whale designs only and copie
+PASS [manifest] material blocks name both textures and constants  {"blade": {"name": "M_WhaleTailBlade", "basecolor": "T_WhaleTailBlade_Candidate_BaseColor", "emissive": "T_WhaleTailBlade_Candidate_Emissive", "metallic": 0.1, "roughness": 0.34, "
+PASS [active-reference] unchanged 设计/美术/武器源/SM_Scythe.obj  cc15edd2eacc32c6
+PASS [active-reference] unchanged 设计/美术/武器源/T_Scythe_BaseColor.png  9c9dedac00178454
+PASS [active-reference] unchanged Content/Game/Weapons/SM_Scythe.uasset  1b2cc9e03403578f
+PASS [active-reference] unchanged 设计/美术/武器源/SM_Bullet.obj  014fe21b5532940a
+PASS [active-reference] unchanged 设计/美术/武器源/T_Bullet_BaseColor.png  5d9caec6e97bd7bd
+PASS [active-reference] unchanged Content/Game/Weapons/SM_Bullet.uasset  6556474a806b8ea2
+PASS [manifest] active reference hashes recorded for scythe and bullet
+PASS [manifest] reference prompts recorded  ['D02_道具_鲸鱼尾.json', 'D05_道具_围裙鲸鱼刺绣.json']
+PASS [reference] reference prompt files still match recorded hashes  D02_道具_鲸鱼尾.json:1e3db03fec; D05_道具_围裙鲸鱼刺绣.json:2f22b3a884
+PASS [manifest] preview list covers every required preview
+PASS [manifest] source record path recorded  SOURCE_RECORD.md
+PASS [manifest] pending visual review listed
+PASS [manifest] states assets were not imported into UE
+PASS [manifest] whale_tail_blade records bounds and triangle count  triangles=3828
+PASS [manifest] whale_projectile records bounds and triangle count  triangles=3928
+PASS [naming] no rejected crescent filenames in candidate directory
+PASS [readme] mentions CC0
+PASS [readme] mentions 程序化
+PASS [readme] mentions 未导入
+PASS [readme] mentions SM_Scythe
+PASS [readme] mentions SM_Bullet
+PASS [readme] mentions 视觉
+PASS [readme] mentions 鲸尾
+PASS [readme] mentions 鲸鱼
+PASS [readme] mentions gen_whale_weapon_candidates.py
+PASS [readme] mentions whale_weapon_candidate_check.py
+PASS [readme] mentions -79.5
+PASS [readme] mentions 88.0
+PASS [readme] mentions 46.07
+PASS [readme] mentions 7.39
+PASS [readme] mentions 32.0
+PASS [readme] mentions 7.42
+PASS [readme] mentions 7.8
+PASS [source-record] mentions CC0
+PASS [source-record] mentions 程序化
+PASS [source-record] mentions D02
+PASS [source-record] mentions D05
+PASS [source-record] mentions numpy
+PASS [source-record] mentions Pillow
+PASS [source-record] mentions 2026-12-21
+PASS [source-record] mentions 鲸尾
+PASS [source-record] mentions 鲸鱼
+PASS [hashes] SHA256SUMS.txt covers and matches every candidate file  entries=20 mismatched=[] missing=[] extra=[]
+SUMMARY pass=198 fail=0 total=198

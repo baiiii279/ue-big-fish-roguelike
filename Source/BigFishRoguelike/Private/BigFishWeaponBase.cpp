@@ -18,14 +18,14 @@ AWeaponBase::AWeaponBase()
 	SetRootComponent(BladeMesh);
 	BladeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ScytheMesh(TEXT("/Game/Game/Weapons/SM_Scythe.SM_Scythe"));
-	if (ScytheMesh.Succeeded())
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> WhaleTailMesh(TEXT("/Game/Game/Weapons/SM_WhaleTailBlade.SM_WhaleTailBlade"));
+	if (WhaleTailMesh.Succeeded())
 	{
-		BladeMesh->SetStaticMesh(ScytheMesh.Object);
+		BladeMesh->SetStaticMesh(WhaleTailMesh.Object);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("AWeaponBase: scythe mesh not found"));
+		UE_LOG(LogTemp, Error, TEXT("AWeaponBase: whale tail mesh not found"));
 	}
 }
 
