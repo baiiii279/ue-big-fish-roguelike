@@ -17,3 +17,5 @@
 2026-12-22 UV 修复重导后回读：UE LOD0 顶点 144,183、顶点实例 449,988、三角 149,996；顶点实例 0 的 UV `(0.985080,0.708212)` 与源相同，6,000/6,000 采样匹配源 `(u,v)`。3 级 LOD 149,996/37,499/12,000；`qwen3.8-max` 复核正式 PIE 的 auto/LOD0/LOD2 均恢复候选角色，碎块迷彩消失。新网格 6,989,371 字节 / `f29e99b0…`，BP `7f319a06…`。
 
 旧资产清理后回读（2026-12-22）：`/Game/Game/Player/Dafeiyu_Q` 三件 `exists` 全 False；`BP_PlayerCharacter` 依赖只含新目录，不含旧 `Dafeiyu_Q`；`M_R6_Player_Color` 与 `EmissiveBoost=2.3` 保留。旧版清理记录见 `docs/r6-135-dafeiyu-import.md` 的「旧大肥鱼清理」。
+
+2026-12-22 #136 最终清理：Player 根下 10 个旧玩家资产（`M_Player_Dafeiyu*`、`SM_Player_Dafeiyu*`、`T_Player_Dafeiyu*`）已删除；`BP_PlayerCharacter` 的隐藏 `Portrait` MaterialBillboardComponent（旧材质唯一残余引用）已移除，玩家外观仍为 `SM_Player_Dafeiyu_Q_R6` + `dafeiyu_q_r6_mat`。审计见 `docs/r6-136-cleanup/`。

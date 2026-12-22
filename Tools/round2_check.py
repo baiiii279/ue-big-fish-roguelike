@@ -1813,7 +1813,7 @@ def _pm_shot(m, out_dir, name):
 def phase_player_model(run, m, evidence_dir=None):
     from formal_defaults import START_WEAPON_MISSILE
 
-    removed_old = ["/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"]
+    removed_old = ["/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"] + ["/Game/Game/Player/" + name for name in ("M_Player_Dafeiyu", "M_Player_Dafeiyu_3D", "M_Player_Dafeiyu_Hunyuan", "SM_Player_Dafeiyu", "SM_Player_Dafeiyu_Hunyuan", "T_Player_Dafeiyu", "T_Player_Dafeiyu_3D", "T_Player_Dafeiyu_Hunyuan_BaseColor", "T_Player_Dafeiyu_Hunyuan_MR", "T_Player_Dafeiyu_Hunyuan_N")]
     still_old = []
     for asset in removed_old:
         try:
@@ -1821,7 +1821,7 @@ def phase_player_model(run, m, evidence_dir=None):
                 still_old.append(asset)
         except Exception as exc:
             still_old.append(asset + "（读不到：" + str(exc)[:80] + "）")
-    run.record(not still_old, "旧 Dafeiyu_Q 三件已在编辑器删除且不可读：%s" % (still_old or "无残留"))
+    run.record(not still_old, "旧玩家资产（Dafeiyu_Q 三件 + Player 根下 10 件）已在编辑器删除且不可读：%s" % (still_old or "无残留"))
 
     mesh_ref = {"refPath": PLAYER_MODEL_MESH_PIE + "." + PLAYER_MODEL_MESH_PIE.rsplit("/", 1)[-1]}
     try:
@@ -4429,6 +4429,15 @@ def phase_weapon_models(run, m, evidence_dir=None):
 
     out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "r6_136_preview"
     out_dir.mkdir(parents=True, exist_ok=True)
+    retired_weapons = ["/Game/Game/Weapons/" + name for name in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet", "T_Scythe_BaseColor", "T_Bullet_BaseColor")]
+    still_old_weapons = []
+    for asset in retired_weapons:
+        try:
+            if bool(unwrap(m.call(TS_ASSET, "exists", {"path": asset}, 60))):
+                still_old_weapons.append(asset)
+        except Exception as exc:
+            still_old_weapons.append(asset + "（读不到：" + str(exc)[:80] + "）")
+    run.record(not still_old_weapons, "旧武器资产 6 件已在编辑器删除且不可读：%s" % (still_old_weapons or "无残留"))
     blade_cls = "/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade_C"
     proj_cls = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
     scythe_mesh = "/Game/Game/Weapons/SM_WhaleTailBlade.SM_WhaleTailBlade"

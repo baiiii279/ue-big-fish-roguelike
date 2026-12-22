@@ -1,0 +1,278 @@
+{
+  "generated_at": "2026-12-22T21:41:51",
+  "assets": {
+    "/Game/Game/Weapons/SM_Scythe": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Weapons/SM_Bullet": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Weapons/M_Scythe": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Weapons/M_Bullet": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Weapons/T_Scythe_BaseColor": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Weapons/T_Bullet_BaseColor": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/M_Player_Dafeiyu": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/M_Player_Dafeiyu_3D": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/M_Player_Dafeiyu_Hunyuan": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/SM_Player_Dafeiyu": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/T_Player_Dafeiyu": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/T_Player_Dafeiyu_3D": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/T_Player_Dafeiyu_Hunyuan_BaseColor": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/T_Player_Dafeiyu_Hunyuan_MR": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    },
+    "/Game/Game/Player/T_Player_Dafeiyu_Hunyuan_N": {
+      "exists": false,
+      "referencers": [],
+      "dependencies": []
+    }
+  },
+  "enemy_projectile": {
+    "component": "/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C:ProjectileMesh_GEN_VARIABLE",
+    "props": {
+      "StaticMesh": {
+        "refPath": "/Game/Game/Weapons/SM_WhaleProjectile.SM_WhaleProjectile"
+      },
+      "OverrideMaterials": [
+        {
+          "refPath": "/Game/Game/Weapons/M_WhaleProjectile.M_WhaleProjectile"
+        }
+      ],
+      "RelativeLocation": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "RelativeRotation": {
+        "pitch": 0,
+        "yaw": 0,
+        "roll": 0
+      },
+      "RelativeScale3D": {
+        "x": 2,
+        "y": 2,
+        "z": 2
+      },
+      "CastShadow": false,
+      "bVisible": true,
+      "bGenerateOverlapEvents": false,
+      "Mobility": "Movable"
+    },
+    "all_components": [
+      "/Game/Game/Weapons/BP_EnemyProjectile.Default__BP_EnemyProjectile_C:Root",
+      "/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C:ProjectileMesh_GEN_VARIABLE"
+    ],
+    "cdo": "/Game/Game/Weapons/BP_EnemyProjectile.Default__BP_EnemyProjectile_C",
+    "dependencies": [
+      "/Game/Game/Weapons/M_WhaleProjectile",
+      "/Game/Game/Weapons/SM_WhaleProjectile",
+      "/Script/BigFishRoguelike"
+    ]
+  },
+  "player_character": {
+    "components": [
+      {
+        "ref": "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:BodyMesh_GEN_VARIABLE",
+        "props": {}
+      },
+      {
+        "ref": "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:Body_GEN_VARIABLE",
+        "props": {}
+      },
+      {
+        "ref": "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:FollowCamera_GEN_VARIABLE",
+        "props": {}
+      },
+      {
+        "ref": "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:CameraBoom_GEN_VARIABLE",
+        "props": {}
+      },
+      {
+        "ref": "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C:CharacterMesh0",
+        "props": {}
+      },
+      {
+        "ref": "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C:CollisionCylinder",
+        "props": {}
+      },
+      {
+        "ref": "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C:Arrow",
+        "props": {}
+      },
+      {
+        "ref": "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C:CharMoveComp",
+        "props": {}
+      }
+    ],
+    "cdo": "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C",
+    "dependencies": [
+      "/Engine/BasicShapes/Cylinder",
+      "/Engine/EditorBlueprintResources/StandardMacros",
+      "/Game/Game/Core/BP_GameMode",
+      "/Game/Game/Data/BP_GameConfig",
+      "/Game/Game/Player/Dafeiyu_Q_R6/SM_Player_Dafeiyu_Q_R6",
+      "/Game/Game/Player/Dafeiyu_Q_R6/dafeiyu_q_r6_mat",
+      "/Game/Game/Weapons/BP_OpeningProjectile",
+      "/Game/Game/Weapons/BP_OrbitBlade",
+      "/Script/BigFishRoguelike",
+      "/Script/InputCore",
+      "/Script/NavigationSystem"
+    ]
+  },
+  "player_old_hit": false,
+  "deleted": [
+    {
+      "asset": "/Game/Game/Weapons/SM_Scythe",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Weapons/SM_Bullet",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Weapons/M_Scythe",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Weapons/M_Bullet",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Weapons/T_Scythe_BaseColor",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Weapons/T_Bullet_BaseColor",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/M_Player_Dafeiyu",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/M_Player_Dafeiyu_3D",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/M_Player_Dafeiyu_Hunyuan",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/SM_Player_Dafeiyu",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/T_Player_Dafeiyu",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/T_Player_Dafeiyu_3D",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/T_Player_Dafeiyu_Hunyuan_BaseColor",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/T_Player_Dafeiyu_Hunyuan_MR",
+      "result": true
+    },
+    {
+      "asset": "/Game/Game/Player/T_Player_Dafeiyu_Hunyuan_N",
+      "result": true
+    }
+  ],
+  "obsolete_portrait": {
+    "removed": false,
+    "reason": "no Portrait component"
+  },
+  "removed_files": [
+    "设计/美术/武器源/SM_Scythe.obj",
+    "设计/美术/武器源/SM_Bullet.obj",
+    "设计/美术/武器源/T_Scythe_BaseColor.png",
+    "设计/美术/武器源/T_Bullet_BaseColor.png",
+    "设计/美术/武器源/weapon_art_manifest.json",
+    "设计/美术/武器源/README.md",
+    "Tools/gen_weapon_models.py",
+    "Tools/out/backup/SM_Scythe.uasset",
+    "Tools/out/backup/SM_Bullet.uasset",
+    "Tools/out/backup/M_Scythe.uasset",
+    "Tools/out/backup/M_Bullet.uasset",
+    "Tools/out/backup/T_Scythe_BaseColor.uasset",
+    "Tools/out/backup/T_Bullet_BaseColor.uasset"
+  ],
+  "files_present_after": {
+    "设计/美术/武器源/SM_Scythe.obj": false,
+    "设计/美术/武器源/SM_Bullet.obj": false,
+    "设计/美术/武器源/T_Scythe_BaseColor.png": false,
+    "设计/美术/武器源/T_Bullet_BaseColor.png": false,
+    "设计/美术/武器源/weapon_art_manifest.json": false,
+    "设计/美术/武器源/README.md": false,
+    "Tools/gen_weapon_models.py": false,
+    "Tools/out/backup/SM_Scythe.uasset": false,
+    "Tools/out/backup/SM_Bullet.uasset": false,
+    "Tools/out/backup/M_Scythe.uasset": false,
+    "Tools/out/backup/M_Bullet.uasset": false,
+    "Tools/out/backup/T_Scythe_BaseColor.uasset": false,
+    "Tools/out/backup/T_Bullet_BaseColor.uasset": false
+  }
+}

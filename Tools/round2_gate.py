@@ -1985,12 +1985,9 @@ R5C_BASE_FIELDS = (
 R5C_PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 R5C_PROJECTILE_BP = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
 R5W_ROOT = "/Game/Game/Weapons"
-R5W_LEGACY_SCYTHE_MESH = R5W_ROOT + "/SM_Scythe.SM_Scythe"
-R5W_LEGACY_BULLET_MESH = R5W_ROOT + "/SM_Bullet.SM_Bullet"
-R5W_LEGACY_SCYTHE_MAT = R5W_ROOT + "/M_Scythe.M_Scythe"
-R5W_LEGACY_BULLET_MAT = R5W_ROOT + "/M_Bullet.M_Bullet"
-R5W_LEGACY_SCYTHE_TEX = R5W_ROOT + "/T_Scythe_BaseColor.T_Scythe_BaseColor"
-R5W_LEGACY_BULLET_TEX = R5W_ROOT + "/T_Bullet_BaseColor.T_Bullet_BaseColor"
+R5W_RETIRED_NAMES = ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet", "T_Scythe_BaseColor", "T_Bullet_BaseColor")
+R5W_RETIRED = tuple(R5W_ROOT + "/" + name for name in R5W_RETIRED_NAMES)
+R5C_ENEMY_PROJECTILE_BP = "/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile"
 R5W_SCYTHE_MESH = R5W_ROOT + "/SM_WhaleTailBlade.SM_WhaleTailBlade"
 R5W_BULLET_MESH = R5W_ROOT + "/SM_WhaleProjectile.SM_WhaleProjectile"
 R5W_SCYTHE_MAT = R5W_ROOT + "/M_WhaleTailBlade.M_WhaleTailBlade"
@@ -2229,29 +2226,67 @@ def weapon_models_check(mcp):
         if any("/Engine/BasicShapes/" in str(d) for d in deps_bp):
             problems.append("%s 蓝图 %s 仍引用 BasicShapes 占位" % (kind, bp.rsplit("/", 1)[-1]))
 
-    for legacy_ref in (R5W_LEGACY_SCYTHE_MESH, R5W_LEGACY_BULLET_MESH, R5W_LEGACY_SCYTHE_MAT, R5W_LEGACY_BULLET_MAT, R5W_LEGACY_SCYTHE_TEX, R5W_LEGACY_BULLET_TEX):
-        if not truthy_asset(mcp, _r5w_package(legacy_ref)):
-            problems.append("旧武器资产未保留：%s" % _r5w_package(legacy_ref))
+    def component_by_hint(bp, needle):
+        cdo = cdo_ref(bp)
+        if not cdo:
+            return ""
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": cdo}}, 60)) or []
+        for c in comps:
+            rp = ref_path(c)
+            if needle.lower() in rp.rsplit(":", 1)[-1].lower():
+                return rp
+        return ""
+
+    enemy_template = component_by_hint(R5C_ENEMY_PROJECTILE_BP, "ProjectileMesh")
+    if not enemy_template:
+        problems.append("BP_EnemyProjectile 找不到 ProjectileMesh 组件模板")
+    else:
+        ep = get_props(mcp, {"refPath": enemy_template}, ["StaticMesh", "OverrideMaterials", "RelativeScale3D", "RelativeRotation", "CastShadow", "bVisible"])
+        enemy_mesh = ref_path(ep.get("StaticMesh"))
+        if enemy_mesh != R5W_BULLET_MESH:
+            problems.append("BP_EnemyProjectile.ProjectileMesh 的 StaticMesh=%s，应为 %s" % (enemy_mesh or "空", R5W_BULLET_MESH))
+        enemy_mats = [ref_path(m) for m in (ep.get("OverrideMaterials") or [])]
+        if enemy_mats != [R5W_BULLET_MAT]:
+            problems.append("BP_EnemyProjectile.ProjectileMesh 的 OverrideMaterials=%s，应为 [%s]" % (enemy_mats, R5W_BULLET_MAT))
+        ex, ey, ez = uniform_scale(ep.get("RelativeScale3D") or {})
+        if not (abs(ex - 2.0) <= 1e-3 and abs(ey - 2.0) <= 1e-3 and abs(ez - 2.0) <= 1e-3):
+            problems.append("BP_EnemyProjectile.ProjectileMesh 缩放=%s，应保持 (2,2,2)" % ep.get("RelativeScale3D"))
+        erot = ep.get("RelativeRotation") or {}
+        if any(abs(float(erot.get(k, 0.0))) > 0.01 for k in ("pitch", "yaw", "roll")):
+            problems.append("BP_EnemyProjectile.ProjectileMesh 相对旋转=%s，应保持 0" % erot)
+        if ep.get("CastShadow") is not False:
+            problems.append("BP_EnemyProjectile.ProjectileMesh CastShadow=%s，应保持 false" % ep.get("CastShadow"))
+        if ep.get("bVisible") is not True:
+            problems.append("BP_EnemyProjectile.ProjectileMesh bVisible=%s，应保持 true" % ep.get("bVisible"))
+        enemy_deps = [str(d) for d in (unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": _r5w_package(R5C_ENEMY_PROJECTILE_BP)}, 60)) or [])]
+        stale_enemy = [d for d in enemy_deps if any(name in d for name in ("SM_Bullet", "M_Bullet", "M_Kenney_colorRed"))]
+        if stale_enemy:
+            problems.append("BP_EnemyProjectile 仍依赖旧子弹/旧红材质：%s" % stale_enemy)
+
+    for retired in R5W_RETIRED:
+        if truthy_asset(mcp, retired):
+            problems.append("旧武器资产仍在：%s" % retired)
     base_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp").read_text(encoding="utf-8", errors="replace")
-    if "SM_Scythe" not in base_cpp:
-        problems.append("AWeaponBase 构造函数没有默认指向 SM_Scythe")
+    if "SM_WhaleTailBlade" not in base_cpp:
+        problems.append("AWeaponBase 构造函数没有默认指向 SM_WhaleTailBlade")
+    if any(token in base_cpp for token in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet")):
+        problems.append("AWeaponBase 仍引用旧武器资产")
     if "/Engine/BasicShapes/Cone" in base_cpp or "ConeMesh" in base_cpp:
         problems.append("AWeaponBase 仍写死圆锥占位")
     if "SetActorLocationAndRotation" not in base_cpp:
-        problems.append("AWeaponBase::Tick 没有同步朝向（镰刀刃尖不会朝运动切线）")
+        problems.append("AWeaponBase::Tick 没有同步朝向（鲸尾刃尖不会朝运动切线）")
     if "OrbitAngularSpeed >= 0.0f" not in base_cpp or "90.0f" not in base_cpp:
         problems.append("AWeaponBase::Tick 的朝向没有按角速度符号取切线方向")
     src_dir = ROOT / "设计" / "美术" / "武器源"
-    for name in ("SM_Scythe.obj", "SM_Bullet.obj", "T_Scythe_BaseColor.png", "T_Bullet_BaseColor.png", "README.md"):
-        if not (src_dir / name).is_file():
-            problems.append("缺武器美术源/记录：设计/美术/武器源/%s" % name)
-    readme = src_dir / "README.md"
-    text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
-    for token in ("CC0", "gen_weapon_models.py", "SM_Scythe", "SM_Bullet", "import_file", "SM_WhaleTailBlade", "SM_WhaleProjectile", "import_136_whale_preview.py"):
-        if token not in text:
-            problems.append("武器源 README 缺来源/许可/导入记录：%s" % token)
+    for name in ("SM_Scythe.obj", "SM_Bullet.obj", "T_Scythe_BaseColor.png", "T_Bullet_BaseColor.png", "weapon_art_manifest.json", "README.md"):
+        if (src_dir / name).exists():
+            problems.append("旧武器源/说明仍在：设计/美术/武器源/%s" % name)
+    if src_dir.exists():
+        problems.append("旧武器源目录仍在：设计/美术/武器源")
+    if (ROOT / "Tools" / "gen_weapon_models.py").exists():
+        problems.append("只生成旧武器的 Tools/gen_weapon_models.py 仍在")
     whale_dir = ROOT / "设计" / "美术" / "武器候选" / "R6_136_鲸尾武器"
-    for name in ("SM_WhaleTailBlade_Candidate.obj", "SM_WhaleProjectile_Candidate.obj", "T_WhaleTailBlade_Candidate_BaseColor.png", "T_WhaleTailBlade_Candidate_Emissive.png", "T_WhaleProjectile_Candidate_BaseColor.png", "T_WhaleProjectile_Candidate_Emissive.png", "SHA256SUMS.txt"):
+    for name in ("SM_WhaleTailBlade_Candidate.obj", "SM_WhaleProjectile_Candidate.obj", "T_WhaleTailBlade_Candidate_BaseColor.png", "T_WhaleTailBlade_Candidate_Emissive.png", "T_WhaleProjectile_Candidate_BaseColor.png", "T_WhaleProjectile_Candidate_Emissive.png", "SHA256SUMS.txt", "SOURCE_RECORD.md", "README.md", "candidate_manifest.json"):
         if not (whale_dir / name).is_file():
             problems.append("缺鲸尾候选源/记录：%s" % name)
     import_script = ROOT / "Tools" / "import_136_whale_preview.py"
@@ -2262,22 +2297,14 @@ def weapon_models_check(mcp):
         for token in ("SM_WhaleTailBlade", "SM_WhaleProjectile", "M_WhaleTailBlade", "M_WhaleProjectile", "T_WhaleTailBlade_BaseColor", "T_WhaleTailBlade_Emissive", "T_WhaleProjectile_BaseColor", "T_WhaleProjectile_Emissive"):
             if token not in itext:
                 problems.append("鲸尾预览导入脚本缺 %s" % token)
-    gen = ROOT / "Tools" / "gen_weapon_models.py"
-    if not gen.is_file():
-        problems.append("缺程序化源生成脚本 Tools/gen_weapon_models.py")
-    else:
-        gtext = gen.read_text(encoding="utf-8", errors="replace")
-        for token in ("SM_Scythe", "SM_Bullet", "T_Scythe_BaseColor", "T_Bullet_BaseColor"):
-            if token not in gtext:
-                problems.append("gen_weapon_models.py 缺 %s" % token)
     weapons_readme = ROOT / "Content" / "Game" / "Weapons" / "README.md"
     wtext = weapons_readme.read_text(encoding="utf-8", errors="replace") if weapons_readme.is_file() else ""
-    for token in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet", "SM_WhaleTailBlade", "SM_WhaleProjectile", "M_WhaleTailBlade", "M_WhaleProjectile", "T_WhaleTailBlade_BaseColor", "T_WhaleTailBlade_Emissive", "T_WhaleProjectile_BaseColor", "T_WhaleProjectile_Emissive"):
+    for token in ("SM_WhaleTailBlade", "SM_WhaleProjectile", "M_WhaleTailBlade", "M_WhaleProjectile", "T_WhaleTailBlade_BaseColor", "T_WhaleTailBlade_Emissive", "T_WhaleProjectile_BaseColor", "T_WhaleProjectile_Emissive"):
         if token not in wtext:
             problems.append("Content/Game/Weapons/README.md 缺模型/材质记录：%s" % token)
 
     print(
-        "WEAPON_MODELS scythe=%d bullet=%d textures=%d 问题=%d"
+        "WEAPON_MODELS whale_tail=%d whale_projectile=%d textures=%d 问题=%d"
         % (1 if truthy_asset(mcp, _r5w_package(R5W_SCYTHE_MESH)) else 0, 1 if truthy_asset(mcp, _r5w_package(R5W_BULLET_MESH)) else 0, textures, len(problems)),
         flush=True,
     )
@@ -2996,14 +3023,24 @@ PLAYER_MODEL_BRIGHTNESS = 1.0
 PLAYER_MODEL_EMISSIVE_BOOST = 2.3
 PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 PLAYER_CDO = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
-PLAYER_OLD_MESH = "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan"
-PLAYER_OLD_MIC = "/Game/Game/Player/M_Player_Dafeiyu_Hunyuan"
 PLAYER_REMOVED_OLD_FOLDER = "/Game/Game/Player/Dafeiyu_Q"
+PLAYER_REMOVED_ROOT_NAMES = (
+    "M_Player_Dafeiyu",
+    "M_Player_Dafeiyu_3D",
+    "M_Player_Dafeiyu_Hunyuan",
+    "SM_Player_Dafeiyu",
+    "SM_Player_Dafeiyu_Hunyuan",
+    "T_Player_Dafeiyu",
+    "T_Player_Dafeiyu_3D",
+    "T_Player_Dafeiyu_Hunyuan_BaseColor",
+    "T_Player_Dafeiyu_Hunyuan_MR",
+    "T_Player_Dafeiyu_Hunyuan_N",
+)
 PLAYER_REMOVED_OLD_ASSETS = (
     PLAYER_REMOVED_OLD_FOLDER + "/SM_Player_Dafeiyu_Q",
     PLAYER_REMOVED_OLD_FOLDER + "/dafeiyu_q_basecolor",
     PLAYER_REMOVED_OLD_FOLDER + "/dafeiyu_q_mat",
-)
+) + tuple("/Game/Game/Player/" + name for name in PLAYER_REMOVED_ROOT_NAMES)
 PLAYER_MODEL_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "R6_Dafeiyu_Q_Candidate" / "candidate" / "dafeiyu_q_r6_candidate_180cm.glb"
 PLAYER_MODEL_SOURCE_SHA256 = "2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c"
 PLAYER_MODEL_README = ROOT / "Content" / "Game" / "Player" / "Dafeiyu_Q_R6" / "README.md"
@@ -3030,13 +3067,6 @@ def player_model_check(mcp):
             return bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": path}, 120)))
         except McpError:
             return False
-
-    def referencers(asset):
-        try:
-            got = mcp.call(TS_ASSET, "get_referencers", {"asset_path": asset}, 120)
-            return [ref_path(item).split(".")[0] for item in got] if isinstance(got, list) else []
-        except McpError:
-            return []
 
     if not PLAYER_MODEL_SOURCE.is_file() or PLAYER_MODEL_SOURCE.stat().st_size <= 0:
         problems.append("缺 #135 候选源模型 %s" % PLAYER_MODEL_SOURCE.name)
@@ -3204,20 +3234,18 @@ def player_model_check(mcp):
         elif slots and not problems:
             problems.append("BP_PlayerCharacter BodyMesh 没有指定新材质实例")
 
-    for asset, label in ((PLAYER_OLD_MESH, "旧网格 SM_Player_Dafeiyu_Hunyuan"), (PLAYER_OLD_MIC, "旧材质 M_Player_Dafeiyu_Hunyuan")):
-        if exists(asset) and PLAYER_BP in referencers(asset):
-            problems.append("BP_PlayerCharacter 仍引用%s（旧外观没解除）" % label)
-
     for asset in PLAYER_REMOVED_OLD_ASSETS:
         if exists(asset):
-            problems.append("旧大肥鱼资产仍在：%s（用户 2026-12-22 已批准删除）" % asset)
+            problems.append("旧玩家资产仍在：%s（用户 2026-12-22 已批准清理）" % asset)
+    removed_set = set(PLAYER_REMOVED_OLD_ASSETS)
     try:
         deps = mcp.call(TS_ASSET, "get_dependencies", {"asset_path": PLAYER_BP}, 60) or []
-        old_deps = [ref_path(item) for item in deps if ref_path(item).startswith(PLAYER_REMOVED_OLD_FOLDER + "/")]
+        dep_pkgs = [ref_path(item).split(".")[0] for item in deps]
+        old_deps = [dep for dep in dep_pkgs if dep in removed_set or dep.startswith(PLAYER_REMOVED_OLD_FOLDER + "/")]
     except McpError as exc:
         old_deps = [PLAYER_REMOVED_OLD_FOLDER + " 依赖读不到：" + str(exc)[:100]]
     if old_deps:
-        problems.append("BP_PlayerCharacter 仍依赖旧大肥鱼资产：%s" % old_deps)
+        problems.append("BP_PlayerCharacter 仍依赖旧玩家资产：%s" % old_deps)
 
     print(
         "PLAYER_MODEL mesh=%s slots=%s tris=%d lods=%d height=%.2f 问题=%d"

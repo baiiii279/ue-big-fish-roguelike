@@ -256,9 +256,9 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 - `check_ticket_done.py`：pre-commit 检查本次 staged 的票，`Status: done` 仍有 `- [ ]` 或未验词就拦截。
 - `close_done_issues.py`：堆叠基分支合并后，把本地 done 且 GitHub 仍 open 的票补关；默认 dry-run。
 
-## R6 #136 鲸尾武器候选
+## R6 #136 鲸尾武器最终态与历史候选
 
-- `gen_whale_weapon_candidates.py`：程序化生成鲸尾环绕刃与小鲸鱼弹的 OBJ、1024² 基色/自发光贴图、candidate_manifest.json 与轮廓读数。
-- `render_whale_weapon_previews.py`：离线软件渲染俯视近景/前后对照、3/4 近景、2/3/4 刃排布、鲸鱼弹大小对照与飞行示意、游戏镜头近似和总览，并回写预览元数据。
-- `whale_weapon_candidate_check.py`：离线核验资产哈希、网格闭合、包围盒与 +X 朝向、鲸尾分叉/尾柄/小鲸鱼轮廓、贴图统计、预览可读、来源记录与旧资产未变；`--write-sums` 写 SHA256SUMS.txt。
-- `test_whale_weapon_candidate_check.py`：检查器先红后绿与负例回归。覆盖用现役镰刀/子弹替换候选、缩放、错枢轴、空白贴图、缺预览、哈希篡改、旧月牙命名与校验和。全部离线，不写 Content/Config/Source。
+- 现行外观：`SM_WhaleTailBlade`、`SM_WhaleProjectile`、`M_WhaleTailBlade`、`M_WhaleProjectile` 与四张鲸尾贴图；旧有柄镰刀、旧子弹及旧材质/贴图/源已删除。源 OBJ/PNG/清单在 `设计/美术/武器候选/R6_136_鲸尾武器/`。
+- `cleanup_136_legacy.py --audit|--apply --mcp-url <隐藏编辑器>`：清理前记录编辑器引用者/依赖与玩家蓝图组件属性，重接 `BP_EnemyProjectile`，确认无活跃引用后删除旧武器、旧玩家根资产及旧源文件，并写删前/删后审计 JSON。
+- `import_136_whale_preview.py`：已执行的鲸尾预览导入/接线脚本，保留作使用记录；旧回滚资产删除后不可重跑。
+- 以下为 2026-12-21 候选阶段历史工具，依赖已删除的旧对比源，保留作来源记录，不再重跑：`gen_whale_weapon_candidates.py`、`render_whale_weapon_previews.py`、`whale_weapon_candidate_check.py`、`test_whale_weapon_candidate_check.py`。
