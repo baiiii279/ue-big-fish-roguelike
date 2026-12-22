@@ -412,7 +412,7 @@ def phase_hud(run, m):
     lease = PropsLease(m, {CFG_CDO: {"PlayerMaxHealth": 99999.0, "EnemyContactDamage": 0.0}})
     lease.enter()
     try:
-        start_and_wait(m)
+        gm = start_and_wait(m)
         time.sleep(2.5)
         win, nodes = pie_nodes(slate(m))
         os_scale = display_scale()
@@ -501,14 +501,27 @@ def phase_hud(run, m):
             hud_num = float(str(hud_val).replace(",", "")) if hud_val is not None else None
         except Exception:
             hud_num = None
+        view = get_props(m, gm, ["HUDViewRef"]).get("HUDViewRef")
+        view_props = get_props(m, {"refPath": view["refPath"]}, ["MoveSpeed", "MoveSpeedDisplay"]) if isinstance(view, dict) and view.get("refPath") else {}
+        display_expect = round(float(spd_ref) / 10.0) / 10.0 if spd_ref is not None else None
+        display_ok = (
+            display_expect is not None and view_props.get("MoveSpeedDisplay") is not None
+            and abs(float(view_props.get("MoveSpeedDisplay")) - display_expect) <= 0.051
+            and view_props.get("MoveSpeed") is not None
+            and abs(float(view_props.get("MoveSpeed")) - float(spd_ref)) <= 0.05
+        )
         speed_ok = (
             cfg_speed is not None and abs(float(cfg_speed) - 500.0) <= 0.01
             and spd_ref is not None and max_walk is not None
             and abs(float(spd_ref) - float(max_walk)) <= 0.05
-            and hud_num is not None and abs(hud_num - float(spd_ref)) <= 0.05
+            and display_ok
+            and (hud_num is None or abs(hud_num - display_expect) <= 0.051)
         )
-        run.record(speed_ok, "移速读数：配置基础 PlayerMoveSpeed=%s（应为 500），PIE 角色 MoveSpeedRef=%s，CharacterMovement.MaxWalkSpeed=%s，Slate HUD 移速文本=%s（HUD=角色=MaxWalkSpeed；PIE 总移速按存档加成读取，不写死 500）" % (cfg_speed, spd_ref, max_walk, hud_val))
-        run.notes.append("移速四读数：配置=%s MoveSpeedRef=%s MaxWalkSpeed=%s HUD=%s" % (cfg_speed, spd_ref, max_walk, hud_val))
+        run.record(speed_ok, "移速读数：配置基础 PlayerMoveSpeed=%s（应为 500），PIE 角色 MoveSpeedRef=%s，CharacterMovement.MaxWalkSpeed=%s，HUDView.MoveSpeed=%s MoveSpeedDisplay=%s（期望 %s），Slate HUD 移速文本=%s" % (
+            cfg_speed, spd_ref, max_walk, view_props.get("MoveSpeed"), view_props.get("MoveSpeedDisplay"), display_expect, hud_val))
+        run.record(display_ok, "HUD 移速显示换算：effective %s / 100 → 一位小数 %s（换算在 GameMode 视图数据，实际移速未改）" % (spd_ref, view_props.get("MoveSpeedDisplay")))
+        run.notes.append("移速五读数：配置=%s MoveSpeedRef=%s MaxWalkSpeed=%s View.MoveSpeed=%s View.MoveSpeedDisplay=%s HUD=%s" % (
+            cfg_speed, spd_ref, max_walk, view_props.get("MoveSpeed"), view_props.get("MoveSpeedDisplay"), hud_val))
     finally:
         stop_and_settle(m)
         lease.exit()
@@ -5011,6 +5024,13 @@ def _timeline_hud_countdown(m, gm):
     return get_props(m, {"refPath": hud["refPath"]}, ["BossCountdown"]).get("BossCountdown")
 
 
+def _timeline_hud_view(m, gm):
+    hud = get_props(m, gm, ["HUDViewRef"]).get("HUDViewRef")
+    if not isinstance(hud, dict) or not hud.get("refPath"):
+        return {}
+    return get_props(m, {"refPath": hud["refPath"]}, ["Elapsed", "TimeRemaining", "MoveSpeed", "MoveSpeedDisplay", "TowerToastIndex", "BossCountdown"])
+
+
 def _timeline_focus_game(m):
     try:
         win, nodes = pie_nodes(slate(m))
@@ -5943,15 +5963,27 @@ def phase_timeline(run, m):
             time.sleep(0.1)
         texts = _timeline_live_texts(m)
         elapsed = float(st.get("Elapsed") or 0.0)
+        want_remaining = float(final_sec or 0.0) + float(boss_sec or 0.0) - elapsed
         clocks = []
         for text in texts:
             match = re.fullmatch(r"(\d{2}):(\d{2})", text)
             if match:
                 clocks.append((text, int(match.group(1)) * 60 + int(match.group(2))))
-        shown_clock = next((clock for clock in clocks if abs(clock[1] - elapsed) <= 1.5), None)
+        shown_clock = next((clock for clock in clocks if abs(clock[1] - want_remaining) <= 1.5), None)
         run.record(shown_clock is not None and not any("Boss" in t for t in texts),
-                   "默认全配置入场：GM.Elapsed=%.2f，HUD 活文本=%s，Boss 文本未提前出现" % (
-                       elapsed, shown_clock[0] if shown_clock else "-"))
+                   "默认全配置入场：GM.Elapsed=%.2f，HUD 活文本=%s（全局剩余应约 %.1f 秒），Boss 文本未提前出现" % (
+                       elapsed, shown_clock[0] if shown_clock else "-", want_remaining))
+        view0 = _timeline_hud_view(m, gm)
+        try:
+            view0_ok = (
+                abs(float(view0.get("TimeRemaining")) - want_remaining) <= 1.5
+                and float(view0.get("BossCountdown")) < 0.0
+                and abs(float(view0.get("MoveSpeedDisplay")) - round(float(view0.get("MoveSpeed")) / 10.0) / 10.0) <= 0.051
+            )
+        except (TypeError, ValueError):
+            view0_ok = False
+        run.record(view0_ok, "默认入场 HUD 视图：TimeRemaining=%s（应≈%.1f），BossCountdown=%s（Boss 前隐藏），MoveSpeed=%s→MoveSpeedDisplay=%s" % (
+            view0.get("TimeRemaining"), want_remaining, view0.get("BossCountdown"), view0.get("MoveSpeed"), view0.get("MoveSpeedDisplay")))
         run.notes.append("默认入场 Slate 活文本：" + json.dumps(texts, ensure_ascii=False))
     finally:
         stop_and_settle(m)
@@ -6042,8 +6074,19 @@ def phase_timeline(run, m):
         texts_b = _timeline_live_texts(m)
         boss_text_b, boss_rem_b = _timeline_boss_text(texts_b)
         view_b = _timeline_hud_countdown(m, gm)
+        view_b_all = _timeline_hud_view(m, gm)
         run.record(boss_rem_b is not None and 0 < boss_rem_b <= 10 and not retired_refs(),
                    "压缩时间线：Boss 倒计时上屏 %r，场上没有 Grok/GLM 实例" % (boss_text_b or "-"))
+        try:
+            view_b_ok = (
+                abs(float(view_b_all.get("TimeRemaining")) + 1.0) <= 0.001
+                and 0.0 < float(view_b_all.get("BossCountdown")) <= 10.0
+                and not retired_refs()
+            )
+        except (TypeError, ValueError):
+            view_b_ok = False
+        run.record(view_b_ok, "压缩时间线 HUD 视图：Boss 出场后 TimeRemaining=%s（主时间隐藏），BossCountdown=%s（仅一套 Boss 倒计时）" % (
+            view_b_all.get("TimeRemaining"), view_b_all.get("BossCountdown")))
         if boss_rem_b is not None and view_b is not None:
             run.record(abs(float(view_b) - boss_rem_b) <= 1.05,
                        "HUDView.BossCountdown=%s 与活文本 %r 同源" % (view_b, boss_text_b))

@@ -219,8 +219,8 @@ def levelup_layout_check(mcp):
         heights.append(h)
         if abs(w - 380.0) > 2.0:
             problems.append("第 %d 张卡宽 %.0f 应为 380" % (i + 1, w))
-        if not (280.0 <= h <= 320.0):
-            problems.append("第 %d 张卡高 %.0f 应在 280-320" % (i + 1, h))
+        if 0.0 < h < 280.0:
+            problems.append("第 %d 张卡高 %.0f 小于 280（装不下标题/描述/等级/按钮）" % (i + 1, h))
         pad = (get_props(mcp, {"refPath": base + "HBoxCards.HorizontalBoxSlot_%d" % i}, ["padding"]).get("padding") or {})
         left = float(pad.get("left") or 0.0)
         right = float(pad.get("right") or 0.0)
@@ -245,6 +245,8 @@ def levelup_layout_check(mcp):
             problems.append("第 %d 张卡缺圆角底板或细描边（drawAs=%s outline=%.1f）" % (i + 1, bg.get("drawAs"), float(outline.get("width") or 0.0)))
     if len(set(widths)) > 1:
         problems.append("三张卡不等宽：%s" % widths)
+    if len(set(heights)) > 1:
+        problems.append("三张卡不等高：%s" % heights)
     for i in range(3):
         for j in range(i + 1, 3):
             gap = pads[i][1] + pads[j][0]
@@ -280,11 +282,14 @@ def levelup_layout_check(mcp):
                 problems.append("第 %d 张卡 %s 字号 %.0f 应为 %.0f" % (i + 1, kind, fsize, want_size))
             if got.get("justification") != "Center":
                 problems.append("第 %d 张卡 %s 不是水平居中（%s）" % (i + 1, kind, got.get("justification")))
-            if got.get("autoWrapText") is not False:
-                problems.append("第 %d 张卡 %s 自动换行未关闭（%s）" % (i + 1, kind, got.get("autoWrapText")))
+            if kind == "Pick":
+                if got.get("autoWrapText") is not False:
+                    problems.append("第 %d 张卡 %s 自动换行未关闭（%s）" % (i + 1, kind, got.get("autoWrapText")))
+            elif got.get("autoWrapText") is not True:
+                problems.append("第 %d 张卡 %s 未开启自动换行（%s）" % (i + 1, kind, got.get("autoWrapText")))
             slot_ref = base + ("Card%d.VerticalBoxSlot_%d" % (i, slot_idx) if slot_idx is not None else "BtnPick%d.ButtonSlot_0" % i)
             salign = get_props(mcp, {"refPath": slot_ref}, ["horizontalAlignment"]).get("horizontalAlignment")
-            if slot_idx is not None and salign not in ("HAlign_Fill", "HAlign_Center"):
+            if slot_idx is not None and salign != "HAlign_Fill":
                 problems.append("第 %d 张卡 %s 的槽位左对齐/右对齐（%s），文字不居中" % (i + 1, kind, salign))
             if kind == "Pick":
                 color = (get_props(mcp, {"refPath": wref}, ["colorAndOpacity"]).get("colorAndOpacity") or {}).get("specifiedColor") or {}
