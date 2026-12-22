@@ -4,9 +4,11 @@
 
 - 网格 `SM_Player_Dafeiyu_Q_R6`：候选 1,999,892 三角面经 `Tools/import_135_dafeiyu_r6.py --prepare` 降为 149,999 面 OBJ（144,183 顶点、144,180 UV、144,183 法线），引擎入库 LOD0 149,996 三角面、3 级 LOD、阈值 `[1, 0.3, 0.1]`。顶点已转 UE 厘米坐标并整体下移，Z 范围 -100..79.99。
 - 贴图 `dafeiyu_q_r6_basecolor`：由候选 `source/dafeiyu_q_r6_basecolor.jpg` 导入的 4096×4096 基色。
-- 材质 `dafeiyu_q_r6_mat`：MaterialInstanceConstant，父材质 `/Game/Game/Characters/M_Q_Char`，`Param` = `dafeiyu_q_r6_basecolor`。
+- 材质 `dafeiyu_q_r6_mat`：MaterialInstanceConstant，父材质 `/Game/Game/Player/Dafeiyu_Q_R6/M_R6_Player_Color`；`Param` = `dafeiyu_q_r6_basecolor`，`Brightness=1.0`，`EmissiveBoost=2.3`。
+- 玩家专用父材质 `M_R6_Player_Color`：复制 `M_Q_Char` 的 `Param` 贴图，BaseColor=Tex×`Brightness`，EmissiveColor=Tex×`EmissiveBoost`。共享 `M_Q_Char` 与全局灯光未改；用于低光照下补回批准渲染的亮部。
 - `BP_PlayerCharacter.BodyMesh`：StaticMesh 指向新网格，OverrideMaterials 指向新材质，RelativeScale3D=(1,1,1)，RelativeLocation=(0,0,0)。静止世界高 179.99cm；玩家站立 Z=100 时脚底世界 Z≈0。动画图未改，沿用原有待机、移动、受击与弹跳。
 - 降面：四边面二次误差带纹理简化 `targetfacenum=150000, planarquadric=True`，保存开顶点法线与 wedge UV；贴图参数只写入 MIC，未改共享主材质。
+- `import_135_dafeiyu_r6.py --apply` 还是按 `M_Q_Char` 父级建 MIC；重跑后要按 `docs/r6-135-dafeiyu-import.md` 的「上色反馈修复（2026-12-22）」重做专用父材质和参数。
 - 复现：`python Tools/import_135_dafeiyu_r6.py --prepare`，再执行 `python Tools/import_135_dafeiyu_r6.py --apply --mcp-url http://127.0.0.1:<专用端口>/mcp`（重导加 `--replace` 只删新目录三件资产）。中间 OBJ、MTL、贴图和 `prepare.json` 在 `Tools/out/art-20261221/135_dafeiyu/`，不入库。
 - 来源与许可：候选 manifest 与 `记录/生成记录.md` 保留；候选由用户混元账号生成，商用授权和平台条款仍按候选记录待用户确认。
 

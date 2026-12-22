@@ -10,10 +10,10 @@
 | --- | --- |
 | `SM_Player_Dafeiyu_Q_R6` | 槽 `dafeiyu_q_r6_mat`；LOD0 149,996 三角面，3 级 LOD，阈值 `[1, 0.3, 0.1]`；包围盒 Z -100..79.99 |
 | `dafeiyu_q_r6_basecolor` | 4096×4096；材质实例 `Param` |
-| `dafeiyu_q_r6_mat` | `M_Q_Char` 的 MaterialInstanceConstant，`Param=dafeiyu_q_r6_basecolor` |
+| `dafeiyu_q_r6_mat` | MaterialInstanceConstant，`Param=dafeiyu_q_r6_basecolor`；2026-12-22 颜色修复后父材质为 `M_R6_Player_Color`，见下节 |
 | `BP_PlayerCharacter.BodyMesh` | StaticMesh / OverrideMaterials 指新资产；RelativeScale3D=(1,1,1)，RelativeLocation=(0,0,0) |
 
-uasset 当前字节数 / SHA-256：`SM_Player_Dafeiyu_Q_R6.uasset` 6,985,161 / `619ae95d8bd1d9da4f761e8a37293bc4de0559c304573a826b3771f5e7c94aa8`；`dafeiyu_q_r6_basecolor.uasset` 4,354,067 / `c78bd366486532b7fc71bc51cbabfac19e8464a8febcea29b32072f88568ad9e`；`dafeiyu_q_r6_mat.uasset` 16,128 / `c63f667c935c32489e8522037725129153acf41d82d18d16d94827467eb4a7ec`；`BP_PlayerCharacter.uasset` 1,234,783 / `61c0be691308d33ceb042bf352c57ed19ed8c55259dd91f4cf68d66e885ef481`。
+uasset 当前字节数 / SHA-256：`SM_Player_Dafeiyu_Q_R6.uasset` 6,985,161 / `619ae95d8bd1d9da4f761e8a37293bc4de0559c304573a826b3771f5e7c94aa8`；`dafeiyu_q_r6_basecolor.uasset` 4,354,067 / `c78bd366486532b7fc71bc51cbabfac19e8464a8febcea29b32072f88568ad9e`；`dafeiyu_q_r6_mat.uasset` 17,530 / `2998597f85fa7876bc9109395f9186b8e1448eca4c323074d0d29f42c9ba8e6e`；`M_R6_Player_Color.uasset` 13,029 / `9a9dc7f73a9436c86b5218a30254061f2fab3632b3bb25524a521174a7fa36e9`；`BP_PlayerCharacter.uasset` 1,234,783 / `61c0be691308d33ceb042bf352c57ed19ed8c55259dd91f4cf68d66e885ef481`。
 
 ## 转换与导入
 
@@ -36,3 +36,23 @@ uasset 当前字节数 / SHA-256：`SM_Player_Dafeiyu_Q_R6.uasset` 6,985,161 / `
 
 1. 游戏内截图是否接受新外观。自动检查通过不等于用户验收。
 2. 实机截图通过后，另开步骤删除旧 `Dafeiyu_Q` 三件并处理旧源与记录。本轮不删旧资产，不写 issue，不合并集成分支。
+
+## 上色反馈修复（2026-12-22）
+
+用户反馈「UE 的上色错了」。复现后确认：修前 PIE 玩家整体偏暗、偏深蓝，白色与浅色几乎全丢；贴图、UV、材质参数绑定和 LOD 本身没有错。
+
+- 复核：`Param` 仍为 `dafeiyu_q_r6_basecolor`；新贴图 `SRGB=true`、`TC_Default`、`LODGroup=World`，与旧贴图设置一致；共享 `M_Q_Char` 只有一张 `Param` 贴图接 BaseColor。OBJ 14.4 万个 vt 全在 0..1，UV 退化面 2/149,999，按 UV 采样均值 `[94.4,105.0,150.4]` 与源贴图均值 `[94.2,104.6,149.7]` 一致；GLB 内嵌三图与 `source/` 同字节。强制 `ForcedLodModel=1/2/3` 的 LOD0/1/2 截图配色分布一致。诊断用 V 翻转临时网格（vt `v→1-v`，未保存）把玩家区平均亮度从 66 拉到 48，浅色更少，排除 V 方向错误。
+- 受控 PIE：修前同布光同曝光下玩家区平均亮度 66、中位 53.6、近白 0.6%、饱和度 0.47；Blender 三点强光清漆渲染约 170–180、近白 34–40%；旧 `Dafeiyu_Q` 同光下 106。L_Arena 现行设定是 DirectionalLight 3.5、SkyLight 0.8、锁定曝光 bias -0.3，`lighting_check` 通过。根因是批准渲染的高光与游戏低光照不匹配，加上基色本身偏深蓝。
+
+修复只作用于 R6 玩家，不改共享 `M_Q_Char`、全局灯光、源贴图与 UV：
+
+- 新建 `/Game/Game/Player/Dafeiyu_Q_R6/M_R6_Player_Color`：复制 `M_Q_Char` 的 `Param` 贴图节点，BaseColor = Tex × `Brightness`，EmissiveColor = Tex × `EmissiveBoost`。
+- `dafeiyu_q_r6_mat` 父材质改为 `M_R6_Player_Color`；`Param=dafeiyu_q_r6_basecolor`，`Brightness=1.0`，`EmissiveBoost=2.3`。`BP_PlayerCharacter.BodyMesh` 仍指向 `SM_Player_Dafeiyu_Q_R6` 和该 MIC；旧 `Dafeiyu_Q` 三件保留。
+- 档位扫描（PIE 同布光，玩家区平均亮度）：原样 66、E0.4 85.7、E0.6 95.7、E0.85 105.3、E1.15 115.7、E1.5 126.1、E1.9 135.5、E2.3 144.0。E2.3 近白 24.1%、>180 占 31.4%、p99 240、无 ≥254 像素，亮部均值 `[206,213,225]`，因此选 2.3。
+- 修后 PIE：`Tools/out/r6_135_color_fix/final_pie_auto_a_viewport.png`（自动 LOD，读回 `ForcedLodModel=0`）和 `final_pie_lod0_a_viewport.png`（强制 LOD0）；两者均读到新网格 + `dafeiyu_q_r6_mat`。玩家区平均亮度 145、中位 146、近白 24.1%、p99 241、无 ≥254。对比图 `r6_135_color_final_before_after.png`、`r6_135_color_final_context.png`，档位图 `r6_135_color_tune_candidates.png`，原始整窗图保留同目录。
+- 门禁：`python Tools/playcheck.py` PASS；`round2_check.py --phases playermodel --tag r6_135_color_fix` PASS 14/14（报告 `Tools/out/round2_check_r6_135_color_fix_20261222-091653_report.txt`）；`round2_gate.player_model_check` 直接调用 PASS（问题 0）；`check_asset_hash.py record --force` → `backup` → `verify` PASS checked=40（manifest `D5F37ED2BDB632D41AB81EB27F51E4FF2C8D231CC4BA52F23BC64902EB9F7320`）；`lighting_check` PASS。全量 `verify_gate --skip-pie --skip-sim` 两次在 8135 MCP 上静默卡住（第一次 9 分钟、重启 8135 后第二次 8 分钟，日志停在武器/瞄准静态段），已中止，未验。
+- 门禁同步：`round2_gate.player_model_check` 新增父材质 `M_R6_Player_Color`、`Brightness=1.0`、`EmissiveBoost=2.3` 与父材质参数检查；`check_asset_hash.ASSETS` 加入 `M_R6_Player_Color.uasset`。
+- 资产字节：`M_R6_Player_Color.uasset` 13,029 / `9a9dc7f73a9436c86b5218a30254061f2fab3632b3bb25524a521174a7fa36e9`；`dafeiyu_q_r6_mat.uasset` 17,530 / `2998597f85fa7876bc9109395f9186b8e1448eca4c323074d0d29f42c9ba8e6e`。网格、基色、`BP_PlayerCharacter` 字节未变。
+- 复用注意：`Tools/import_135_dafeiyu_r6.py --apply` 仍按旧 `M_Q_Char` 父级创建 MIC；重跑后需重做本节专用父材质与参数，否则 `player_model_check` 会报父材质/标量不符。
+
+待用户确认修后 PIE 图；旧 `Dafeiyu_Q` 三件仍保留，用户确认后再删。

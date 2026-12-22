@@ -2910,6 +2910,9 @@ PLAYER_MODEL_FOLDER = "/Game/Game/Player/Dafeiyu_Q_R6"
 PLAYER_MODEL_MESH = PLAYER_MODEL_FOLDER + "/SM_Player_Dafeiyu_Q_R6"
 PLAYER_MODEL_MIC = PLAYER_MODEL_FOLDER + "/dafeiyu_q_r6_mat"
 PLAYER_MODEL_TEXTURE = PLAYER_MODEL_FOLDER + "/dafeiyu_q_r6_basecolor"
+PLAYER_MODEL_MATERIAL = PLAYER_MODEL_FOLDER + "/M_R6_Player_Color"
+PLAYER_MODEL_BRIGHTNESS = 1.0
+PLAYER_MODEL_EMISSIVE_BOOST = 2.3
 PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 PLAYER_CDO = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
 PLAYER_OLD_MESH = "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan"
@@ -3011,10 +3014,30 @@ def player_model_check(mcp):
         except McpError:
             cls = ""
         if cls != "MaterialInstanceConstant":
-            problems.append("%s 不是 MaterialInstanceConstant（应为 M_Q_Char 实例）" % mi_name)
+            problems.append("%s 不是 MaterialInstanceConstant（应为 R6 专用补亮材质实例）" % mi_name)
         parent = ref_path(get_props(mcp, _pm_obj(PLAYER_MODEL_MIC), ["Parent"]).get("Parent")).split(".")[0]
-        if parent != "/Game/Game/Characters/M_Q_Char":
-            problems.append("%s 的父材质是 %s，应为 Characters/M_Q_Char" % (mi_name, parent.rsplit("/", 1)[-1] or "空"))
+        if parent != PLAYER_MODEL_MATERIAL:
+            problems.append("%s 的父材质是 %s，应为 Dafeiyu_Q_R6/M_R6_Player_Color（R6 专用补亮父材质，共享 M_Q_Char 不改）" % (mi_name, parent.rsplit("/", 1)[-1] or "空"))
+        if not exists(PLAYER_MODEL_MATERIAL):
+            problems.append("缺 R6 专用补亮父材质 M_R6_Player_Color")
+        else:
+            try:
+                mcls = mcp.call(TS_ASSET, "get_asset_class", {"asset_path": PLAYER_MODEL_MATERIAL}, 60)
+            except McpError:
+                mcls = ""
+            if mcls != "Material":
+                problems.append("M_R6_Player_Color 不是 Material（实际 %s）" % (mcls or "空"))
+        for pname, want in (("Brightness", PLAYER_MODEL_BRIGHTNESS), ("EmissiveBoost", PLAYER_MODEL_EMISSIVE_BOOST)):
+            try:
+                got = unwrap(mcp.call(MI, "get_scalar_parameter", {"instance": _pm_obj(PLAYER_MODEL_MIC), "name": pname}, 60))
+            except McpError as exc:
+                problems.append("%s 的 %s 标量参数读不到：%s" % (mi_name, pname, str(exc)[:80]))
+                continue
+            try:
+                if abs(float(got) - want) > 0.02:
+                    problems.append("%s 的 %s=%.2f，应为 %.2f（上色补偿固定档）" % (mi_name, pname, float(got), want))
+            except (TypeError, ValueError):
+                problems.append("%s 的 %s 返回值 %r 不是数字" % (mi_name, pname, got))
         try:
             tex = ref_path(unwrap(mcp.call(MI, "get_texture_parameter", {"instance": _pm_obj(PLAYER_MODEL_MIC), "name": "Param"}, 60))).split(".")[0]
         except McpError:
@@ -3037,6 +3060,15 @@ def player_model_check(mcp):
             problems.append("共享主材质 M_Q_Char 的 Param 贴图参数丢了")
     except McpError as exc:
         problems.append("共享主材质 M_Q_Char 参数读不到：%s" % str(exc)[:120])
+
+    try:
+        params = mcp.call(MI, "list_parameters", {"material": _pm_obj(PLAYER_MODEL_MATERIAL)}, 60) or []
+        names = {item.get("name") for item in params if isinstance(item, dict)}
+        for need in ("Param", "Brightness", "EmissiveBoost"):
+            if need not in names:
+                problems.append("R6 专用父材质 M_R6_Player_Color 缺参数 %s" % need)
+    except McpError as exc:
+        problems.append("R6 专用父材质 M_R6_Player_Color 参数读不到：%s" % str(exc)[:120])
 
     templates = []
     own = ""
