@@ -38,6 +38,7 @@ BASE_CARDS = ("damage", "health", "attack_speed", "move_speed", "lifesteal", "pr
 BLADE_CARDS = ("damage", "health", "move_speed", "lifesteal", "blade", "blade_speed", "blade_radius")
 WEAPON_CARDS = {"missile": BASE_CARDS, "blade": BLADE_CARDS}
 TOWER_HEALTH_FIELDS = tuple("TowerMaxHealth%d" % (index + 1) for index in range(8))
+TOWER_BLADE_SCALE_FIELDS = tuple("TowerBladeDamageScale%d" % (index + 1) for index in range(8))
 
 
 def load_baseline(path: str | Path | None = None) -> dict:
@@ -153,6 +154,12 @@ def tower_max_health(config: dict, index: int) -> float:
 
 def tower_max_healths(config: dict) -> list[float]:
     return [tower_max_health(config, index) for index in range(len(TOWER_HEALTH_FIELDS))]
+
+
+def tower_blade_damage_scale(config: dict, index: int) -> float:
+    if index < 0 or index >= len(TOWER_BLADE_SCALE_FIELDS):
+        raise IndexError("tower index %s out of range" % index)
+    return float(config[TOWER_BLADE_SCALE_FIELDS[index]])
 
 
 def run_end(config: dict) -> float:
@@ -418,10 +425,12 @@ def simulate(
         horde_pool = horde_dps * dt
         tower_damage = 0.0
         if attacking_tower and tower is not None:
-            tower_share = float(O("blade_tower_share")) if weapon == "blade" else float(O("tower_focus_share"))
-            tower_dps = blade_raw_dps * tower_share if weapon == "blade" else single_dps * tower_share
-            tower_damage = tower_dps * dt
-            horde_pool *= 1.0 - tower_share
+            if weapon == "blade":
+                tower_damage = blade_raw_dps * tower_blade_damage_scale(config, tower["index"]) * dt
+            else:
+                tower_share = float(O("tower_focus_share"))
+                tower_damage = single_dps * tower_share * dt
+                horde_pool *= 1.0 - tower_share
 
         tick_enemy_damage = 0.0
         facing_boss = boss_spawned and boss_hp > 0
@@ -691,18 +700,19 @@ def render_report(baseline: dict | None = None) -> str:
                 weapon,
                 index + 1,
                 row.get("max_hp", tower_max_health(config, index)),
+                "—" if weapon == "missile" else _number_text(tower_blade_damage_scale(config, index)),
                 row.get("attack_start_level"),
                 row.get("attack_start_s"),
                 row.get("fight_s"),
                 RESULT_LABELS[weapon_result["result"]],
             ])
-    lines.extend(_markdown_table(["武器", "座次", "塔血量", "到达时等级", "开始输出 s", "预期击杀时间 s", "本局结果"], tower_rows))
+    lines.extend(_markdown_table(["武器", "座次", "塔血量", "塔受刃倍率", "到达时等级", "开始输出 s", "预期击杀时间 s", "本局结果"], tower_rows))
     add()
     missile_fights = tower_fights_by_weapon["missile"]
     blade_fights = tower_fights_by_weapon["blade"]
-    add("目标：每座塔的预期击杀时间不少于 30 秒，目标 30 到 45 秒。导弹路线为 %.2f–%.2f 秒，达标。" % (min(missile_fights), max(missile_fights)))
+    add("目标：每座塔的预期击杀时间不少于 30 秒，目标 30 到 45 秒。导弹路线 %.2f–%.2f 秒，镰刀路线 %.2f–%.2f 秒；两条路线 8 座塔全部落在 30–45 秒。" % (min(missile_fights), max(missile_fights), min(blade_fights), max(blade_fights)))
     add()
-    add("未满足验收：镰刀路线在同一套按座次血量下只要 %.2f–%.2f 秒，低于 30 秒。镰刀对单输出远高于导弹（伤害卡每级 +%s，导弹 +%s；塔 Buff 乘算后差距更大），本票不改武器数值，需另开武器/塔平衡票。" % (min(blade_fights), max(blade_fights), _number_text(config["UpgradeBladeDamageBonus"]), _number_text(config["UpgradeRunDamageBonus"])))
+    add("塔血量按座次固定为 `TowerMaxHealth1..8`，不按武器分流。塔受环绕刃伤害 = 刃的满命中单目标输出（刃数 × 单次伤害 ÷ 命中间隔，不折命中率）× `TowerBladeDamageScale{座次}`；逐座修正为 %s。导弹对塔伤害、环绕刃对普通怪与 Boss 的伤害都不变。" % "、".join(_number_text(tower_blade_damage_scale(config, index)) for index in range(8)))
     add()
     add("## 单路线结果（种子 %d）" % seed)
     add()
@@ -880,6 +890,7 @@ def render_report(baseline: dict | None = None) -> str:
                 "TowerFirstSpawnTime",
                 "TowerSpawnInterval",
                 *TOWER_HEALTH_FIELDS,
+                *TOWER_BLADE_SCALE_FIELDS,
                 "TowerBuffDamagePct",
                 "TowerBuffAttackSpeedPct",
                 "TowerBuffLifestealPct",
@@ -911,7 +922,7 @@ def render_report(baseline: dict | None = None) -> str:
     add()
     add("含义：contact_share 为任意时刻处于接触半径内的存活敌人占全部存活敌人的比例；aim_uptime_* 为有效命中率；extra_hit_* 为每层武器进化对单体或群体 DPS 的等效增益；boss_focus_share、tower_focus_share 为对 Boss、塔的 DPS 分配比例；fan_hit_rate、charge_hit_rate 为每次扇形弹幕单弹、冲锋的期望命中率；tower_approach_distance 为每座塔的平均跑动距离。")
     add()
-    add("镰刀按 `blade_route` 循环选卡：伤害卡为 `UpgradeBladeDamageBonus`，另有环绕刃 +1、刃转速、刃范围；没有攻速、弹速、多重、扩散、冲击波、裂变卡。`blade_horde_uptime`、`blade_boss_uptime` 为刃对群、对 Boss 的有效输出占比；`blade_tower_share` 为打塔时刃的输出中落到塔上的占比，其余被小怪占用。")
+    add("镰刀按 `blade_route` 循环选卡：伤害卡为 `UpgradeBladeDamageBonus`，另有环绕刃 +1、刃转速、刃范围；没有攻速、弹速、多重、扩散、冲击波、裂变卡。`blade_horde_uptime`、`blade_boss_uptime` 为刃对群、对 Boss 的有效输出占比；打塔时刃按满命中输出 × `TowerBladeDamageScale{座次}` 结算塔受击，不折命中率，该系数只作用在塔对环绕刃的受击侧。")
     add()
     add("## 与正式配置的差异")
     add()
@@ -937,7 +948,7 @@ def render_report(baseline: dict | None = None) -> str:
     add("## 限制与未验证项")
     add()
     add("- 这是聚合数值模型，不是 PIE 实测；结果的正确性取决于上面的操作假设，必须与后续 PIE 抽样一起作为证据。")
-    add("- 镰刀路线是聚合近似：刃数、伤害、攻速、命中占比取期望值，不模拟逐刃轨迹、逐目标重叠顺序与走位几何；`blade_*` 操作占比是显式假设，需 PIE 抽样校准。多重、扩散、冲击波、裂变、刃转速与刃范围对走位的真实收益也未纳入。塔进化的镰刀加刃 `TowerBuffExtraBlades` 计入刃数。")
+    add("- 镰刀路线是聚合近似：刃数、伤害、攻速取期望值；对塔按满命中建模（每把刃每个命中间隔打中塔一次），不模拟逐刃轨迹与走位几何，塔的实际受击由 `TowerBladeDamageScale1..8` 逐座修正。多重、扩散、冲击波、裂变、刃转速与刃范围对走位的真实收益未纳入；塔进化的镰刀加刃 `TowerBuffExtraBlades` 计入刃数。")
     add("- 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GptMoveSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值；`GptFanSpreadDeg`、`GptFanProjectileSpeed`、`GptFanProjectileRange`、`GptFanProjectileRadius`、`GptSkillRecover`、`GptSummonWindup`、`GptSummonRadius` 是实现建议初值，不进入当前 DPS 聚合。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。")
     add("- 敌人和 Boss 技能按期望 DPS 处理，没有逐弹、逐次冲锋、逐次预警与走位几何；预警时长与冲锋速度只给出初版值。")
     add("- 普通三怪命中死亡按 `EnemyXP` 给经验；Boss 与召唤物不给经验。")

@@ -5,7 +5,7 @@ import random
 import hashlib
 import time
 
-DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out', 'r6_model_uv', 'ue_uv_sample.json')
+DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(globals().get('__file__') or '.')), 'out', 'r6_model_uv', 'ue_uv_sample.json')
 SAMPLE_OUT = globals().get('SAMPLE_OUT') or DEFAULT_OUT
 SAMPLE_ASSET_PATH = globals().get('SAMPLE_ASSET_PATH') or '/Game/Game/Player/Dafeiyu_Q_R6/SM_Player_Dafeiyu_Q_R6'
 SAMPLE_SEED = int(globals().get('SAMPLE_SEED') or 135)

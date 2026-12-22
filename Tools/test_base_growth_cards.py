@@ -231,7 +231,7 @@ def main() -> int:
     ):
         check(token in heal_body, "吸血实现含 %s" % token)
 
-    check("DealPlayerDamage" in WEAPON_CPP and "ProcessEvent" not in WEAPON_CPP, "环绕刃接触伤害走统一入口")
+    check("DealBladeDamage" in WEAPON_CPP and "ProcessEvent" not in WEAPON_CPP, "环绕刃接触伤害走统一入口（DealBladeDamage 再进 DealPlayerDamage）")
     shock_body = cut(CPP, "bool UBigFishWeaponLibrary::TryFireShockwave", "int32 UBigFishWeaponLibrary::SpawnSplitMissiles")
     check("DealPlayerDamage" in shock_body, "冲击波伤害走统一入口")
     check("ProcessEvent" not in shock_body, "冲击波不再绕过吸血入口")

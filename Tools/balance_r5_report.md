@@ -12,28 +12,28 @@
 
 八塔血量按座次取 `TowerMaxHealth1..8`，生成时固定、不回血。预期击杀时间是 8/8 路线中玩家到达该塔（开始输出）到击倒的战斗秒数；普通升级与已选塔 Buff 都取自同一次模拟。
 
-| 武器 | 座次 | 塔血量 | 到达时等级 | 开始输出 s | 预期击杀时间 s | 本局结果 |
-|---|---|---|---|---|---|---|
-| missile | 1 | 100 | 2 | 50 | 35.75 | 通关 |
-| missile | 2 | 140 | 3 | 125 | 35.75 | 通关 |
-| missile | 3 | 230 | 4 | 200 | 36.5 | 通关 |
-| missile | 4 | 350 | 6 | 275 | 36.5 | 通关 |
-| missile | 5 | 560 | 8 | 350 | 39.25 | 通关 |
-| missile | 6 | 880 | 11 | 425 | 38.25 | 通关 |
-| missile | 7 | 1400 | 13 | 500 | 37.75 | 通关 |
-| missile | 8 | 2150 | 16 | 574.75 | 38 | 通关 |
-| blade | 1 | 100 | 2 | 50 | 9.5 | 通关 |
-| blade | 2 | 140 | 6 | 125 | 6.75 | 通关 |
-| blade | 3 | 230 | 9 | 200 | 6.25 | 通关 |
-| blade | 4 | 350 | 11 | 275 | 5.25 | 通关 |
-| blade | 5 | 560 | 15 | 349.75 | 4.75 | 通关 |
-| blade | 6 | 880 | 18 | 424.75 | 3.75 | 通关 |
-| blade | 7 | 1400 | 21 | 499.75 | 3.75 | 通关 |
-| blade | 8 | 2150 | 24 | 574.5 | 4 | 通关 |
+| 武器 | 座次 | 塔血量 | 塔受刃倍率 | 到达时等级 | 开始输出 s | 预期击杀时间 s | 本局结果 |
+|---|---|---|---|---|---|---|---|
+| missile | 1 | 100 | — | 2 | 50 | 35.75 | 通关 |
+| missile | 2 | 140 | — | 3 | 125 | 35.75 | 通关 |
+| missile | 3 | 230 | — | 4 | 200 | 36.5 | 通关 |
+| missile | 4 | 350 | — | 6 | 275 | 36.5 | 通关 |
+| missile | 5 | 560 | — | 8 | 350 | 39.25 | 通关 |
+| missile | 6 | 880 | — | 11 | 425 | 38.25 | 通关 |
+| missile | 7 | 1400 | — | 13 | 500 | 37.75 | 通关 |
+| missile | 8 | 2150 | — | 16 | 574.75 | 38 | 通关 |
+| blade | 1 | 100 | 0.027 | 2 | 50 | 38 | 通关 |
+| blade | 2 | 140 | 0.02 | 6 | 125 | 37.25 | 通关 |
+| blade | 3 | 230 | 0.016 | 9 | 200 | 37.75 | 通关 |
+| blade | 4 | 350 | 0.014 | 11 | 275 | 38.25 | 通关 |
+| blade | 5 | 560 | 0.013 | 15 | 349.75 | 39.25 | 通关 |
+| blade | 6 | 880 | 0.0115 | 18 | 424.75 | 34.5 | 通关 |
+| blade | 7 | 1400 | 0.011 | 21 | 499.75 | 35.75 | 通关 |
+| blade | 8 | 2150 | 0.0105 | 24 | 574.5 | 39 | 通关 |
 
-目标：每座塔的预期击杀时间不少于 30 秒，目标 30 到 45 秒。导弹路线为 35.75–39.25 秒，达标。
+目标：每座塔的预期击杀时间不少于 30 秒，目标 30 到 45 秒。导弹路线 35.75–39.25 秒，镰刀路线 34.50–39.25 秒；两条路线 8 座塔全部落在 30–45 秒。
 
-未满足验收：镰刀路线在同一套按座次血量下只要 3.75–9.50 秒，低于 30 秒。镰刀对单输出远高于导弹（伤害卡每级 +5，导弹 +0.4；塔 Buff 乘算后差距更大），本票不改武器数值，需另开武器/塔平衡票。
+塔血量按座次固定为 `TowerMaxHealth1..8`，不按武器分流。塔受环绕刃伤害 = 刃的满命中单目标输出（刃数 × 单次伤害 ÷ 命中间隔，不折命中率）× `TowerBladeDamageScale{座次}`；逐座修正为 0.027、0.02、0.016、0.014、0.013、0.0115、0.011、0.0105。导弹对塔伤害、环绕刃对普通怪与 Boss 的伤害都不变。
 
 ## 单路线结果（种子 112）
 
@@ -180,6 +180,14 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | TowerMaxHealth6 | 880 |
 | TowerMaxHealth7 | 1400 |
 | TowerMaxHealth8 | 2150 |
+| TowerBladeDamageScale1 | 0.027 |
+| TowerBladeDamageScale2 | 0.02 |
+| TowerBladeDamageScale3 | 0.016 |
+| TowerBladeDamageScale4 | 0.014 |
+| TowerBladeDamageScale5 | 0.013 |
+| TowerBladeDamageScale6 | 0.0115 |
+| TowerBladeDamageScale7 | 0.011 |
+| TowerBladeDamageScale8 | 0.0105 |
 | TowerBuffDamagePct | 0.4 |
 | TowerBuffAttackSpeedPct | 0.4 |
 | TowerBuffLifestealPct | 0.03 |
@@ -214,11 +222,10 @@ P95 为最近秩；平均承伤同样含吸血回复前数值。单种子结果�
 | tower_approach_distance | 2500 |
 | blade_horde_uptime | 0.8 |
 | blade_boss_uptime | 0.6 |
-| blade_tower_share | 0.11 |
 
 含义：contact_share 为任意时刻处于接触半径内的存活敌人占全部存活敌人的比例；aim_uptime_* 为有效命中率；extra_hit_* 为每层武器进化对单体或群体 DPS 的等效增益；boss_focus_share、tower_focus_share 为对 Boss、塔的 DPS 分配比例；fan_hit_rate、charge_hit_rate 为每次扇形弹幕单弹、冲锋的期望命中率；tower_approach_distance 为每座塔的平均跑动距离。
 
-镰刀按 `blade_route` 循环选卡：伤害卡为 `UpgradeBladeDamageBonus`，另有环绕刃 +1、刃转速、刃范围；没有攻速、弹速、多重、扩散、冲击波、裂变卡。`blade_horde_uptime`、`blade_boss_uptime` 为刃对群、对 Boss 的有效输出占比；`blade_tower_share` 为打塔时刃的输出中落到塔上的占比，其余被小怪占用。
+镰刀按 `blade_route` 循环选卡：伤害卡为 `UpgradeBladeDamageBonus`，另有环绕刃 +1、刃转速、刃范围；没有攻速、弹速、多重、扩散、冲击波、裂变卡。`blade_horde_uptime`、`blade_boss_uptime` 为刃对群、对 Boss 的有效输出占比；打塔时刃按满命中输出 × `TowerBladeDamageScale{座次}` 结算塔受击，不折命中率，该系数只作用在塔对环绕刃的受击侧。
 
 ## 与正式配置的差异
 
@@ -238,7 +245,7 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 ## 限制与未验证项
 
 - 这是聚合数值模型，不是 PIE 实测；结果的正确性取决于上面的操作假设，必须与后续 PIE 抽样一起作为证据。
-- 镰刀路线是聚合近似：刃数、伤害、攻速、命中占比取期望值，不模拟逐刃轨迹、逐目标重叠顺序与走位几何；`blade_*` 操作占比是显式假设，需 PIE 抽样校准。多重、扩散、冲击波、裂变、刃转速与刃范围对走位的真实收益也未纳入。塔进化的镰刀加刃 `TowerBuffExtraBlades` 计入刃数。
+- 镰刀路线是聚合近似：刃数、伤害、攻速取期望值；对塔按满命中建模（每把刃每个命中间隔打中塔一次），不模拟逐刃轨迹与走位几何，塔的实际受击由 `TowerBladeDamageScale1..8` 逐座修正。多重、扩散、冲击波、裂变、刃转速与刃范围对走位的真实收益未纳入；塔进化的镰刀加刃 `TowerBuffExtraBlades` 计入刃数。
 - 未进入聚合公式的字段：`OpeningProjectileSpeed`、`OpeningProjectileRange`、`UpgradeProjectileSpeedAdd` 不影响当前 DPS，弹速与有限射程由 #114/#119 的 PIE 读数补证；`GptMoveSpeed`、`GptChargeSpeed`、`GptFanWindup`、`GptChargeWindup`、`GptChargeDuration` 只输出初版值；`GptFanSpreadDeg`、`GptFanProjectileSpeed`、`GptFanProjectileRange`、`GptFanProjectileRadius`、`GptSkillRecover`、`GptSummonWindup`、`GptSummonRadius` 是实现建议初值，不进入当前 DPS 聚合。`PlayerMoveSpeed` 与 `UpgradeMoveSpeedAdd` 只通过跑塔时间进入公式。
 - 敌人和 Boss 技能按期望 DPS 处理，没有逐弹、逐次冲锋、逐次预警与走位几何；预警时长与冲锋速度只给出初版值。
 - 普通三怪命中死亡按 `EnemyXP` 给经验；Boss 与召唤物不给经验。

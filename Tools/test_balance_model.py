@@ -97,6 +97,16 @@ def main() -> int:
     check(all(field in FORMAL_CFG and FORMAL_CFG[field] == config[field] for field in B.TOWER_HEALTH_FIELDS),
           "正式默认的八座塔血量逐项等于模型基线")
     check(all("TowerMaxHealth%d" % (i + 1) in baseline["config"] for i in range(8)), "模型基线含八座塔血量")
+    blade_scales = [B.tower_blade_damage_scale(config, index) for index in range(8)]
+    check(len(B.TOWER_BLADE_SCALE_FIELDS) == 8, "按座次塔受刃系数字段数 8")
+    check(all(0.0 < value < 1.0 for value in blade_scales), "塔受刃系数是 (0,1) 的减伤系数：%s" % blade_scales)
+    check(all(blade_scales[index] >= blade_scales[index + 1] for index in range(7)),
+          "塔受刃系数逐座递减（后一座对环绕刃更耐打）：%s" % blade_scales)
+    check(all(field in FORMAL_CFG and FORMAL_CFG[field] == config[field] for field in B.TOWER_BLADE_SCALE_FIELDS),
+          "正式默认的塔受刃系数逐项等于模型基线")
+    check(all(field in baseline["config"] for field in B.TOWER_BLADE_SCALE_FIELDS), "模型基线含八座塔受刃系数")
+    check("blade_tower_share" not in operation and "blade_tower_share" not in baseline["operation"],
+          "模型不再用 blade_tower_share 低命中率假设")
 
     xp = [B.xp_to_next(config, lv) for lv in range(40)]
     check(all(xp[i + 1] > xp[i] for i in range(len(xp) - 1)), "升级经验严格递增")
@@ -162,14 +172,16 @@ def main() -> int:
         check(armed["towers_completed"] == 8 and len(fights) == 8, "%s 路线 8 座塔全部可完成" % weapon)
         check(len(armed["tower_log"]) == 8 and [row["max_hp"] for row in armed["tower_log"]] == healths,
               "%s 路线每座塔用按座次的固定血量" % weapon)
+        check(all(value is not None and value >= 30.0 for value in fights),
+              "%s 路线 8 座塔预期击杀时间都至少 30 秒：%s" % (weapon, fights))
+        check(all(value is not None and value <= 45.0 for value in fights),
+              "%s 路线 8 座塔预期击杀时间都不超过 45 秒：%s" % (weapon, fights))
         if weapon == "missile":
-            check(all(value is not None and value >= 30.0 for value in fights),
-                  "导弹路线 8 座塔预期击杀时间都至少 30 秒：%s" % fights)
-            check(all(value is not None and value <= 45.0 for value in fights),
-                  "导弹路线 8 座塔预期击杀时间都不超过 45 秒：%s" % fights)
+            check(fights == [35.75, 35.75, 36.5, 36.5, 39.25, 38.25, 37.75, 38.0],
+                  "导弹路线八塔预期击杀时间保持 35.75–39.25 秒不动：%s" % fights)
         else:
-            print("UNMET 镰刀路线未满足 30-45 秒：%s（按座次同血量下远快于导弹，待武器平衡；不伪报通过）" % fights)
-            check(all(value is not None for value in fights), "镰刀路线每座塔击杀时间有记录：%s" % fights)
+            check(fights == [38.0, 37.25, 37.75, 38.25, 39.25, 34.5, 35.75, 39.0],
+                  "镰刀路线八塔预期击杀时间落在 30–45 秒：%s" % fights)
 
     drift = B.formal_drift(baseline)
     check(isinstance(drift, list) and all({"field", "model", "formal"} <= set(row) for row in drift), "正式配置差异报告结构完整")

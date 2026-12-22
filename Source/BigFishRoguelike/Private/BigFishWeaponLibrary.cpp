@@ -2,6 +2,7 @@
 
 #include "BigFishRunLibrary.h"
 #include "BigFishRunUpgradeState.h"
+#include "BigFishTargetTower.h"
 #include "BigFishWeaponBase.h"
 #include "PlayerFeedbackActor.h"
 #include "Engine/Engine.h"
@@ -1359,6 +1360,29 @@ double UBigFishWeaponLibrary::DealPlayerDamage(UObject* WorldContextObject, AAct
 		ApplyLifestealFromActualDamage(WorldContextObject, ActualDamage);
 	}
 	return ActualDamage;
+}
+
+double UBigFishWeaponLibrary::DealBladeDamage(UObject* WorldContextObject, AActor* Target, double Damage)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	if (!World || !Target || Damage <= 0.0)
+	{
+		return 0.0;
+	}
+
+	double ScaledDamage = Damage;
+	if (const ABigFishTargetTower* Tower = Cast<ABigFishTargetTower>(Target))
+	{
+		const UObject* ConfigCDO = ReadConfigCDO(UGameplayStatics::GetGameMode(World));
+		double Scale = 0.0;
+		const FString Field = FString::Printf(TEXT("TowerBladeDamageScale%d"), Tower->TowerIndex + 1);
+		if (!ConfigCDO || !ReadDoubleField(ConfigCDO, *Field, Scale) || Scale <= 0.0)
+		{
+			return 0.0;
+		}
+		ScaledDamage *= Scale;
+	}
+	return DealPlayerDamage(WorldContextObject, Target, ScaledDamage);
 }
 
 double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage)
