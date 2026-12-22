@@ -51,6 +51,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static double DealPlayerDamage(UObject* WorldContextObject, AActor* Target, double Damage);
 
+	static double DealBladeDamage(UObject* WorldContextObject, AActor* Target, double Damage);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static double ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage);
 

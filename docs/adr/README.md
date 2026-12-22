@@ -38,6 +38,7 @@
 | [0028](0028-round6-remove-grok-glm.md) | 改版 6：删除 Grok、GLM 与精英/中途头目 |
 | [0029](0029-round6-tower-health.md) | 改版 6：目标塔按座次血量，镰刀路线未达标 |
 | [0030](0030-round6-xp-orb-pickup-rule.md) | 改版 6：经验球 50 厘米单一入账与原地吸取动画 |
+| [0031](0031-round6-tower-blade-damage-scale.md) | 改版 6：塔受环绕刃伤害按座次系数，双路线 30–45 秒 |
 
 ## 新增一条时
 

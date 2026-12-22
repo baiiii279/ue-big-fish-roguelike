@@ -60,6 +60,14 @@
     "TowerMaxHealth6": 880.0,
     "TowerMaxHealth7": 1400.0,
     "TowerMaxHealth8": 2150.0,
+    "TowerBladeDamageScale1": 0.027,
+    "TowerBladeDamageScale2": 0.02,
+    "TowerBladeDamageScale3": 0.016,
+    "TowerBladeDamageScale4": 0.014,
+    "TowerBladeDamageScale5": 0.013,
+    "TowerBladeDamageScale6": 0.0115,
+    "TowerBladeDamageScale7": 0.011,
+    "TowerBladeDamageScale8": 0.0105,
     "TowerBuffDamagePct": 0.4,
     "TowerBuffAttackSpeedPct": 0.4,
     "TowerBuffLifestealPct": 0.03,
@@ -86,8 +94,7 @@
     "tower_focus_share": 0.6,
     "tower_approach_distance": 2500.0,
     "blade_horde_uptime": 0.8,
-    "blade_boss_uptime": 0.6,
-    "blade_tower_share": 0.11
+    "blade_boss_uptime": 0.6
   },
   "route": [
     "damage",

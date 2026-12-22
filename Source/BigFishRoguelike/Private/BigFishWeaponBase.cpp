@@ -103,7 +103,7 @@ void AWeaponBase::ApplyContact()
 			continue;
 		}
 
-		UBigFishWeaponLibrary::DealPlayerDamage(this, Target, WeaponDamage);
+		UBigFishWeaponLibrary::DealBladeDamage(this, Target, WeaponDamage);
 		if (USoundBase* BladeSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit")))
 		{
 			UGameplayStatics::PlaySound2D(this, BladeSound, 1.0f, FMath::FRandRange(0.96f, 1.04f));

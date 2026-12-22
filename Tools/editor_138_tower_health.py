@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""#138 BP_GameConfig 塔血量字段：TowerMaxHealth -> TowerMaxHealth1..8（默认 dry-run）。"""
+"""#138 BP_GameConfig 塔血量/塔受刃系数：TowerMaxHealth1..8 与 TowerBladeDamageScale1..8（默认 dry-run）。"""
 from __future__ import annotations
 
 import argparse
@@ -20,7 +20,9 @@ CFG_OBJECT = "/Game/Game/Data/BP_GameConfig.BP_GameConfig"
 CFG_ASSET = "/Game/Game/Data/BP_GameConfig"
 CFG_CDO = "/Game/Game/Data/BP_GameConfig.Default__BP_GameConfig_C"
 OLD_FIELD = "TowerMaxHealth"
-NEW_FIELDS = tuple("TowerMaxHealth%d" % (index + 1) for index in range(8))
+NEW_FIELDS = tuple("TowerMaxHealth%d" % (index + 1) for index in range(8)) + tuple(
+    "TowerBladeDamageScale%d" % (index + 1) for index in range(8)
+)
 
 
 def emit(text: str) -> None:
@@ -48,10 +50,10 @@ def num_eq(left: object, right: object) -> bool:
 
 def print_plan() -> None:
     emit("DRY-RUN 仅打印计划，不导入 mcp_ue、不连接编辑器")
-    emit("删除 BP_GameConfig 变量 %s，新增 8 个 float 变量并写正式默认：" % OLD_FIELD)
+    emit("删除 BP_GameConfig 变量 %s（若在），补齐 %d 个 float 变量并写正式默认：" % (OLD_FIELD, len(NEW_FIELDS)))
     for name in NEW_FIELDS:
         emit("  - %s = %s" % (name, F.FORMAL_CFG[name]))
-    emit("编译、只保存 %s、读回全部 8 项并确认无关字段不变与 dirty=False" % CFG_ASSET)
+    emit("编译、只保存 %s、读回全部 %d 项并确认无关字段不变与 dirty=False" % (CFG_ASSET, len(NEW_FIELDS)))
     emit("执行: 设置 UE_MCP_URL 后 python Tools/editor_138_tower_health.py --execute")
     emit("DRY-RUN OK")
 

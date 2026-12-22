@@ -69,7 +69,7 @@ def main() -> int:
     config = B.load_config(baseline)
 
     tower_model_fields = {k: v for k, v in model_cfg.items() if k.startswith("Tower")}
-    check(len(tower_model_fields) == 24, "模型基线含 24 个塔字段（八座塔血量取代单一 TowerMaxHealth）")
+    check(len(tower_model_fields) == 32, "模型基线含 32 个塔字段（八座塔血量 + 八座塔受刃系数取代单一 TowerMaxHealth）")
     for field, value in sorted(tower_model_fields.items()):
         formal = FORMAL_CFG.get(field)
         check(formal is not None and abs(float(formal) - float(value)) <= 1e-9,
@@ -87,6 +87,10 @@ def main() -> int:
     check(model_cfg.get("TowerBuffExtraBlades") == 1, "模型基线含环绕刃塔进化字段 1")
     check(FORMAL_CFG.get("TowerBuffExtraBlades") == 1, "正式配置含环绕刃塔进化字段 1")
     check(int(config["TowerBuffExtraBlades"]) == 1, "有效配置可读到环绕刃塔进化值 1")
+    blade_scales = [float(model_cfg["TowerBladeDamageScale%d" % (index + 1)]) for index in range(8)]
+    check(all(0.0 < value < 1.0 for value in blade_scales), "塔受刃系数都在 (0,1)：%s" % blade_scales)
+    check(all(blade_scales[index] >= blade_scales[index + 1] for index in range(7)),
+          "塔受刃系数逐座不增（后一座更耐环绕刃）：%s" % blade_scales)
 
     check(abs(B.fire_interval_for_level(config, 0, 1) - (0.5 / 1.4)) <= 1e-9, "导弹 1 层塔攻速：0.5/1.4")
     check(abs(B.fire_interval_for_level(config, 0, 5) - 0.2) <= 1e-9, "导弹 5 层塔攻速触及 0.2 秒下限")
@@ -155,7 +159,16 @@ def main() -> int:
         and "ApplyLifestealFromActualDamage" in damage_body,
         "统一伤害入口按命中前后正生命值差吸血",
     )
-    check("DealPlayerDamage" in WEAPON_CPP and "ProcessEvent" not in WEAPON_CPP, "环绕刃接触伤害走统一入口")
+    check("DealBladeDamage" in WEAPON_CPP and "DealPlayerDamage" not in WEAPON_CPP and "ProcessEvent" not in WEAPON_CPP,
+          "环绕刃接触伤害走 DealBladeDamage 统一入口")
+    check("DealBladeDamage" in HDR, "武器库声明 DealBladeDamage")
+    blade_scale_body = cut(CPP, "double UBigFishWeaponLibrary::DealBladeDamage", "double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage")
+    for token in ("Cast<ABigFishTargetTower>(Target)", "TEXT(\"TowerBladeDamageScale%d\")", "Tower->TowerIndex + 1", "ScaledDamage *= Scale",
+                  "Scale <= 0.0", "DealPlayerDamage(WorldContextObject, Target, ScaledDamage)"):
+        check(token in blade_scale_body, "塔受环绕刃伤害按座次系数：%s" % token)
+    check("TowerBladeDamageScale" not in cut(CPP, "double UBigFishWeaponLibrary::DealPlayerDamage", "double UBigFishWeaponLibrary::DealBladeDamage"),
+          "通用 DealPlayerDamage 不读塔受刃系数（导弹/冲击波/对怪伤害不变）")
+    check("BigFishTargetTower.h" in CPP, "武器库引用目标塔类型判断受刃侧")
 
     mult_body = cut(CPP, "double ReadTowerDamageMultiplier", "bool IsTowerBuffAvailable")
     check("TowerBuffDamagePct" in mult_body and "TowerBuffDamageStacks" in mult_body and "FMath::Pow" in mult_body,

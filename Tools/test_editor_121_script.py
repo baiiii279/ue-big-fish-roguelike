@@ -50,7 +50,9 @@ def main() -> int:
     check("urllib" not in top_imports and "socket" not in top_imports, "editor 脚本顶层无网络库")
 
     plan = E.field_plan()
-    check(len(plan) == 29 and len(E.TOWER_FIELDS) == 29, "配置写入草案含 #121 塔字段、#122 TowerSpacingMin、环绕刃塔进化字段与八座塔血量")
+    check(len(plan) == 37 and len(E.TOWER_FIELDS) == 37, "配置写入草案含 #121 塔字段、#122 TowerSpacingMin、环绕刃塔进化字段、八座塔血量与受刃系数")
+    check(all("TowerBladeDamageScale%d" % (index + 1) in plan and plan["TowerBladeDamageScale%d" % (index + 1)][0] == "float" for index in range(8)),
+          "配置写入草案按座次创建 TowerBladeDamageScale1..8 浮点字段")
     check(all("TowerMaxHealth%d" % (index + 1) in plan and plan["TowerMaxHealth%d" % (index + 1)][0] == "float" for index in range(8)),
           "配置写入草案按座次创建 TowerMaxHealth1..8 浮点字段")
     check("TowerMaxHealth" not in plan, "配置写入草案不再创建单一 TowerMaxHealth")

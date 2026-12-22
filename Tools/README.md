@@ -222,10 +222,11 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 
 ## 改版 6 目标塔按座次血量（#138）
 
-- `BP_GameConfig` 用 `TowerMaxHealth1..8`（100/140/230/350/560/880/1400/2150）取代单一 `TowerMaxHealth=60`；模型、`FORMAL_CFG` 与正式配置同值。`ABigFishTargetTower::InitializeTower` 只生效一次，生成后不回血。
-- `balance_model.py`：`simulate(weapon="missile"|"blade")`；`tower_arrival_states()` 输出到达时等级、卡、塔 Buff 与预期击杀时间；报告列出两条路线八座塔数字。导弹 35.75–39.25 秒达标；镰刀 3.75–9.5 秒未满足 30–45 秒，本票不改武器数值，未满足项留在报告里。
-- `editor_138_tower_health.py`：默认 dry-run；`--execute` 用 Editor MCP（专用本地端口）删除 `TowerMaxHealth`、新增 8 个 float、写入正式值、编译、保存并读回。执行前备份到 `Tools/out/r6-138-backup-*`。
-- `round2_check.py --phases towerhp`：PIE 抽样，注入模型到达状态，量满命中击杀时间与模型单目标时间（预期击杀时间×0.9×0.6）比对；`TOWERHP_SEATS=0,3,7` 选座次。
+- `BP_GameConfig` 用 `TowerMaxHealth1..8`（100/140/230/350/560/880/1400/2150）取代单一 `TowerMaxHealth=60`；`ABigFishTargetTower::InitializeTower` 只生效一次，生成后不回血。
+- 塔受环绕刃伤害用 `TowerBladeDamageScale1..8`（0.027/0.020/0.016/0.014/0.013/0.0115/0.011/0.0105）逐座修正：`DealBladeDamage` 只对 `ABigFishTargetTower` 按 `TowerIndex+1` 读字段乘伤害，再进 `DealPlayerDamage`；导弹、冲击波、环绕刃打普通怪与 Boss 不经过它。模型删掉 `blade_tower_share` 低命中率假设，改为满命中输出 × 座次系数。
+- `balance_model.py`：`simulate(weapon="missile"|"blade")`；`tower_arrival_states()` 输出到达时等级、卡、塔 Buff 与预期击杀时间；报告列出两条路线八座塔数字与塔受刃倍率。导弹 35.75–39.25 秒、镰刀 34.5–39.25 秒，两条路线都落在 30–45 秒；导弹数值不动。
+- `editor_138_tower_health.py`：默认 dry-run；`--execute` 用 Editor MCP（专用本地端口）删 `TowerMaxHealth`（若在）、补 8 个塔血量与 8 个塔受刃系数 float、写正式值、编译、保存并读回。执行前备份到 `Tools/out/r6-138-backup-*`。
+- `round2_check.py --phases towerhp`：导弹 PIE 抽样，注入模型到达状态，量满命中击杀时间与模型单目标时间（预期击杀时间×0.9×0.6）比对；`TOWERHP_SEATS=0,3,7` 选座次。`--phases towerhpblade`：镰刀 PIE 抽样，注入刃数/刃伤/命中间隔/塔伤害层数，玩家与塔重合站位使每把刃每个命中间隔都命中塔，量满命中击杀并与模型预期比对；`TOWERHP_BLADE_SEATS=0,1` 选未升级半径的前两座。
 
 ## 改版 5 无限等级与经验文本（#118）
 
