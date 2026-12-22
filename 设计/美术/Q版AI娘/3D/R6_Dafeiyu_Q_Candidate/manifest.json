@@ -7,7 +7,7 @@
   "timezone": "Asia/Shanghai",
   "engine_imported": true,
   "active_assets_modified": true,
-  "review_gate": "用户 2026-12-21 已通过候选 e500988，可导入并替换玩家外观；旧大肥鱼资产须待用户看过实机截图并再次确认后才能删除。",
+  "review_gate": "用户 2026-12-21 通过候选 e500988 并批准导入；2026-12-22 修后实机图确认，批准删除旧大肥鱼资产。旧引擎资产已删除，来源文字记录保留。",
   "model": {
     "name": "大肥鱼 Q 版 3D 候选",
     "raw": "raw/dafeiyu_q_r6_raw.glb",
@@ -73,7 +73,8 @@
       "left": "输入/ref_q_left_3x.png",
       "back": "输入/ref_q_back_3x.png"
     },
-    "unused_adult_reference": "设计/美术/Q版AI娘/3D/ref_dafeiyu_whale_q_front.png"
+    "unused_adult_reference": "设计/美术/Q版AI娘/3D/ref_dafeiyu_whale_q_front.png",
+    "unused_adult_reference_note": "旧成年比例参考图已随旧大肥鱼源文件于 2026-12-22 删除，路径字符串仅作历史记录。"
   },
   "site": {
     "url": "https://3d.hunyuan.tencent.com/studio/creation/model/high",
@@ -154,7 +155,8 @@
       "sha256": "8066041a86cc1c901c0a027a026d110e06db2a113e28232a07a6f034f1ae8412",
       "width_height": 0.548312,
       "depth_height": 0.314055,
-      "note": "旧源模型，未改动；本轮检查明确拒绝为候选"
+      "note": "旧源模型，本轮检查明确拒绝为候选；2026-12-22 已按用户批准删除，本条目仅作历史来源记录。",
+      "deleted_on": "2026-12-22"
     },
     "normalization_note": "预览三列统一按 180 cm 等高归一；旧资产引擎内实际约 140 cm，仅用于同高比例对照。"
   },
@@ -179,8 +181,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 1103,
-      "sha256": "a6b0849e0ebdedfe2829e8b5082ef2f5b1a43ecbd0c3274b831e38d95f9d25ae",
+      "bytes": 1168,
+      "sha256": "83aedfa5590d2e2a1ce5a90d0388557899354467c21246c2a5b29e95676243d7",
       "role": "候选说明"
     },
     {
@@ -227,14 +229,14 @@
     },
     {
       "path": "记录/旧版对照离线检查.json",
-      "bytes": 1824,
-      "sha256": "9ac7a2db7c3e0ce32e3ab016740dab6addaf42fe7f2ea840ef0614e4b31d7f75",
+      "bytes": 2094,
+      "sha256": "c3cfa6c6b52116144bd91c548d18d9ca2157fd7c77d3df2a2a13f3b19f8d9fc9",
       "role": "生成记录或离线证据"
     },
     {
       "path": "记录/生成记录.md",
-      "bytes": 6313,
-      "sha256": "22eaa431d33f58db20fe3716fabbafe1a53076a9a91394f8971cd51567453e57",
+      "bytes": 6459,
+      "sha256": "d6acca3364466018f29b0f0867dccad06cefcd5af69d22b54a5f602efc27e3d5",
       "role": "生成记录或离线证据"
     },
     {
@@ -307,13 +309,13 @@
   "tooling": [
     {
       "path": "Tools/r6_135_dafeiyu_candidate_check.py",
-      "bytes": 16354,
-      "sha256": "da37667bccecb359b584d628696f99d28978dd8387cf002279d7e656b32c46bb"
+      "bytes": 16590,
+      "sha256": "0fb500a614bf131c4c88706b446f801dd66d59f9237f28992b8476a55d979679"
     },
     {
       "path": "Tools/test_r6_135_dafeiyu_candidate_check.py",
-      "bytes": 8255,
-      "sha256": "49ec581b0dd167860c509b0b059a074e9f470bd5ef7e519102653ce15b72707f"
+      "bytes": 8726,
+      "sha256": "03856b85a8cfb0ed5ac62429d0aeeb1733a2b8159d934ced495fefaac76174d1"
     }
   ],
   "sha256sums_file": "SHA256SUMS.txt",
@@ -322,9 +324,32 @@
     "approved_on": "2026-12-21",
     "timezone": "Asia/Shanghai",
     "scope": "候选预览目视通过，批准导入游戏并在实机截图后再次确认",
-    "old_asset_deletion_approved": false
+    "old_asset_deletion_approved": true,
+    "old_asset_deletion_approved_on": "2026-12-22"
   },
   "import_target": "/Game/Game/Player/Dafeiyu_Q_R6",
   "import_record": "docs/r6-135-dafeiyu-import.md",
-  "in_game_visual_review": "pending_user_confirmation"
+  "in_game_visual_review": "approved_after_color_fix_2026-12-22",
+  "old_asset_cleanup": {
+    "approved_on": "2026-12-22",
+    "engine_assets_deleted": [
+      "/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q",
+      "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor",
+      "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"
+    ],
+    "old_sources_deleted": [
+      "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_web.glb",
+      "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_preview.png",
+      "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_result.png",
+      "设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_setup.png",
+      "设计/美术/Q版AI娘/3D/ref_dafeiyu_whale_q_front.png"
+    ],
+    "records_kept": [
+      "设计/美术/Q版AI娘/3D/大肥鱼鲸鱼娘模型生成记录.md",
+      "设计/美术/Q版AI娘/3D/模型生成记录.md",
+      "设计/美术/Q版AI娘/生成记录/hunyuan_dafeiyu_q_work.json",
+      "记录/旧版对照离线检查.json"
+    ],
+    "record": "docs/r6-135-dafeiyu-import.md"
+  }
 }

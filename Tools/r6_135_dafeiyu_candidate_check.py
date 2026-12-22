@@ -290,6 +290,8 @@ def records_problems(candidate_dir=CANDIDATE_DIR):
         problems.append('manifest 缺 user_visual_approval（用户 2026-12-21 通过候选 %s）' % APPROVED_COMMIT[:7])
     elif approval.get('candidate_commit') != APPROVED_COMMIT or approval.get('approved_on') != APPROVED_ON:
         problems.append('manifest.user_visual_approval 应记录 candidate_commit=%s approved_on=%s' % (APPROVED_COMMIT, APPROVED_ON))
+    elif approval.get('old_asset_deletion_approved') is not True:
+        problems.append('manifest.user_visual_approval.old_asset_deletion_approved 应为 true（用户 2026-12-22 已确认修后实机图并批准删除旧资产）')
     for section, base in (('files', candidate_dir), ('tooling', ROOT)):
         for item in manifest.get(section) or []:
             rel = str(item.get('path') or '')

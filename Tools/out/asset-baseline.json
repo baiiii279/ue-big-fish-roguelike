@@ -119,27 +119,6 @@
       "sha256": "61C0BE691308D33CEB042BF352C57ED19ED8C55259DD91F4CF68D66E885EF481",
       "size_bytes": 1234783
     },
-    "Content/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q.uasset": {
-      "backup_path": "Tools/out/backup/SM_Player_Dafeiyu_Q.uasset",
-      "backup_sha256": "696A39E7C06C566E861D251F06CEE5F76BBA008584AED964CFE46DDD1CE8AB5F",
-      "mtime": "2026-12-21T15:12:00+00:00",
-      "sha256": "696A39E7C06C566E861D251F06CEE5F76BBA008584AED964CFE46DDD1CE8AB5F",
-      "size_bytes": 8175864
-    },
-    "Content/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor.uasset": {
-      "backup_path": "Tools/out/backup/dafeiyu_q_basecolor.uasset",
-      "backup_sha256": "06F52491EEDA6F7CFFD9EBBCCA2369203354D94301439B388360F52ABA565B15",
-      "mtime": "2026-12-21T15:12:00+00:00",
-      "sha256": "06F52491EEDA6F7CFFD9EBBCCA2369203354D94301439B388360F52ABA565B15",
-      "size_bytes": 5361262
-    },
-    "Content/Game/Player/Dafeiyu_Q/dafeiyu_q_mat.uasset": {
-      "backup_path": "Tools/out/backup/dafeiyu_q_mat.uasset",
-      "backup_sha256": "515E738903E98A69DD0881FE3CE64C4FBFAA99246A8EA77C9300BB88EB091627",
-      "mtime": "2026-12-21T15:12:00+00:00",
-      "sha256": "515E738903E98A69DD0881FE3CE64C4FBFAA99246A8EA77C9300BB88EB091627",
-      "size_bytes": 15889
-    },
     "Content/Game/Player/Dafeiyu_Q_R6/M_R6_Player_Color.uasset": {
       "backup_path": "Tools/out/backup/M_R6_Player_Color.uasset",
       "backup_sha256": "9A9DC7F73A9436C86B5218A30254061F2FAB3632B3BB25524A521174A7FA36E9",
@@ -282,6 +261,6 @@
     }
   },
   "cdo_fields": {},
-  "generated_at": "2026-12-22T01:17:02+00:00",
-  "manifest_sha256": "D5F37ED2BDB632D41AB81EB27F51E4FF2C8D231CC4BA52F23BC64902EB9F7320"
+  "generated_at": "2026-12-22T02:00:41+00:00",
+  "manifest_sha256": "EA89607D9CE89F9410B98B04B189C36D0F858FAF91EAC79F12535084984871A7"
 }
