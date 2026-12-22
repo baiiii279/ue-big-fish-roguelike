@@ -79,6 +79,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
 	int32 TowerOptionId2 = -1;
 
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	FString LevelUpLayoutReport;
+
 	int32 GetCardLevel(int32 CardId) const;
 	bool IncrementCardLevel(int32 CardId);
 

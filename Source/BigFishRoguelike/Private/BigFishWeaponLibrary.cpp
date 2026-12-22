@@ -685,7 +685,7 @@ namespace
 			ReadDoubleField(ConfigCDO, TEXT("UpgradeLifestealAdd"), Value);
 			ReadDoubleField(ConfigCDO, TEXT("LifestealPerHitCap"), PerHitCap);
 			ReadDoubleField(ConfigCDO, TEXT("LifestealPerSecondCap"), PerSecondCap);
-			return FText::FromString(FString::Printf(TEXT("吸血 +%s／级，单次上限 %s，每秒上限 %s"), *FormatStep(Value), *FormatStep(PerHitCap), *FormatStep(PerSecondCap)));
+			return FText::FromString(FString::Printf(TEXT("吸血 +%.1f%%/级，单次上限 %.1f 点，每秒上限 %.1f 点"), Value * 100.0, PerHitCap, PerSecondCap));
 		}
 		default:
 			return FText::FromString(TEXT("未知强化"));
@@ -873,7 +873,7 @@ namespace
 			return FText::FromString(FString::Printf(TEXT("攻速 +%s%%／层，乘算叠加"), *FormatStep(Value * 100.0)));
 		case 2:
 			ReadDoubleField(ConfigCDO, TEXT("TowerBuffLifestealPct"), Value);
-			return FText::FromString(FString::Printf(TEXT("吸血 +%s%%／层，加法叠加"), *FormatStep(Value * 100.0)));
+			return FText::FromString(FString::Printf(TEXT("吸血 +%.1f%%/层，加法叠加"), Value * 100.0));
 		case 3:
 			ReadDoubleField(ConfigCDO, TEXT("TowerBuffMoveSpeedPct"), Value);
 			return FText::FromString(FString::Printf(TEXT("移速 +%s%%／层，加法叠加"), *FormatStep(Value * 100.0)));

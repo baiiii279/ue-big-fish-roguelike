@@ -305,6 +305,7 @@ FORMAL_CFG: dict[str, Any] = {
     "TowerCount": 8,
     "TowerFirstSpawnTime": 45.0,
     "TowerSpawnInterval": 75.0,
+    "TowerToastSeconds": 5.0,
     "TowerMaxHealth1": 100.0,
     "TowerMaxHealth2": 140.0,
     "TowerMaxHealth3": 230.0,
