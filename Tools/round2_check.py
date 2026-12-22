@@ -22,6 +22,7 @@ from mcp_ue import (
     PropsLease,
     TS_ACTOR,
     TS_APP,
+    TS_ASSET,
     TS_STATICMESH,
     current_level,
     find_actors,
@@ -1811,6 +1812,16 @@ def _pm_shot(m, out_dir, name):
 
 def phase_player_model(run, m, evidence_dir=None):
     from formal_defaults import START_WEAPON_MISSILE
+
+    removed_old = ["/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"]
+    still_old = []
+    for asset in removed_old:
+        try:
+            if bool(unwrap(m.call(TS_ASSET, "exists", {"path": asset}, 60))):
+                still_old.append(asset)
+        except Exception as exc:
+            still_old.append(asset + "（读不到：" + str(exc)[:80] + "）")
+    run.record(not still_old, "旧 Dafeiyu_Q 三件已在编辑器删除且不可读：%s" % (still_old or "无残留"))
 
     mesh_ref = {"refPath": PLAYER_MODEL_MESH_PIE + "." + PLAYER_MODEL_MESH_PIE.rsplit("/", 1)[-1]}
     try:

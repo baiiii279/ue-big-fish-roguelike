@@ -2917,6 +2917,12 @@ PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 PLAYER_CDO = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
 PLAYER_OLD_MESH = "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan"
 PLAYER_OLD_MIC = "/Game/Game/Player/M_Player_Dafeiyu_Hunyuan"
+PLAYER_REMOVED_OLD_FOLDER = "/Game/Game/Player/Dafeiyu_Q"
+PLAYER_REMOVED_OLD_ASSETS = (
+    PLAYER_REMOVED_OLD_FOLDER + "/SM_Player_Dafeiyu_Q",
+    PLAYER_REMOVED_OLD_FOLDER + "/dafeiyu_q_basecolor",
+    PLAYER_REMOVED_OLD_FOLDER + "/dafeiyu_q_mat",
+)
 PLAYER_MODEL_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "R6_Dafeiyu_Q_Candidate" / "candidate" / "dafeiyu_q_r6_candidate_180cm.glb"
 PLAYER_MODEL_SOURCE_SHA256 = "2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c"
 PLAYER_MODEL_README = ROOT / "Content" / "Game" / "Player" / "Dafeiyu_Q_R6" / "README.md"
@@ -3120,6 +3126,17 @@ def player_model_check(mcp):
     for asset, label in ((PLAYER_OLD_MESH, "旧网格 SM_Player_Dafeiyu_Hunyuan"), (PLAYER_OLD_MIC, "旧材质 M_Player_Dafeiyu_Hunyuan")):
         if exists(asset) and PLAYER_BP in referencers(asset):
             problems.append("BP_PlayerCharacter 仍引用%s（旧外观没解除）" % label)
+
+    for asset in PLAYER_REMOVED_OLD_ASSETS:
+        if exists(asset):
+            problems.append("旧大肥鱼资产仍在：%s（用户 2026-12-22 已批准删除）" % asset)
+    try:
+        deps = mcp.call(TS_ASSET, "get_dependencies", {"asset_path": PLAYER_BP}, 60) or []
+        old_deps = [ref_path(item) for item in deps if ref_path(item).startswith(PLAYER_REMOVED_OLD_FOLDER + "/")]
+    except McpError as exc:
+        old_deps = [PLAYER_REMOVED_OLD_FOLDER + " 依赖读不到：" + str(exc)[:100]]
+    if old_deps:
+        problems.append("BP_PlayerCharacter 仍依赖旧大肥鱼资产：%s" % old_deps)
 
     print(
         "PLAYER_MODEL mesh=%s slots=%s tris=%d lods=%d height=%.2f 问题=%d"

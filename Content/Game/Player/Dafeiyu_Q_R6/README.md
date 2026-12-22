@@ -1,6 +1,6 @@
 # Dafeiyu_Q_R6
 
-玩家大肥鱼 R6 Q 版外观。源模型是用户 2026-12-21 通过的候选 `设计/美术/Q版AI娘/3D/R6_Dafeiyu_Q_Candidate/candidate/dafeiyu_q_r6_candidate_180cm.glb`（SHA-256 `2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c`）。旧 `Dafeiyu_Q` 资产暂不删除，等用户看过实机截图后再定。
+玩家大肥鱼 R6 Q 版外观。源模型是用户 2026-12-21 通过的候选 `设计/美术/Q版AI娘/3D/R6_Dafeiyu_Q_Candidate/candidate/dafeiyu_q_r6_candidate_180cm.glb`（SHA-256 `2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c`）。旧 `Dafeiyu_Q` 引擎三件与旧源文件已于 2026-12-22 用户确认修后图后删除，来源文字记录保留。
 
 - 网格 `SM_Player_Dafeiyu_Q_R6`：候选 1,999,892 三角面经 `Tools/import_135_dafeiyu_r6.py --prepare` 降为 149,999 面 OBJ（144,183 顶点、144,180 UV、144,183 法线），引擎入库 LOD0 149,996 三角面、3 级 LOD、阈值 `[1, 0.3, 0.1]`。顶点已转 UE 厘米坐标并整体下移，Z 范围 -100..79.99。
 - 贴图 `dafeiyu_q_r6_basecolor`：由候选 `source/dafeiyu_q_r6_basecolor.jpg` 导入的 4096×4096 基色。
@@ -13,3 +13,5 @@
 - 来源与许可：候选 manifest 与 `记录/生成记录.md` 保留；候选由用户混元账号生成，商用授权和平台条款仍按候选记录待用户确认。
 
 已入库回读（2026-12-21，隐藏编辑器 8135）：槽 `dafeiyu_q_r6_mat`，LOD0 149,996 三角面、3 级 LOD，包围盒 Z -100..79.99（高 179.99cm）；材质实例父级与 `Param` 读回正确；`BodyMesh` 三轴缩放 1.0、相对 Z 0。证据与截图见 `docs/r6-135-dafeiyu-import.md`。
+
+旧资产清理后回读（2026-12-22）：`/Game/Game/Player/Dafeiyu_Q` 三件 `exists` 全 False；`BP_PlayerCharacter` 依赖只含新目录，不含旧 `Dafeiyu_Q`；`M_R6_Player_Color` 与 `EmissiveBoost=2.3` 保留。旧版清理记录见 `docs/r6-135-dafeiyu-import.md` 的「旧大肥鱼清理」。

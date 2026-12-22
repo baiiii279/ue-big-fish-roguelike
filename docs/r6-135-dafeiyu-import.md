@@ -2,7 +2,7 @@
 
 ## 结果
 
-用户 2026-12-21 目视通过候选 `e5009883f078c3b56762e50cc22fb586d01348dd`（`设计/美术/Q版AI娘/3D/R6_Dafeiyu_Q_Candidate/candidate/dafeiyu_q_r6_candidate_180cm.glb`，SHA-256 `2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c`）。本轮把候选降面并导入新目录 `/Game/Game/Player/Dafeiyu_Q_R6`，`BP_PlayerCharacter.BodyMesh` 改指新网格、新材质。世界高 179.99cm，静止脚底世界 Z≈0。旧 `/Game/Game/Player/Dafeiyu_Q` 不动，等用户看过实机图后二次确认再删。
+用户 2026-12-21 目视通过候选 `e5009883f078c3b56762e50cc22fb586d01348dd`（`设计/美术/Q版AI娘/3D/R6_Dafeiyu_Q_Candidate/candidate/dafeiyu_q_r6_candidate_180cm.glb`，SHA-256 `2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c`）。本轮把候选降面并导入新目录 `/Game/Game/Player/Dafeiyu_Q_R6`，`BP_PlayerCharacter.BodyMesh` 改指新网格、新材质。世界高 179.99cm，静止脚底世界 Z≈0。旧 `/Game/Game/Player/Dafeiyu_Q` 曾在首轮保留；用户确认修后实机图后，已于 2026-12-22 删除，见「旧大肥鱼清理」。
 
 ## 资产
 
@@ -55,4 +55,15 @@ uasset 当前字节数 / SHA-256：`SM_Player_Dafeiyu_Q_R6.uasset` 6,985,161 / `
 - 资产字节：`M_R6_Player_Color.uasset` 13,029 / `9a9dc7f73a9436c86b5218a30254061f2fab3632b3bb25524a521174a7fa36e9`；`dafeiyu_q_r6_mat.uasset` 17,530 / `2998597f85fa7876bc9109395f9186b8e1448eca4c323074d0d29f42c9ba8e6e`。网格、基色、`BP_PlayerCharacter` 字节未变。
 - 复用注意：`Tools/import_135_dafeiyu_r6.py --apply` 仍按旧 `M_Q_Char` 父级创建 MIC；重跑后需重做本节专用父材质与参数，否则 `player_model_check` 会报父材质/标量不符。
 
-待用户确认修后 PIE 图；旧 `Dafeiyu_Q` 三件仍保留，用户确认后再删。
+用户已确认修后 PIE 图并批准删除旧资产，清理记录见下节。
+
+## 旧大肥鱼清理（2026-12-22）
+
+用户确认修后实机图后要求旧版大肥鱼删掉、只保留新模型。分支先 fast-forward 合入 `r6/135-136-integration` tip `2ca2c20`，再开始清理。
+
+- 旧引擎资产：在唯一隐藏编辑器 8135 用 `AssetTools.delete` 删除 `/Game/Game/Player/Dafeiyu_Q/{SM_Player_Dafeiyu_Q,dafeiyu_q_mat,dafeiyu_q_basecolor}`，三次都返回 True；删后 `exists` 全为 False，`Content/Game/Player/Dafeiyu_Q/README.md` 与空目录用文件系统删除。删前 referencers：网格无引用；材质只被旧网格引用；贴图只被旧材质引用；`BP_PlayerCharacter` 不引用旧目录。
+- 旧源与备份：删掉 `设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_web.glb`、`hunyuan_dafeiyu_q_preview.png`、`hunyuan_dafeiyu_q_result.png`、`hunyuan_dafeiyu_q_setup.png`、`ref_dafeiyu_whale_q_front.png` 和 `Tools/out/backup/{SM_Player_Dafeiyu_Q,dafeiyu_q_basecolor,dafeiyu_q_mat}.uasset`。记录保留并标历史：`3D/大肥鱼鲸鱼娘模型生成记录.md`、`3D/模型生成记录.md` 的 #127 节、`生成记录/hunyuan_dafeiyu_q_work.json`、`记录/旧版对照离线检查.json`；候选 README、生成记录、3D README、`Tools/README.md`、`模块记录.md` 已同步。
+- 候选 manifest：`user_visual_approval.old_asset_deletion_approved=true`，加 `old_asset_deletion_approved_on=2026-12-22`；`in_game_visual_review=approved_after_color_fix_2026-12-22`；加 `old_asset_cleanup` 清单，旧来源路径标为历史；`README.md`、`记录/生成记录.md`、`记录/旧版对照离线检查.json`、检查工具与测试的 bytes/SHA-256 以及 `SHA256SUMS.txt` 已重发。`r6_135_dafeiyu_candidate_check.py --records` 通过。
+- 新玩家回读：`dafeiyu_q_r6_mat` 父 `M_R6_Player_Color`、`Param=dafeiyu_q_r6_basecolor`、`Brightness=1.0`、`EmissiveBoost=2.3`；网格槽 `dafeiyu_q_r6_mat`；`BodyMesh` 仍为 `SM_Player_Dafeiyu_Q_R6` + `dafeiyu_q_r6_mat`，缩放 1.0、相对 Z 0。`BP_PlayerCharacter` 的依赖不含 `/Game/Game/Player/Dafeiyu_Q/`。旧 Dafeiyu_Q 三件的 `exists` 全 False。
+- 门禁：`round2_gate.player_model_check` 新增「旧 Dafeiyu_Q 三件必须不存在」与「BP 依赖不含旧目录」检查，并删 `check_asset_hash.ASSETS` 的旧三件；`round2_check.py --phases playermodel` 新增旧三件不存在断言。`round2_check --phases playermodel --tag r6_135_cleanup` PASS 15/15（报告 `Tools/out/round2_check_r6_135_cleanup_20261222-100033_report.txt`）；`round2_gate.player_model_check` 直接调用 PASS 问题 0；`python Tools/playcheck.py` PASS；`check_asset_hash record --force` → `backup` → `verify` PASS checked=37（manifest `EA89607D9CE89F9410B98B04B189C36D0F858FAF91EAC79F12535084984871A7`）。全量 `verify_gate` 本轮未跑；上一轮两次在 MCP 上卡住，本轮用以上定向门禁代替。
+- 范围：#136 的旧镰刀/旧子弹未动；未合并、未 push；隐藏 8135 已关闭。
