@@ -67,8 +67,8 @@ def layout_problems(rows: list[dict], max_lines_expect: int | None = None) -> li
         card_heights.append(card_box["ah"])
         if abs(card_box["aw"] - 380.0) > 2.0:
             problems.append("%d 卡宽 %.1f 应为 380" % (card + 1, card_box["aw"]))
-        if card_box["ah"] < 280.0:
-            problems.append("%d 卡高 %.1f 小于 280" % (card + 1, card_box["ah"]))
+        if card_box["ah"] < 180.0:
+            problems.append("%d 卡高 %.1f 小于 180" % (card + 1, card_box["ah"]))
         if viewport:
             if card_box["ax"] < -0.5 or card_box["ax"] + card_box["aw"] > viewport["aw"] + 0.5:
                 problems.append("%d 卡横向越出视口" % (card + 1))

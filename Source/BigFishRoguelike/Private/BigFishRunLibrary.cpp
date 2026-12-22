@@ -2579,18 +2579,36 @@ void UBigFishRunLibrary::FillHUDShowValues(UObject* WorldContextObject)
 		return;
 	}
 
-	FStructProperty* ViewProperty = FindFProperty<FStructProperty>(GameMode->GetClass(), TEXT("HUDViewRef"));
-	if (!ViewProperty || !ViewProperty->Struct)
+	FProperty* RawViewProperty = FindFProperty<FProperty>(GameMode->GetClass(), TEXT("HUDViewRef"));
+	void* ViewMemory = nullptr;
+	const UClass* ViewClass = nullptr;
+	const UScriptStruct* ViewStruct = nullptr;
+	if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(RawViewProperty))
+	{
+		UObject* ViewObject = ObjectProperty->GetObjectPropertyValue_InContainer(GameMode);
+		if (ViewObject)
+		{
+			ViewMemory = ViewObject;
+			ViewClass = ViewObject->GetClass();
+		}
+	}
+	else if (FStructProperty* StructProperty = CastField<FStructProperty>(RawViewProperty))
+	{
+		if (StructProperty->Struct)
+		{
+			ViewMemory = StructProperty->ContainerPtrToValuePtr<void>(GameMode);
+			ViewStruct = StructProperty->Struct;
+		}
+	}
+	if (!ViewMemory)
 	{
 		return;
 	}
-	void* ViewMemory = ViewProperty->ContainerPtrToValuePtr<void>(GameMode);
-	FDoubleProperty* SpeedField = FindFProperty<FDoubleProperty>(ViewProperty->Struct, TEXT("MoveSpeedDisplay"));
-	FDoubleProperty* TimeField = FindFProperty<FDoubleProperty>(ViewProperty->Struct, TEXT("TimeRemaining"));
-	FIntProperty* ToastField = FindFProperty<FIntProperty>(ViewProperty->Struct, TEXT("TowerToastIndex"));
+	FNumericProperty* SpeedField = ViewClass ? FindFProperty<FNumericProperty>(ViewClass, TEXT("MoveSpeedDisplay")) : FindFProperty<FNumericProperty>(ViewStruct, TEXT("MoveSpeedDisplay"));
+	FNumericProperty* TimeField = ViewClass ? FindFProperty<FNumericProperty>(ViewClass, TEXT("TimeRemaining")) : FindFProperty<FNumericProperty>(ViewStruct, TEXT("TimeRemaining"));
+	FIntProperty* ToastField = ViewClass ? FindFProperty<FIntProperty>(ViewClass, TEXT("TowerToastIndex")) : FindFProperty<FIntProperty>(ViewStruct, TEXT("TowerToastIndex"));
 	if (!SpeedField || !TimeField || !ToastField)
 	{
-		UE_LOG(LogTemp, Error, TEXT("FillHUDShowValues: S_HUDView is missing display fields"));
 		return;
 	}
 
@@ -2624,9 +2642,9 @@ void UBigFishRunLibrary::FillHUDShowValues(UObject* WorldContextObject)
 	{
 		TowerSpawned = State->TowerSpawned;
 	}
-	SpeedField->SetPropertyValue_InContainer(ViewMemory, GetMoveSpeedDisplay(MoveSpeed));
-	TimeField->SetPropertyValue_InContainer(ViewMemory, GetGlobalCountdown(Elapsed, FinalBossSpawnTime, BossCountdownSeconds));
-	ToastField->SetPropertyValue_InContainer(ViewMemory, GetTowerToastIndex(Elapsed, TowerFirstSpawnTime, TowerSpawnInterval, TowerSpawned, TowerToastSeconds));
+	SpeedField->SetFloatingPointPropertyValue(SpeedField->ContainerPtrToValuePtr<void>(ViewMemory), GetMoveSpeedDisplay(MoveSpeed));
+	TimeField->SetFloatingPointPropertyValue(TimeField->ContainerPtrToValuePtr<void>(ViewMemory), GetGlobalCountdown(Elapsed, FinalBossSpawnTime, BossCountdownSeconds));
+	ToastField->SetIntPropertyValue(ToastField->ContainerPtrToValuePtr<void>(ViewMemory), static_cast<int64>(GetTowerToastIndex(Elapsed, TowerFirstSpawnTime, TowerSpawnInterval, TowerSpawned, TowerToastSeconds)));
 }
 
 double UBigFishRunLibrary::GetEnemyMoveSpeed(UObject* Enemy)
