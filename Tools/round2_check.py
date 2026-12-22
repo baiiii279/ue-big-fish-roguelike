@@ -1813,7 +1813,7 @@ def _pm_shot(m, out_dir, name):
 def phase_player_model(run, m, evidence_dir=None):
     from formal_defaults import START_WEAPON_MISSILE
 
-    removed_old = ["/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"]
+    removed_old = ["/Game/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor", "/Game/Game/Player/Dafeiyu_Q/dafeiyu_q_mat"] + ["/Game/Game/Player/" + name for name in ("M_Player_Dafeiyu", "M_Player_Dafeiyu_3D", "M_Player_Dafeiyu_Hunyuan", "SM_Player_Dafeiyu", "SM_Player_Dafeiyu_Hunyuan", "T_Player_Dafeiyu", "T_Player_Dafeiyu_3D", "T_Player_Dafeiyu_Hunyuan_BaseColor", "T_Player_Dafeiyu_Hunyuan_MR", "T_Player_Dafeiyu_Hunyuan_N")]
     still_old = []
     for asset in removed_old:
         try:
@@ -1821,7 +1821,7 @@ def phase_player_model(run, m, evidence_dir=None):
                 still_old.append(asset)
         except Exception as exc:
             still_old.append(asset + "（读不到：" + str(exc)[:80] + "）")
-    run.record(not still_old, "旧 Dafeiyu_Q 三件已在编辑器删除且不可读：%s" % (still_old or "无残留"))
+    run.record(not still_old, "旧玩家资产（Dafeiyu_Q 三件 + Player 根下 10 件）已在编辑器删除且不可读：%s" % (still_old or "无残留"))
 
     mesh_ref = {"refPath": PLAYER_MODEL_MESH_PIE + "." + PLAYER_MODEL_MESH_PIE.rsplit("/", 1)[-1]}
     try:
@@ -2696,6 +2696,63 @@ def _r5w_preview_shot(m, out_dir, stem):
     path = out_dir / ("%s_%s.png" % (stem, datetime.now().strftime("%Y%m%d-%H%M%S")))
     path.write_bytes(base64.b64decode(shot["data"]))
     return str(path)
+
+
+def _whale_root_window_ref(snap):
+    windows = [line for line in snap.splitlines() if line.startswith("window ")]
+    for line in windows:
+        if "Unreal Editor" in line or "虚幻编辑器" in line:
+            mm = re.search(r"\[ref=(\w+)\]", line)
+            if mm:
+                return mm.group(1)
+    for line in windows:
+        mm = re.search(r"\[ref=(\w+)\]", line)
+        if mm:
+            return mm.group(1)
+    return ""
+
+
+def _whale_pie_shot(m, out_dir, stem):
+    from PIL import Image
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    snap = slate(m)
+    _win, wref, _nodes = art89_lighting._preview(snap)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    if wref:
+        shot = m.call(SLATE, "Screenshot", {"ref": wref}, 180)
+        if isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data"):
+            path = out_dir / ("%s_%s.png" % (stem, stamp))
+            path.write_bytes(base64.b64decode(shot["data"]))
+            return str(path)
+    root = _whale_root_window_ref(snap)
+    if not root:
+        return ""
+    shot = m.call(SLATE, "Screenshot", {"ref": root}, 180)
+    if not (isinstance(shot, dict) and str(shot.get("mimeType", "")).startswith("image/") and shot.get("data")):
+        return ""
+    root_path = out_dir / ("%s_%s_root.png" % (stem, stamp))
+    root_path.write_bytes(base64.b64decode(shot["data"]))
+    (out_dir / ("%s_%s_slate.txt" % (stem, stamp))).write_text(snap, encoding="utf-8")
+    im = Image.open(root_path).convert("RGB")
+    width, height = im.size
+    left = int(round(width * 14.0 / 2614.0))
+    top = int(round(height * 288.0 / 1558.0))
+    bottom = int(round(height * 64.0 / 1558.0))
+    if width - 2 * left < 320 or height - top - bottom < 200:
+        return ""
+    path = out_dir / ("%s_%s.png" % (stem, stamp))
+    im.crop((left, top, width - left, height - bottom)).save(path)
+    return str(path)
+
+
+def _whale_pixel_diff(path_a, path_b):
+    from PIL import Image, ImageChops, ImageStat
+    a = Image.open(path_a).convert("RGB")
+    b = Image.open(path_b).convert("RGB")
+    if a.size != b.size:
+        return None
+    return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3.0
 
 
 BC_WEIGHT_BY_ID = {
@@ -4370,12 +4427,21 @@ def phase_shockwave_fx(run, m, evidence_dir=None):
 def phase_weapon_models(run, m, evidence_dir=None):
     from formal_defaults import FORMAL_CFG
 
-    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "r5-129"
+    out_dir = Path(evidence_dir) if evidence_dir else ROOT / "Tools" / "out" / "r6_136_preview"
     out_dir.mkdir(parents=True, exist_ok=True)
+    retired_weapons = ["/Game/Game/Weapons/" + name for name in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet", "T_Scythe_BaseColor", "T_Bullet_BaseColor")]
+    still_old_weapons = []
+    for asset in retired_weapons:
+        try:
+            if bool(unwrap(m.call(TS_ASSET, "exists", {"path": asset}, 60))):
+                still_old_weapons.append(asset)
+        except Exception as exc:
+            still_old_weapons.append(asset + "（读不到：" + str(exc)[:80] + "）")
+    run.record(not still_old_weapons, "旧武器资产 6 件已在编辑器删除且不可读：%s" % (still_old_weapons or "无残留"))
     blade_cls = "/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade_C"
     proj_cls = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"
-    scythe_mesh = "/Game/Game/Weapons/SM_Scythe.SM_Scythe"
-    bullet_mesh = "/Game/Game/Weapons/SM_Bullet.SM_Bullet"
+    scythe_mesh = "/Game/Game/Weapons/SM_WhaleTailBlade.SM_WhaleTailBlade"
+    bullet_mesh = "/Game/Game/Weapons/SM_WhaleProjectile.SM_WhaleProjectile"
     base_ov = _art91_overrides()
 
     lease = PropsLease(m, {CFG_CDO: base_ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
@@ -4471,19 +4537,19 @@ def phase_weapon_models(run, m, evidence_dir=None):
                 time.sleep(0.05)
             shot_a = ""
             try:
-                shot_a = _r5w_preview_shot(m, out_dir, "129_scythe")
+                shot_a = _whale_pie_shot(m, out_dir, "pie_whale_blade_default")
             except Exception as exc:
-                run.notes.append("镰刀截图失败：%s" % str(exc)[:160])
-            run.record(mesh_total >= 2 and mesh_hits == mesh_total, "武器模型 PIE 镰刀：运行期 %d/%d 把刃的 BladeMesh.StaticMesh 为 SM_Scythe（旧占位 Cone=%s）" % (mesh_hits, mesh_total, mesh_bad))
-            run.record(orient_n >= 4 and max_yaw_err <= 5.0, "武器模型 PIE 镰刀朝向：%d 个样本刃尖朝环绕切线，最大偏角 %.2f°（≤5°，旧锥体/朝向固定时约 90°）" % (orient_n, max_yaw_err))
-            run.record(chord_n >= 2 and not chord_bad, "武器模型 PIE 镰刀实际位移：%d 段弦方向与切线朝向一致（误差≤8°或超限=%s）" % (chord_n, chord_bad))
-            run.record(not vis_bad, "武器模型 PIE 镰刀可见：组件可见、不隐藏、无材料覆盖（根组件相对旋转随 actor 切线朝向变化，模板旋转已由静态判据核为 0；异常=%s）" % vis_bad[:3])
-            run.record(not num_bad, "武器模型 PIE 镰刀数值不回归：OrbitRadius=%.1f AngularSpeed=%.1f WeaponDamage=%.1f ContactRadius=%.1f HitInterval=%.2f（异常=%s）" % (
+                run.notes.append("鲸尾刃截图失败：%s" % str(exc)[:160])
+            run.record(mesh_total >= 2 and mesh_hits == mesh_total, "武器模型 PIE 鲸尾刃：运行期 %d/%d 把刃的 BladeMesh.StaticMesh 为 SM_WhaleTailBlade（异常=%s）" % (mesh_hits, mesh_total, mesh_bad))
+            run.record(orient_n >= 4 and max_yaw_err <= 5.0, "武器模型 PIE 鲸尾刃朝向：%d 个样本刃尖朝环绕切线，最大偏角 %.2f°（≤5°，旧锥体/朝向固定时约 90°）" % (orient_n, max_yaw_err))
+            run.record(chord_n >= 2 and not chord_bad, "武器模型 PIE 鲸尾刃实际位移：%d 段弦方向与切线朝向一致（误差≤8°或超限=%s）" % (chord_n, chord_bad))
+            run.record(not vis_bad, "武器模型 PIE 鲸尾刃可见：组件可见、不隐藏、无材料覆盖（根组件相对旋转随 actor 切线朝向变化，模板旋转已由静态判据核为 0；异常=%s）" % vis_bad[:3])
+            run.record(not num_bad, "武器模型 PIE 鲸尾刃数值不回归：OrbitRadius=%.1f AngularSpeed=%.1f WeaponDamage=%.1f ContactRadius=%.1f HitInterval=%.2f（异常=%s）" % (
                 expected_props["OrbitRadius"], expected_props["OrbitAngularSpeed"], expected_props["WeaponDamage"], expected_props["ContactRadius"], expected_props["HitInterval"], num_bad[:5]))
-            run.record(bool(shot_a) and Path(shot_a).stat().st_size > 5000, "武器模型 PIE 镰刀截图已落盘：%s" % (shot_a or "空"))
-            run.notes.append("武器模型镰刀截图=%s" % shot_a)
+            run.record(bool(shot_a) and Path(shot_a).stat().st_size > 5000, "武器模型 PIE 鲸尾刃截图已落盘：%s" % (shot_a or "空"))
+            run.notes.append("武器模型鲸尾刃截图=%s" % shot_a)
         if not blades:
-            run.record(False, "武器模型 PIE 镰刀：找不到环绕刃，无法核对模型与朝向")
+            run.record(False, "武器模型 PIE 鲸尾刃：找不到环绕刃，无法核对模型与朝向")
     finally:
         stop_and_settle(m)
         lease.exit()
@@ -4503,12 +4569,22 @@ def phase_weapon_models(run, m, evidence_dir=None):
             if get_props(m, gm, ["bRunActive"]).get("bRunActive"):
                 break
             time.sleep(0.2)
-        state = {"mesh_hits": 0, "mesh_total": 0, "mesh_bad": [], "vis_bad": [], "num_bad": [], "yaw_aim_bad": [], "vel_bad": [], "yaw_n": 0, "shot": ""}
+        state = {"mesh_hits": 0, "mesh_total": 0, "mesh_bad": [], "vis_bad": [], "num_bad": [], "yaw_aim_bad": [], "vel_bad": [], "yaw_n": 0, "shot": "", "track": {}, "moved": []}
         processed = set()
         t0 = time.time()
         while time.time() - t0 < 12.0 and state["yaw_n"] < 6:
-            projs = [p for p in find_actors(m, actor_type=proj_cls) if "UEDPIE" in ref_path(p)]
-            for p in projs:
+            live_projs = [p for p in find_actors(m, actor_type=proj_cls) if "UEDPIE" in ref_path(p)]
+            for p in live_projs:
+                rp_t = ref_path(p)
+                tx_t = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp_t}}, 30)) or {}
+                loc_t = tx_t.get("location") or {}
+                lx_t, ly_t = float(loc_t.get("x") or 0.0), float(loc_t.get("y") or 0.0)
+                if rp_t in state["track"]:
+                    dist_t = math.hypot(lx_t - state["track"][rp_t][0], ly_t - state["track"][rp_t][1])
+                    if dist_t > 1.0:
+                        state["moved"].append(dist_t)
+                state["track"][rp_t] = (lx_t, ly_t)
+            for p in live_projs:
                 rp = ref_path(p)
                 if rp in processed:
                     continue
@@ -4565,23 +4641,136 @@ def phase_weapon_models(run, m, evidence_dir=None):
                     got = aprops.get(k)
                     if not isinstance(got, (int, float)) or abs(float(got) - want) > 1e-3:
                         state["num_bad"].append("%s %s=%s≠%s" % (rp.rsplit(".", 1)[-1], k, got, want))
-                if not state["shot"]:
-                    try:
-                        state["shot"] = _r5w_preview_shot(m, out_dir, "129_bullet")
-                    except Exception as exc:
-                        run.notes.append("子弹截图失败：%s" % str(exc)[:160])
             time.sleep(0.05)
-        run.record(state["mesh_total"] >= 2 and state["mesh_hits"] == state["mesh_total"], "武器模型 PIE 子弹：运行期 Body.StaticMesh 为 SM_Bullet 的投射物 %d/%d（旧占位 Sphere=%s）" % (state["mesh_hits"], state["mesh_total"], state["mesh_bad"]))
-        run.record(state["yaw_n"] >= 2 and not state["yaw_aim_bad"], "武器模型 PIE 子弹朝向瞄准：%d 个样本 actor yaw 朝 AimDirection=(0,1,0)（90°），异常=%s" % (state["yaw_n"], state["yaw_aim_bad"]))
-        run.record(state["yaw_n"] >= 2 and not state["vel_bad"], "武器模型 PIE 子弹朝前：%d 个样本 ProjectileMovement.Velocity 与 actor 前向、AimDirection=(0,1,0) 的角度差都 ≤3°（异常=%s）" % (state["yaw_n"], state["vel_bad"]))
-        run.record(not state["vis_bad"], "武器模型 PIE 子弹可见：组件可见、不隐藏、无材料覆盖或相对旋转、缩放统一（异常=%s）" % state["vis_bad"][:3])
-        run.record(not state["num_bad"], "武器模型 PIE 子弹数值不回归：Damage=%.0f Speed=%.0f MaxRange=%.0f（异常=%s）" % (float(FORMAL_CFG["OpeningProjectileDamage"]), float(FORMAL_CFG["OpeningProjectileSpeed"]), float(FORMAL_CFG["OpeningProjectileRange"]), state["num_bad"][:5]))
-        run.record(bool(state["shot"]) and Path(state["shot"]).stat().st_size > 5000, "武器模型 PIE 子弹截图已落盘：%s" % (state["shot"] or "空"))
-        run.notes.append("武器模型子弹截图=%s 采样=%d" % (state["shot"], state["yaw_n"]))
+        shot_a = ""
+        shot_b = ""
+        try:
+            shot_a = _whale_pie_shot(m, out_dir, "pie_whale_projectile_a")
+            time.sleep(0.25)
+            shot_b = _whale_pie_shot(m, out_dir, "pie_whale_projectile_b")
+        except Exception as exc:
+            run.notes.append("鲸鱼弹截图失败：%s" % str(exc)[:160])
+        state["shot"] = shot_a
+        run.record(state["mesh_total"] >= 2 and state["mesh_hits"] == state["mesh_total"], "武器模型 PIE 鲸鱼弹：运行期 Body.StaticMesh 为 SM_WhaleProjectile 的投射物 %d/%d（异常=%s）" % (state["mesh_hits"], state["mesh_total"], state["mesh_bad"]))
+        run.record(state["yaw_n"] >= 2 and not state["yaw_aim_bad"], "武器模型 PIE 鲸鱼弹朝向瞄准：%d 个样本 actor yaw 朝 AimDirection=(0,1,0)（90°），异常=%s" % (state["yaw_n"], state["yaw_aim_bad"]))
+        run.record(state["yaw_n"] >= 2 and not state["vel_bad"], "武器模型 PIE 鲸鱼弹朝前：%d 个样本 ProjectileMovement.Velocity 与 actor 前向、AimDirection=(0,1,0) 的角度差都 ≤3°（异常=%s）" % (state["yaw_n"], state["vel_bad"]))
+        run.record(state["yaw_n"] >= 2 and bool(state["moved"]) and max(state["moved"]) > 20.0, "武器模型 PIE 鲸鱼弹实际飞行：%d 次位置位移采样，最大 %.1fcm" % (len(state["moved"]), max(state["moved"]) if state["moved"] else 0.0))
+        run.record(not state["vis_bad"], "武器模型 PIE 鲸鱼弹可见：组件可见、不隐藏、无材料覆盖或相对旋转、缩放统一（异常=%s）" % state["vis_bad"][:3])
+        run.record(not state["num_bad"], "武器模型 PIE 鲸鱼弹数值不回归：Damage=%.0f Speed=%.0f MaxRange=%.0f（异常=%s）" % (float(FORMAL_CFG["OpeningProjectileDamage"]), float(FORMAL_CFG["OpeningProjectileSpeed"]), float(FORMAL_CFG["OpeningProjectileRange"]), state["num_bad"][:5]))
+        diff = _whale_pixel_diff(shot_a, shot_b) if shot_a and shot_b else None
+        run.record(bool(shot_a) and bool(shot_b) and Path(shot_a).stat().st_size > 5000 and Path(shot_b).stat().st_size > 5000 and diff is not None and diff > 0.01, "武器模型 PIE 鲸鱼弹飞行截图已落盘：%s / %s 帧差=%.3f" % (shot_a or "空", shot_b or "空", diff if diff is not None else -1.0))
+        run.notes.append("武器模型鲸鱼弹截图=%s / %s 采样=%d 位移样本=%d" % (shot_a, shot_b, state["yaw_n"], len(state["moved"])))
     finally:
         stop_and_settle(m)
         lease.exit()
-    run.record(lease.restored and lease.restore_ok and not lease.problems, "武器模型 PIE 子弹：临时配置/瞄准注入已还原%s" % ("" if lease.restore_ok else " problems=%s" % lease.problems))
+    run.record(lease.restored and lease.restore_ok and not lease.problems, "武器模型 PIE 鲸鱼弹：临时配置/瞄准注入已还原%s" % ("" if lease.restore_ok else " problems=%s" % lease.problems))
+    _whale_orbit_evidence(run, m, out_dir, blade_cls, scythe_mesh)
+
+
+def _whale_orbit_evidence(run, m, out_dir, blade_cls, mesh_ref):
+    from formal_defaults import FORMAL_CFG
+
+    for n in (2, 3, 4):
+        ov = _art91_overrides()
+        ov["OrbitBladeCount"] = n
+        lease = PropsLease(m, {CFG_CDO: ov, GI_CDO: {"StartWeaponId": START_WEAPON_BLADE}})
+        lease.enter()
+        try:
+            gm = start_and_wait(m)
+            for _ in range(80):
+                if get_props(m, gm, ["bRunActive"]).get("bRunActive"):
+                    break
+                time.sleep(0.2)
+            deadline = time.time() + 12.0
+            while time.time() < deadline:
+                live = [b for b in find_actors(m, actor_type=blade_cls) if "UEDPIE" in ref_path(b)]
+                if len(live) == n:
+                    break
+                time.sleep(0.2)
+
+            def snapshot():
+                pawn = find_pawn(m)
+                pl = actor_loc(m, pawn) if pawn else {}
+                px = float((pl or {}).get("x") or 0.0)
+                py = float((pl or {}).get("y") or 0.0)
+                rows = []
+                for b in [x for x in find_actors(m, actor_type=blade_cls) if "UEDPIE" in ref_path(x)]:
+                    rp = ref_path(b)
+                    tb = time.time()
+                    tx = unwrap(m.call(TS_ACTOR, "get_actor_transform", {"actor": {"refPath": rp}}, 30)) or {}
+                    ta = time.time()
+                    loc = tx.get("location") or {}
+                    x = float(loc.get("x") or 0.0)
+                    y = float(loc.get("y") or 0.0)
+                    pr = get_props(m, {"refPath": rp}, ["OrbitAngle", "SlotAngle", "OrbitRadius", "OrbitAngularSpeed", "WeaponDamage", "ContactRadius", "HitInterval", "bOrbit"])
+                    cp = get_props(m, {"refPath": rp + ".BladeMesh"}, ["StaticMesh", "bVisible", "bHiddenInGame", "OverrideMaterials"])
+                    rows.append({"ref": rp, "polar": math.degrees(math.atan2(y - py, x - px)) % 360.0, "props": pr, "mesh": ref_path(cp.get("StaticMesh")), "visible": bool(cp.get("bVisible")) and not bool(cp.get("bHiddenInGame")), "override": bool(cp.get("OverrideMaterials")), "ts": (tb + ta) / 2.0})
+                return rows, time.time()
+
+            rows0, _ = snapshot()
+            time.sleep(0.8)
+            rows1, _ = snapshot()
+            want_rate = float(FORMAL_CFG["OrbitBladeAngularSpeed"])
+
+            mesh_bad = [r["ref"] for r in rows1 if r["mesh"] != mesh_ref or not r["visible"] or r["override"]]
+            run.record(len(rows0) == n and len(rows1) == n and not mesh_bad, "鲸尾刃 %d 刃 PIE：运行期找到 %d/%d 把，全为 SM_WhaleTailBlade 且可见无覆盖（异常=%s）" % (n, len(rows1), n, mesh_bad[:3]))
+
+            want_gap = 360.0 / n
+            tref = max((r["ts"] for r in rows1), default=0.0)
+            adjusted = sorted((r["polar"] + want_rate * (tref - r["ts"])) % 360.0 for r in rows1)
+            gaps = [(adjusted[(i + 1) % n] - adjusted[i]) % 360.0 for i in range(n)] if len(adjusted) == n and n > 1 else []
+            slot_rows = sorted(float(r["props"].get("SlotAngle") or 0.0) for r in rows1)
+            sgaps = [(slot_rows[(i + 1) % n] - slot_rows[i]) % 360.0 for i in range(n)] if len(slot_rows) == n and n > 1 else []
+            gaps_ok = len(gaps) == n and all(abs(g - want_gap) <= 4.0 for g in gaps)
+            slots_ok = len(sgaps) == n and all(abs(g - want_gap) <= 0.01 for g in sgaps)
+            run.record(gaps_ok and slots_ok, "鲸尾刃 %d 刃等角排布：采样时刻归一后极角间隔=%s 偏差≤4°，SlotAngle 间隔=%s 期望%.1f" % (n, ["%.2f" % g for g in gaps], ["%.2f" % g for g in sgaps], want_gap))
+
+            prev = {r["ref"]: r for r in rows0}
+            rates = []
+            dts = []
+            for r in rows1:
+                r0 = prev.get(r["ref"])
+                dt = r["ts"] - r0["ts"] if r0 else 0.0
+                if r0 and dt > 0.0:
+                    dts.append(dt)
+                    rates.append(float((r["props"].get("OrbitAngle") or 0.0) - (r0["props"].get("OrbitAngle") or 0.0)) / dt)
+            rate_ok = len(rates) == n and all(abs(rate - want_rate) <= max(15.0, abs(want_rate) * 0.10) for rate in rates)
+            run.record(rate_ok and all(abs(rate) > max(20.0, abs(want_rate) * 0.25) for rate in rates), "鲸尾刃 %d 刃实际环绕：OrbitAngle 速率=%s 期望=%.1f（dt=%s）" % (n, ["%.1f" % rate for rate in rates], want_rate, ["%.2f" % dt for dt in dts]))
+
+            want_props = {"OrbitRadius": float(FORMAL_CFG["OrbitBladeRadius"]), "OrbitAngularSpeed": want_rate, "WeaponDamage": float(FORMAL_CFG["OrbitBladeDamage"]), "ContactRadius": float(FORMAL_CFG["OrbitBladeContactRadius"]), "HitInterval": float(FORMAL_CFG["OrbitBladeHitInterval"])}
+            num_bad = []
+            for r in rows1:
+                for key, want in want_props.items():
+                    got = r["props"].get(key)
+                    if not isinstance(got, (int, float)) or abs(float(got) - want) > 1e-3:
+                        num_bad.append("%s=%s≠%s" % (key, got, want))
+                if not bool(r["props"].get("bOrbit")):
+                    num_bad.append("bOrbit=False")
+            run.record(not num_bad and len(rows1) == n, "鲸尾刃 %d 刃数值不回归：半径/角速度/伤害/接触半径/命中间隔与配置一致（异常=%s）" % (n, num_bad[:4]))
+
+            shot_a = ""
+            try:
+                shot_a = _whale_pie_shot(m, out_dir, "pie_whale_orbit%d_a" % n)
+            except Exception as exc:
+                run.notes.append("鲸尾刃%d刃截图失败：%s" % (n, str(exc)[:160]))
+            time.sleep(0.35)
+            shot_b = ""
+            try:
+                shot_b = _whale_pie_shot(m, out_dir, "pie_whale_orbit%d_b" % n)
+            except Exception as exc:
+                run.notes.append("鲸尾刃%d刃截图失败：%s" % (n, str(exc)[:160]))
+            diff = None
+            if shot_a and shot_b:
+                try:
+                    diff = _whale_pixel_diff(shot_a, shot_b)
+                except Exception:
+                    diff = None
+            run.record(bool(shot_a) and bool(shot_b) and Path(shot_a).stat().st_size > 50000 and Path(shot_b).stat().st_size > 50000 and diff is not None and diff > 0.01, "鲸尾刃 %d 刃 PIE 截图 A/B 已落盘：%s / %s 帧差=%.3f" % (n, shot_a or "空", shot_b or "空", diff if diff is not None else -1.0))
+            run.notes.append("鲸尾刃%d刃截图=%s / %s 极角间隔=%s 速率=%s" % (n, shot_a, shot_b, ["%.2f" % g for g in gaps], ["%.1f" % rate for rate in rates]))
+        finally:
+            stop_and_settle(m)
+            lease.exit()
+        run.record(lease.restored and lease.restore_ok and not lease.problems, "鲸尾刃 %d 刃 PIE：临时 OrbitBladeCount=%d 已还原%s" % (n, n, "" if lease.restore_ok else " problems=%s" % lease.problems))
 
 
 def phase_pause(run, m):

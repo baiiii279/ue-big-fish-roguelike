@@ -118,7 +118,7 @@ def arena_problems(path: Path) -> list[str]:
 
 # Modules that run something on import. Empty today: every Tools script guards its
 # work behind __name__ == "__main__". Add a name here only with the reason.
-IMPORT_SKIP: dict[str, str] = {}
+IMPORT_SKIP: dict[str, str] = {"ue_player_uv_extract": "UE 编辑器内 -ExecutePythonScript/remote execution 脚本，顶层 import unreal"}
 
 
 def import_problems() -> tuple[list[str], list[str]]:

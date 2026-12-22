@@ -132,6 +132,21 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
+    print("step 24 test_model_uv_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_model_uv_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 25 model_uv_check dafeiyu OBJ")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "model_uv_check.py"), "--dafeiyu"], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 26 test_player_uv_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_player_uv_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("playcheck PASS")
     return 0
 

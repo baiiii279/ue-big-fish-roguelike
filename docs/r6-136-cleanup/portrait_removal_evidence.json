@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-22",
+  "before_cleanup": {
+    "M_Player_Dafeiyu_referencers": [
+      "/Game/Game/Player/BP_PlayerCharacter"
+    ],
+    "component": "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter_C:Portrait_GEN_VARIABLE",
+    "component_class": "/Script/Engine.MaterialBillboardComponent",
+    "bVisible": false,
+    "bHiddenInGame": false,
+    "elements": [
+      {
+        "material": "/Game/Game/Player/M_Player_Dafeiyu.M_Player_Dafeiyu",
+        "baseSizeX": 140,
+        "baseSizeY": 140
+      }
+    ],
+    "graph_node_hits_for_Portrait": 0,
+    "graphs_checked": [
+      "UserConstructionScript",
+      "TryApplyRunInit",
+      "FireOpeningShot",
+      "UpdateRunAnim",
+      "InitAnimParams",
+      "UpdateIdleAnim",
+      "EventGraph"
+    ]
+  },
+  "action": "ActorTools.remove_component on the hidden Portrait MaterialBillboardComponent; compile_blueprint BP_PlayerCharacter; save_assets BP_PlayerCharacter; then M_Player_Dafeiyu referencers became empty",
+  "after": {
+    "component_present": false,
+    "BP_PlayerCharacter_dependencies_old_player_assets": [],
+    "M_Player_Dafeiyu_referencers": []
+  },
+  "evidence": [
+    "inspect_player_components.log",
+    "inspect_portrait_graphs.log",
+    "inspect_after_portrait.log",
+    "apply2.log",
+    "apply3.log"
+  ]
+}
