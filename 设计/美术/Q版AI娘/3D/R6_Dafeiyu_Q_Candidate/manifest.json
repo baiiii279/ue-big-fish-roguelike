@@ -229,8 +229,8 @@
     },
     {
       "path": "记录/旧版对照离线检查.json",
-      "bytes": 2094,
-      "sha256": "c3cfa6c6b52116144bd91c548d18d9ca2157fd7c77d3df2a2a13f3b19f8d9fc9",
+      "bytes": 2021,
+      "sha256": "aeec8e927a8ca3ef35dc5321c3feafba2a4f409eba0ce53e9b373e0e9210e215",
       "role": "生成记录或离线证据"
     },
     {
