@@ -67,5 +67,7 @@
   },
   "bytes": 73637084,
   "sha256": "8066041a86cc1c901c0a027a026d110e06db2a113e28232a07a6f034f1ae8412",
-  "ok": false
+  "ok": false,
+  "historical_note": "旧源模型 hunyuan_dafeiyu_q_web.glb 已于 2026-12-22 按用户批准删除；本文件仅保留为历史对照记录，不是现役资产检查。",
+  "historical": true
 }

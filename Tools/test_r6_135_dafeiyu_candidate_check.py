@@ -90,13 +90,12 @@ class CandidateCheckTests(unittest.TestCase):
             self.assertFalse(r['ok'])
             self.assertTrue(any('高度' in x for x in r['problems']), r['problems'])
 
-    def test_adult_old_model_is_rejected_by_silhouette_ratio(self):
-        root = Path(__file__).resolve().parents[1]
-        old = root / '设计' / '美术' / 'Q版AI娘' / '3D' / 'hunyuan_dafeiyu_q_web.glb'
-        if not old.exists(): self.skipTest('old source model not present')
-        r = candidate_check.check_candidate(old)
-        self.assertFalse(r['ok'])
-        self.assertTrue(any('轮廓' in x or '高度' in x for x in r['problems']), r['problems'])
+    def test_narrow_adult_ratio_is_rejected_by_silhouette_ratio(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'narrow.glb'; make_fixture(p, width=0.55, height=0.9, depth=0.28, scale=2.0)
+            r = candidate_check.check_candidate(p)
+            self.assertFalse(r['ok'])
+            self.assertTrue(any('轮廓' in x for x in r['problems']), r['problems'])
 
     def test_cli_writes_json_and_returns_nonzero_for_bad_model(self):
         with tempfile.TemporaryDirectory() as d:
@@ -117,6 +116,7 @@ def _write_records_dir(directory, status='approved_for_import'):
         'user_visual_approval': {
             'candidate_commit': 'e5009883f078c3b56762e50cc22fb586d01348dd',
             'approved_on': '2026-12-21',
+            'old_asset_deletion_approved': True,
         },
         'files': [{'path': 'a.bin', 'bytes': len(blob), 'sha256': hashlib.sha256(blob).hexdigest()}],
         'tooling': [],
@@ -154,6 +154,14 @@ class CandidateRecordTests(unittest.TestCase):
             (Path(d) / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
             problems = candidate_check.records_problems(Path(d))
             self.assertTrue(any('user_visual_approval' in p or '批准' in p for p in problems), problems)
+
+    def test_old_asset_deletion_approval_is_required(self):
+        with tempfile.TemporaryDirectory() as d:
+            manifest = _write_records_dir(d)
+            manifest['user_visual_approval']['old_asset_deletion_approved'] = False
+            (Path(d) / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+            problems = candidate_check.records_problems(Path(d))
+            self.assertTrue(any('old_asset_deletion_approved' in p for p in problems), problems)
 
     def test_playcheck_wires_candidate_check_and_tests(self):
         text = (TOOLS.parent / 'Tools' / 'playcheck.py').read_text(encoding='utf-8')

@@ -2991,10 +2991,19 @@ PLAYER_MODEL_FOLDER = "/Game/Game/Player/Dafeiyu_Q_R6"
 PLAYER_MODEL_MESH = PLAYER_MODEL_FOLDER + "/SM_Player_Dafeiyu_Q_R6"
 PLAYER_MODEL_MIC = PLAYER_MODEL_FOLDER + "/dafeiyu_q_r6_mat"
 PLAYER_MODEL_TEXTURE = PLAYER_MODEL_FOLDER + "/dafeiyu_q_r6_basecolor"
+PLAYER_MODEL_MATERIAL = PLAYER_MODEL_FOLDER + "/M_R6_Player_Color"
+PLAYER_MODEL_BRIGHTNESS = 1.0
+PLAYER_MODEL_EMISSIVE_BOOST = 2.3
 PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 PLAYER_CDO = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
 PLAYER_OLD_MESH = "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan"
 PLAYER_OLD_MIC = "/Game/Game/Player/M_Player_Dafeiyu_Hunyuan"
+PLAYER_REMOVED_OLD_FOLDER = "/Game/Game/Player/Dafeiyu_Q"
+PLAYER_REMOVED_OLD_ASSETS = (
+    PLAYER_REMOVED_OLD_FOLDER + "/SM_Player_Dafeiyu_Q",
+    PLAYER_REMOVED_OLD_FOLDER + "/dafeiyu_q_basecolor",
+    PLAYER_REMOVED_OLD_FOLDER + "/dafeiyu_q_mat",
+)
 PLAYER_MODEL_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "R6_Dafeiyu_Q_Candidate" / "candidate" / "dafeiyu_q_r6_candidate_180cm.glb"
 PLAYER_MODEL_SOURCE_SHA256 = "2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c"
 PLAYER_MODEL_README = ROOT / "Content" / "Game" / "Player" / "Dafeiyu_Q_R6" / "README.md"
@@ -3092,10 +3101,30 @@ def player_model_check(mcp):
         except McpError:
             cls = ""
         if cls != "MaterialInstanceConstant":
-            problems.append("%s 不是 MaterialInstanceConstant（应为 M_Q_Char 实例）" % mi_name)
+            problems.append("%s 不是 MaterialInstanceConstant（应为 R6 专用补亮材质实例）" % mi_name)
         parent = ref_path(get_props(mcp, _pm_obj(PLAYER_MODEL_MIC), ["Parent"]).get("Parent")).split(".")[0]
-        if parent != "/Game/Game/Characters/M_Q_Char":
-            problems.append("%s 的父材质是 %s，应为 Characters/M_Q_Char" % (mi_name, parent.rsplit("/", 1)[-1] or "空"))
+        if parent != PLAYER_MODEL_MATERIAL:
+            problems.append("%s 的父材质是 %s，应为 Dafeiyu_Q_R6/M_R6_Player_Color（R6 专用补亮父材质，共享 M_Q_Char 不改）" % (mi_name, parent.rsplit("/", 1)[-1] or "空"))
+        if not exists(PLAYER_MODEL_MATERIAL):
+            problems.append("缺 R6 专用补亮父材质 M_R6_Player_Color")
+        else:
+            try:
+                mcls = mcp.call(TS_ASSET, "get_asset_class", {"asset_path": PLAYER_MODEL_MATERIAL}, 60)
+            except McpError:
+                mcls = ""
+            if mcls != "Material":
+                problems.append("M_R6_Player_Color 不是 Material（实际 %s）" % (mcls or "空"))
+        for pname, want in (("Brightness", PLAYER_MODEL_BRIGHTNESS), ("EmissiveBoost", PLAYER_MODEL_EMISSIVE_BOOST)):
+            try:
+                got = unwrap(mcp.call(MI, "get_scalar_parameter", {"instance": _pm_obj(PLAYER_MODEL_MIC), "name": pname}, 60))
+            except McpError as exc:
+                problems.append("%s 的 %s 标量参数读不到：%s" % (mi_name, pname, str(exc)[:80]))
+                continue
+            try:
+                if abs(float(got) - want) > 0.02:
+                    problems.append("%s 的 %s=%.2f，应为 %.2f（上色补偿固定档）" % (mi_name, pname, float(got), want))
+            except (TypeError, ValueError):
+                problems.append("%s 的 %s 返回值 %r 不是数字" % (mi_name, pname, got))
         try:
             tex = ref_path(unwrap(mcp.call(MI, "get_texture_parameter", {"instance": _pm_obj(PLAYER_MODEL_MIC), "name": "Param"}, 60))).split(".")[0]
         except McpError:
@@ -3118,6 +3147,15 @@ def player_model_check(mcp):
             problems.append("共享主材质 M_Q_Char 的 Param 贴图参数丢了")
     except McpError as exc:
         problems.append("共享主材质 M_Q_Char 参数读不到：%s" % str(exc)[:120])
+
+    try:
+        params = mcp.call(MI, "list_parameters", {"material": _pm_obj(PLAYER_MODEL_MATERIAL)}, 60) or []
+        names = {item.get("name") for item in params if isinstance(item, dict)}
+        for need in ("Param", "Brightness", "EmissiveBoost"):
+            if need not in names:
+                problems.append("R6 专用父材质 M_R6_Player_Color 缺参数 %s" % need)
+    except McpError as exc:
+        problems.append("R6 专用父材质 M_R6_Player_Color 参数读不到：%s" % str(exc)[:120])
 
     templates = []
     own = ""
@@ -3169,6 +3207,17 @@ def player_model_check(mcp):
     for asset, label in ((PLAYER_OLD_MESH, "旧网格 SM_Player_Dafeiyu_Hunyuan"), (PLAYER_OLD_MIC, "旧材质 M_Player_Dafeiyu_Hunyuan")):
         if exists(asset) and PLAYER_BP in referencers(asset):
             problems.append("BP_PlayerCharacter 仍引用%s（旧外观没解除）" % label)
+
+    for asset in PLAYER_REMOVED_OLD_ASSETS:
+        if exists(asset):
+            problems.append("旧大肥鱼资产仍在：%s（用户 2026-12-22 已批准删除）" % asset)
+    try:
+        deps = mcp.call(TS_ASSET, "get_dependencies", {"asset_path": PLAYER_BP}, 60) or []
+        old_deps = [ref_path(item) for item in deps if ref_path(item).startswith(PLAYER_REMOVED_OLD_FOLDER + "/")]
+    except McpError as exc:
+        old_deps = [PLAYER_REMOVED_OLD_FOLDER + " 依赖读不到：" + str(exc)[:100]]
+    if old_deps:
+        problems.append("BP_PlayerCharacter 仍依赖旧大肥鱼资产：%s" % old_deps)
 
     print(
         "PLAYER_MODEL mesh=%s slots=%s tris=%d lods=%d height=%.2f 问题=%d"

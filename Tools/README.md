@@ -180,7 +180,7 @@ python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/o
 `glb_to_obj.py` 把外部 GLB 转成 UE 能导的 OBJ：
 
 ```
-python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/hunyuan_dafeiyu_q_web.glb OUT_DIR
+python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/R6_Dafeiyu_Q_Candidate/candidate/dafeiyu_q_r6_candidate_180cm.glb OUT_DIR
 ```
 
 一个 GLB 配一个输出目录，可给多组。顶点按 `x*100 / -z*100 / y*100` 换成 UE 坐标系（GLB 是 Y 朝上、UE 是 Z 朝上），材质名取文件名加 `_mat`，贴图另存 `<名>_basecolor.jpg`，同时写 `.mtl`。末尾打印 `模型高` 与 `缩放 = 180/模型高`，这个缩放就是换外观时 `RelativeScale3D` 要填的值。实测与手写转换结果字节一致。

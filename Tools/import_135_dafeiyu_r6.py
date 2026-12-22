@@ -111,26 +111,54 @@ def prepare():
     if gen_mtl.exists():
         gen_mtl.unlink()
     lines = OBJ.read_text(encoding='ascii').splitlines()
-    counts = {'v': 0, 'vt': 0, 'vn': 0, 'f': 0}
-    z_lo = None
-    z_hi = None
-    out_lines = []
+    v_lines = []
+    vt_values = []
+    vn_lines = []
+    face_corners = []
     for line in lines:
         key = line.split(' ', 1)[0]
         if key == 'v':
+            v_lines.append(line)
+        elif key == 'vt':
             p = line.split()
-            z = float(p[3]) + shift
-            p[3] = '%.6f' % z
-            line = ' '.join(p)
-            z_lo = z if z_lo is None or z < z_lo else z_lo
-            z_hi = z if z_hi is None or z > z_hi else z_hi
-        elif key == 'usemtl':
-            line = 'usemtl ' + MATERIAL
-        elif key == 'mtllib':
-            line = 'mtllib ' + MTL.name
-        if key in counts:
-            counts[key] += 1
-        out_lines.append(line)
+            vt_values.append((float(p[1]), float(p[2])))
+        elif key == 'vn':
+            vn_lines.append(line)
+        elif key == 'f':
+            corners = []
+            for token in line.split()[1:]:
+                a, b, c = (int(x) - 1 for x in token.split('/'))
+                corners.append((a, b, c))
+            face_corners.append(corners)
+    uv_by_vertex = {}
+    for corners in face_corners:
+        for a, b, c in corners:
+            if a != c:
+                raise RuntimeError('OBJ 法线索引不与顶点索引对齐：%d != %d' % (a, c))
+            old = uv_by_vertex.get(a)
+            if old is not None and old != b:
+                raise RuntimeError('OBJ 顶点 %d 绑了多个 UV 索引' % a)
+            uv_by_vertex[a] = b
+    if len(uv_by_vertex) != len(v_lines):
+        raise RuntimeError('OBJ 有 %d 个顶点没有 UV' % (len(v_lines) - len(uv_by_vertex)))
+    counts = {'v': len(v_lines), 'vt': len(v_lines), 'vn': len(vn_lines), 'f': len(face_corners)}
+    z_lo = None
+    z_hi = None
+    out_lines = ['mtllib %s' % MTL.name, 'usemtl %s' % MATERIAL, 's off']
+    for line in v_lines:
+        p = line.split()
+        z = float(p[3]) + shift
+        p[3] = '%.6f' % z
+        out_lines.append(' '.join(p))
+        z_lo = z if z_lo is None or z < z_lo else z_lo
+        z_hi = z if z_hi is None or z > z_hi else z_hi
+    for i in range(len(v_lines)):
+        u, v = vt_values[uv_by_vertex[i]]
+        out_lines.append('vt %.6f %.6f' % (u, 1.0 - v))
+    out_lines.extend(vn_lines)
+    out_lines.append('usemtl ' + MATERIAL)
+    for corners in face_corners:
+        out_lines.append('f ' + ' '.join('%d/%d/%d' % (a + 1, a + 1, c + 1) for a, b, c in corners))
     OBJ.write_text('\n'.join(out_lines) + '\n', encoding='ascii')
     if RAW_OBJ.exists():
         RAW_OBJ.unlink()
@@ -148,6 +176,8 @@ def prepare():
         'z_max': z_hi,
         'height': (z_hi - z_lo) if z_lo is not None and z_hi is not None else None,
         'foot_shift': shift,
+        'uv_vertex_aligned': True,
+        'uv_v_flipped_for_ue': True,
     }
     REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print('PREPARED %s' % json.dumps(report, ensure_ascii=False), flush=True)
