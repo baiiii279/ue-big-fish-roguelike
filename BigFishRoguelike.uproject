@@ -1,0 +1,17 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "{64782707-4CA2-0E32-BF27-20B6E0D74648}",
+	"Category": "",
+	"Description": "Big Fish Roguelike",
+	"Modules": [
+		{
+			"Name": "BigFishRoguelike",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"AdditionalDependencies": [
+				"Engine",
+				"CoreUObject"
+			]
+		}
+	]
+}
