@@ -67,10 +67,15 @@ void AWeaponBase::ApplyContact()
 		return;
 	}
 
-	const float Now = World->GetTimeSeconds();
-	if (Now - LastContactTime < HitInterval)
+	if (LastHitTimes.Num() > 256)
 	{
-		return;
+		for (auto It = LastHitTimes.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
 	}
 
 	FCollisionObjectQueryParams ObjectParams;
@@ -89,6 +94,8 @@ void AWeaponBase::ApplyContact()
 		return;
 	}
 
+	const double Now = World->GetTimeSeconds();
+	bool bHitAny = false;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AActor* Target = Overlap.GetActor();
@@ -103,13 +110,32 @@ void AWeaponBase::ApplyContact()
 			continue;
 		}
 
-		UBigFishWeaponLibrary::DealBladeDamage(this, Target, WeaponDamage);
-		if (USoundBase* BladeSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit")))
+		if (const double* LastHitTime = LastHitTimes.Find(Target))
 		{
-			UGameplayStatics::PlaySound2D(this, BladeSound, 1.0f, FMath::FRandRange(0.96f, 1.04f));
+			const float TargetInterval = UBigFishWeaponLibrary::GetBladeTargetHitInterval(this, Target);
+			if (Now - *LastHitTime < static_cast<double>(TargetInterval))
+			{
+				continue;
+			}
 		}
-		UBigFishRunLibrary::LogHitFxOnce(World, TEXT("sound kind=blade"));
-		LastContactTime = Now;
+
+		if (UBigFishWeaponLibrary::DealBladeDamage(this, Target, WeaponDamage) <= 0.0)
+		{
+			continue;
+		}
+
+		LastHitTimes.Add(Target, Now);
+		bHitAny = true;
+	}
+
+	if (!bHitAny)
+	{
 		return;
 	}
+
+	if (USoundBase* BladeSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit")))
+	{
+		UGameplayStatics::PlaySound2D(this, BladeSound, 1.0f, FMath::FRandRange(0.96f, 1.04f));
+	}
+	UBigFishRunLibrary::LogHitFxOnce(World, TEXT("sound kind=blade"));
 }

@@ -4,6 +4,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "BigFishRunUpgradeState.generated.h"
 
+class AActor;
+
 UCLASS()
 class BIGFISHROGUELIKE_API UBigFishRunUpgradeState : public UTickableWorldSubsystem
 {
@@ -95,4 +97,11 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 	virtual bool IsTickable() const override;
+
+private:
+	void TickExperienceOrbs(float DeltaSeconds);
+
+	TSet<TWeakObjectPtr<AActor>> TrackedXPOrbs;
+	TSet<TWeakObjectPtr<AActor>> AttractedXPOrbs;
+	float XPOrbScanAccumulator = 1.0f;
 };

@@ -205,7 +205,7 @@ namespace
 			Info = NewInfo.Get();
 			Infos.Add(Key, MoveTemp(NewInfo));
 		}
-		if (Info->ResolvedFrame != GFrameCounter)
+		if (Info->ResolvedFrame == MAX_uint64)
 		{
 			ResolveEnemyClassInfo(Class, *Info);
 			Info->ResolvedFrame = GFrameCounter;
@@ -215,6 +215,11 @@ namespace
 
 	double GetEnemyMoveSpeedFast(UObject* Enemy, const FEnemyClassInfo& Info)
 	{
+		if (Info.MoveSpeed.Double || Info.MoveSpeed.Float)
+		{
+			return Info.MoveSpeed.Get(Enemy);
+		}
+
 		UFunction* Func = Info.MoveSpeedFunction;
 		if (!Func)
 		{
@@ -554,6 +559,16 @@ namespace
 	{
 		static TMap<TWeakObjectPtr<AActor>, FHitFlashState> States;
 		return States;
+	}
+
+	UMaterialInterface* CachedHitFlashMaterial()
+	{
+		static TWeakObjectPtr<UMaterialInterface> Cached;
+		if (!Cached.IsValid())
+		{
+			Cached = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Art/M_HitFlash.M_HitFlash"));
+		}
+		return Cached.Get();
 	}
 
 	struct FHitSparkRecord
@@ -1675,17 +1690,22 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	{
 		return;
 	}
-	if (!HitFlashStates().IsEmpty())
+	static uint64 LastEnemyStateSweepFrame = MAX_uint64;
+	if (LastEnemyStateSweepFrame != GFrameCounter)
 	{
-		SweepDestroyedHitFlash();
-	}
-	if (!GptSkillStates().IsEmpty())
-	{
-		SweepGptSkillStates();
-	}
-	if (!EnemyAttackPoseStates().IsEmpty())
-	{
-		SweepDestroyedEnemyAttackPoses();
+		LastEnemyStateSweepFrame = GFrameCounter;
+		if (!HitFlashStates().IsEmpty())
+		{
+			SweepDestroyedHitFlash();
+		}
+		if (!GptSkillStates().IsEmpty())
+		{
+			SweepGptSkillStates();
+		}
+		if (!EnemyAttackPoseStates().IsEmpty())
+		{
+			SweepDestroyedEnemyAttackPoses();
+		}
 	}
 
 	const FEnemyClassInfo* Info = GetEnemyClassInfo(Enemy->GetClass());
@@ -1749,8 +1769,9 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		return;
 	}
 
-	const double StopDistance = Info->PlayerStopDistance.Get(Enemy);
+	const double ContactRadius = Info->ContactRadius.Get(Enemy);
 	const double ApproachBand = Info->PlayerApproachBand.Get(Enemy);
+	const double StopDistance = FMath::Min(Info->PlayerStopDistance.Get(Enemy), FMath::Max(0.0, ContactRadius - ApproachBand - 4.0));
 	const bool bMoving = FlatDistance > StopDistance + ApproachBand;
 	const double Speed = bMoving ? GetEnemyMoveSpeedFast(Enemy, *Info) : 0.0;
 	FVector FrameOffset = (bMoving && FlatDistance > KINDA_SMALL_NUMBER) ? Direction * (Speed * DeltaSeconds) : FVector::ZeroVector;
@@ -1878,8 +1899,6 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		SetEnemyRootTransform(Enemy, Enemy->GetActorLocation() + FrameOffset, nullptr);
 	}
 
-	const double ContactRadius = Info->ContactRadius.Get(Enemy);
-
 	const double MinCrowdDistance = FMath::Max(0.0, FMath::Min(StopDistance, ContactRadius) - 2.0);
 	if (MinCrowdDistance > 0.0)
 	{
@@ -1970,7 +1989,9 @@ int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, d
 	}
 	const double Limit = AArenaWallSkin::HalfExtent - 40.0;
 	const double Step = FMath::Max(0.0, DeltaSeconds);
-	int32 ClampedCount = 0;
+	const double Now = World->GetTimeSeconds();
+	static TMap<TWeakObjectPtr<AActor>, double> ExitTimes;
+	int32 DestroyedCount = 0;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* Actor = *It;
@@ -1982,18 +2003,34 @@ int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, d
 		const FVector Location = Actor->GetActorLocation();
 		const FVector Velocity = Movement ? Movement->Velocity : FVector::ZeroVector;
 		const FVector Next = Location + Velocity * Step;
-		if (FMath::Abs(Next.X) > Limit || FMath::Abs(Next.Y) > Limit)
+		const bool bCrossingBoundary = FMath::Abs(Next.X) > Limit || FMath::Abs(Next.Y) > Limit;
+		if (!bCrossingBoundary)
 		{
-			const FVector Clamped(FMath::Clamp(Next.X, -Limit, Limit), FMath::Clamp(Next.Y, -Limit, Limit), Location.Z);
-			Actor->SetActorLocation(Clamped, false, nullptr, ETeleportType::TeleportPhysics);
-			if (Movement)
-			{
-				Movement->StopMovementImmediately();
-			}
-			++ClampedCount;
+			ExitTimes.Remove(Actor);
+			continue;
+		}
+
+		double& ExitTime = ExitTimes.FindOrAdd(Actor);
+		if (ExitTime <= 0.0)
+		{
+			ExitTime = Now;
+			continue;
+		}
+		if (Now - ExitTime >= 0.25)
+		{
+			Actor->Destroy();
+			++DestroyedCount;
 		}
 	}
-	return ClampedCount;
+
+	for (auto It = ExitTimes.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	return DestroyedCount;
 }
 
 namespace
@@ -2207,16 +2244,28 @@ bool UBigFishRunLibrary::IsCombatBlocked(UObject* WorldContextObject)
 		return true;
 	}
 
-	bool bRunActive = false;
-	bool bManualPaused = false;
-	bool bLevelUpOpen = false;
-	bool bRunEnded = false;
-	int32 GateMode = 0;
-	ReadActorBool(GameMode, TEXT("bRunActive"), bRunActive);
-	ReadActorBool(GameMode, TEXT("bManualPaused"), bManualPaused);
-	ReadActorBool(GameMode, TEXT("bLevelUpOpen"), bLevelUpOpen);
-	ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded);
-	ReadActorInt(GameMode, TEXT("GateMode"), GateMode);
+	static TWeakObjectPtr<UClass> CachedClass;
+	static FBoolProperty* RunActiveProperty = nullptr;
+	static FBoolProperty* ManualPausedProperty = nullptr;
+	static FBoolProperty* LevelUpOpenProperty = nullptr;
+	static FBoolProperty* RunEndedProperty = nullptr;
+	static FIntProperty* GateModeProperty = nullptr;
+	UClass* Class = GameMode->GetClass();
+	if (CachedClass.Get() != Class)
+	{
+		CachedClass = Class;
+		RunActiveProperty = FindFProperty<FBoolProperty>(Class, TEXT("bRunActive"));
+		ManualPausedProperty = FindFProperty<FBoolProperty>(Class, TEXT("bManualPaused"));
+		LevelUpOpenProperty = FindFProperty<FBoolProperty>(Class, TEXT("bLevelUpOpen"));
+		RunEndedProperty = FindFProperty<FBoolProperty>(Class, TEXT("bRunEnded"));
+		GateModeProperty = FindFProperty<FIntProperty>(Class, TEXT("GateMode"));
+	}
+
+	const bool bRunActive = RunActiveProperty && RunActiveProperty->GetPropertyValue_InContainer(GameMode);
+	const bool bManualPaused = ManualPausedProperty && ManualPausedProperty->GetPropertyValue_InContainer(GameMode);
+	const bool bLevelUpOpen = LevelUpOpenProperty && LevelUpOpenProperty->GetPropertyValue_InContainer(GameMode);
+	const bool bRunEnded = RunEndedProperty && RunEndedProperty->GetPropertyValue_InContainer(GameMode);
+	const int32 GateMode = GateModeProperty ? GateModeProperty->GetPropertyValue_InContainer(GameMode) : 0;
 	return !bRunActive || bManualPaused || bLevelUpOpen || bRunEnded || GateMode != 0;
 }
 
@@ -2678,7 +2727,12 @@ void UBigFishRunLibrary::BeginEnemyHitFlash(AActor* Enemy)
 	}
 
 	const double Now = World->GetTimeSeconds();
-	SweepDestroyedHitFlash();
+	static uint64 LastHitFlashSweepFrame = MAX_uint64;
+	if (LastHitFlashSweepFrame != GFrameCounter)
+	{
+		LastHitFlashSweepFrame = GFrameCounter;
+		SweepDestroyedHitFlash();
+	}
 	FHitFlashState& State = HitFlashStates().FindOrAdd(Enemy);
 
 	State.LastHitTime = Now;
@@ -2708,7 +2762,7 @@ void UBigFishRunLibrary::BeginEnemyHitFlash(AActor* Enemy)
 		return;
 	}
 	UMaterialInterface* Original = Body->GetMaterial(0);
-	UMaterialInterface* Flash = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Art/M_HitFlash.M_HitFlash"));
+	UMaterialInterface* Flash = CachedHitFlashMaterial();
 	if (!Original || !Flash)
 	{
 		return;

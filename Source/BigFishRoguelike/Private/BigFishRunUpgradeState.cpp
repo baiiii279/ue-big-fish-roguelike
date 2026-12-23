@@ -1,8 +1,47 @@
 #include "BigFishRunUpgradeState.h"
 
 #include "BigFishRunLibrary.h"
+#include "BigFishWeaponLibrary.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
 #include "Stats/Stats.h"
+#include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
+
+namespace
+{
+	const UObject* ReadGameConfigCDO(const AGameModeBase* GameMode)
+	{
+		if (!GameMode)
+		{
+			return nullptr;
+		}
+		const FObjectPropertyBase* ConfigClassProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass"));
+		const UClass* ConfigClass = ConfigClassProperty ? Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode)) : nullptr;
+		return ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+	}
+
+	double ReadConfigDouble(const UObject* Config, const TCHAR* Field, double Fallback)
+	{
+		if (!Config)
+		{
+			return Fallback;
+		}
+		if (const FDoubleProperty* Property = FindFProperty<FDoubleProperty>(Config->GetClass(), Field))
+		{
+			return Property->GetPropertyValue_InContainer(Config);
+		}
+		if (const FFloatProperty* Property = FindFProperty<FFloatProperty>(Config->GetClass(), Field))
+		{
+			return static_cast<double>(Property->GetPropertyValue_InContainer(Config));
+		}
+		return Fallback;
+	}
+}
 
 int32 UBigFishRunUpgradeState::GetCardLevel(int32 CardId) const
 {
@@ -140,6 +179,105 @@ void UBigFishRunUpgradeState::Tick(float DeltaTime)
 		return;
 	}
 	UBigFishRunLibrary::TickTowerTimeline(World);
-	UBigFishRunLibrary::CaptureLevelUpLayout(World, LevelUpLayoutReport);
-	UBigFishRunLibrary::CaptureHudToastLayout(World, HudToastLayoutReport);
+	UBigFishWeaponLibrary::SnapBulletWeaponFacing(World);
+	TickExperienceOrbs(DeltaTime);
+}
+
+void UBigFishRunUpgradeState::TickExperienceOrbs(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World || DeltaSeconds <= 0.0f || UBigFishRunLibrary::IsCombatBlocked(World))
+	{
+		return;
+	}
+
+	APawn* Player = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!IsValid(Player))
+	{
+		return;
+	}
+
+	const UObject* Config = ReadGameConfigCDO(UGameplayStatics::GetGameMode(World));
+	const double AttractRadius = ReadConfigDouble(Config, TEXT("GemAttractRadius"), 140.0);
+	const double HomingSpeed = ReadConfigDouble(Config, TEXT("GemHomingSpeed"), 180.0);
+	const double PickupRadius = ReadConfigDouble(Config, TEXT("GemPickupRadius"), 50.0);
+
+	XPOrbScanAccumulator += DeltaSeconds;
+	if (XPOrbScanAccumulator >= 0.1f)
+	{
+		XPOrbScanAccumulator = 0.0f;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			AActor* Gem = *It;
+			if (!IsValid(Gem) || Gem->GetClass()->GetName() != TEXT("BP_XPGem_C"))
+			{
+				continue;
+			}
+			if (const FBoolProperty* PickedProperty = FindFProperty<FBoolProperty>(Gem->GetClass(), TEXT("bPicked")))
+			{
+				if (PickedProperty->GetPropertyValue_InContainer(Gem))
+				{
+					continue;
+				}
+			}
+			const TWeakObjectPtr<AActor> Key(Gem);
+			if (TrackedXPOrbs.Contains(Key) || !Gem->FindFunction(TEXT("ApplyPickup")))
+			{
+				continue;
+			}
+			TrackedXPOrbs.Add(Key);
+			Gem->SetActorTickEnabled(false);
+		}
+	}
+
+	if (TrackedXPOrbs.Num() == 0)
+	{
+		return;
+	}
+
+	const FVector PlayerLocation = Player->GetActorLocation();
+	for (auto It = TrackedXPOrbs.CreateIterator(); It; ++It)
+	{
+		const TWeakObjectPtr<AActor> Key = *It;
+		AActor* Gem = Key.Get();
+		if (!IsValid(Gem) || Gem->IsActorBeingDestroyed())
+		{
+			AttractedXPOrbs.Remove(Key);
+			It.RemoveCurrent();
+			continue;
+		}
+
+		const FVector GemLocation = Gem->GetActorLocation();
+		const FVector Delta(PlayerLocation.X - GemLocation.X, PlayerLocation.Y - GemLocation.Y, 0.0);
+		const double Distance = Delta.Size();
+		if (Distance <= PickupRadius)
+		{
+			UFunction* PickupFunction = Gem->FindFunction(TEXT("ApplyPickup"));
+			if (PickupFunction)
+			{
+				FStructOnScope Params(PickupFunction);
+				Gem->ProcessEvent(PickupFunction, Params.GetStructMemory());
+			}
+			Gem->SetActorTickEnabled(true);
+			AttractedXPOrbs.Remove(Key);
+			It.RemoveCurrent();
+			continue;
+		}
+
+		if (!AttractedXPOrbs.Contains(Key))
+		{
+			if (Distance > AttractRadius)
+			{
+				continue;
+			}
+			AttractedXPOrbs.Add(Key);
+		}
+
+		if (HomingSpeed > 0.0 && Distance > KINDA_SMALL_NUMBER)
+		{
+			const double Step = FMath::Min(HomingSpeed * static_cast<double>(DeltaSeconds), Distance);
+			const FVector NewLocation = GemLocation + Delta / Distance * Step;
+			Gem->SetActorLocation(NewLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
 }

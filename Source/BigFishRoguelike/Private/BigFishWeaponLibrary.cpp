@@ -5,6 +5,7 @@
 #include "BigFishTargetTower.h"
 #include "BigFishWeaponBase.h"
 #include "PlayerFeedbackActor.h"
+#include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -1152,6 +1153,62 @@ FVector UBigFishWeaponLibrary::GetWeaponFacingDirection(UObject* WorldContextObj
 	return Forward;
 }
 
+void UBigFishWeaponLibrary::SnapBulletWeaponFacing(UObject* WorldContextObject)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	if (!World || ReadWeaponChoice(World) != 0 || UBigFishRunLibrary::IsCombatBlocked(World))
+	{
+		return;
+	}
+
+	APawn* Owner = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!IsValid(Owner))
+	{
+		return;
+	}
+
+	bool bAimHasBeenSet = false;
+	if (!ReadBoolField(Owner, TEXT("bAimHasBeenSet"), bAimHasBeenSet) || !bAimHasBeenSet)
+	{
+		return;
+	}
+
+	const FStructProperty* AimProperty = FindFProperty<FStructProperty>(Owner->GetClass(), TEXT("AimDirection"));
+	const FStructProperty* YawProperty = FindFProperty<FStructProperty>(Owner->GetClass(), TEXT("CurrentYawRot"));
+	if (!AimProperty || !YawProperty
+		|| AimProperty->Struct != TBaseStructure<FVector>::Get()
+		|| YawProperty->Struct != TBaseStructure<FRotator>::Get())
+	{
+		return;
+	}
+
+	FVector Aim = *AimProperty->ContainerPtrToValuePtr<FVector>(Owner);
+	Aim.Z = 0.0;
+	if (!Aim.Normalize())
+	{
+		return;
+	}
+
+	FRotator* CurrentYaw = YawProperty->ContainerPtrToValuePtr<FRotator>(Owner);
+	if (!CurrentYaw)
+	{
+		return;
+	}
+
+	const float TargetYaw = Aim.Rotation().Yaw;
+	const FRotator PreviousYaw = *CurrentYaw;
+	*CurrentYaw = FRotator(0.0f, TargetYaw, 0.0f);
+
+	const FObjectProperty* BodyProperty = FindFProperty<FObjectProperty>(Owner->GetClass(), TEXT("BodyMesh"));
+	USceneComponent* Body = BodyProperty ? Cast<USceneComponent>(BodyProperty->GetObjectPropertyValue_InContainer(Owner)) : nullptr;
+	if (Body)
+	{
+		const FRotator BodyRotation = Body->GetComponentRotation();
+		const float ExtraYaw = FRotator::NormalizeAxis(BodyRotation.Yaw - PreviousYaw.Yaw);
+		Body->SetWorldRotation(FRotator(BodyRotation.Pitch, TargetYaw + ExtraYaw, BodyRotation.Roll), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}
+
 bool UBigFishWeaponLibrary::UsesOpeningProjectile(UObject* WorldContextObject)
 {
 	return ReadWeaponChoice(WorldOf(WorldContextObject)) == 0;
@@ -1370,19 +1427,41 @@ double UBigFishWeaponLibrary::DealBladeDamage(UObject* WorldContextObject, AActo
 		return 0.0;
 	}
 
-	double ScaledDamage = Damage;
-	if (const ABigFishTargetTower* Tower = Cast<ABigFishTargetTower>(Target))
+	return DealPlayerDamage(WorldContextObject, Target, Damage);
+}
+
+float UBigFishWeaponLibrary::GetBladeTargetHitInterval(const AWeaponBase* Blade, const AActor* Target)
+{
+	if (!Blade)
 	{
-		const UObject* ConfigCDO = ReadConfigCDO(UGameplayStatics::GetGameMode(World));
-		double Scale = 0.0;
-		const FString Field = FString::Printf(TEXT("TowerBladeDamageScale%d"), Tower->TowerIndex + 1);
-		if (!ConfigCDO || !ReadDoubleField(ConfigCDO, *Field, Scale) || Scale <= 0.0)
-		{
-			return 0.0;
-		}
-		ScaledDamage *= Scale;
+		return 0.0f;
 	}
-	return DealPlayerDamage(WorldContextObject, Target, ScaledDamage);
+
+	const float BaseInterval = Blade->HitInterval;
+	const ABigFishTargetTower* Tower = Cast<ABigFishTargetTower>(Target);
+	if (!Tower || BaseInterval <= 0.0f)
+	{
+		return BaseInterval;
+	}
+
+	UWorld* World = WorldOf(Blade);
+	const UObject* ConfigCDO = ReadConfigCDO(World ? UGameplayStatics::GetGameMode(World) : nullptr);
+	double Factor = 0.0;
+	const FString Field = FString::Printf(TEXT("TowerBladeCooldownFactor%d"), Tower->TowerIndex + 1);
+	double BaseAngularSpeed = 0.0;
+	if (!ConfigCDO
+		|| !ReadDoubleField(ConfigCDO, *Field, Factor)
+		|| Factor <= 0.0
+		|| !ReadDoubleField(ConfigCDO, TEXT("OrbitBladeAngularSpeed"), BaseAngularSpeed)
+		|| BaseAngularSpeed <= 0.0
+		|| Blade->OrbitAngularSpeed <= 0.0f)
+	{
+		return BaseInterval;
+	}
+
+	const double AngularScale = BaseAngularSpeed / static_cast<double>(Blade->OrbitAngularSpeed);
+	const double Interval = static_cast<double>(BaseInterval) * Factor * AngularScale;
+	return static_cast<float>(FMath::Max(static_cast<double>(BaseInterval), Interval));
 }
 
 double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage)

@@ -53,6 +53,10 @@ public:
 
 	static double DealBladeDamage(UObject* WorldContextObject, AActor* Target, double Damage);
 
+	static float GetBladeTargetHitInterval(const AWeaponBase* Blade, const AActor* Target);
+
+	static void SnapBulletWeaponFacing(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Weapon", meta = (WorldContext = "WorldContextObject"))
 	static double ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage);
 

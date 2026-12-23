@@ -47,5 +47,5 @@ protected:
 private:
 	void ApplyContact();
 
-	float LastContactTime = 0.0f;
+	TMap<TWeakObjectPtr<AActor>, double> LastHitTimes;
 };
