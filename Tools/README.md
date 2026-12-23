@@ -161,11 +161,9 @@ python Tools/test_upgrade_audit_check.py
 python Tools/gpt_skill_check.py
 python Tools/enemy_attack_pose_check.py
 python Tools/test_enemy_attack_pose.py
-python Tools/import_128_gpt_model.py
-python Tools/test_import_128_gpt_model.py
-python Tools/gpt_r5_model_check.py --offline
-python Tools/test_gpt_r5_model_check.py
-python Tools/gpt_r5_visual_probe.py --self-check
+python Tools/v7_white_dragon_check.py --offline
+python Tools/test_v7_white_dragon_check.py
+python Tools/apply_134_v7_white_dragon.py --help
 python Tools/probe_levelup_cap.py 3 capformal
 python Tools/art89_lighting.py --tag after --evidence-dir Tools/out/art-20261219
 python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/out/art-20261219
@@ -175,15 +173,19 @@ python Tools/art89_lighting.py --prefix art90 --tag after --evidence-dir Tools/o
 
 `round2_check.py --phases upgradeaudit,shockwavefx,basecards` 承接 #120：真实三选一验证 0–12 号逐卡、扩散门槛、攻速与吸血饱和退出、吸血上限，以及冲击波四槽环池的寿命/峰值/暂停冻结/范围伤害。需要按工作树专用端口设置 `UE_MCP_URL`，不要连用户编辑器。
 
-`enemy_attack_pose_check.py` 只读源码核 #128 攻击姿态接线：GPT 前摇/冲锋/收招按技能状态同步，Grok 在真实高速窗口写入，GLM 仅在接触伤害实际触发后写入，攻击层不写缩放或材质。`test_enemy_attack_pose.py` 用本机 C++ 编译器把纯函数求值器编成临时可执行文件并跑断点、峰值和曲线测试，不启动引擎。`import_128_gpt_model.py` 默认只校验离线资产和 OBJ 结构，不连接编辑器；只有显式传 `--apply --mcp-url <专用 r5-128 编辑器 MCP>` 才导入并改 `BP_Enemy_GPT` 自己的 Body。不要把它指向用户的 r5-119 编辑器。2026-12-21 已在主工作区专用编辑器实跑导入通过；只改 `BP_Enemy_GPT` 自己的 Body，目视、截图、PIE 与性能仍未执行。首次导入修正了 Base 的 Body 模板后缀（`:Body_GEN_VARIABLE`，不是 `:Body_0_GEN_VARIABLE`）与 UE LOD0 读回 149,866（OBJ 149,999，导入去掉 133 个近零面积三角）两处。`test_import_128_gpt_model.py` 用内存假 MCP 验导入预检和只选 GPT 自己 Body 模板的纯逻辑，不连编辑器。 导入脚本还要求 GPT 自己的 Body 在改前是 V7 且 `CastShadow` 显式为 false，并快照 Base/Grok/GLM 的 Body 防误改；保存后自动跑 R5 只读回读。`gpt_r5_model_check.py` 是 #128 的只读导入后门禁：`--offline` 只核 manifest、期望路径、README 和行内数值；在线必须显式 `--mcp-url`，核 R5 三件资产、Body 的 mesh、material、scale、`CastShadow`、LOD/阈值/面数/包围盒、贴图尺寸、MIC 父级与 `Param`、四件包不 dirty、`BP_Enemy_GPT` 不再引用 V7。`test_gpt_r5_model_check.py` 用内存假 MCP 覆盖这些断言。`verify_gate.py --gpt-r5` 是 opt-in 入口，默认不跑也不改既有 T11 Grok/GLM 目标；导入前该 opt-in 会红；2026-12-21 在线 `gpt_r5_model_check` 已 PASS problems=0，`verify_gate --gpt-r5 --skip-pie --skip-sim` 的 T11b PASS 但总判定仍受既有 HUD_STATS 与 GPT_SKILL_GATE 红项影响。`gpt_r5_visual_probe.py` 是待编辑器阶段使用的只读 PIE Body 采样草稿，默认 dry-run，`--execute --mcp-url <专用端口>` 才连，写 JSONL 和汇总 JSON，不写资产。`docs/r5-128-pie-screenshot-perf-checklist.md` 记录已有历史读数、待补截图与 200 怪/Boss 3 分钟性能证据。
+`enemy_attack_pose_check.py` 只读源码核 #128 攻击姿态接线：GPT 前摇/冲锋/收招按技能状态同步，攻击层不写缩放或材质。`test_enemy_attack_pose.py` 用本机 C++ 编译器把纯函数求值器编成临时可执行文件并跑断点、峰值和曲线测试，不启动引擎。`docs/r5-128-pie-screenshot-perf-checklist.md` 是 #128 的历史清单；它的 R5 资产、导入脚本与只读门禁已在 #134 删除，来源与许可文字档案见 `docs/r5-128-gpt-model-license-and-import.md` 与 `设计/美术/Q版AI娘/3D/白龙文字档案/`。
+
+#134 V7 白龙：`v7_white_dragon_check.py` 是只读门禁，`--offline` 核盘上只剩 V7 资产与源 GLB、旧 R5/Hunyuan 二进制和专用脚本已删、来源/许可文字档案仍在；在线必须显式 `--mcp-url`，核三小怪与 GPT 只继承 `BP_EnemyBase` 的共用 V7 Body、无独立 Body 副本、GPT `BodyScale=1.25` 放大到约 225cm、InitAnimParams 的 MakeVector→SetRelativeScale3D 接线、旧包在编辑器里不存在。已接进 `verify_gate` 默认统计与 `playcheck` 第 18/19 步；`round2_check` 默认新增 `whitedragon` PIE 阶段读四类活体 BodyMesh 的网格、材质、缩放、世界高、动画与 GPT 血条挂点。`apply_134_v7_white_dragon.py` 默认 dry-run；只有 `--apply --mcp-url <专用后台编辑器 MCP>` 才改蓝图/删旧资产。2026-12-21 已在 8134 应用并在合并 #133 后重放：在线 V7 检查 PASS，`whitedragon` PIE 15/15，playcheck PASS；截图证据见 `Tools/out/r6_134_screenshots/`（隐藏窗口可 CaptureViewport 取图，Slate 活文本仍读不到，人工目视未验）。`test_v7_white_dragon_check.py` 用临时目录与内存假 MCP 覆盖旧资产、旧引用、独立 Body、高度/缩放、材质槽、接线与文字档案缺失等负例。
 
 `glb_to_obj.py` 把外部 GLB 转成 UE 能导的 OBJ：
 
 ```
-python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DIR
+python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/R6_Dafeiyu_Q_Candidate/candidate/dafeiyu_q_r6_candidate_180cm.glb OUT_DIR
 ```
 
-一个 GLB 配一个输出目录，可给多组。顶点按 `x*100 / -z*100 / y*100` 换成 UE 坐标系（GLB 是 Y 朝上、UE 是 Z 朝上），材质名取文件名加 `_mat`，贴图另存 `<名>_basecolor.jpg`，同时写 `.mtl`。末尾打印 `模型高` 与 `缩放 = 180/模型高`，这个缩放就是换外观时 `RelativeScale3D` 要填的值。实测与手写转换结果字节一致（`grok_q` 58416D49…、`glm_q` 162DA262…）。
+一个 GLB 配一个输出目录，可给多组。顶点按 `x*100 / -z*100 / y*100` 换成 UE 坐标系（GLB 是 Y 朝上、UE 是 Z 朝上），材质名取文件名加 `_mat`，贴图另存 `<名>_basecolor.jpg`，同时写 `.mtl`。末尾打印 `模型高` 与 `缩放 = 180/模型高`，这个缩放就是换外观时 `RelativeScale3D` 要填的值。实测与手写转换结果字节一致。
+
+`model_uv_check.py` 核 glTF 源 GLB 与给 UE 的 OBJ 的 UV 约定：`vt.y` 应已预翻转成 `1-v`，且面角 v/vt 同索引；读实际文件，不相信 `prepare.json` 自报字段。`test_model_uv_check.py` 覆盖正反例，`playcheck` 第 24/25 步；`player_uv_check.py` 是 `round2_gate` 在线项的校验器，`ue_player_uv_extract.py` 在已打开的编辑器里用 `StaticMeshDescription` 采玩家 LOD0 UV 写 `Tools/out/r6_model_uv/ue_uv_sample.json`。规则与造红见 `Tools/VERIFY_GATE.md` 的 #135 UV 判据。
 
 旧工程的 `verify_pie.py` / `sim_full_run.py` / `sim_probe.py` 只作模式参考；本工程已按新资产路径自备对应脚本，不改旧工程文件。
 
@@ -195,13 +197,15 @@ python Tools/glb_to_obj.py 设计/美术/Q版AI娘/3D/grok_q_textured.glb OUT_DI
 
 `round2_check.py --phases art91 --evidence-dir Tools/out/art-20261219` 在 PIE 下让玩家移动，读引擎 `ProjectWorldLocationToScreen` 的玩家屏幕偏移、相机俯角、前瞻最大值、BodyMesh 实际前倾、尘圈出现间隔/寿命，并把带 Slate 层的 PIE Preview 截图、Slate 快照、指标 JSON 与摘要按 `art91_after_<时间戳>*` 落盘。`--phases perf` 仍复用原 #74 性能阶段，阈值未改。
 
+#140 围栏收进边界：`round2_gate.walls_check/decor_check` 用 `StaticMeshTools.get_bounds(SM_Fence_Simple)` 与 HISM `perInstanceSMData` 矩阵求每段世界 AABB，核 160 段几何全在 ±4000 内、四面各 40、外沿贴 ±4000、沿墙连续无缺口、间距 200。`round2_check.py --phases walls` 在 PIE 复核同一几何；默认阶段 `fence` 在四角截图并核亮度/过曝（可见窗口抓带 Slate HUD 的 Preview 图，隐藏 InViewport 退到 CaptureViewport）。离线自检 `Tools/test_fence_gate.py` 在 `playcheck.py` 第 20 步。证据与造红见 `Tools/VERIFY_GATE.md`。
+
 ## 改版 5 数值模型（#112）
 
 不依赖编辑器的离线模型，作为塔、Boss、基础战斗和升级曲线的统一校准依据。
 
 - `balance_r5.json`：改版 5 初版参数基线（与 `BP_GameConfig` 字段同名）、统一操作模型、升级路线、塔 Buff 优先级和自检目标。数值尚未写回正式配置时，模型用 `FORMAL_CFG` 叠加本文件的 `config`；末尾“与正式配置的差异”列出待同步字段。#114 已同步基础战斗 13 项（玩家/接触/无敌/射击间隔/子弹/三种杂兵）到 `BP_GameConfig` 与 `FORMAL_CFG`，其余字段仍待 #117/#118/#119 等票同步。
-- `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`load_config()` 供后续票直接引用。
-- `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算、攻速/弹速/吸血曲线与正式配置对账。
+- `balance_model.py`：确定性聚合模拟。`simulate()` 从正式配置、塔完成数、升级路线、随机种子推算 Boss 击杀耗时、余量、累计承伤、等级与 XP 曲线、强 Buff 抽取，并可切 `weapon="missile"|"blade"`；`sweep()` 做种子扫描；`xp_to_next()`、`tower_spawn_times()`、`tower_arrival_states()`、`load_config()` 供后续票直接引用。
+- `test_balance_model.py`：自检。覆盖 4/8 在 3 分钟内击杀且余量至少 30 秒、3/8 及更少不能通关、20 个种子稳健性、经验严格递增、相同输入同结果、样例报告可逐字重算、攻速/弹速/吸血曲线与正式配置对账；#138 起再核按座次塔血量递增、导弹路线八塔 30–45 秒，镰刀路线数字照实打印并标 UNMET。
 - `test_base_growth_cards.py`：离线静态与规则自检。覆盖攻速 19 次触底、弹速加值、吸血单次/每秒上限与 AoE 封顶、0-2/10-12 显式本局计数、实际伤害入口和卡池配置读取。
 - `test_tower_loop.py`：离线静态与规则自检。覆盖塔基线字段、塔 Buff 公式、目标塔门控与统计隔离、奖励复用与三张不同、普通 4 号卡等级隔离、八塔时间线边界。
 - `editor_121_target_tower.py`：Editor MCP 脚本，默认 dry-run 不连接；`--execute` 才写 `BP_GameConfig`、`BP_TargetTower` 与 `BP_GameMode.TowerClassTemplate`，`--graphs` 才尝试 PickOption/BeginTowerReward 图接线草案。执行前备份到 `Tools/out/`，写入后读回校验。
@@ -218,6 +222,14 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 
 后续数值改动（#114/#117/#118/#119/#121/#123/#130）的顺序：把 `balance_r5.json` 的 `config` 同步到 `BP_GameConfig` 与 `Tools/formal_defaults.py`，再重跑自检并执行 `python Tools/balance_model.py report`。若同步后数值或操作假设改变，先更新基线再重算，不要手改样例报告。模型只覆盖默认导弹武器；镰刀、质变卡和具体走位未纳入，结果必须与后续 PIE 抽样一起作为证据。
 
+## 改版 6 目标塔按座次血量（#138）
+
+- `BP_GameConfig` 用 `TowerMaxHealth1..8`（100/140/230/350/560/880/1400/2150）取代单一 `TowerMaxHealth=60`；`ABigFishTargetTower::InitializeTower` 只生效一次，生成后不回血。
+- 塔受环绕刃伤害用 `TowerBladeDamageScale1..8`（0.027/0.020/0.016/0.014/0.013/0.0115/0.011/0.0105）逐座修正：`DealBladeDamage` 只对 `ABigFishTargetTower` 按 `TowerIndex+1` 读字段乘伤害，再进 `DealPlayerDamage`；导弹、冲击波、环绕刃打普通怪与 Boss 不经过它。模型删掉 `blade_tower_share` 低命中率假设，改为满命中输出 × 座次系数。
+- `balance_model.py`：`simulate(weapon="missile"|"blade")`；`tower_arrival_states()` 输出到达时等级、卡、塔 Buff 与预期击杀时间；报告列出两条路线八座塔数字与塔受刃倍率。导弹 35.75–39.25 秒、镰刀 34.5–39.25 秒，两条路线都落在 30–45 秒；导弹数值不动。
+- `editor_138_tower_health.py`：默认 dry-run；`--execute` 用 Editor MCP（专用本地端口）删 `TowerMaxHealth`（若在）、补 8 个塔血量与 8 个塔受刃系数 float、写正式值、编译、保存并读回。执行前备份到 `Tools/out/r6-138-backup-*`。
+- `round2_check.py --phases towerhp`：导弹 PIE 抽样，注入模型到达状态，量满命中击杀时间与模型单目标时间（预期击杀时间×0.9×0.6）比对；`TOWERHP_SEATS=0,3,7` 选座次。`--phases towerhpblade`：镰刀 PIE 抽样，注入刃数/刃伤/命中间隔/塔伤害层数，玩家与塔重合站位使每把刃每个命中间隔都命中塔，量满命中击杀并与模型预期比对；`TOWERHP_BLADE_SEATS=0,1` 选未升级半径的前两座。
+
 ## 改版 5 无限等级与经验文本（#118）
 
 - `FillUpgradeOptions` 保留质变卡的单卡上限；现有三张基础属性卡（伤害、生命、移速）不读 `MaxUpgradeLevel`，并标记为无上限。候选池不足三个不同选项时静默返回 false，抽卡循环用尽 `Remaining` 也返回 false，不重置或重复。
@@ -233,9 +245,23 @@ python Tools/balance_model.py sweep --towers 3 --seeds 20
 
 2026-12-21 #130 收口：合并后的 `round2_check.py` 已无 `xpdefault` / `rtperf` 阶段（只剩 `import rt_perf`），驱动脚本待后续补回；C++ 采集、`rt_perf.py`、`test_rt_perf.py` 仍在，实测帧时间未做。见 `Tools/VERIFY_GATE.md` 的 #130 收口记录。
 
+
+## 改版 6 经验球（#139）
+
+- `xp_orb_check.py`（已注册进 `round2_static_check`）核 `BP_GameConfig.GemPickupRadius=50` 与 `GemPickupAnimDuration=0.2`、`BP_XPGem` 一个 `GemMesh` 可见网格+M_XPGem 材质且 CastShadow=false、无 150/60 分支与运行时碰撞球、距离比较 B 引脚接 `GetClassDefaults.GemPickupRadius`、`IsCombatBlocked` 门控、动画收缩/变亮/DestroyActor 与 ApplyPickup 的 bPicked 单次入账守卫。
+- `round2_check.py --phases xp`（默认阶段已加入）在 PIE 验证：死亡掉球有可见网格材质且不投影；150/60/52 厘米不移动不入账、49 厘米立即入账并弹选卡；选卡与手动暂停冻结 AnimTime/缩放/Glow；选卡后按 0.2 秒销毁且不重复入账；未开局与结算锁不入账不推进；最后核对 PropsLease 配置还原。
+- `xp_orb_setup.py --mcp-url http://127.0.0.1:8139/mcp`：在编辑器内幂等创建 M_XPGem 材质、GemMesh 组件、两个配置字段，重置并重写 BP_XPGem 的 EventGraph/ApplyPickup 图 DSL，再回读接线。只能在隐藏后台编辑器空闲时跑。
+
 ## 后台编辑器 / PIE 与收口检查
 
 - `UE_BACKGROUND.md`：隐藏窗口 + InViewPort PIE 的后台协议；Slate Snapshot 为空时改用组件属性和 PressKey。
 - `mcp_ue.start_pie` 只接受 `PlayMode_InViewPort`，见 `test_pie_protocol.py`。
 - `check_ticket_done.py`：pre-commit 检查本次 staged 的票，`Status: done` 仍有 `- [ ]` 或未验词就拦截。
 - `close_done_issues.py`：堆叠基分支合并后，把本地 done 且 GitHub 仍 open 的票补关；默认 dry-run。
+
+## R6 #136 鲸尾武器最终态与历史候选
+
+- 现行外观：`SM_WhaleTailBlade`、`SM_WhaleProjectile`、`M_WhaleTailBlade`、`M_WhaleProjectile` 与四张鲸尾贴图；旧有柄镰刀、旧子弹及旧材质/贴图/源已删除。源 OBJ/PNG/清单在 `设计/美术/武器候选/R6_136_鲸尾武器/`。
+- `cleanup_136_legacy.py --audit|--apply --mcp-url <隐藏编辑器>`：清理前记录编辑器引用者/依赖与玩家蓝图组件属性，重接 `BP_EnemyProjectile`，确认无活跃引用后删除旧武器、旧玩家根资产及旧源文件，并写删前/删后审计 JSON。
+- `import_136_whale_preview.py`：已执行的鲸尾预览导入/接线脚本，保留作使用记录；旧回滚资产删除后不可重跑。
+- 以下为 2026-12-21 候选阶段历史工具，依赖已删除的旧对比源，保留作来源记录，不再重跑：`gen_whale_weapon_candidates.py`、`render_whale_weapon_previews.py`、`whale_weapon_candidate_check.py`、`test_whale_weapon_candidate_check.py`。

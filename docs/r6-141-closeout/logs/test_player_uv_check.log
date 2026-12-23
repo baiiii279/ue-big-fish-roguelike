@@ -1,0 +1,5 @@
+PASS UE UV matches source GLB: {'sampled': 6, 'raw_matches': 6, 'flipped_matches': 0, 'both_matches': 0, 'raw_only': 6, 'flipped_only': 0, 'unmatched': 0, 'raw_min_error': 0.0, 'flipped_min_error': 0.5, 'uv_tolerance': 0.002, 'position_tolerance': 0.02, 'vertex_count': 4, 'triangle_count': 2, 'mesh': '/Game/Game/Player/Dafeiyu_Q_R6/SM_Player_Dafeiyu_Q_R6'}
+PASS V-flipped UE sample rejected: UE 玩家网格 UV 是源 GLB 的 V 翻转（旧 #135 上色错误回归）：6/6 个采样匹配 (u,1-v)，只有 0/6 匹配 (u,v)
+PASS too few samples rejected
+PASS stale UE sample asset hash rejected
+PLAYER_UV_TEST failures=0

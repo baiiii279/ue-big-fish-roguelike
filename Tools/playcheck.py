@@ -77,6 +77,11 @@ def main() -> int:
     if result.returncode != 0:
         print("playcheck FAIL")
         return 1
+    print("step 12b test_balance_model")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_balance_model.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("step 13 test_rt_perf")
     result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_rt_perf.py")], cwd=str(ROOT))
     if result.returncode != 0:
@@ -97,6 +102,56 @@ def main() -> int:
         if result.returncode != 0:
             print("playcheck FAIL")
             return 1
+    print("step 18 v7_white_dragon_check offline")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "v7_white_dragon_check.py"), "--offline"], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 19 test_v7_white_dragon_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_v7_white_dragon_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 20 test_fence_gate")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_fence_gate.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 21 r6_135_dafeiyu_candidate_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "r6_135_dafeiyu_candidate_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 22 r6_135_dafeiyu_candidate_records")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "r6_135_dafeiyu_candidate_check.py"), "--records"], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 23 test_r6_135_dafeiyu_candidate_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_r6_135_dafeiyu_candidate_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 24 test_model_uv_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_model_uv_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 25 model_uv_check dafeiyu OBJ")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "model_uv_check.py"), "--dafeiyu"], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 26 test_player_uv_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_player_uv_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
+    print("step 27 test_ui137_check")
+    result = subprocess.run([sys.executable, str(ROOT / "Tools" / "test_ui137_check.py")], cwd=str(ROOT))
+    if result.returncode != 0:
+        print("playcheck FAIL")
+        return 1
     print("playcheck PASS")
     return 0
 

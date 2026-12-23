@@ -13,12 +13,15 @@
 - OpenLevel 只放在 RequestStartRun、RequestRetry、RequestOpenMenu 的最后一步。切关锁在 GI 的 bTraveling。TravelMask 由 GI 跨关持有。GameMode 不绑定按钮、不 CreateWidget、不调用 OpenLevel。
 - 门控由 `BP_GameMode` 拥有单一互斥状态并广播。控件不得自行 SetGamePaused。
 - 结算时先把本局金币和奖励交给 GI 写入存档，再由 `AC_UIFlow.ShowResult` 展示。
-- 单局按 15:00 设计。通关只靠击败最终头目 GPT：它在 12:00 出场并进入 180 秒 Boss 倒计时（ADR-0026）。12:00 起停止普通、精英和 GLM 的新刷新，已有敌人保留；倒计时内击杀 GPT 通关，归零且 GPT 存活判负。时段内时间驱动连续刷怪、不再按波次（ADR-0017），RunDuration 不是结束条件。不要把旧抄录 BossSpawnTime=420 当成正式出场条件。精英 Grok 自 2:00 起每 2 分钟一只，中途头目 GLM 在 8:00。
+- 单局按 15:00 设计。通关只靠击败最终头目 GPT：它在 12:00 出场并进入 180 秒 Boss 倒计时（ADR-0026）。12:00 起停止普通怪新刷新，已有敌人保留；倒计时内击杀 GPT 通关，归零且 GPT 存活判负。时段内时间驱动连续刷怪、不再按波次（ADR-0017），RunDuration 不是结束条件。不要把旧抄录 BossSpawnTime=420 当成正式出场条件。敌人只有普通、快速、重型三怪与最终 Boss GPT（ADR-0028），Grok、GLM 已整块删除。
+- 经验球只在玩家距其不超过 50 厘米时自动入账，半径只读 `BP_GameConfig.GemPickupRadius`；不追玩家、不磁吸。入账立即加一次经验并原地播收缩、变亮、消失动画，时长读 `GemPickupAnimDuration`，暂停、选卡、结算、未开局由 `IsCombatBlocked` 冻结（ADR-0030）。
+- HUD 移速显示有效移速 ÷100 的一位小数（GameMode 写 `S_HUDView.MoveSpeedDisplay`）；Boss 前主时间显示全局剩余 `mm:ss`，Boss 出现后只显示 `Boss mm:ss`；塔生成顶部提示 `目标塔出现（x/8）` 显示 `TowerToastSeconds` 秒；控制面文字只消费视图数据（ADR-0031）。
 - 刷怪入口是 `BP_WaveSpawner`。武器写成 `BP_WeaponBase` 的子类，投射物走统一的 `BP_Projectile`。敌人写成 `BP_EnemyBase` 的子类。角色差异只走数据，不复制整套角色蓝图。
 - 游戏实例是持久对象，不是一堆全局函数。不要做成上帝类。
 - 引擎内的资产路径和文件名只用英文、数字、下划线。
 - 先借现成再造，省 token：动手前先盘点能复用的东西——虚幻引擎自带的模板、Starter Content、基础几何体与材质、内置插件，仓库里已有的原型、资产、蓝图和 `Tools/` 常驻脚本；能改造或复用就不要从零做，确实没有才新做。外部素材只用许可证允许的来源。
 - 用最少动作做完：能脚本批量做的不手工重复点，已有常驻脚本能做的不要临时重写，只读需要的文件范围；同类流程沉淀进脚本或门禁，少让模型每轮现场编排。
+- 模型 UV：Blender/glTF 预览与 UE 的 V 方向相反，UE 的 OBJ 导入器还会再翻一次 V（#135 玩家贴图上下颠倒的根因）。给 UE 准备 OBJ 时每个顶点只留一条 UV、面角 v 索引与 vt 索引相同，并预翻转 `vt.y=1-v`，让导入后的 UE UV 等于源 GLB 的 `(u,v)`。改导入脚本后跑 `python Tools/model_uv_check.py --glb <源.glb> --obj <prepared.obj>`；在线判据是 `round2_gate` 的「玩家模型UV与源GLB一致」，不一致或 V 翻转即 FAIL。不得用材质补亮、换色或自报标志掩盖 UV 错。
 
 - 工作区：开工先看 `git worktree list`；同分支已被 worktree 占用就复用，不另建。长门禁放后台 job 一次等足超时；后台编辑器与 PIE 只按 `Tools/UE_BACKGROUND.md` 跑，禁止弹出可见窗口。
 

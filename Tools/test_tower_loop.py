@@ -69,7 +69,7 @@ def main() -> int:
     config = B.load_config(baseline)
 
     tower_model_fields = {k: v for k, v in model_cfg.items() if k.startswith("Tower")}
-    check(len(tower_model_fields) == 17, "模型基线含 17 个塔字段")
+    check(len(tower_model_fields) == 32, "模型基线含 32 个塔字段（八座塔血量 + 八座塔受刃系数取代单一 TowerMaxHealth）")
     for field, value in sorted(tower_model_fields.items()):
         formal = FORMAL_CFG.get(field)
         check(formal is not None and abs(float(formal) - float(value)) <= 1e-9,
@@ -87,6 +87,10 @@ def main() -> int:
     check(model_cfg.get("TowerBuffExtraBlades") == 1, "模型基线含环绕刃塔进化字段 1")
     check(FORMAL_CFG.get("TowerBuffExtraBlades") == 1, "正式配置含环绕刃塔进化字段 1")
     check(int(config["TowerBuffExtraBlades"]) == 1, "有效配置可读到环绕刃塔进化值 1")
+    blade_scales = [float(model_cfg["TowerBladeDamageScale%d" % (index + 1)]) for index in range(8)]
+    check(all(0.0 < value < 1.0 for value in blade_scales), "塔受刃系数都在 (0,1)：%s" % blade_scales)
+    check(all(blade_scales[index] >= blade_scales[index + 1] for index in range(7)),
+          "塔受刃系数逐座不增（后一座更耐环绕刃）：%s" % blade_scales)
 
     check(abs(B.fire_interval_for_level(config, 0, 1) - (0.5 / 1.4)) <= 1e-9, "导弹 1 层塔攻速：0.5/1.4")
     check(abs(B.fire_interval_for_level(config, 0, 5) - 0.2) <= 1e-9, "导弹 5 层塔攻速触及 0.2 秒下限")
@@ -155,7 +159,16 @@ def main() -> int:
         and "ApplyLifestealFromActualDamage" in damage_body,
         "统一伤害入口按命中前后正生命值差吸血",
     )
-    check("DealPlayerDamage" in WEAPON_CPP and "ProcessEvent" not in WEAPON_CPP, "环绕刃接触伤害走统一入口")
+    check("DealBladeDamage" in WEAPON_CPP and "DealPlayerDamage" not in WEAPON_CPP and "ProcessEvent" not in WEAPON_CPP,
+          "环绕刃接触伤害走 DealBladeDamage 统一入口")
+    check("DealBladeDamage" in HDR, "武器库声明 DealBladeDamage")
+    blade_scale_body = cut(CPP, "double UBigFishWeaponLibrary::DealBladeDamage", "double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage")
+    for token in ("Cast<ABigFishTargetTower>(Target)", "TEXT(\"TowerBladeDamageScale%d\")", "Tower->TowerIndex + 1", "ScaledDamage *= Scale",
+                  "Scale <= 0.0", "DealPlayerDamage(WorldContextObject, Target, ScaledDamage)"):
+        check(token in blade_scale_body, "塔受环绕刃伤害按座次系数：%s" % token)
+    check("TowerBladeDamageScale" not in cut(CPP, "double UBigFishWeaponLibrary::DealPlayerDamage", "double UBigFishWeaponLibrary::DealBladeDamage"),
+          "通用 DealPlayerDamage 不读塔受刃系数（导弹/冲击波/对怪伤害不变）")
+    check("BigFishTargetTower.h" in CPP, "武器库引用目标塔类型判断受刃侧")
 
     mult_body = cut(CPP, "double ReadTowerDamageMultiplier", "bool IsTowerBuffAvailable")
     check("TowerBuffDamagePct" in mult_body and "TowerBuffDamageStacks" in mult_body and "FMath::Pow" in mult_body,
@@ -329,7 +342,7 @@ def main() -> int:
         "TowerFirstSpawnTime",
         "TowerSpawnInterval",
         "FinalBossSpawnTime",
-        "TowerMaxHealth",
+        "ReadConfiguredMaxHealth",
         "TowerHitRadius",
         "TowerPlayerMinDistance",
         "TowerEdgeMargin",
@@ -352,6 +365,15 @@ def main() -> int:
     ):
         check(token in timeline, "#122 八塔时间线含 %s" % token)
     check("TowerSpawned > 0" not in timeline and "TowerSpawned = 1" not in timeline, "时间线不再在首塔后早退")
+    check("ReadConfiguredMaxHealth(ConfigCDO, NextTowerIndex, TowerMaxHealth)" in flat(timeline) and "TEXT(\"TowerMaxHealth\")" not in timeline,
+          "时间线按下一座塔的座次读血量，不再读单一 TowerMaxHealth")
+    check("Tower->InitializeTower(TowerMaxHealth, static_cast<float>(TowerHitRadius));" in flat(timeline),
+          "生成时把该座次血量交给 InitializeTower")
+    check("TEXT(\"TowerMaxHealth%d\")" in TOWER_CPP and "InTowerIndex + 1" in TOWER_CPP, "目标塔按 TowerIndex+1 取名 TowerMaxHealthN")
+    init_body = cut(TOWER_CPP, "void ABigFishTargetTower::InitializeTower(double InMaxHealth, float InHitRadius)", "void ABigFishTargetTower::TakeHit(double Damage)")
+    init_flat = flat(init_body)
+    check("if (bDefeated || MaxHealth > 0.0 || Health > 0.0) { return; }" in init_flat, "InitializeTower 只允许初始化一次，已初始化或已受伤的塔不会被重置回血")
+    check("TEXT(\"TowerMaxHealth\")" not in TOWER_CPP, "目标塔不再读单一 TowerMaxHealth")
     for forbidden in ("SetTimer", "GetTimeSeconds", "TowerDefeated", "NotifyTowerDefeated"):
         check(forbidden not in timeline, "#122 时间线/清场不写 %s" % forbidden)
     check("BigFishTowerPlacement.h" in RUN_CPP, "RunLibrary 复用纯塔位置选择头")

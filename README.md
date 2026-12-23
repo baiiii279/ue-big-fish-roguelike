@@ -7,3 +7,5 @@
 数值以规格和架构修订中的覆盖项为准，写入 `BP_GameConfig`。不要盲目把 `设计/GameConfig数值.json` 全份抄进配置。已被覆盖的不要用旧值：导弹 20/1800、敌人生命速度 100/200、8 波刷怪公式、RunDuration 不得当结束条件、EnemyCap=30 不得作为刷怪限制。
 
 验证从仓库根目录运行：`python Tools/playcheck.py`。不要自动开停 PIE。不要把仅编译通过说成测试通过。
+
+改版 6 的全量回归、失败分类与未验项见 [`docs/r6-141-closeout/README.md`](docs/r6-141-closeout/README.md)。隐藏窗口门禁的 Slate 与实时性能项仍未通过，不能当作验收。

@@ -165,7 +165,7 @@ def main() -> int:
         "TowerFirstSpawnTime",
         "TowerSpawnInterval",
         "FinalBossSpawnTime",
-        "TowerMaxHealth",
+        "ReadConfiguredMaxHealth",
         "TowerHitRadius",
         "TowerPlayerMinDistance",
         "TowerEdgeMargin",
@@ -220,7 +220,7 @@ def main() -> int:
 
     enum_match = re.search(r"enum class EMinimapMarkerKind\s*:\s*uint8\s*\{(.*?)\};", MINIMAP_H, re.S)
     kinds = re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\b", enum_match.group(1)) if enum_match else []
-    check(kinds == ["Player", "Normal", "Elite", "Boss", "Tower"], "minimap enum appends Tower after existing four kinds: %s" % kinds)
+    check(kinds == ["Player", "Normal", "Boss", "Tower"], "minimap enum has Player, Normal, Boss, Tower: %s" % kinds)
     check("FVector2D MapPosition" in MINIMAP_H and "double CameraYaw = 0.0;" in MINIMAP_H,
           "minimap marker carries MapPosition and view carries CameraYaw")
     check("ProjectWorldToMap" in MINIMAP_H and "BigFishMinimapProjection.h" in MINIMAP_CPP

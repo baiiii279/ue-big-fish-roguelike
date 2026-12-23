@@ -38,8 +38,8 @@ SUMMON_ASSET = "/Game/Game/Enemies/BP_Enemy_Normal"
 SUMMON_BP = SUMMON_ASSET + ".BP_Enemy_Normal"
 NATIVE_PROJECTILE = "/Script/BigFishRoguelike.BigFishEnemyProjectile"
 NATIVE_WARNING = "/Script/BigFishRoguelike.BigFishGptSkillWarning"
-SM_BULLET = "/Game/Game/Weapons/SM_Bullet.SM_Bullet"
-M_PROJECTILE = "/Game/Game/Art/Env/M_Kenney_colorRed.M_Kenney_colorRed"
+SM_WHALE_PROJECTILE = "/Game/Game/Weapons/SM_WhaleProjectile.SM_WhaleProjectile"
+M_WHALE_PROJECTILE = "/Game/Game/Weapons/M_WhaleProjectile.M_WhaleProjectile"
 SM_DUST_RING = "/Game/Game/Art/Env/SM_DustRing.SM_DustRing"
 M_DUST_RING = "/Game/Game/Art/Env/M_DustRing.M_DustRing"
 MESH_FOLDER = "/Game/Game/Art/Env"
@@ -175,7 +175,7 @@ def print_plan(stages: list[str]) -> int:
         elif stage == "projectile":
             print("[projectile] 目标 %s，父类 %s" % (PROJECTILE_BP, NATIVE_PROJECTILE))
             print("  已存在核对 get_parent；不存在用 BlueprintTools.create(folder_path=%s, asset_name=%s, asset_type=%s)" % (PROJECTILE_FOLDER, PROJECTILE_NAME, NATIVE_PROJECTILE))
-            print("  StaticMeshComponent %s：StaticMesh=%s，OverrideMaterials=[%s]，缩放 (2,2,2)，旋转 0，NoCollision，无投影" % (PROJECTILE_MESH_COMPONENT, SM_BULLET, M_PROJECTILE))
+            print("  StaticMeshComponent %s：StaticMesh=%s，OverrideMaterials=[%s]，缩放 (2,2,2)，旋转 0，NoCollision，无投影" % (PROJECTILE_MESH_COMPONENT, SM_WHALE_PROJECTILE, M_WHALE_PROJECTILE))
             print("  compile_blueprint -> save_assets 只保存包路径 %s -> is_dirty=False" % PROJECTILE_ASSET)
         elif stage == "warning":
             print("[warning] 目标 %s，父类 %s" % (WARNING_BP, NATIVE_WARNING))
@@ -725,7 +725,7 @@ class Live:
         if not comp:
             return
         print("PROJECTILE component", self.M.ref_path(comp), flush=True)
-        self.configure_component(comp, "PROJECTILE", SM_BULLET, M_PROJECTILE, {"x": 0.0, "y": 0.0, "z": 0.0}, {"x": 2.0, "y": 2.0, "z": 2.0}, True, False)
+        self.configure_component(comp, "PROJECTILE", SM_WHALE_PROJECTILE, M_WHALE_PROJECTILE, {"x": 0.0, "y": 0.0, "z": 0.0}, {"x": 2.0, "y": 2.0, "z": 2.0}, True, False)
         self.compile_bp(PROJECTILE_BP)
         cdo = self.cdo_ref(PROJECTILE_BP)
         comp2 = self.component(cdo, PROJECTILE_MESH_COMPONENT) if cdo else None
@@ -733,7 +733,7 @@ class Live:
             self.failures.append("BP_EnemyProjectile compile 后找不到 %s" % PROJECTILE_MESH_COMPONENT)
             return
         got = self.get_values(comp2, ["StaticMesh", "OverrideMaterials", "RelativeScale3D", "RelativeRotation", "CastShadow", "bVisible"])
-        if "SM_Bullet" not in dump(_prop(got, "StaticMesh")) or "M_Kenney_colorRed" not in dump(_prop(got, "OverrideMaterials")):
+        if "SM_WhaleProjectile" not in dump(_prop(got, "StaticMesh")) or "M_WhaleProjectile" not in dump(_prop(got, "OverrideMaterials")):
             self.failures.append("BP_EnemyProjectile 最终网格/材质读回不符: %s" % dump(got)[:260])
         if not _vec_eq(_prop(got, "RelativeScale3D"), {"x": 2.0, "y": 2.0, "z": 2.0}):
             self.failures.append("BP_EnemyProjectile 最终 RelativeScale3D 不是 (2,2,2): %s" % dump(_prop(got, "RelativeScale3D")))
@@ -741,7 +741,7 @@ class Live:
             self.failures.append("BP_EnemyProjectile 最终 CastShadow 不是 false")
         self.save_only([PROJECTILE_ASSET], "PROJECTILE")
         self.ensure_clean(PROJECTILE_ASSET, "PROJECTILE")
-        self.notes.append("BP_EnemyProjectile 的红色弹体与 2 倍尺寸需编辑器截图确认；不修改玩家 M_Bullet")
+        self.notes.append("BP_EnemyProjectile 用鲸鱼弹新网格与材质，2 倍尺寸、不投影不变")
 
     def stage_warning(self) -> None:
         if not self.ensure_blueprint(WARNING_ASSET, WARNING_BP, WARNING_NAME, WARNING_FOLDER, NATIVE_WARNING, "BigFishGptSkillWarning"):

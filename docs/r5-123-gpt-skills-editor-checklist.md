@@ -1,5 +1,7 @@
 # #123 GPT 技能：离线实现与编辑器验收
 
+> 历史记录（改版 5）。Grok、GLM 及其专属检查已于 #133 删除，以下仅作归档。
+
 2026-12-21 收口。主工作区 `feat/round5-gameplay`（含 #122 `e7dfbb1` 与 `0fba03c` 的 InViewPort PIE 改动）完成 Editor 接线与 PIE。Editor PID 9164 由 lead 隐藏启动并最小化；本轮 PIE 全走默认 `PlayMode_InViewPort`，主窗口保持 minimized、`isOnScreen=false`，未回退 Floating，没有可见窗口或前台操作。
 
 ## 离线部分（已合入）
@@ -17,7 +19,7 @@
 - `BP_GameConfig`：151 个变量 → 176 个。新增 22 个数值（19 float、3 int）与 3 个对象引用，旧 151 个 CDO 值不变；保存 `BP_GameConfig` 后 `is_dirty=False`。
 - 3 个对象引用 CDO 默认值：`GptFanProjectileClass → Default__BP_EnemyProjectile_C`，`GptSummonEnemyClass → Default__BP_Enemy_Normal_C`，`GptWarningActorClass → Default__BP_GptSkillWarning_C`；读取值均含 `Default__..._C`。
 - `SM_GptSkillFan`：24 三角，bounds x 0..100、y ±50、z 0；`SM_GptSkillLane`：2 三角，x 0..100、y ±100、z 0。
-- `BP_EnemyProjectile`：父类 `BigFishEnemyProjectile`，`ProjectileMesh` 用 `SM_Bullet` + `M_Kenney_colorRed`，相对缩放 (2,2,2)，相对旋转 (0,0,0)，NoCollision，CastShadow=false，bVisible=true。
+- `BP_EnemyProjectile`：父类 `BigFishEnemyProjectile`。R5 当时 `ProjectileMesh` 用 `SM_Bullet` + `M_Kenney_colorRed`；2026-12-22 #136 最终清理已改为 `SM_WhaleProjectile` + `M_WhaleProjectile`，相对缩放 (2,2,2)、相对旋转 (0,0,0)、NoCollision、CastShadow=false、bVisible=true 保持。见 `docs/r6-136-cleanup/README.md`。
 - `BP_GptSkillWarning`：父类 `BigFishGptSkillWarning`；`FanMesh`/`ChargeMesh`/`SummonMesh` 分别用 `SM_GptSkillFan`/`SM_GptSkillLane`/`SM_DustRing` + `M_DustRing`；相对位置 (0,0,2)，Mobility=Movable，bVisible=false，NoCollision，CastShadow=false，bGenerateOverlapEvents=false。
 - 事件图已保存并读回：`OnGptWarningStarted` → `SwitchonEGptSkillWarningShape(InShape)`；Fan 支路 `FanMesh`，Charge 支路 `ChargeMesh`，Summon 支路 `SummonMesh`；每支路 SetVisibility(true) 后 SetRelativeScale3D。DSL：Fan `(MakeVector (/ InRange 100) (/ InRange 100) 1)`，Charge `(MakeVector (/ InRange 100) 1.0 1.0)`，Summon `(MakeVector (/ InRange 50) (/ InRange 50) 1)`。
 - `verify_gate.config_member_check`：`MEMBERS GameConfig=176 FORMAL_CFG=173 FORMAL_CLASS_CFG=3 多=0 少=0`；`config_formal_check` 0 problems。

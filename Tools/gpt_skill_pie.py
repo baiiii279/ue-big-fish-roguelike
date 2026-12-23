@@ -22,10 +22,6 @@ WARNING_PROPS = ['Shape', 'Origin', 'Direction', 'Range', 'SpreadDegrees', 'Dura
 
 COMMON_OVERRIDES = {
     'FinalBossSpawnTime': 3.0,
-    'MidBossSpawnTime': 99999.0,
-    'EliteSpawnStartTime': 99999.0,
-    'EliteSpawnIntervalTime': 99999.0,
-    'EliteSpawnTotal': 0,
     'SpawnCap1': 0,
     'SpawnInterval1': 99999.0,
     'PlayerMaxHealth': 100000.0,

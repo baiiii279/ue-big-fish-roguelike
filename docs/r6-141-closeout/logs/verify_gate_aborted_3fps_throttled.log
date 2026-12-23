@@ -1,0 +1,1414 @@
+GATE_LOCK acquired pid=43616 name=verify_gate.py path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\.gate.lock
+verify_gate start 2026-12-22 23:35:22 Asia/Shanghai
+root D:\Projects\BigFishRoguelike.worktrees\r6-141
+说明：本入口在编辑器空闲时可自动开停 PIE；强制读工程 Saved/Logs/<project>.log 会话日志（UE_VERIFY_SESSION_LOG 可覆盖）；测完恢复正式默认。脚本通过 ≠ 用户验收通过。
+============================================================
+STEP playcheck(static)
+CMD C:\Users\baiiii\AppData\Local\Programs\Python\Python312\python.exe D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\playcheck.py
+TIME 2026-12-22 23:35:22 Asia/Shanghai
+check_cleanup
+PASS folder Content/Game/Core
+PASS folder Content/Game/Data
+PASS folder Content/Game/Enemies
+PASS folder Content/Game/Maps
+PASS folder Content/Game/Player
+PASS folder Content/Game/UI
+PASS folder Content/Game/Weapons
+PASS folder Content/Game/Pickups
+PASS folder Content/Game/Characters
+PASS folder Content/Tests
+PASS folder Tools
+PASS folder 设计
+PASS uproject
+PASS config BaseXPToLevel=5
+PASS config RunDuration=480
+PASS config PlayerMaxHealth=100
+PASS config bAutoWalkTest=False
+PASS config ProjectileRange=1000
+PASS config value count 135
+PASS no TestFunc or tmp probe residue in Content
+PASS ADR-0009 no placed enemy instance in Content/Game/Maps/L_Arena.umap
+PASS 87 个 Tools 模块 import 通过
+PASS architecture asset files present
+RESULT PASS pass=23 fail=0
+NO_CUSTOM_UI_INPUT files=88 problems=0
+NO_CUSTOM_UI_INPUT_TEST failures=0
+PASS 默认强制路径 ROOT/Saved/Logs/<project>.log
+PASS 默认候选只有强制路径一份
+PASS UE_VERIFY_SESSION_LOG 覆盖为唯一路径
+PASS 强制路径缺失判 FAIL(missing)
+PASS 强制路径不增长判 FAIL(none_grew)
+PASS 同目录其它日志增长不参与判定
+PASS 强制路径增长判 PASS(ok)
+PASS 报告行带强制路径与 grew=True
+PASS scan_since 增量 grew=True 且错误为 0
+PASS 增长后的 Error/Accessed None/PIE Error 被计入
+PASS 覆盖路径不对判 FAIL(missing)
+PASS 多候选基线拒绝静默挑选
+PASS 轮转截断判 FAIL(rotated)
+PASS 运行窗口外判 FAIL(mtime_outside)
+RESULT PASS passed=14
+PASS 正式配置 PlayerFireIntervalMin 等于模型值 0.2
+PASS 正式配置 UpgradeFireRateAdd 等于模型值 0.08
+PASS 正式配置 UpgradeProjectileSpeedAdd 等于模型值 110.0
+PASS 正式配置 UpgradeLifestealAdd 等于模型值 0.02
+PASS 正式配置 LifestealPerHitCap 等于模型值 1.0
+PASS 正式配置 LifestealPerSecondCap 等于模型值 1.0
+PASS 旧基础卡步长 UpgradeRunDamageBonus 等于模型值 0.4
+PASS 旧基础卡步长 UpgradeMaxHealthAdd 等于模型值 2.0
+PASS 旧基础卡步长 UpgradeMoveSpeedAdd 等于模型值 20.0
+PASS 新基础卡权重 UpgradeWeightFireRate 已配置为 3
+PASS 新基础卡权重 UpgradeWeightProjectileSpeed 已配置为 3
+PASS 新基础卡权重 UpgradeWeightLifesteal 已配置为 3
+PASS 默认导弹 1 级吸血命中 2 点回 0.04
+PASS 13 级同帧十次 AoE 命中合计只回 1 点
+PASS AoE 前两次命中用满每秒上限
+PASS 50 级单次吸血不超过 1，同秒第二次不再回
+PASS 吸血按剩余生命的实际伤害 1 点计算，不按请求伤害
+PASS 满血时不产生吸血回复
+PASS 血量只差 0.2 时单次回血被剩余生命夹到 0.2
+PASS 每秒窗口满 1 秒后重置
+PASS 基础卡集合含 0/1/2/10/11/12
+PASS 本局计数状态含 DamageLevel
+PASS 本局计数状态含 HealthLevel
+PASS 本局计数状态含 MoveSpeedLevel
+PASS 本局计数状态含 FireRateLevel
+PASS 本局计数状态含 ProjectileSpeedLevel
+PASS 本局计数状态含 LifestealLevel
+PASS 吸血窗口状态按世界隔离
+PASS 本局计数提供读取与递增
+PASS 卡池权重读取 UpgradeWeightDamage
+PASS 卡池权重读取 UpgradeWeightHealth
+PASS 卡池权重读取 UpgradeWeightSpeed
+PASS 卡池权重读取 UpgradeWeightMultiShot
+PASS 卡池权重读取 UpgradeWeightBlade
+PASS 卡池权重读取 UpgradeWeightSpread
+PASS 卡池权重读取 UpgradeWeightShockwave
+PASS 卡池权重读取 UpgradeWeightSplit
+PASS 卡池权重读取 UpgradeWeightBladeSpeed
+PASS 卡池权重读取 UpgradeWeightBladeRadius
+PASS 卡池权重读取 UpgradeWeightFireRate
+PASS 卡池权重读取 UpgradeWeightProjectileSpeed
+PASS 卡池权重读取 UpgradeWeightLifesteal
+PASS 普通升级卡池遍历到 12 号
+PASS 卡池按配置权重过滤
+PASS 仍保持池至少三张且无放回抽三张
+PASS 卡可用性上界为 12
+PASS 攻速与弹速卡只给导弹武器
+PASS 吸血卡不按武器门控
+PASS 三张新卡有标题分支
+PASS 三张新卡有中文标题
+PASS 新卡文案数值从配置读 UpgradeFireRateAdd
+PASS 新卡文案数值从配置读 PlayerFireIntervalMin
+PASS 新卡文案数值从配置读 UpgradeProjectileSpeedAdd
+PASS 新卡文案数值从配置读 UpgradeLifestealAdd
+PASS 新卡文案数值从配置读 LifestealPerHitCap
+PASS 新卡文案数值从配置读 LifestealPerSecondCap
+PASS 基础卡等级读本局显式计数
+PASS 0 号等级不再按伤害加成反推
+PASS 1/2 号等级不再按属性差反推
+PASS 伤害卡等级读显式计数
+PASS 伤害卡成功生效后才递增本局计数
+PASS ApplyUpgradeOption 有 10 号分支
+PASS ApplyUpgradeOption 有 11 号分支
+PASS ApplyUpgradeOption 有 12 号分支
+PASS 10 号先校验攻速配置
+PASS 10 号递增计数并刷新开火计时器
+PASS 11 号先校验弹速配置
+PASS 11 号递增本局计数
+PASS 12 号先校验吸血比例与两个上限
+PASS 12 号递增本局计数
+PASS 生命/移速卡递增本局计数
+PASS 公开 helper GetRunFireInterval
+PASS 公开 helper GetRunProjectileSpeed
+PASS 公开 helper GetRunLifestealFraction
+PASS 公开 helper GetRunUpgradeLevel
+PASS 公开 helper DealPlayerDamage
+PASS 公开 helper ApplyLifestealFromActualDamage
+PASS 公开 helper ApplyRunProjectileSpeed
+PASS 公开 helper RefreshOpeningFireTimer
+PASS 攻速公式使用配置基数、每级增量和下限夹取
+PASS 弹速 helper 用基础弹速加等级增量
+PASS 吸血 helper 读每级吸血比例
+PASS 统一伤害入口调用目标 TakeHit
+PASS 按命中前后正生命值差计算实际伤害并转给吸血（目标扣成负数时不把过量伤害算作实际伤害）
+PASS 吸血实现含 ActualDamage * Fraction
+PASS 吸血实现含 LifestealPerHitCap
+PASS 吸血实现含 LifestealPerSecondCap
+PASS 吸血实现含 LifestealWindowHealed
+PASS 吸血实现含 GetTimeSeconds()
+PASS 吸血实现含 MaxHealth - Health
+PASS 环绕刃接触伤害走统一入口（DealBladeDamage 再进 DealPlayerDamage）
+PASS 冲击波伤害走统一入口
+PASS 冲击波不再绕过吸血入口
+PASS 分裂小弹也写入当前弹速
+PASS 开火计时器刷新只处理已激活的开火 TimerHandle
+PASS 刷新开火计时器不清掉 Pawn 上的其他计时器
+PASS 弹速写入 LaunchSpeed/InitialSpeed/MaxSpeed
+BASE_GROWTH_CARDS 97 PASS / 0 FAIL
+SHOCKWAVE_FX PASS problems=0
+python : ....
+At line:1 char:205
++ ... NG="utf-8"; python Tools/verify_gate.py --tag r6141_final *> Tools/ou ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (....:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+----------------------------------------------------------------------
+Ran 4 tests in 0.222s
+
+OK
+UPGRADE_AUDIT spread_gate=True fire_saturation=True lifesteal_saturation=True problems=0
+UPGRADE_AUDIT PASS problems=0
+UPGRADE_AUDIT spread_gate=True fire_saturation=True lifesteal_saturation=True problems=0
+UPGRADE_AUDIT spread_gate=True fire_saturation=False lifesteal_saturation=True problems=1
+UPGRADE_AUDIT spread_gate=True fire_saturation=True lifesteal_saturation=False problems=1
+UPGRADE_AUDIT spread_gate=False fire_saturation=True lifesteal_saturation=True problems=1
+UPGRADE_AUDIT spread_gate=True fire_saturation=True lifesteal_saturation=True problems=1
+UPGRADE_AUDIT spread_gate=True fire_saturation=True lifesteal_saturation=True problems=1
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.468s
+
+OK
+PASS 模型基线含 32 个塔字段（八座塔血量 + 八座塔受刃系数取代单一 TowerMaxHealth）
+PASS 正式配置 TowerBladeDamageScale1 等于模型基线 0.027
+PASS 正式配置 TowerBladeDamageScale2 等于模型基线 0.02
+PASS 正式配置 TowerBladeDamageScale3 等于模型基线 0.016
+PASS 正式配置 TowerBladeDamageScale4 等于模型基线 0.014
+PASS 正式配置 TowerBladeDamageScale5 等于模型基线 0.013
+PASS 正式配置 TowerBladeDamageScale6 等于模型基线 0.0115
+PASS 正式配置 TowerBladeDamageScale7 等于模型基线 0.011
+PASS 正式配置 TowerBladeDamageScale8 等于模型基线 0.0105
+PASS 正式配置 TowerBuffAttackSpeedPct 等于模型基线 0.4
+PASS 正式配置 TowerBuffDamagePct 等于模型基线 0.4
+PASS 正式配置 TowerBuffExtraBlades 等于模型基线 1
+PASS 正式配置 TowerBuffExtraProjectiles 等于模型基线 1
+PASS 正式配置 TowerBuffHealthAdd 等于模型基线 6.0
+PASS 正式配置 TowerBuffLifestealPct 等于模型基线 0.03
+PASS 正式配置 TowerBuffMoveSpeedPct 等于模型基线 0.15
+PASS 正式配置 TowerBuffWeightAttackSpeed 等于模型基线 6.0
+PASS 正式配置 TowerBuffWeightDamage 等于模型基线 6.0
+PASS 正式配置 TowerBuffWeightEvolution 等于模型基线 6.0
+PASS 正式配置 TowerBuffWeightHealth 等于模型基线 1.0
+PASS 正式配置 TowerBuffWeightLifesteal 等于模型基线 1.0
+PASS 正式配置 TowerBuffWeightMoveSpeed 等于模型基线 1.0
+PASS 正式配置 TowerCount 等于模型基线 8
+PASS 正式配置 TowerFirstSpawnTime 等于模型基线 45.0
+PASS 正式配置 TowerMaxHealth1 等于模型基线 100.0
+PASS 正式配置 TowerMaxHealth2 等于模型基线 140.0
+PASS 正式配置 TowerMaxHealth3 等于模型基线 230.0
+PASS 正式配置 TowerMaxHealth4 等于模型基线 350.0
+PASS 正式配置 TowerMaxHealth5 等于模型基线 560.0
+PASS 正式配置 TowerMaxHealth6 等于模型基线 880.0
+PASS 正式配置 TowerMaxHealth7 等于模型基线 1400.0
+PASS 正式配置 TowerMaxHealth8 等于模型基线 2150.0
+PASS 正式配置 TowerSpawnInterval 等于模型基线 75.0
+PASS 票面几何/随机字段 TowerPlayerMinDistance=600.0
+PASS 票面几何/随机字段 TowerEdgeMargin=300.0
+PASS 票面几何/随机字段 TowerSpacingMin=400.0
+PASS 票面几何/随机字段 TowerHitRadius=120.0
+PASS 票面几何/随机字段 TowerRandomSeed=0
+PASS 模型基线含环绕刃塔进化字段 1
+PASS 正式配置含环绕刃塔进化字段 1
+PASS 有效配置可读到环绕刃塔进化值 1
+PASS 塔受刃系数都在 (0,1)：[0.027, 0.02, 0.016, 0.014, 0.013, 0.0115, 0.011, 0.0105]
+PASS 塔受刃系数逐座不增（后一座更耐环绕刃）：[0.027, 0.02, 0.016, 0.014, 0.013, 0.0115, 0.011, 0.0105]
+PASS 导弹 1 层塔攻速：0.5/1.4
+PASS 导弹 5 层塔攻速触及 0.2 秒下限
+PASS 普通攻速 2 级与塔攻速 1 层相乘
+PASS 2 层塔吸血合计 0.06
+PASS 普通吸血 3 级与塔吸血 2 层相加
+PASS 导弹 1 级普通伤害 + 2 层塔伤害 = 4.704
+PASS 基础移速 500 加 1 层塔移速 = 575
+PASS 普通移速 1 级在 1 层塔移速下 = 598
+PASS 基础生命 20 加 1 层塔生命 = 26
+PASS 导弹进化 2 层多 2 发
+PASS 六类塔 Buff 权重来自模型
+PASS 镰刀塔池含 6 类，环绕刃进化可用
+PASS 加权无放回抽三张互不相同
+PASS 武器库公开塔 helper GetTowerDamageMultiplier
+PASS 武器库公开塔 helper GetTowerBuffStacks
+PASS 武器库公开塔 helper FillTowerBuffOptions
+PASS 武器库公开塔 helper ApplyTowerBuffOption
+PASS 武器库公开塔 helper TryBeginTowerReward
+PASS 武器库公开塔 helper IsTowerRewardOpen
+PASS 武器库公开塔 helper ClearTowerReward
+PASS 武器库公开塔 helper PickTowerRewardOption
+PASS 武器库公开塔 helper NotifyTowerDefeated
+PASS 导弹攻速公式含 TowerBuffAttackSpeedPct
+PASS 导弹攻速公式含 TowerBuffAttackSpeedStacks
+PASS 导弹攻速公式含 FMath::Pow
+PASS 导弹攻速公式含 MinInterval
+PASS 吸血比例含 TowerBuffLifestealPct
+PASS 吸血比例含 TowerBuffLifestealStacks
+PASS 普通攻速卡饱和判定计入塔攻速乘区
+PASS 普通吸血卡饱和判定计入塔吸血层数
+PASS 统一伤害入口受战斗门控
+PASS 统一伤害入口按塔伤害乘区放大后传 TakeHit
+PASS 统一伤害入口反射调用 TakeHit
+PASS 统一伤害入口按命中前后正生命值差吸血
+PASS 环绕刃接触伤害走 DealBladeDamage 统一入口
+PASS 武器库声明 DealBladeDamage
+PASS 塔受环绕刃伤害按座次系数：Cast<ABigFishTargetTower>(Target)
+PASS 塔受环绕刃伤害按座次系数：TEXT("TowerBladeDamageScale%d")
+PASS 塔受环绕刃伤害按座次系数：Tower->TowerIndex + 1
+PASS 塔受环绕刃伤害按座次系数：ScaledDamage *= Scale
+PASS 塔受环绕刃伤害按座次系数：Scale <= 0.0
+PASS 塔受环绕刃伤害按座次系数：DealPlayerDamage(WorldContextObject, Target, ScaledDamage)
+PASS 通用 DealPlayerDamage 不读塔受刃系数（导弹/冲击波/对怪伤害不变）
+PASS 武器库引用目标塔类型判断受刃侧
+PASS 塔伤害乘区读配置与层数并乘方
+PASS 塔伤害乘区不硬编码最终值
+PASS 塔 Buff 权重字段 TowerBuffWeightDamage
+PASS 塔 Buff 权重字段 TowerBuffWeightAttackSpeed
+PASS 塔 Buff 权重字段 TowerBuffWeightLifesteal
+PASS 塔 Buff 权重字段 TowerBuffWeightMoveSpeed
+PASS 塔 Buff 权重字段 TowerBuffWeightHealth
+PASS 塔 Buff 权重字段 TowerBuffWeightEvolution
+PASS 塔 Buff 池有效性检查含 TowerBuffDamagePct
+PASS 塔 Buff 池有效性检查含 TowerBuffAttackSpeedPct
+PASS 塔 Buff 池有效性检查含 TowerBuffLifestealPct
+PASS 塔 Buff 池有效性检查含 TowerBuffMoveSpeedPct
+PASS 塔 Buff 池有效性检查含 TowerBuffHealthAdd
+PASS 塔 Buff 池有效性检查含 TowerBuffExtraProjectiles
+PASS 塔 Buff 池有效性检查含 TowerBuffExtraBlades
+PASS 塔 Buff 池有效性检查含 Choice == 1
+PASS FillTowerBuffOptions 不读战斗门控
+PASS 塔奖励池至少三类，无放回抽三张
+PASS 塔奖励抽卡不重置剩余池
+PASS 塔奖励选中项写入本局子系统
+PASS 塔奖励复用三个选项组件
+PASS FillUpgradeOptions 在塔奖励已打开时直接返回 true，保留塔选项
+PASS 塔奖励短路在普通卡池构建之前
+PASS ApplyTowerBuffOption 不被奖励面板门控卡死
+PASS ApplyTowerBuffOption 不写 RunGold
+PASS ApplyTowerBuffOption 不写 Kills
+PASS ApplyTowerBuffOption 不写 RefreshXPToNext
+PASS ApplyTowerBuffOption 不写 ApplyUpgradeOption
+PASS 塔 Buff 实际应用含 TowerBuffMoveSpeedPct
+PASS 塔 Buff 实际应用含 MoveSpeedRef
+PASS 塔 Buff 实际应用含 MaxWalkSpeed
+PASS 塔 Buff 实际应用含 OldFactor
+PASS 塔 Buff 实际应用含 NewFactor
+PASS 塔 Buff 实际应用含 TowerBuffHealthAdd
+PASS 塔 Buff 实际应用含 TowerBuffExtraProjectiles
+PASS 塔 Buff 实际应用含 TowerBuffExtraBlades
+PASS 塔 Buff 实际应用含 AddOrbitBlades
+PASS 塔 Buff 实际应用含 RefreshOpeningFireTimer
+PASS 塔 Buff 实际应用含 RefreshOrbitBladeAttackSpeed
+PASS 塔 Buff 实际应用含 IncrementTowerBuffStacks
+PASS 环绕刃塔攻速按有效接触间隔实现：OrbitBladeHitInterval
+PASS 环绕刃塔攻速按有效接触间隔实现：PlayerFireIntervalMin
+PASS 环绕刃塔攻速按有效接触间隔实现：TowerBuffAttackSpeedPct
+PASS 环绕刃塔攻速按有效接触间隔实现：TowerBuffAttackSpeedStacks
+PASS 环绕刃塔攻速按有效接触间隔实现：HitInterval
+PASS TryBeginTowerReward 受统一门控
+PASS TryBeginTowerReward 先填卡成功再置奖励打开
+PASS TryBeginTowerReward 检查对局进行中且未结束
+PASS PickTowerRewardOption 不被奖励面板门控卡死
+PASS PickTowerRewardOption 不碰 RefreshXPToNext
+PASS PickTowerRewardOption 不碰 ApplyUpgradeOption
+PASS PickTowerRewardOption 不碰 RunGold
+PASS PickTowerRewardOption 不碰 Kills
+PASS PickTowerRewardOption 不碰 XP
+PASS PickTowerRewardOption 清奖励状态并应用选中 Buff
+PASS 击倒通知只累加子系统的 TowerDefeated
+PASS 击倒通知调用 BP_GameMode 的 BeginTowerReward 钩子
+PASS 击倒通知不写入 Kills
+PASS 击倒通知不写入 RunGold
+PASS 击倒通知不写入 RefreshXPToNext
+PASS 本局状态子系统改为可 Tick 世界子系统
+PASS 本局状态含 BladeCountLevel
+PASS 本局状态含 TowerBuffDamageStacks
+PASS 本局状态含 TowerBuffAttackSpeedStacks
+PASS 本局状态含 TowerBuffLifestealStacks
+PASS 本局状态含 TowerBuffMoveSpeedStacks
+PASS 本局状态含 TowerBuffHealthStacks
+PASS 本局状态含 TowerBuffEvolutionStacks
+PASS 本局状态含 TowerSpawned
+PASS 本局状态含 TowerDefeated
+PASS 本局状态含 bTowerRewardOpen
+PASS 本局状态含 TowerOptionId0
+PASS 本局状态含 TowerOptionId1
+PASS 本局状态含 TowerOptionId2
+PASS 本局状态含 GetTowerBuffStacks
+PASS 本局状态含 IncrementTowerBuffStacks
+PASS 本局状态含 GetTowerRewardOptionId
+PASS 子系统保存普通 4 号卡显式等级
+PASS 子系统每帧仅对游戏世界推进塔时间线
+PASS 普通 4 号卡等级读显式计数
+PASS 普通 4 号卡等级不再按刃数反推
+PASS 普通 4 号卡加刃成功后才递增自己的等级
+PASS 加刃 helper 接收数量参数
+PASS 导弹齐射数读取塔进化层数与配置
+PASS 导弹弹数 = 1 + MultiShot + 塔进化弹数
+PASS 扩散仍不增加弹数
+PASS 目标塔直接继承 AActor
+PASS 目标塔不继承 BP_EnemyBase
+PASS 目标塔头文件含 HitArea
+PASS 目标塔头文件含 double MaxHealth
+PASS 目标塔头文件含 double Health
+PASS 目标塔头文件含 bDefeated
+PASS 目标塔头文件含 InitializeTower
+PASS 目标塔头文件含 TakeHit
+PASS 目标塔头文件含 ClearWithoutReward
+PASS 目标塔实现含 SetCollisionEnabled(ECollisionEnabled::QueryOnly)
+PASS 目标塔实现含 SetCollisionResponseToAllChannels(ECR_Overlap)
+PASS 目标塔实现含 SetGenerateOverlapEvents(true)
+PASS 目标塔实现含 Tags.Add(FName(TEXT("Tower")))
+PASS 目标塔实现含 PlayEnemyHitSound(this)
+PASS 目标塔实现含 NotifyTowerDefeated
+PASS 目标塔实现含 FinalBossSpawnTime
+PASS 目标塔实现含 Elapsed >= FinalBossSpawnTime
+PASS 目标塔实现含 ClearWithoutReward
+PASS 目标塔不添加 Enemy 标签
+PASS 目标塔实现不写 Kills
+PASS 目标塔实现不写 RunGold
+PASS 目标塔实现不写 XPDelta
+PASS 目标塔实现不写 BeginLevelUp
+PASS 目标塔实现不写 SetTimer
+PASS 目标塔实现不写 LifeSpan
+PASS 目标塔实现不写 EnemyKind =
+PASS 目标塔 TakeHit 首条是统一门控
+PASS 门控在已击倒/扣血检查之前
+PASS 扣血后有防重入与下限
+PASS 先标记击倒再通知奖励
+PASS 先通知奖励再销毁塔
+PASS 清场入口不触发奖励
+PASS RunLibrary 声明 TickTowerTimeline
+PASS #122 八塔时间线含 IsCombatBlocked
+PASS #122 八塔时间线含 TowerFirstSpawnTime
+PASS #122 八塔时间线含 TowerSpawnInterval
+PASS #122 八塔时间线含 FinalBossSpawnTime
+PASS #122 八塔时间线含 ReadConfiguredMaxHealth
+PASS #122 八塔时间线含 TowerHitRadius
+PASS #122 八塔时间线含 TowerPlayerMinDistance
+PASS #122 八塔时间线含 TowerEdgeMargin
+PASS #122 八塔时间线含 TowerSpacingMin
+PASS #122 八塔时间线含 TowerCount
+PASS #122 八塔时间线含 TowerRandomSeed
+PASS #122 八塔时间线含 TowerClass
+PASS #122 八塔时间线含 TowerClassTemplate
+PASS #122 八塔时间线含 Cast<ABigFishTargetTower>
+PASS #122 八塔时间线含 AArenaWallSkin::HalfExtent
+PASS #122 八塔时间线含 SpawnActorDeferred
+PASS #122 八塔时间线含 InitializeTower
+PASS #122 八塔时间线含 TowerSpawned += 1
+PASS #122 八塔时间线含 while (State->TowerSpawned < TowerCount)
+PASS #122 八塔时间线含 TowerFirstSpawnTime + State->TowerSpawned * TowerSpawnInterval
+PASS #122 八塔时间线含 BigFishTowerPlacement::FindLocation(
+PASS #122 八塔时间线含 Elapsed >= FinalBossSpawnTime
+PASS #122 八塔时间线含 bTowersCleared
+PASS #122 八塔时间线含 ClearWithoutReward
+PASS 时间线不再在首塔后早退
+PASS 时间线按下一座塔的座次读血量，不再读单一 TowerMaxHealth
+PASS 生成时把该座次血量交给 InitializeTower
+PASS 目标塔按 TowerIndex+1 取名 TowerMaxHealthN
+PASS InitializeTower 只允许初始化一次，已初始化或已受伤的塔不会被重置回血
+PASS 目标塔不再读单一 TowerMaxHealth
+PASS #122 时间线/清场不写 SetTimer
+PASS #122 时间线/清场不写 GetTimeSeconds
+PASS #122 时间线/清场不写 TowerDefeated
+PASS #122 时间线/清场不写 NotifyTowerDefeated
+PASS RunLibrary 复用纯塔位置选择头
+PASS playcheck 接入 test_tower_loop
+PASS verify_gate 静检同步新的导弹弹数表达式
+TOWER_LOOP 243 PASS / 0 FAIL
+PASS editor 脚本模块顶层不 import mcp_ue
+PASS editor 脚本顶层无网络库
+PASS 配置写入草案含 #121 塔字段、#122 TowerSpacingMin、环绕刃塔进化字段、八座塔血量与受刃系数
+PASS 配置写入草案按座次创建 TowerBladeDamageScale1..8 浮点字段
+PASS 配置写入草案按座次创建 TowerMaxHealth1..8 浮点字段
+PASS 配置写入草案不再创建单一 TowerMaxHealth
+PASS 配置草案 TowerCount 取 FORMAL_CFG
+PASS 配置草案 TowerFirstSpawnTime 取 FORMAL_CFG
+PASS 配置草案 TowerSpawnInterval 取 FORMAL_CFG
+PASS 配置草案 TowerMaxHealth1 取 FORMAL_CFG
+PASS 配置草案 TowerMaxHealth2 取 FORMAL_CFG
+PASS 配置草案 TowerMaxHealth3 取 FORMAL_CFG
+PASS 配置草案 TowerMaxHealth4 取 FORMAL_CFG
+PASS 配置草案 TowerMaxHealth5 取 FORMAL_CFG
+PASS 配置草案 TowerMaxHealth6 取 FORMAL_CFG
+PASS 配置草案 TowerMaxHealth7 取 FORMAL_CFG
+PASS 配置草案 TowerMaxHealth8 取 FORMAL_CFG
+PASS 配置草案 TowerBladeDamageScale1 取 FORMAL_CFG
+PASS 配置草案 TowerBladeDamageScale2 取 FORMAL_CFG
+PASS 配置草案 TowerBladeDamageScale3 取 FORMAL_CFG
+PASS 配置草案 TowerBladeDamageScale4 取 FORMAL_CFG
+PASS 配置草案 TowerBladeDamageScale5 取 FORMAL_CFG
+PASS 配置草案 TowerBladeDamageScale6 取 FORMAL_CFG
+PASS 配置草案 TowerBladeDamageScale7 取 FORMAL_CFG
+PASS 配置草案 TowerBladeDamageScale8 取 FORMAL_CFG
+PASS 配置草案 TowerBuffDamagePct 取 FORMAL_CFG
+PASS 配置草案 TowerBuffAttackSpeedPct 取 FORMAL_CFG
+PASS 配置草案 TowerBuffLifestealPct 取 FORMAL_CFG
+PASS 配置草案 TowerBuffMoveSpeedPct 取 FORMAL_CFG
+PASS 配置草案 TowerBuffHealthAdd 取 FORMAL_CFG
+PASS 配置草案 TowerBuffExtraProjectiles 取 FORMAL_CFG
+PASS 配置草案 TowerBuffExtraBlades 取 FORMAL_CFG
+PASS 配置草案 TowerBuffWeightDamage 取 FORMAL_CFG
+PASS 配置草案 TowerBuffWeightAttackSpeed 取 FORMAL_CFG
+PASS 配置草案 TowerBuffWeightEvolution 取 FORMAL_CFG
+PASS 配置草案 TowerBuffWeightLifesteal 取 FORMAL_CFG
+PASS 配置草案 TowerBuffWeightHealth 取 FORMAL_CFG
+PASS 配置草案 TowerBuffWeightMoveSpeed 取 FORMAL_CFG
+PASS 配置草案 TowerPlayerMinDistance 取 FORMAL_CFG
+PASS 配置草案 TowerEdgeMargin 取 FORMAL_CFG
+PASS 配置草案 TowerSpacingMin 取 FORMAL_CFG
+PASS 配置草案 TowerHitRadius 取 FORMAL_CFG
+PASS 配置草案 TowerRandomSeed 取 FORMAL_CFG
+PASS TowerCount 创建为整数变量
+PASS TowerBuffExtraProjectiles 创建为整数变量
+PASS TowerBuffExtraBlades 创建为整数变量
+PASS TowerRandomSeed 创建为整数变量
+PASS TowerBuffDamagePct 创建为浮点变量
+PASS TowerBuffHealthAdd 创建为浮点变量
+PASS TowerSpacingMin 创建为浮点变量
+PASS TowerHitRadius 创建为浮点变量
+PASS 默认参数 execute=False
+PASS 默认 dry-run 列出三阶段且不含 graphs
+PASS --execute 默认仍不含 graphs
+PASS --execute --graphs 才包含图阶段
+PASS --only 可限定阶段
+PASS 无参数 main() 走 dry-run 并成功
+PASS dry-run 明示不连接编辑器
+PASS 默认 dry-run 不列 graphs 阶段
+PASS dry-run 列出塔几何字段正式值
+PASS --graphs 无 --execute 仍只 dry-run
+PASS editor 脚本含 TowerClassTemplate
+PASS editor 脚本含 TowerClass
+PASS editor 脚本含 BeginTowerReward
+PASS editor 脚本含 TryBeginTowerReward
+PASS editor 脚本含 IsTowerRewardOpen
+PASS editor 脚本含 PickTowerRewardOption
+PASS editor 脚本含 BeginLevelUp
+PASS editor 脚本含 break_pins
+PASS editor 脚本含 compile_blueprint
+PASS editor 脚本含 is_pie_running
+PASS editor 脚本含 is_dirty
+PASS editor 脚本含 snapshot.json
+PASS editor 脚本含 save_assets
+PASS editor 脚本含 backup
+PASS main 在 execute=False 时只打印计划并返回
+PASS 执行前做 uasset 与图快照备份
+PASS PIE 运行时拒绝执行
+PASS 执行路径含 config/tower/gmvar 三阶段
+PASS 图阶段拆为 PickOption 与 BeginTowerReward 两段
+PASS tail 取函数尾名
+PASS norm 统一引脚名
+PASS 三分支 RefreshXPToNext 公共尾识别为汇合后的 CloseTail
+PASS exec_reachable 跨公共尾可达终点
+PASS world_context_source 找到 FillUpgradeOptions 的 Self 来源
+PASS 入口节点按 type 尾名识别
+PASS resolve_ref 精确匹配
+EDITOR_121_SCRIPT 87 PASS / 0 FAIL
+PASS 8 tower times derived from First + index * Interval: [45.0, 120.0, 195.0, 270.0, 345.0, 420.0, 495.0, 570.0]
+PASS model baseline TowerCount=8 and last tower at 9:30
+PASS model baseline FinalBossSpawnTime=720 (12:00 clear time)
+PASS schedule has one time per tower
+PASS ninth slot would be 10:45, before 12:00 clear
+PASS FORMAL_CFG TowerCount=8
+PASS FORMAL_CFG TowerFirstSpawnTime=45.0
+PASS FORMAL_CFG TowerSpawnInterval=75.0
+PASS FORMAL_CFG TowerPlayerMinDistance=600.0
+PASS FORMAL_CFG TowerEdgeMargin=300.0
+PASS FORMAL_CFG TowerSpacingMin=400.0
+PASS FORMAL_CFG TowerHitRadius=120.0
+PASS FORMAL_CFG TowerRandomSeed=0
+PASS FORMAL_CFG boss time covers the tower schedule
+PASS RunLibrary includes pure tower placement header
+PASS TickTowerTimeline body found
+PASS TickTowerTimeline contains IsCombatBlocked(World)
+PASS TickTowerTimeline contains TowerFirstSpawnTime
+PASS TickTowerTimeline contains TowerSpawnInterval
+PASS TickTowerTimeline contains FinalBossSpawnTime
+PASS TickTowerTimeline contains ReadConfiguredMaxHealth
+PASS TickTowerTimeline contains TowerHitRadius
+PASS TickTowerTimeline contains TowerPlayerMinDistance
+PASS TickTowerTimeline contains TowerEdgeMargin
+PASS TickTowerTimeline contains TowerSpacingMin
+PASS TickTowerTimeline contains TowerCount
+PASS TickTowerTimeline contains TowerRandomSeed
+PASS TickTowerTimeline contains TowerRunSeed
+PASS TickTowerTimeline contains TowerClass
+PASS TickTowerTimeline contains AArenaWallSkin::HalfExtent
+PASS TickTowerTimeline contains SpawnActorDeferred
+PASS TickTowerTimeline contains InitializeTower
+PASS TickTowerTimeline contains BigFishTowerPlacement::FindLocation(
+PASS TickTowerTimeline contains ExistingPositions
+PASS TickTowerTimeline contains while (State->TowerSpawned < TowerCount)
+PASS TickTowerTimeline contains TowerFirstSpawnTime + State->TowerSpawned * TowerSpawnInterval
+PASS TickTowerTimeline contains Elapsed < NextSpawnTime
+PASS TickTowerTimeline contains Tower->TowerIndex = State->TowerSpawned;
+PASS TickTowerTimeline contains State->TowerSpawned += 1;
+PASS TickTowerTimeline contains Elapsed >= FinalBossSpawnTime
+PASS TickTowerTimeline contains State->bTowersCleared
+PASS TickTowerTimeline contains State->bTowersCleared = true;
+PASS TickTowerTimeline contains ClearWithoutReward()
+PASS timeline no longer stops after the first tower
+PASS combat gate runs before clear/spawn
+PASS clear block found
+PASS clear marks once and calls ClearWithoutReward
+PASS timeline/clear does not touch NotifyTowerDefeated
+PASS timeline/clear does not touch TowerDefeated
+PASS timeline/clear does not touch BeginTowerReward
+PASS timeline/clear does not touch AddScore
+PASS timeline/clear does not touch RunGold
+PASS timeline/clear does not touch Kills
+PASS timeline/clear does not touch XP
+PASS timeline does not use SetTimer
+PASS timeline does not use GetTimeSeconds
+PASS timeline does not use LifeSpan
+PASS timeline does not use FRandomStream
+PASS clear executes before the cleared flag is written
+PASS subsystem holds cleared flag and per-run seed
+PASS RunLibrary exposes FText FormatTowerProgress
+PASS FormatTowerProgress formats 塔 x/y in C++
+PASS FormatTowerProgress guards negative and overrun counts
+PASS WeaponLibrary exposes HUD total getter
+PASS GetTowerTotalCount reads formal TowerCount from config
+PASS minimap enum has Player, Normal, Boss, Tower: ['Player', 'Normal', 'Boss', 'Tower']
+PASS minimap marker carries MapPosition and view carries CameraYaw
+PASS minimap uses pure projection header and camera component
+PASS snapshot contains FindComponentByClass<UCameraComponent>()
+PASS snapshot contains Camera->GetComponentRotation().Yaw
+PASS snapshot contains BigFishMinimapProjection::ProjectWorldToMap(Location.X, Location.Y, View.CameraYaw, MinimapHalfExtent)
+PASS snapshot contains Marker.WorldPosition = FVector2D(Location.X, Location.Y)
+PASS snapshot contains Marker.MapPosition = FVector2D(MapPosition.X, MapPosition.Y)
+PASS snapshot contains ActorHasTag(TowerTag)
+PASS snapshot contains AddMarker(Actor, EMinimapMarkerKind::Tower);
+PASS snapshot contains else if (Actor->ActorHasTag(EnemyTag))
+PASS snapshot contains AddMarker(Actor, ClassifyEnemy(Actor));
+PASS tower tag branch is evaluated before enemy classification
+PASS tower marker branch never calls ClassifyEnemy
+PASS NativePaint draws only normalized MapPosition
+PASS misleading fixed N label is removed
+PASS NativePaint draws distinct Tower marker
+PASS Tower marker has its own bright color and shape
+PASS pure projection and placement headers exist
+PASS projection pure function contains std::cos
+PASS projection pure function contains std::sin
+PASS projection pure function contains RightX = -ForwardY
+PASS projection pure function contains RightY = ForwardX
+PASS projection pure function contains 0.5 + Right / (2.0 * SafeExtent)
+PASS projection pure function contains 0.5 - Forward / (2.0 * SafeExtent)
+PASS placement pure function contains 0x9E3779B9u
+PASS placement pure function contains 196314165u
+PASS placement pure function contains 907633515u
+PASS placement pure function contains Attempt < 64
+PASS placement pure function contains MinSpacing
+PASS placement pure function contains PlayerMinDistance
+PASS placement pure function contains GridCount
+PASS minimap static red/green cases all behave (30 cases)
+PASS offline C++ minimap_projection_test.cpp
+  MINIMAP_PROJECTION 32 PASS / 0 FAIL
+PASS offline C++ tower_placement_test.cpp
+  TOWER_POSITIONS seed=20261220 index=0 x=230.472 y=-1305.303
+  TOWER_POSITIONS seed=20261220 index=1 x=3340.896 y=-644.521
+  TOWER_POSITIONS seed=20261220 index=2 x=-948.680 y=16.261
+  TOWER_POSITIONS seed=20261220 index=3 x=2161.745 y=677.043
+  TOWER_POSITIONS seed=20261220 index=4 x=-2127.831 y=1337.824
+  TOWER_POSITIONS seed=20261220 index=5 x=982.594 y=1998.607
+  TOWER_POSITIONS seed=20261220 index=6 x=-3306.982 y=2659.388
+  TOWER_POSITIONS seed=20261220 index=7 x=-196.558 y=3320.171
+  TOWER_PLACEMENT 67 PASS / 0 FAIL
+EIGHT_TOWERS 100 PASS / 0 FAIL
+PASS 玩家血量基线 20
+PASS 接触伤害基线 1
+PASS 无敌时间短于旧值 0.6
+PASS 基础子弹伤害基线 2
+PASS 基础子弹伤害低于旧值
+PASS 基础弹速低于旧值
+PASS 基础射程有限
+PASS 基础射程基线 1000
+PASS 基础射击间隔基线 0.5
+PASS 普通怪血量基线 6
+PASS 快速怪血量基线 4
+PASS 重型怪血量基线 16
+PASS 普通怪移速基线 190
+PASS 快速怪移速基线 300
+PASS 重型怪移速基线 125
+PASS 12:00 出场加 180 秒倒计时等于 15 分钟
+PASS GPT 在 12:00 出场
+PASS Boss 倒计时 180 秒
+PASS 共 8 座塔
+PASS 塔生成时间 0:45 起每 75 秒
+PASS 基线 JSON 是初版参数来源
+PASS 单一 TowerMaxHealth 已由按座次血量取代
+PASS 按座次塔血量字段数等于 TowerCount 8
+PASS 模型按座次读取 TowerMaxHealth1..8
+PASS 八座塔血量都为正：[100.0, 140.0, 230.0, 350.0, 560.0, 880.0, 1400.0, 2150.0]
+PASS 八座塔血量按座次严格递增：[100.0, 140.0, 230.0, 350.0, 560.0, 880.0, 1400.0, 2150.0]
+PASS 正式默认的八座塔血量逐项等于模型基线
+PASS 模型基线含八座塔血量
+PASS 按座次塔受刃系数字段数 8
+PASS 塔受刃系数是 (0,1) 的减伤系数：[0.027, 0.02, 0.016, 0.014, 0.013, 0.0115, 0.011, 0.0105]
+PASS 塔受刃系数逐座递减（后一座对环绕刃更耐打）：[0.027, 0.02, 0.016, 0.014, 0.013, 0.0115, 0.011, 0.0105]
+PASS 正式默认的塔受刃系数逐项等于模型基线
+PASS 模型基线含八座塔受刃系数
+PASS 模型不再用 blade_tower_share 低命中率假设
+PASS 升级经验严格递增
+PASS XP 曲线首两档等于 BaseXPToLevel*(Level+1)
+PASS XP 基数高于旧值 5
+PASS 正式配置经验基数与 #112 模型一致
+PASS 正式配置经验曲线逐档与 #112 模型一致
+PASS 相同输入得到完全相同的结果
+PASS 4/8 塔路线击杀 Boss
+PASS 4/8 塔路线在 3 分钟内击杀
+PASS 4/8 塔路线时间余量至少 30 秒
+PASS Boss 在 720 秒实际出场
+PASS 4/8 路线完成 4 座塔
+PASS 每次击倒塔获得一个强 Buff
+PASS 15 分钟路线持续升级
+PASS 4/8 路线存活并记录承伤
+PASS 结束时的下一档经验与新等级一致
+PASS 3/8 塔路线不能在 3 分钟内击杀
+PASS 3/8 塔路线 Boss 残血存活
+PASS 3/8 塔路线未击杀 Boss，4/8 已击杀
+PASS 0/8 塔路线不能击杀 Boss
+PASS 1/8 塔路线不能击杀 Boss
+PASS 2/8 塔路线不能击杀 Boss
+PASS 3/8 塔路线不能击杀 Boss
+PASS 8/8 塔路线八座塔全部可完成
+PASS 8/8 塔路线余量高于 4/8
+PASS 20 个种子中 4/8 胜率不低于 95%
+PASS 20 个种子中 4/8 的 P95 击杀时间不超过 150 秒
+PASS 20 个种子中 4/8 最小余量至少 20 秒
+PASS 20 个种子中 3/8 胜率为 0
+PASS missile 路线 8 座塔全部可完成
+PASS missile 路线每座塔用按座次的固定血量
+PASS missile 路线 8 座塔预期击杀时间都至少 30 秒：[35.75, 35.75, 36.5, 36.5, 39.25, 38.25, 37.75, 38.0]
+PASS missile 路线 8 座塔预期击杀时间都不超过 45 秒：[35.75, 35.75, 36.5, 36.5, 39.25, 38.25, 37.75, 38.0]
+PASS 导弹路线八塔预期击杀时间保持 35.75–39.25 秒不动：[35.75, 35.75, 36.5, 36.5, 39.25, 38.25, 37.75, 38.0]
+PASS blade 路线 8 座塔全部可完成
+PASS blade 路线每座塔用按座次的固定血量
+PASS blade 路线 8 座塔预期击杀时间都至少 30 秒：[38.0, 37.25, 37.75, 38.25, 39.25, 34.5, 35.75, 39.0]
+PASS blade 路线 8 座塔预期击杀时间都不超过 45 秒：[38.0, 37.25, 37.75, 38.25, 39.25, 34.5, 35.75, 39.0]
+PASS 镰刀路线八塔预期击杀时间落在 30–45 秒：[38.0, 37.25, 37.75, 38.25, 39.25, 34.5, 35.75, 39.0]
+PASS 正式配置差异报告结构完整
+PASS 基础战斗字段都在 FORMAL_CFG 中：缺 []
+PASS 基础战斗字段读正式配置和默认表，模型不再用第二份覆盖：[]
+PASS 样例报告可由当前基线重算且逐字一致
+PASS 成长卡模型字段读正式配置和基线，不再有两份值：[]
+PASS FORMAL_CFG 含成长卡模型字段 PlayerFireIntervalMin
+PASS FORMAL_CFG.PlayerFireIntervalMin 等于 #112 模型值 0.2
+PASS FORMAL_CFG 含成长卡模型字段 UpgradeRunDamageBonus
+PASS FORMAL_CFG.UpgradeRunDamageBonus 等于 #112 模型值 0.4
+PASS FORMAL_CFG 含成长卡模型字段 UpgradeMaxHealthAdd
+PASS FORMAL_CFG.UpgradeMaxHealthAdd 等于 #112 模型值 2.0
+PASS FORMAL_CFG 含成长卡模型字段 UpgradeMoveSpeedAdd
+PASS FORMAL_CFG.UpgradeMoveSpeedAdd 等于 #112 模型值 20.0
+PASS FORMAL_CFG 含成长卡模型字段 UpgradeFireRateAdd
+PASS FORMAL_CFG.UpgradeFireRateAdd 等于 #112 模型值 0.08
+PASS FORMAL_CFG 含成长卡模型字段 UpgradeProjectileSpeedAdd
+PASS FORMAL_CFG.UpgradeProjectileSpeedAdd 等于 #112 模型值 110.0
+PASS FORMAL_CFG 含成长卡模型字段 UpgradeLifestealAdd
+PASS FORMAL_CFG.UpgradeLifestealAdd 等于 #112 模型值 0.02
+PASS FORMAL_CFG 含成长卡模型字段 LifestealPerHitCap
+PASS FORMAL_CFG.LifestealPerHitCap 等于 #112 模型值 1.0
+PASS FORMAL_CFG 含成长卡模型字段 LifestealPerSecondCap
+PASS FORMAL_CFG.LifestealPerSecondCap 等于 #112 模型值 1.0
+PASS 攻速下限基线 0.2
+PASS 攻速 0 级开火间隔 0.500000
+PASS 攻速 1 级开火间隔 0.462963
+PASS 攻速 5 级开火间隔 0.357143
+PASS 攻速 10 级开火间隔 0.277778
+PASS 攻速 18 级开火间隔 0.204918
+PASS 攻速 19 级开火间隔 0.200000
+PASS 攻速 20 级开火间隔 0.200000
+PASS 攻速第 18 级未触底
+PASS 攻速第 19 级触底
+PASS 攻速触底后继续选卡不再缩短间隔
+PASS 弹速 0 级 1100.0
+PASS 弹速 1 级 1210.0
+PASS 弹速 5 级 1650.0
+PASS 弹速 1 级飞满 1000 射程约 0.826 秒
+PASS 弹速 5 级飞满 1000 射程约 0.606 秒
+PASS 吸血 0 级比例 0.00
+PASS 吸血 1 级比例 0.02
+PASS 吸血 13 级比例 0.26
+PASS 吸血 50 级比例 1.00
+PASS 2 点实际伤害在 0.26 吸血比例下回复 0.52
+PASS 单次吸血不超过 LifestealPerHitCap
+PASS 默认导弹 12 级吸血稳态未到每秒上限
+PASS 默认导弹 13 级吸血稳态由每秒上限截断
+BALANCE_MODEL 119 PASS / 0 FAIL
+PASS 百分位 p50/p95/p99/max、平均 FPS 与有效时长
+PASS 日志前缀、分块连续拼接、偏移读取与半行丢弃
+PASS 缺帧、数量不符、结束帧数不符与坏浮点均明确报错
+PASS 120 秒时长门槛与统计一致性校验
+PASS C++ 逐帧采集、Python 阶段注册与 playcheck 接线
+RT_PERF_FIXTURE PASS tests=5
+PASS GPT 技能数值字段恰好 22 个
+PASS 22 个数值字段全部在 FORMAL_CFG
+PASS FORMAL_CLASS_CFG 恰好 3 个对象引用字段
+PASS 数值与对象引用字段集合不相交
+PASS verify_gate 成员白名单等于数值+对象引用并集
+PASS verify_gate 成员白名单接受 3 个对象引用字段
+PASS 7 个实现建议值写入 FORMAL_CFG
+PASS balance_r5.json 对 22 个数值字段与 FORMAL_CFG 一致
+PASS 7 个实现建议值已补进 balance_r5.json config
+PASS balance_r5_report.md 列出新增实现字段
+PASS 模型与正式默认已全部一致（#130 收口 4 个既有冲突）: []
+PASS balance_r5_report.md 可由当前基线逐字重算
+PASS spawn_pacing_check 冻结的 FORMAL_CFG 指纹已同步
+PASS 3 个类字段默认值是 CDO 对象路径
+PASS 3 个字段是 UObject 对象引用，避免 Actor 类型 CDO 不可写
+PASS setup_123 build_specs 25=22+3
+PASS setup_123 数值 spec 全部取 FORMAL_CFG
+PASS setup_123 对象引用 spec 取 FORMAL_CLASS_CFG
+PASS setup_123 不包含 save_assets 空列表调用
+PASS setup_123 不再把对象路径传给 save_assets
+PASS setup_123 只用包路径保存显式资产
+PASS setup_123 不再把对象路径传给 is_dirty
+PASS setup_123 准备 3 个对象引用字段和 CDO 默认对象
+PASS 事件图未自动化前仍输出明确 PENDING
+PASS 预警网格几何与源 OBJ 离线自检通过
+PASS 扇形 24 三角 / 冲锋条 2 三角
+PASS gpt_skill_gate 离线源检查通过
+GPT_SKILL_CHECK fields=25 problems=0
+SETUP_123_SELF_CHECK fields=25 numeric=22 int=3 float=19 class=3 problems=0
+PASS setup_123 --self-check 通过
+GPT_SKILL_CHECK fields=25 problems=0
+PASS gpt_skill_check 通过
+PASS PIE 草稿 shape 解析
+PASS PIE 草稿扇形方向旋转辅助函数
+PASS C++ ReadGptClass 保留类引用并加入对象引用回退
+TEST_123_GPT_SKILLS 32 PASS / 0 FAIL
+PIE_PROTOCOL_TEST failures=0
+TICKET_DONE_CHECK_TEST failures=0
+CLOSE_DONE_ISSUES_TEST failures=0
+V7_WHITE_DRAGON_OFFLINE PASS problems=0
+V7_WHITE_DRAGON_CHECK_TEST failures=0
+CASE north_aabb                   -> ok (-4000.0, 3986.0, -3800.0, 4000.0)
+CASE south_aabb                   -> ok (3800.0, -4000.0, 4000.0, -3986.0)
+CASE east_aabb_flipped            -> ok (3986.0, -4000.0, 4000.0, -3800.0)
+CASE west_aabb_flipped            -> ok (-4000.0, 3800.0, -3986.0, 4000.0)
+CASE good_layout                  -> ok {'count': 160, 'sides': {'north': 40, 'south': 40, 'east': 40, 'west': 40}, 'max_abs': 4000.0, 'outside': 0}
+CASE old_layout_red               -> ok 木栅几何越出边界 ±4000：80/160 段，最远 4100.00（x[-4000.00,-3800.00] y[4086.00,4100.00]）; 木栅 north 外沿=4100.00 未贴齐边界 ±4000; 木栅 south 外沿=4100.00 未贴齐边界 ±4000; 木栅 east 外沿=3914.00 未贴齐边界 ±4000
+CASE missing_one                  -> ok 木栅 east 段数=39 应为 40; 木栅 east 段间有缝或重叠：[200.0]; 木栅 east 间距不一致：[400.0]
+CASE not_flush                    -> ok 木栅 north 外沿=3950.00 未贴齐边界 ±4000
+CASE shifted_along                -> ok 木栅 east 沿墙 -3950.00..4000.00 未覆盖到边界 ±4000; 木栅 east 段间有缝或重叠：[-50.0]; 木栅 east 间距不一致：[150.0]
+CASE along_end_short              -> ok 木栅 north 沿墙 -4000.00..3950.00 未覆盖到边界 ±4000; 木栅 north 段间有缝或重叠：[-50.0]; 木栅 north 间距不一致：[150.0]
+RESULT PASS
+R6 #135 候选离线检查：通过
+  [通过] 模型可读：GLB 2.0，1187886 顶点，1999892 三角面
+  [通过] 贴图材质：BaseColor 4096x4096
+  [通过] 涂色完整：painted 0.727, std 0.223
+  [通过] UV 覆盖：span 1.000
+  [通过] 世界高度：1.8000 m
+  [通过] 脚底落地：minY -0.0000 m
+  [通过] 轮廓比例：宽高比 0.824，深高比 0.556
+R6 #135 候选记录检查：通过
+............
+----------------------------------------------------------------------
+Ran 12 tests in 4.657s
+
+OK
+R6 #135 候选离线检查：未通过
+  [通过] 模型可读：GLB 2.0，8 顶点，12 三角面
+  [通过] 贴图材质：BaseColor 1024x1024
+  [失败] 涂色完整：painted 0.000, std 0.000
+  [通过] UV 覆盖：span 0.500
+  [通过] 世界高度：1.8000 m
+  [通过] 脚底落地：minY 0.0000 m
+  [通过] 轮廓比例：宽高比 0.900，深高比 0.500
+  问题：贴图涂色不足：可见顶点着色占比 0.000，亮度标准差 0.000，近似白模或纯色。
+PASS flipped aligned quad
+PASS unflipped quad rejected: OBJ 的 V 没有为 UE 预翻转：4/4 个采样与源 GLB 的 (u,v) 一致、只有 0/4 与 (u,1-v) 一致；UE OBJ 导入器还会再翻一次 V，请先写 vt.y=1-v
+PASS prepare.json self-declared flip ignored
+PASS misaligned v/vt rejected: 面角 v/vt 索引不一致 6/6 个（应为 f v/vt/vn 且 v 与 vt 索引相同）
+PASS vt/v count mismatch rejected: vt 数 5 != v 数 4（每个顶点一条 UV，v/vt 用同一索引）
+MODEL_UV_TEST failures=0
+MODEL_UV PASS v=144183 vt=144183 samples=1000 raw=10 flipped=1000 both=10 unmatched=0 aligned=True problems=0
+PASS UE UV matches source GLB: {'sampled': 6, 'raw_matches': 6, 'flipped_matches': 0, 'both_matches': 0, 'raw_only': 6, 'flipped_only': 0, 'unmatched': 0, 'raw_min_error': 0.0, 'flipped_min_error': 0.5, 'uv_tolerance': 0.002, 'position_tolerance': 0.02, 'vertex_count': 4, 'triangle_count': 2, 'mesh': '/Game/Game/Player/Dafeiyu_Q_R6/SM_Player_Dafeiyu_Q_R6'}
+PASS V-flipped UE sample rejected: UE 玩家网格 UV 是源 GLB 的 V 翻转（旧 #135 上色错误回归）：6/6 个采样匹配 (u,1-v)，只有 0/6 匹配 (u,v)
+PASS too few samples rejected
+PASS stale UE sample asset hash rejected
+PLAYER_UV_TEST failures=0
+UI137_CHECK_TEST failures=0
+playcheck
+root D:\Projects\BigFishRoguelike.worktrees\r6-141
+step 1 check_cleanup
+step 2 check_no_custom_ui_input
+step 3 test_no_custom_ui_input
+step 4 test_session_log
+step 5 test_base_growth_cards
+step 6 shockwave_fx_check
+step 7 test_shockwave_fx_check
+step 8 upgrade_audit_check
+step 9 test_upgrade_audit_check
+step 10 test_tower_loop
+step 11 test_editor_121_script
+step 12 test_eight_towers
+step 12b test_balance_model
+step 13 test_rt_perf
+step 14 test_123_gpt_skills
+step 15 test_pie_protocol.py
+step 16 test_check_ticket_done.py
+step 17 test_close_done_issues.py
+step 18 v7_white_dragon_check offline
+step 19 test_v7_white_dragon_check
+step 20 test_fence_gate
+step 21 r6_135_dafeiyu_candidate_check
+step 22 r6_135_dafeiyu_candidate_records
+step 23 test_r6_135_dafeiyu_candidate_check
+step 24 test_model_uv_check
+step 25 model_uv_check dafeiyu OBJ
+step 26 test_player_uv_check
+step 27 test_ui137_check
+playcheck PASS
+EXIT playcheck(static) 0
+EVIDENCE before verify_pie_report.txt=24c64ab4de9d sim_full_run_gate_report.txt=f24714c7106b
+PROBE 127.0.0.1:8141 OK
+ASSETS before 111 files
+MEMBERS GameConfig=182 FORMAL_CFG=179 FORMAL_CLASS_CFG=3 多=0 少=0
+ENEMY_TREE 子类=3 刷怪器成员=40 需要=28 问题=0
+ENEMY_CDO 资产=7 每资产字段=7 问题=0
+WEAPON_TREE 资产=4 父类核对=4 玩家图=7 问题=0
+SPAWN_CAP 判据=K2Node_PromotableOperator_75 存活链 Length=3
+BOSS_TIMELINE 生成节点=2 停刷闸门=True 问题=0
+SPECIAL_ENEMY 资产=2 CDO=1 刷怪生成类=1 问题=0
+REMOVED_ENEMY assets=8 cfg=182 spawner=40 enemies=7 问题=0
+CHANGED uasset 0 个：(无)
+FOLD 节点=3 加量引脚=UpgradeMaxHealthAdd/UpgradeMoveSpeedAdd/UpgradeRunDamageBonus
+WEAPON_CHOICE 控件=37 二选一节点=2 开始节点=1 问题=0
+QUALITY_CARD BeginLevelUp=27 PickOption=41 ApplyUpgradeOption=3 FireOpeningShot=40 spawn=1 问题=0
+UPGRADE_SKILL GM=47 EventTick=1 Split=1 self=1 问题=0
+HUD_STATS view_vars=17 Select=1 Set=2/2 Apply=11 问题=0
+HITFX TakeHit=1 闪白=1 血条=1 飘字=1 问题=0
+V7_WHITE_DRAGON mesh=SM_GPT_Q_Bailong_V7 tris=12868 lods=1 body_scale=1.25 problems=0
+ANIM 玩家图=2 敌人图=1 tick挂点=3 字段=10 问题=0
+LEVELUP_TEXT title=3 desc=3 lv=3 btn=3 问题=0
+LEVELUP_LAYOUT card=380.0x0.0 gap=24.0 content=340.0 items=12 问题=0
+HUD_LAYOUT h1=144 h2=220 gap=16 anchors={'x': 0, 'y': 0} 问题=0
+XP_BAR BarXP=True SetPercent=True 问题=0
+ENEMY_HPBAR spawn=1 问题=0
+HPBAR_ANCHOR space=Screen tick=1 setloc=1 问题=0
+PERF_WIRING 变量=True 节点=1 问题=0
+UPDATEANIM_BODY cache=1 call=1 问题=0
+ENEMY_CAST casts=3 guarded=3 问题=0
+LEVEL_UNCAPPED BranchCap=0 CanStart=XP 问题=0
+XP_CURVE Refresh=1 SetLevel前置=True 初始=BaseXPToLevel 问题=0
+UNLIMITED_XP base_uncapped=True distinct3=True hud_pair=True 问题=0
+POOL_EMPTY quiet=True branch=True 问题=0
+AIM vars=21 锁敌=0 基准方向=True 问题=0
+COMBAT_GATE pure=True state=True enemy=True blade=True contact=True shock=True split=True Player=True Enemy=True 问题=0
+CAMERA pitch=-75.0 arm=800 问题=0
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+GRASS material=/Game/Game/Art/Env/M_Grass_LowPoly.M_Grass_LowPoly floor=/Game/Game/Art/Env/M_Grass_LowPoly.M_Grass_LowPoly base=LinearInterpolate textures=diff+normal tiling=48/4 mix_alpha=0.30 normal=SAMPLERTYPE_Normal roughness=0.85 desat=0.65,0.65 问题=0
+LIGHTING DL_old=6.00 DL=3.50 ratio=58.3% shadows=False spec=0.30 sky=0.80 fog=(0.008,0.40,2000) pp_ov=True shadow=absent enemy_meshes=12 enemies_bad=0 walls_ok=4 gem_meshes=1 问题=0
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+WALLS walls=4 visible=0 air={"Wall_East": 4000.0, "Wall_West": -4000.0, "Wall_North": 4000.0, "Wall_South": -4000.0} fence=±4000 fence_max=4000.00 clamp_axes=2 问题=0
+SPAWN_SAFETY center=Player reflect=True clamp=True 问题=0
+DECOR instances=106 meshes=8 counts={"TreeDefault": 4, "TreePineTallB": 4, "RockSmallA": 8, "RockSmallG": 8, "StumpRound": 12, "Grass": 40, "FlowerRedA": 15, "FlowerYellowA": 15} min_radius=362.0 big_min=959.1 big_nn=959.1-1146.4 wall_segments=160 wall_sides={"north": 40, "south": 40, "east": 40, "west": 40} wall_proxies=4 camera_pitch=-75.0 arm=800 lag=True speed=8 maxlag=150 lookahead=100 lean=3 dust=0.25/0.4000000059604645 问题=0
+SPEED 配置=500 校验表=500 升级增量=20 问题=0
+GM_DSL (fn BuildMinimapView () (bind _returnvalue (BigFish|Minimap|BuildMinimapSnapshot (not (BigFish|Run|IsCombatBlocked)) (Variables|Default|GetPlayerCharacterRef))) (return _returnvalue))
+PULL_DSL (fn PullHUD () (bind _hudwidget (Variables|Default|GetHUDWidget)) (bind _minimap (Class|WBPHUD|GetMinimap _hudwidget)) (if (|GetbSetupRunDone) (Utilities|IsValid _hudwidget (:"Is Valid" (bind _asbp_game_mode (Utilities|Casting|CastToBP_GameMode (Game|GetGameMode))) (bind _view (Class|BPGameMode|BuildHUDView _asbp_game_mode)) (Class|WBPHUD|ApplyHUDView _hudwidget _view) (bind _view_1 (Class|BPGameMode|BuildMinimapView _asbp_game_mode)) (Utilities|IsValid _minimap (:"Is Valid" (BigFish|Minimap|App
+MINIMAP_SLOT {"offsets": {"left": -24, "top": 24, "right": 240, "bottom": 240}, "anchors": {"minimum": {"x": 1, "y": 0}, "maximum": {"x": 1, "y": 0}}, "alignment": {"x": 1, "y": 0}}
+MINIMAP_WIDGET {"visibility": "HitTestInvisible", "info": {"widget": {"refPath": "/Game/Game/UI/WBP_HUD.WBP_HUD:WidgetTree.Minimap"}, "parent": {"refPath": "/Game/Game/UI/WBP_HUD.WBP_HUD:WidgetTree.RootCanvas"}, "slot": {"refPath": "/Game/Game/UI/WBP_HUD.WBP_HUD:WidgetTree.RootCanvas.CanvasPanelSlot_0"}, "namedSlotHost": "None", "widgetClassPath": {"refPath": "/Script/BigFishRoguelike.MinimapWidget"}, "widgetName": "Minimap", "bIsVariable": true, "bInherited": false, "uIComponents": []}}
+PASS UpdateRunAnim graph readable (62 nodes)
+PASS UpdateRunAnim has exactly one GetWeaponFacingDirection node (got 1)
+PASS facing node type is BigFish|Weapon|GetWeaponFacingDirection
+PASS facing.Owner <- self reference (Variables|Self-Reference)
+PASS facing.AimDirection <- GetAimDirection (GetAimDirection)
+PASS facing.bAimHasBeenSet <- GetbAimHasBeenSet (GetbAimHasBeenSet)
+PASS facing.ReturnValue -> exactly one MakeRotFromX (got 1)
+PASS facing.ReturnValue -> MakeRotFromX.X (pin=X)
+PASS MakeRotFromX.X only source is facing.ReturnValue
+PASS MakeRotFromX.ReturnValue -> exactly one RInterpTo (got 1)
+PASS MakeRotFromX.ReturnValue -> RInterpTo.Target (pin=Target)
+PASS RInterpTo.Current <- GetCurrentYawRot (GetCurrentYawRot)
+PASS RInterpTo.DeltaTime <- UpdateRunAnim.DeltaSeconds (K2Node_FunctionEntry_0.DeltaSeconds)
+PASS RInterpTo.InterpSpeed <- GetYawInterpSpeed (GetYawInterpSpeed)
+PASS RInterpTo.ReturnValue -> SetCurrentYawRot (got 1)
+PASS RInterpTo.ReturnValue -> SetCurrentYawRot.CurrentYawRot
+PASS UpdateRunAnim no longer contains SelectRotator
+PASS UpdateRunAnim no longer contains SelectVector
+PASS no MakeRotFromX directly fed by GetAimDirection (old aim-only path)
+PASS UpdateRunAnim function entry present
+PASS SetCurrentYawRot is reachable from the UpdateRunAnim entry exec chain
+PASS UpdateRunAnim keeps VectorLengthXY for walk blend
+PASS UpdateRunAnim keeps SetRelativeLocation with Target <- GetBodyMesh
+PASS UpdateRunAnim keeps SetWorldRotation with Target <- GetBodyMesh
+PASS UpdateIdleAnim still consumes CurrentYawRot (shared facing cache)
+PASS EventGraph UpdateRunAnim call is reachable from EventTick
+PASS EventGraph UpdateIdleAnim call is reachable from EventTick
+AIM vars=21 锁敌=0 基准方向=True 问题=0
+PASS round2_gate.aim_check passes (FireOpeningShot aim logic intact)
+PASS BigFishWeaponLibrary.h declares GetWeaponFacingDirection(WorldContext, Owner, AimDirection, bAimHasBeenSet)
+PASS BigFishWeaponLibrary.cpp defines GetWeaponFacingDirection
+PASS facing branches on weapon choice == 1 (blade)
+PASS blade branch reads Owner velocity with Z zeroed
+PASS blade branch returns normalized horizontal velocity, last facing when stopped
+PASS facing reads last facing via ReadCurrentFacing(Owner)
+PASS missile branch keeps AimDirection when bAimHasBeenSet, normalized horizontal
+PASS missile branch keeps current facing when Aim not set (no velocity fallback)
+PASS facing falls back to Forward for null Owner
+PASS ReadCurrentFacing reads pawn CurrentYawRot rotator and falls back to ActorForwardVector
+PASS ArrangeBladeOrbits sets SlotAngle=360/Total*Index and resets OrbitAngle=0 for every blade
+PASS ApplyBladeOrbit calls ArrangeBladeOrbits after speed/radius change
+PASS ApplyBladeOrbit does not touch WeaponDamage/HitInterval (attack cadence unchanged)
+PASS AddOrbitBlades calls ArrangeBladeOrbits after adding blades
+PASS AddOrbitBlades copies Template WeaponDamage/HitInterval to new blades
+PASS ApplyRunLoadout initial spawn uses SlotAngle=360/BladeCount*Index and OrbitAngle=0
+PASS ApplyRunLoadout existing-blade path calls ArrangeBladeOrbits
+PASS AWeaponBase::Tick advances OrbitAngle by OrbitAngularSpeed*DeltaSeconds and uses SlotAngle+OrbitAngle
+PASS AWeaponBase::ApplyContact still gates each blade by HitInterval via LastContactTime
+PASS slot model n=2 adjacent polar gaps ['180.0', '180.0'] -> 180.0 deg (want 180.0 +-2)
+PASS slot model n=3 adjacent polar gaps ['120.0', '120.0', '120.0'] -> 120.0 deg (want 120.0 +-2)
+PASS slot model n=4 adjacent polar gaps ['90.0', '90.0', '90.0', '90.0'] -> 90.0 deg (want 90.0 +-2)
+PAUSE_MENU texts=3/3 btn=True esc=True resume=True freeze=True openmenu=True 问题=0
+INPUT_FACING_STATIC move=['A', 'D', 'S', 'W'] aim=DownLeftRightUp facing_moves=False fallback=True problems=0
+R5_BASE 字段=45 问题=0
+HIT_FEEDBACK flash=1 end=1 sound=1 variants=3 问题=0
+WEAPON_MODELS whale_tail=1 whale_projectile=1 textures=4 问题=0
+UPGRADE_AUDIT spread_gate=True fire_saturation=True lifesteal_saturation=True problems=0
+TIMELINE_COUNTDOWN cfg=720.0/180.0 state=True hud=True stop=1 win=NotifyGPTDefeated 问题=0
+TOWER_HUD fields=['TowerDefeated', 'TowerTotal'] defaults={'TowerDefeated': 0, 'TowerTotal': 0} build_def=2 build_total=2 txt=True problems=0
+PLAYER_MODEL mesh=SM_Player_Dafeiyu_Q_R6 slots=['dafeiyu_q_r6_mat'] tris=149996 lods=3 height=179.99 问题=0
+PLAYER_UV PASS samples=6000 raw=6000 flipped=45 unmatched=0 problems=0 remote=ok
+GPT_SKILL_GATE config_fields=25 problems=0
+R6_137_UI vars=3 toast=True build_fill=2 apply_tokens=5 问题=0
+SAVE before 不存在 D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\SaveGames\Progress.sav
+============================================================
+STEP verify_pie(--short)
+CMD C:\Users\baiiii\AppData\Local\Programs\Python\Python312\python.exe D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\verify_pie.py --short --seconds 12.0
+TIME 2026-12-22 23:43:56 Asia/Shanghai
+GATE_LOCK 锁继承自父进程 pid=43616 path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\.gate.lock
+verify_pie start 2026-12-22 23:43:56 Asia/Shanghai
+root D:\Projects\BigFishRoguelike.worktrees\r6-141
+session_log candidates 1
+session_log forced_path D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log
+PROBE OK
+session_log forced_path D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 短局临时数值已写入 GameConfig CDO（快照已存）
+[PASS] 关卡：/Game/Game/Maps/L_Arena（前 /Game/Game/Maps/L_Arena，现 /Game/Game/Maps/L_Arena）
+[PASS] 启动：PIE 已启动
+[PASS] 敌人类：刷怪器实际 ['/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C', '/Game/Game/Enemies/BP_Enemy_Fast.BP_Enemy_Fast_C', '/Game/Game/Enemies/BP_Enemy_Heavy.BP_Enemy_Heavy_C']；formal_defaults ['/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C', '/Game/Game/Enemies/BP_Enemy_Fast.BP_Enemy_Fast_C', '/Game/Game/Enemies/BP_Enemy_Heavy.BP_Enemy_Heavy_C']
+[PASS] 玩家：采样期间 Pawn 峰值 1
+[PASS] 敌人：刷怪器连续刷怪 TotalSpawned 峰值 5；首帧场上 5
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 敌人：BP_Enemy_Normal_C 采样峰值 4
+[PASS] 敌人：BP_Enemy_Fast_C 采样峰值 1
+[PASS] 敌人：BP_Enemy_Heavy_C 采样峰值 8
+[PASS] 属性：BP_Enemy_Normal_C MaxHealth=6；配置 EnemyNormalHealth=6.0
+[PASS] 属性：BP_Enemy_Normal_C MoveSpeed=190；配置 EnemyNormalMoveSpeed=190.0
+[PASS] 属性：BP_Enemy_Normal_C PlayerStopDistance=120；配置 PlayerStopDistance=120.0
+[PASS] 属性：BP_Enemy_Normal_C PlayerApproachBand=16；配置 PlayerApproachBand=16.0
+[PASS] 属性：BP_Enemy_Normal_C SeparationRadius=140；配置 EnemySeparationRadius=140.0
+[PASS] 属性：BP_Enemy_Normal_C SeparationSpeed=160；配置 EnemySeparationSpeed=160.0
+[PASS] 属性：BP_Enemy_Normal_C SeparationDamping=0.65；配置 EnemySeparationDamping=0.65
+[PASS] 属性：BP_Enemy_Fast_C MaxHealth=4；配置 EnemyFastHealth=4.0
+[PASS] 属性：BP_Enemy_Fast_C MoveSpeed=300；配置 EnemyFastMoveSpeed=300.0
+[PASS] 属性：BP_Enemy_Fast_C PlayerStopDistance=120；配置 PlayerStopDistance=120.0
+[PASS] 属性：BP_Enemy_Fast_C PlayerApproachBand=16；配置 PlayerApproachBand=16.0
+[PASS] 属性：BP_Enemy_Fast_C SeparationRadius=140；配置 EnemySeparationRadius=140.0
+[PASS] 属性：BP_Enemy_Fast_C SeparationSpeed=160；配置 EnemySeparationSpeed=160.0
+[PASS] 属性：BP_Enemy_Fast_C SeparationDamping=0.65；配置 EnemySeparationDamping=0.65
+[PASS] 属性：BP_Enemy_Heavy_C MaxHealth=16；配置 EnemyHeavyHealth=16.0
+[PASS] 属性：BP_Enemy_Heavy_C MoveSpeed=125；配置 EnemyHeavyMoveSpeed=125.0
+[PASS] 属性：BP_Enemy_Heavy_C PlayerStopDistance=120；配置 PlayerStopDistance=120.0
+[PASS] 属性：BP_Enemy_Heavy_C PlayerApproachBand=16；配置 PlayerApproachBand=16.0
+[PASS] 属性：BP_Enemy_Heavy_C SeparationRadius=140；配置 EnemySeparationRadius=140.0
+[PASS] 属性：BP_Enemy_Heavy_C SeparationSpeed=160；配置 EnemySeparationSpeed=160.0
+[PASS] 属性：BP_Enemy_Heavy_C SeparationDamping=0.65；配置 EnemySeparationDamping=0.65
+[PASS] 敌人：采样期间存量未超过 TotalSpawned（峰值 5）
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 档位采样：临时压缩档位边界到 3/6/9/12 秒
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 档位 1（<3 秒）：间隔 0.4 每批 1 上限 30，样本 1 条
+[PASS] 档位随 Elapsed 推进：样本 7 条，档位序列 1-2-3-4-5，单调 是，无法识别 0 条
+[PASS] 权重前段：Normal/Fast/Heavy = 6.0/3.0/1.0（配置 6/3/1）
+[PASS] 权重切换（8:00 档）：Normal/Fast/Heavy = 4/3/3，样本 2 条
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 清场后仍刷：场上清空样本 7 次，第 0 条清零后 TotalSpawned 2.0→3.0、场上 0 只
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 上限：上限压到 4，场上峰值 3，TotalSpawned 峰值 3（越界则 >4）
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] GPT 出场前普通刷怪在跑且对局未结束（样本 11 条，最高 TotalSpawned=22）
+[FAIL] 最终头目：bGptSpawned 翻真于 Elapsed=28.001170754432678，配置 FinalBossSpawnTime=26.0
+[PASS] 最终头目：GPT 场上出现过
+[PASS] 最终头目：到点那一刻对局未结束（bRunEnded=False）
+[FAIL] 最终头目：GPT 出现后普通刷怪停止（TotalSpawned 22→22，样本 2 条）
+[PASS] 退役敌人：GPT 出场后扫描全部 actor，Grok/GLM 实例=0
+[PASS] 通关：击杀 GPT 后 bRunEnded=True bWon=True bRunActive=False Kills=23
+[FAIL] 通关：读不到 PIE 结算界面文本：未找到 PIE 预览窗口
+[PASS] 结算：文案非占位；本局期望「通关成功」；含回主菜单/再来一局与数值前缀。读到：TxtTitle=对局结束
+TxtMenu=回主菜单
+TxtRetry=再来一局
+TxtElapsed=时间 --
+TxtKills=击杀 --
+TxtLevel=等级 --
+TxtRunGold=本局金币 --
+ApplyResultView=通关成功
+ApplyResultView=挑战失败
+ApplyResultView=prefix:时间
+ApplyResultView=prefix:击杀
+ApplyResultView=prefix:等级
+ApplyResultView=prefix:本局金币
+runtime_expect_title=通关成功 (bWon=True)
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 环绕刃：镰刀局运行时数量 2；配置 OrbitBladeCount=2
+[PASS] 环绕刃：BP_OrbitBlade_C_0 OrbitRadius=140；配置 OrbitBladeRadius=140.0
+[PASS] 环绕刃：BP_OrbitBlade_C_0 OrbitAngularSpeed=180；配置 OrbitBladeAngularSpeed=180.0
+[PASS] 环绕刃：BP_OrbitBlade_C_0 WeaponDamage=8；配置 OrbitBladeDamage=8.0 + RunDamageBonus=0.0
+[PASS] 环绕刃：BP_OrbitBlade_C_0 HitInterval=0.4000000059604645；配置 OrbitBladeHitInterval=0.4
+[PASS] 环绕刃：BP_OrbitBlade_C_0 ContactRadius=40；配置 OrbitBladeContactRadius=40.0
+[PASS] 环绕刃：BP_OrbitBlade_C_0 bOrbit=True（必须绕角色旋转）
+[PASS] 环绕刃：BP_OrbitBlade_C_0 到玩家 140.00；配置 OrbitBladeRadius=140.00（容差 2）
+[PASS] 环绕刃：BP_OrbitBlade_C_1 OrbitRadius=140；配置 OrbitBladeRadius=140.0
+[PASS] 环绕刃：BP_OrbitBlade_C_1 OrbitAngularSpeed=180；配置 OrbitBladeAngularSpeed=180.0
+[PASS] 环绕刃：BP_OrbitBlade_C_1 WeaponDamage=8；配置 OrbitBladeDamage=8.0 + RunDamageBonus=0.0
+[PASS] 环绕刃：BP_OrbitBlade_C_1 HitInterval=0.4000000059604645；配置 OrbitBladeHitInterval=0.4
+[PASS] 环绕刃：BP_OrbitBlade_C_1 ContactRadius=40；配置 OrbitBladeContactRadius=40.0
+[PASS] 环绕刃：BP_OrbitBlade_C_1 bOrbit=True（必须绕角色旋转）
+[PASS] 环绕刃：BP_OrbitBlade_C_1 到玩家 140.00；配置 OrbitBladeRadius=140.00（容差 2）
+[FAIL] 环绕刃：BP_OrbitBlade_C_0 转速 214.9°/s（1020.0→1383.0 / 1.69s）；配置 OrbitBladeAngularSpeed=180.0，容差 27.0
+[FAIL] 环绕刃：BP_OrbitBlade_C_1 转速 237.8°/s（1140.0→1386.0 / 1.03s）；配置 OrbitBladeAngularSpeed=180.0，容差 27.0
+[FAIL] 环绕刃：窗口内出现 0 次恰好 8 点掉血且敌人离刃 ≤240 内（需 ≥3）
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 环绕刃：导弹局运行时数量 0（选导弹不自带镰刀，须为 0）
+SAVE_ASSETS /Game/Game/Data/BP_GameConfig
+[PASS] 收尾：StopPIE 后 IsPIERunning=False（stop_pie 返回 False）
+[PASS] 正式默认仍在：GameConfig.OpeningProjectileDamage=2.0
+[PASS] 正式默认仍在：GameConfig.OpeningProjectileSpeed=1100.0
+[PASS] 正式默认仍在：GameConfig.OpeningProjectileRange=1000.0
+[PASS] 正式默认仍在：GameConfig.PlayerFireInterval=0.5
+[PASS] 正式默认仍在：GameConfig.PlayerFireIntervalMin=0.2
+[PASS] 正式默认仍在：GameConfig.EnemyMaxHealth=100.0
+[PASS] 正式默认仍在：GameConfig.EnemyMoveSpeed=200.0
+[PASS] 正式默认仍在：GameConfig.EnemyContactDamage=1.0
+[PASS] 正式默认仍在：GameConfig.EnemyContactInterval=0.5
+[PASS] 正式默认仍在：GameConfig.EnemyContactRadius=100.0
+[PASS] 正式默认仍在：GameConfig.PlayerMaxHealth=20.0
+[PASS] 正式默认仍在：GameConfig.BaseXPToLevel=10
+[PASS] 正式默认仍在：GameConfig.EnemyXP=1
+[PASS] 正式默认仍在：GameConfig.GemPickupRadius=50.0
+[PASS] 正式默认仍在：GameConfig.GemPickupAnimDuration=0.2
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Health=15
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Sharp=30
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_Step=50
+[PASS] 正式默认仍在：GameConfig.UpgradePrice_HeadStart=20
+[PASS] 正式默认仍在：GameConfig.MaxUpgradeLevel=3
+[PASS] 正式默认仍在：GameConfig.UpgradeMaxHealthAdd=2.0
+[PASS] 正式默认仍在：GameConfig.UpgradeRunDamageBonus=0.4
+[PASS] 正式默认仍在：GameConfig.UpgradeBladeDamageBonus=5.0
+[PASS] 正式默认仍在：GameConfig.UpgradeMoveSpeedAdd=20.0
+[PASS] 正式默认仍在：GameConfig.UpgradeFireRateAdd=0.08
+[PASS] 正式默认仍在：GameConfig.UpgradeProjectileSpeedAdd=110.0
+[PASS] 正式默认仍在：GameConfig.UpgradeLifestealAdd=0.02
+[PASS] 正式默认仍在：GameConfig.LifestealPerHitCap=1.0
+[PASS] 正式默认仍在：GameConfig.LifestealPerSecondCap=1.0
+[PASS] 正式默认仍在：GameConfig.EnemyGold=1
+[PASS] 正式默认仍在：GameConfig.BossGold=40
+[PASS] 正式默认仍在：GameConfig.EnemyNormalHealth=6.0
+[PASS] 正式默认仍在：GameConfig.EnemyNormalMoveSpeed=190.0
+[PASS] 正式默认仍在：GameConfig.EnemyFastHealth=4.0
+[PASS] 正式默认仍在：GameConfig.EnemyFastMoveSpeed=300.0
+[PASS] 正式默认仍在：GameConfig.EnemyHeavyHealth=16.0
+[PASS] 正式默认仍在：GameConfig.EnemyHeavyMoveSpeed=125.0
+[PASS] 正式默认仍在：GameConfig.PlayerStopDistance=120.0
+[PASS] 正式默认仍在：GameConfig.PlayerApproachBand=16.0
+[PASS] 正式默认仍在：GameConfig.EnemySeparationRadius=100.0
+[PASS] 正式默认仍在：GameConfig.EnemySeparationSpeed=160.0
+[PASS] 正式默认仍在：GameConfig.EnemySeparationDamping=0.65
+[PASS] 正式默认仍在：GameConfig.EnemyWeightNormal=6.0
+[PASS] 正式默认仍在：GameConfig.EnemyWeightFast=3.0
+[PASS] 正式默认仍在：GameConfig.EnemyWeightHeavy=1.0
+[PASS] 正式默认仍在：GameConfig.SpawnTierEnd1=60.0
+[PASS] 正式默认仍在：GameConfig.SpawnTierEnd2=180.0
+[PASS] 正式默认仍在：GameConfig.SpawnTierEnd3=300.0
+[PASS] 正式默认仍在：GameConfig.SpawnTierEnd4=480.0
+[PASS] 正式默认仍在：GameConfig.SpawnInterval1=0.8
+[PASS] 正式默认仍在：GameConfig.SpawnInterval2=0.65
+[PASS] 正式默认仍在：GameConfig.SpawnInterval3=0.55
+[PASS] 正式默认仍在：GameConfig.SpawnInterval4=0.5
+[PASS] 正式默认仍在：GameConfig.SpawnInterval5=0.5
+[PASS] 正式默认仍在：GameConfig.SpawnBatch1=1
+[PASS] 正式默认仍在：GameConfig.SpawnBatch2=2
+[PASS] 正式默认仍在：GameConfig.SpawnBatch3=3
+[PASS] 正式默认仍在：GameConfig.SpawnBatch4=4
+[PASS] 正式默认仍在：GameConfig.SpawnBatch5=4
+[PASS] 正式默认仍在：GameConfig.SpawnCap1=30
+[PASS] 正式默认仍在：GameConfig.SpawnCap2=80
+[PASS] 正式默认仍在：GameConfig.SpawnCap3=150
+[PASS] 正式默认仍在：GameConfig.SpawnCap4=150
+[PASS] 正式默认仍在：GameConfig.SpawnCap5=200
+[PASS] 正式默认仍在：GameConfig.SpawnWeightNormalLate=4.0
+[PASS] 正式默认仍在：GameConfig.SpawnWeightFastLate=3.0
+[PASS] 正式默认仍在：GameConfig.SpawnWeightHeavyLate=3.0
+[PASS] 正式默认仍在：GameConfig.GptMaxHealth=4000.0
+[PASS] 正式默认仍在：GameConfig.GptMoveSpeed=130.0
+[PASS] 正式默认仍在：GameConfig.FinalBossSpawnTime=720.0
+[PASS] 正式默认仍在：GameConfig.BossCountdownSeconds=180.0
+[PASS] 正式默认仍在：GameConfig.GptFanVolley=5
+[PASS] 正式默认仍在：GameConfig.GptFanCooldown=6.0
+[PASS] 正式默认仍在：GameConfig.GptFanDamage=2.0
+[PASS] 正式默认仍在：GameConfig.GptFanWindup=0.8
+[PASS] 正式默认仍在：GameConfig.GptChargeCooldown=9.0
+[PASS] 正式默认仍在：GameConfig.GptChargeDamage=3.0
+[PASS] 正式默认仍在：GameConfig.GptChargeSpeed=900.0
+[PASS] 正式默认仍在：GameConfig.GptChargeWindup=0.8
+[PASS] 正式默认仍在：GameConfig.GptChargeDuration=0.5
+[PASS] 正式默认仍在：GameConfig.GptSummonCooldown=12.0
+[PASS] 正式默认仍在：GameConfig.GptSummonCount=2
+[PASS] 正式默认仍在：GameConfig.GptSummonTotal=6
+[PASS] 正式默认仍在：GameConfig.GptSummonHealth=6.0
+[PASS] 正式默认仍在：GameConfig.GptEnrageHealthRatio=0.4
+[PASS] 正式默认仍在：GameConfig.GptEnrageCooldownScale=0.75
+[PASS] 正式默认仍在：GameConfig.GptFanSpreadDeg=60.0
+[PASS] 正式默认仍在：GameConfig.GptFanProjectileSpeed=550.0
+[PASS] 正式默认仍在：GameConfig.GptFanProjectileRange=1800.0
+[PASS] 正式默认仍在：GameConfig.GptFanProjectileRadius=30.0
+[PASS] 正式默认仍在：GameConfig.GptSkillRecover=0.4
+[PASS] 正式默认仍在：GameConfig.GptSummonWindup=0.8
+[PASS] 正式默认仍在：GameConfig.GptSummonRadius=180.0
+[PASS] 正式默认仍在：GameConfig.PlayerHurtInvuln=0.35
+[PASS] 正式默认仍在：GameConfig.SpawnProtectSeconds=3.0
+[PASS] 正式默认仍在：GameConfig.PlayerMoveSpeed=500.0
+[PASS] 正式默认仍在：GameConfig.OrbitBladeCount=2
+[PASS] 正式默认仍在：GameConfig.OrbitBladeRadius=140.0
+[PASS] 正式默认仍在：GameConfig.OrbitBladeAngularSpeed=180.0
+[PASS] 正式默认仍在：GameConfig.OrbitBladeDamage=8.0
+[PASS] 正式默认仍在：GameConfig.OrbitBladeHitInterval=0.4
+[PASS] 正式默认仍在：GameConfig.OrbitBladeContactRadius=40.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightDamage=3.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightHealth=3.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightSpeed=3.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightMultiShot=2.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightBlade=2.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightSpread=2.0
+[PASS] 正式默认仍在：GameConfig.UpgradeMultiShotAdd=1
+[PASS] 正式默认仍在：GameConfig.UpgradeSpreadAdd=15.0
+[PASS] 正式默认仍在：GameConfig.UpgradeMultiShotFanStep=12.0
+[PASS] 正式默认仍在：GameConfig.UpgradeBladeAdd=1
+[PASS] 正式默认仍在：GameConfig.UpgradeShockwaveDamage=25.0
+[PASS] 正式默认仍在：GameConfig.UpgradeShockwaveRadius=350.0
+[PASS] 正式默认仍在：GameConfig.UpgradeShockwaveCooldown=4.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightShockwave=2.0
+[PASS] 正式默认仍在：GameConfig.UpgradeSplitAngle=25.0
+[PASS] 正式默认仍在：GameConfig.UpgradeSplitDamageScale=0.6
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightSplit=2.0
+[PASS] 正式默认仍在：GameConfig.UpgradeSplitCount=2
+[PASS] 正式默认仍在：GameConfig.UpgradeBladeSpeedAdd=60.0
+[PASS] 正式默认仍在：GameConfig.UpgradeBladeRadiusAdd=40.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightBladeSpeed=2.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightBladeRadius=2.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightFireRate=3.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightProjectileSpeed=3.0
+[PASS] 正式默认仍在：GameConfig.UpgradeWeightLifesteal=3.0
+[PASS] 正式默认仍在：GameConfig.TowerCount=8
+[PASS] 正式默认仍在：GameConfig.TowerFirstSpawnTime=45.0
+[PASS] 正式默认仍在：GameConfig.TowerSpawnInterval=75.0
+[PASS] 正式默认仍在：GameConfig.TowerToastSeconds=5.0
+[PASS] 正式默认仍在：GameConfig.TowerMaxHealth1=100.0
+[PASS] 正式默认仍在：GameConfig.TowerMaxHealth2=140.0
+[PASS] 正式默认仍在：GameConfig.TowerMaxHealth3=230.0
+[PASS] 正式默认仍在：GameConfig.TowerMaxHealth4=350.0
+[PASS] 正式默认仍在：GameConfig.TowerMaxHealth5=560.0
+[PASS] 正式默认仍在：GameConfig.TowerMaxHealth6=880.0
+[PASS] 正式默认仍在：GameConfig.TowerMaxHealth7=1400.0
+[PASS] 正式默认仍在：GameConfig.TowerMaxHealth8=2150.0
+[PASS] 正式默认仍在：GameConfig.TowerBladeDamageScale1=0.027
+[PASS] 正式默认仍在：GameConfig.TowerBladeDamageScale2=0.02
+[PASS] 正式默认仍在：GameConfig.TowerBladeDamageScale3=0.016
+[PASS] 正式默认仍在：GameConfig.TowerBladeDamageScale4=0.014
+[PASS] 正式默认仍在：GameConfig.TowerBladeDamageScale5=0.013
+[PASS] 正式默认仍在：GameConfig.TowerBladeDamageScale6=0.0115
+[PASS] 正式默认仍在：GameConfig.TowerBladeDamageScale7=0.011
+[PASS] 正式默认仍在：GameConfig.TowerBladeDamageScale8=0.0105
+[PASS] 正式默认仍在：GameConfig.TowerBuffDamagePct=0.4
+[PASS] 正式默认仍在：GameConfig.TowerBuffAttackSpeedPct=0.4
+[PASS] 正式默认仍在：GameConfig.TowerBuffLifestealPct=0.03
+[PASS] 正式默认仍在：GameConfig.TowerBuffMoveSpeedPct=0.15
+[PASS] 正式默认仍在：GameConfig.TowerBuffHealthAdd=6.0
+[PASS] 正式默认仍在：GameConfig.TowerBuffExtraProjectiles=1
+[PASS] 正式默认仍在：GameConfig.TowerBuffExtraBlades=1
+[PASS] 正式默认仍在：GameConfig.TowerBuffWeightDamage=6.0
+[PASS] 正式默认仍在：GameConfig.TowerBuffWeightAttackSpeed=6.0
+[PASS] 正式默认仍在：GameConfig.TowerBuffWeightEvolution=6.0
+[PASS] 正式默认仍在：GameConfig.TowerBuffWeightLifesteal=1.0
+[PASS] 正式默认仍在：GameConfig.TowerBuffWeightHealth=1.0
+[PASS] 正式默认仍在：GameConfig.TowerBuffWeightMoveSpeed=1.0
+[PASS] 正式默认仍在：GameConfig.TowerPlayerMinDistance=600.0
+[PASS] 正式默认仍在：GameConfig.TowerEdgeMargin=300.0
+[PASS] 正式默认仍在：GameConfig.TowerSpacingMin=400.0
+[PASS] 正式默认仍在：GameConfig.TowerHitRadius=120.0
+[PASS] 正式默认仍在：GameConfig.TowerRandomSeed=0
+[PASS] 正式默认仍在：GameConfig.EnemyHPBarShowTime=2.0
+[PASS] 正式默认仍在：GameConfig.DamageTextLife=0.9
+[PASS] 正式默认仍在：GameConfig.HitFlashTime=0.12
+[PASS] 正式默认仍在：GameConfig.AnimIdleBobAmp=6.0
+[PASS] 正式默认仍在：GameConfig.AnimIdleBobFreq=0.8
+[PASS] 正式默认仍在：GameConfig.AnimWalkBobAmp=14.0
+[PASS] 正式默认仍在：GameConfig.AnimWalkBobFreq=2.6
+[PASS] 正式默认仍在：GameConfig.AnimSwayAngle=6.0
+[PASS] 正式默认仍在：GameConfig.AnimNodAngle=5.0
+[PASS] 正式默认仍在：GameConfig.AnimTailAngle=8.0
+[PASS] 正式默认仍在：GameConfig.AnimSquash=0.06
+[PASS] 正式默认仍在：GameConfig.AnimBlendSpeed=6.0
+[PASS] 正式默认仍在：GameConfig.AnimWalkSpeedRef=40.0
+[PASS] 正式默认仍在：GameConfig.BgmVolume=0.65
+session_log forced=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log baseline_existed=True baseline_size=813632
+session_log D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log size_before=813632 size_after=1058985 delta=245353 mtime=1797954411
+session_log forced_path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log existed=True grew=True delta=245353 baseline_size=813632 reason=ok
+[PASS] 日志：path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (813632→1058985)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=2157
+报告： C:\Users\baiiii\AppData\Local\Temp\dsh-ue-pie\verify-gate\verify_pie_report_20261222-234650.txt
+EXIT verify_pie(--short) 1
+============================================================
+STEP round2_check
+CMD C:\Users\baiiii\AppData\Local\Programs\Python\Python312\python.exe D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\round2_check.py --tag r6141_final
+TIME 2026-12-22 23:46:51 Asia/Shanghai
+PROBE MCP 在监听 127.0.0.1:8141
+session_log forced_path D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[FAIL] HUD 标签齐全（9 项，含塔进度）：缺 击杀、塔 0/8、攻击、时间、生命、移速、等级、经验、金币
+[FAIL] HUD 塔进度活文本：“塔 0/8” 缺
+[FAIL] HUD 进度条数量=0（血条+经验条，Slate 快照）
+[PASS] HUD 所有控件矩形两两不重叠（0 个）：重叠=[]
+[FAIL] HUD 全部在视口内：window=None os_scale=2.000 umg_scale=1.000，rects=[]
+[FAIL] HUD 两组间距=0px（要求≥16；组1标签底=-1，组2标签顶=-1）
+[FAIL] HUD 两组都在左上角：最左 x=9999，最上 y=9999
+[PASS] 相机俯角（PIE 运行期 CameraBoom）：pitch=-75 度 arm=800（要求 70-80 度）
+[PASS] 移速读数：配置基础 PlayerMoveSpeed=500（应为 500），PIE 角色 MoveSpeedRef=500，CharacterMovement.MaxWalkSpeed=500，HUDView.MoveSpeed=500 MoveSpeedDisplay=5（期望 5.0），Slate HUD 移速文本=None
+[PASS] HUD 移速显示换算：effective 500 / 100 → 一位小数 5（换算在 GameMode 视图数据，实际移速未改）
+[PASS] HUD 阶段配置已还原并读回一致：{"PlayerMaxHealth": 20, "EnemyContactDamage": 1}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "弹速强化", "Description": "子弹速度 +110／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 11}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}, {"Title": "移速强化", "Description": "移动速度 +20／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 2}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['弹速强化', '伤害强化', '移速强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：弹速强化 / 子弹速度 +110／级 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次 | 移速强化 / 移动速度 +20／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "弹速强化", "Description": "子弹速度 +110／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 11}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}, {"Title": "移速强化", "Description": "移动速度 +20／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 2}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['弹速强化', '伤害强化', '移速强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：弹速强化 / 子弹速度 +110／级 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次 | 移速强化 / 移动速度 +20／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "弹速强化", "Description": "子弹速度 +110／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 11}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}, {"Title": "移速强化", "Description": "移动速度 +20／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 2}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['弹速强化', '伤害强化', '移速强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：弹速强化 / 子弹速度 +110／级 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次 | 移速强化 / 移动速度 +20／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "弹速强化", "Description": "子弹速度 +110／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 11}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}, {"Title": "移速强化", "Description": "移动速度 +20／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 2}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['弹速强化', '伤害强化', '移速强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：弹速强化 / 子弹速度 +110／级 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次 | 移速强化 / 移动速度 +20／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "弹速强化", "Description": "子弹速度 +110／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 11}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}, {"Title": "移速强化", "Description": "移动速度 +20／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 2}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['弹速强化', '伤害强化', '移速强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：弹速强化 / 子弹速度 +110／级 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次 | 移速强化 / 移动速度 +20／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 连续完成 5 级升级选卡（5 次）
+[FAIL] 经验条 BarXP 百分比随经验变化：采样=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]（最大变化=0.00）
+[FAIL] XPToNext 序列（BaseXPToLevel=1，选卡前/每级选卡后）：[1, 1, 1, 1, 1, 1]
+[PASS] 配置已还原并读回一致：{"BaseXPToLevel": 10, "PlayerMaxHealth": 20}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] 血条阶段小怪数=17
+[PASS] 小怪被打过（Health<MaxHealth 的只数=1）
+[PASS] 小怪不生成血条：小怪=17，小怪带血条=0，场上 BP_EnemyHPBar=0
+[PASS] 血条阶段配置已还原并读回一致：{"EnemyNormalHealth": 6, "FinalBossSpawnTime": 720}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] GPT 带血条数=1
+[PASS] 血条屏幕位置贴头顶投影：样本=6 中位偏移=0.00px 最大偏移=0.00px（容差 5px，中位判据，单次投影工具抖动作离群）；血条=Screen 空间，锚点=敌人位置+(0,0,200)
+[PASS] 血条世界坐标跟随敌人头顶：最大世界偏差=0.00
+[PASS] 血条吸顶阶段配置已还原读回一致：{"FinalBossSpawnTime": 720, "GptMaxHealth": 4000}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] 性能[同屏200] 同屏敌人数=200（目标≥195）
+[FAIL] 性能[同屏200] 平均 FPS=3.0（目标≥30）窗口帧数=76 尝试=3
+[FAIL] 性能[同屏200] 1% low FPS=3.0（目标≥20）尝试=3
+[PASS] 性能[同屏200] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] 性能[常规密度] 同屏敌人数=27（目标≥25）
+[FAIL] 性能[常规密度] 平均 FPS=3.0（目标≥60，60 上限下 59.5+ 视为到线）窗口帧数=75 尝试=3
+[PASS] 性能[常规密度] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] 性能[同屏200(分散对照)] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[FAIL] 点选卡牌后等级未递增：OptionId=12 Level 0→0
+[FAIL] 封顶质变卡退出后连续三张不同选项的面板数=0（要求≥3）
+[FAIL] 同一基础卡超过单卡上限后继续被选中并仍在候选中的核验次数=0（要求≥2）
+[PASS] 无限池阶段配置已还原读回一致：{"MaxUpgradeLevel": 3, "BaseXPToLevel": 10, "EnemyXP": 1}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[FAIL] [默认] 采样到导弹方向样本=0（无输入时基准=最后朝向）
+[PASS] 瞄准阶段默认配置已还原：{"PlayerMaxHealth": 20, "EnemyContactDamage": 1}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[FAIL] [AimDirection注入] 采样到导弹方向样本=0
+[PASS] 瞄准阶段角色 CDO 已还原：{"bAimHasBeenSet": false, "AimDirection": {"x": 1, "y": 0, "z": 0}}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] PIE 运行期四面外墙网格全部隐藏，只剩空气墙碰撞代理：{'Wall_East': (4050, 0, 200), 'Wall_West': (-4050, 0, 200), 'Wall_North': (0, 4050, 200), 'Wall_South': (0, -4050, 200)}；仍可见网格=[]
+[PASS] PIE 运行期木栅 160 段几何包围范围全在 ±4000 内并贴齐边界：max_abs=4000.0 越界=0 四面={'north': 40, 'south': 40, 'east': 40, 'west': 40} 问题=0
+[PASS] PIE 空气墙碰撞 trace（角色高度 z=95 从中心向外）：命中距离 {'east': 4000.0, 'west': 4000.0, 'north': 4000.0, 'south': 4000.0}（空气墙内表面与木栅线 4000 重合）
+[PASS] PIE 边界 8 点站立：玩家最大 |x|/|y|=3950.0（场地半宽 4000，超出=0.0），最低 z=100.0（未掉出场地）
+[PASS] PIE 玩家真实 CharacterMovement 抵住四面空气墙：最大坐标 {'east': 3965.3, 'west': 3965.3, 'north': 3965.3, 'south': 3965.3}（墙线 4000，从 3935 起推、均 <4000 且确实顶到墙边）
+[PASS] PIE 导弹真实飞行被 +X 空气墙挡住：观测弹数=7 最大 x=3960.0（墙线 4000，未越界）
+[PASS] 边界阶段配置与角色 CDO 已还原读回一致：{"SpawnCap1": 30, "EnemyContactDamage": 1} {"bAimHasBeenSet": false, "AimDirection": {"x": 1, "y": 0, "z": 0}}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] PIE 木栅 160 段几何包围范围全在 ±4000 内并贴齐：max_abs=4000.0 越界=0 四面={'north': 40, 'south': 40, 'east': 40, 'west': 40} 问题=0
+[PASS] 隐藏 InViewport CaptureViewport(bShowUI) 实机截图 ne：亮度=121.94 过曝=0.0000% HUD节点=0 → D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\fence-140\fence_r6141_final_ne_viewport.png
+[PASS] 隐藏 InViewport CaptureViewport(bShowUI) 实机截图 nw：亮度=121.89 过曝=0.0000% HUD节点=0 → D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\fence-140\fence_r6141_final_nw_viewport.png
+[PASS] 隐藏 InViewport CaptureViewport(bShowUI) 实机截图 sw：亮度=121.83 过曝=0.0000% HUD节点=0 → D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\fence-140\fence_r6141_final_sw_viewport.png
+[PASS] 隐藏 InViewport CaptureViewport(bShowUI) 实机截图 se：亮度=121.79 过曝=0.0000% HUD节点=0 → D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\fence-140\fence_r6141_final_se_viewport.png
+[PASS] 围栏阶段配置已还原读回一致
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] PIE 采样新刷敌人=47 只（玩家在墙边 (3900,0) 与角落 (3900,3900)）
+[PASS] 刷怪（首次观测含 ≤0.2s 移动）全部仍在空气墙/木栅线 ±4000 内：越界=0，范围 x[2649.8,3840.8] y[-993.6,3845.0]
+[PASS] 刷怪落点与玩家保持安全距离（测试期敌速置 0 排除慢机观测延迟，圆心=玩家+越界反射）：最小=574.9 中位=892.3 最大=1265.8（要求≥380；环半径 500-1200）
+[PASS] PIE 玩家贴角落 7s+7s 后全部存活敌人仍在场内：敌人=122 最大 |x|/|y|=3950.0 越界=0
+[PASS] PIE 出界敌人（瞬移到 x=4300）被 TickEnemy 收回场内：0.6s 后位置=(3950.0, 0.0)
+[PASS] 刷怪安全阶段配置已还原读回一致：{"SpawnInterval1": 0.8, "SpawnBatch1": 1, "SpawnCap1": 30}
+[PASS] R5 对账：默认 BP_GameConfig 基础战斗 45 项与模型基线一致（缺=[] 不符=[]）
+[PASS] R5 对账：FORMAL_CFG 基础战斗字段与模型基线一致（不符=[]）
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] R5 射程：默认配置 PIE 按各弹 StartLocation 采到导弹 8 枚（样本≥3）
+[PASS] R5 射程：默认配置 PIE 导弹最远观察 733.3cm ≤ 射程 1000cm+30（旧配置 2s×1800=3600cm）
+[FAIL] R5 射程：0 枚导弹飞到射程末段（≥850cm），0 枚观察到销毁（最远样本=[]）
+[PASS] R5 射程：PIE 导弹实例 Damage=2 LaunchSpeed=1100（模型 2.0/1100.0）
+[PASS] R5 击杀[Normal]：PIE 默认配置 MaxHealth=6.0（模型 6.0）
+[PASS] R5 击杀[Normal]：PIE 默认配置 MoveSpeed=190.0（模型 190.0）
+[PASS] R5 击杀[Normal]：PIE 敌人 ContactDamage=1.0（模型 1.0）
+[FAIL] R5 击杀[Normal]：PIE 默认配置 Health 序列 [6.0, 4.0, 2.0]（理论 [6.0, 4.0, 2.0, 0.0]，每次命中 -2.0，MaxHealth=6.0，死亡=False）
+[FAIL] R5 击杀[Normal]：敌人被默认配置导弹击杀，Kills 6→13
+[PASS] R5 击杀[Fast]：PIE 默认配置 MaxHealth=4.0（模型 4.0）
+[PASS] R5 击杀[Fast]：PIE 默认配置 MoveSpeed=300.0（模型 300.0）
+[PASS] R5 击杀[Fast]：PIE 敌人 ContactDamage=1.0（模型 1.0）
+[FAIL] R5 击杀[Fast]：PIE 默认配置 Health 序列 [4.0]（理论 [4.0, 2.0, 0.0]，每次命中 -2.0，MaxHealth=4.0，死亡=False）
+[FAIL] R5 击杀[Fast]：敌人被默认配置导弹击杀，Kills 13→13
+[PASS] R5 击杀[Heavy]：PIE 默认配置 MaxHealth=16.0（模型 16.0）
+[PASS] R5 击杀[Heavy]：PIE 默认配置 MoveSpeed=125.0（模型 125.0）
+[PASS] R5 击杀[Heavy]：PIE 敌人 ContactDamage=1.0（模型 1.0）
+[FAIL] R5 击杀[Heavy]：PIE 默认配置 Health 序列 [16.0]（理论 [16.0, 14.0, 12.0, 10.0, 8.0, 6.0, 4.0, 2.0, 0.0]，每次命中 -2.0，MaxHealth=16.0，死亡=False）
+[FAIL] R5 击杀[Heavy]：敌人被默认配置导弹击杀，Kills 13→13
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] R5 受击：PIE 默认配置玩家 MaxHealth=20（模型 20.0）
+[PASS] R5 受击：PIE 开局 Health=20 ≤ 模型 20.0
+[PASS] R5 受击：PIE 默认配置采到 12 个受击时刻（[(2, 4.333), (3, 5.333), (5, 7.667), (8, 9.667), (9, 10.667), (11, 12.667), (13, 14.667), (14, 15.667), (16, 17.667), (18, 19.667), (19, 20.667), (20, 21.667)]），全部相邻平均间隔 ≥0.35s（pairs=[(1, 1.0, 1.0), (2, 2.334, 1.167), (3, 2.0, 0.667), (1, 1.0, 1.0), (2, 2.0, 1.0), (2, 2.0, 1.0), (1, 1.0, 1.0), (2, 2.0, 1.0), (2, 2.0, 1.0), (1, 1.0, 1.0), (1, 1.0, 1.0)]）
+[PASS] R5 受击：PIE 首次可观察受击时刻 Elapsed=4.333s ≥ SpawnProtectSeconds=3.0s
+[PASS] R5 受击：默认配置受击扣血直至 Health=0.000；MaxHealth=20.0 / ContactDamage=1.0 = 20 次命中
+[PASS] R5 结算：默认配置玩家死亡进入失败结算 bRunEnded=True bWon=False Elapsed=21.67s
+[FAIL] R5 结算：默认配置失败结算文案与活文本一致：结算：文案非占位；本局期望「挑战失败」；含回主菜单/再来一局与数值前缀。读到：TxtTitle=对局结束
+TxtMenu=回主菜单
+TxtRetry=再来一局
+TxtElapsed=时间 --
+TxtKills=击杀 --
+TxtLevel=等级 --
+TxtRunGold=本局金币 --
+ApplyResultView=通关成功
+ApplyResultView=挑战失败
+ApplyResultV live=[] err=未找到 PIE 预览窗口
+[PASS] R5 受击/结算：仅临时关闭经验/升级门控的配置已还原并读回一致：{"BaseXPToLevel": 10, "EnemyXP": 1}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped

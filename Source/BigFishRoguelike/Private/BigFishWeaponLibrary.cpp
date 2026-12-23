@@ -2,6 +2,7 @@
 
 #include "BigFishRunLibrary.h"
 #include "BigFishRunUpgradeState.h"
+#include "BigFishTargetTower.h"
 #include "BigFishWeaponBase.h"
 #include "PlayerFeedbackActor.h"
 #include "Engine/Engine.h"
@@ -684,7 +685,7 @@ namespace
 			ReadDoubleField(ConfigCDO, TEXT("UpgradeLifestealAdd"), Value);
 			ReadDoubleField(ConfigCDO, TEXT("LifestealPerHitCap"), PerHitCap);
 			ReadDoubleField(ConfigCDO, TEXT("LifestealPerSecondCap"), PerSecondCap);
-			return FText::FromString(FString::Printf(TEXT("吸血 +%s／级，单次上限 %s，每秒上限 %s"), *FormatStep(Value), *FormatStep(PerHitCap), *FormatStep(PerSecondCap)));
+			return FText::FromString(FString::Printf(TEXT("吸血 +%.1f%%/级，单次上限 %.1f 点，每秒上限 %.1f 点"), Value * 100.0, PerHitCap, PerSecondCap));
 		}
 		default:
 			return FText::FromString(TEXT("未知强化"));
@@ -872,7 +873,7 @@ namespace
 			return FText::FromString(FString::Printf(TEXT("攻速 +%s%%／层，乘算叠加"), *FormatStep(Value * 100.0)));
 		case 2:
 			ReadDoubleField(ConfigCDO, TEXT("TowerBuffLifestealPct"), Value);
-			return FText::FromString(FString::Printf(TEXT("吸血 +%s%%／层，加法叠加"), *FormatStep(Value * 100.0)));
+			return FText::FromString(FString::Printf(TEXT("吸血 +%.1f%%/层，加法叠加"), Value * 100.0));
 		case 3:
 			ReadDoubleField(ConfigCDO, TEXT("TowerBuffMoveSpeedPct"), Value);
 			return FText::FromString(FString::Printf(TEXT("移速 +%s%%／层，加法叠加"), *FormatStep(Value * 100.0)));
@@ -1359,6 +1360,29 @@ double UBigFishWeaponLibrary::DealPlayerDamage(UObject* WorldContextObject, AAct
 		ApplyLifestealFromActualDamage(WorldContextObject, ActualDamage);
 	}
 	return ActualDamage;
+}
+
+double UBigFishWeaponLibrary::DealBladeDamage(UObject* WorldContextObject, AActor* Target, double Damage)
+{
+	UWorld* World = WorldOf(WorldContextObject);
+	if (!World || !Target || Damage <= 0.0)
+	{
+		return 0.0;
+	}
+
+	double ScaledDamage = Damage;
+	if (const ABigFishTargetTower* Tower = Cast<ABigFishTargetTower>(Target))
+	{
+		const UObject* ConfigCDO = ReadConfigCDO(UGameplayStatics::GetGameMode(World));
+		double Scale = 0.0;
+		const FString Field = FString::Printf(TEXT("TowerBladeDamageScale%d"), Tower->TowerIndex + 1);
+		if (!ConfigCDO || !ReadDoubleField(ConfigCDO, *Field, Scale) || Scale <= 0.0)
+		{
+			return 0.0;
+		}
+		ScaledDamage *= Scale;
+	}
+	return DealPlayerDamage(WorldContextObject, Target, ScaledDamage);
 }
 
 double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage)

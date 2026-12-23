@@ -3,264 +3,278 @@
     "Content/Game/Art/Env/SM_GptSkillFan.uasset": {
       "backup_path": "Tools/out/backup/SM_GptSkillFan.uasset",
       "backup_sha256": "67CE0C509EFFDFADD4304C5771CD4DA0175B6245CBE69F54B9DF135D178A95F8",
-      "mtime": "2026-12-21T04:12:27+00:00",
+      "mtime": "2026-12-21T10:59:18+00:00",
       "sha256": "67CE0C509EFFDFADD4304C5771CD4DA0175B6245CBE69F54B9DF135D178A95F8",
       "size_bytes": 18244
     },
     "Content/Game/Art/Env/SM_GptSkillLane.uasset": {
       "backup_path": "Tools/out/backup/SM_GptSkillLane.uasset",
       "backup_sha256": "9CCC8B4B2C831304C5FA61776155B7081AA02B0FF2B8AE2B4A007FAD11C305B7",
-      "mtime": "2026-12-21T04:12:29+00:00",
+      "mtime": "2026-12-21T10:59:18+00:00",
       "sha256": "9CCC8B4B2C831304C5FA61776155B7081AA02B0FF2B8AE2B4A007FAD11C305B7",
       "size_bytes": 16819
     },
     "Content/Game/Audio/SFX/S_SFX_BladeHit.uasset": {
       "backup_path": "Tools/out/backup/S_SFX_BladeHit.uasset",
       "backup_sha256": "B20E94B3ADE3CD4F95E88E6330B44E4CBA60BAAF50961EC1FAFAEFBD94C49D84",
-      "mtime": "2026-12-20T14:11:00+00:00",
+      "mtime": "2026-12-21T10:59:18+00:00",
       "sha256": "B20E94B3ADE3CD4F95E88E6330B44E4CBA60BAAF50961EC1FAFAEFBD94C49D84",
       "size_bytes": 17279
     },
     "Content/Game/Audio/SFX/S_SFX_BossHit.uasset": {
       "backup_path": "Tools/out/backup/S_SFX_BossHit.uasset",
       "backup_sha256": "9E895E2ECFB1893B67A9435B5A3EBA22CACE7BCE6AF235BE357AF9CFF86E079C",
-      "mtime": "2026-12-20T14:11:00+00:00",
+      "mtime": "2026-12-21T10:59:18+00:00",
       "sha256": "9E895E2ECFB1893B67A9435B5A3EBA22CACE7BCE6AF235BE357AF9CFF86E079C",
       "size_bytes": 14778
     },
     "Content/Game/Audio/SFX/S_SFX_HitB.uasset": {
       "backup_path": "Tools/out/backup/S_SFX_HitB.uasset",
       "backup_sha256": "7FDE5B16B42FE006B3F32564647C3298C5A1CDA05C865CE6085E65F7FBA315CD",
-      "mtime": "2026-12-20T14:11:00+00:00",
+      "mtime": "2026-12-21T10:59:18+00:00",
       "sha256": "7FDE5B16B42FE006B3F32564647C3298C5A1CDA05C865CE6085E65F7FBA315CD",
       "size_bytes": 10493
     },
     "Content/Game/Audio/SFX/S_SFX_HitC.uasset": {
       "backup_path": "Tools/out/backup/S_SFX_HitC.uasset",
       "backup_sha256": "AC2993A1A3AE15449A06548DFC8EB099AB6CA9AE285BD11208E041BD53597C89",
-      "mtime": "2026-12-20T14:11:00+00:00",
+      "mtime": "2026-12-21T10:59:18+00:00",
       "sha256": "AC2993A1A3AE15449A06548DFC8EB099AB6CA9AE285BD11208E041BD53597C89",
       "size_bytes": 10346
     },
     "Content/Game/Audio/SFX/S_SFX_Shockwave.uasset": {
       "backup_path": "Tools/out/backup/S_SFX_Shockwave.uasset",
       "backup_sha256": "5DDE263924DD6852AB1CA810A562FB0FCC3F4F4C3ADCF6D3B750A78F4D5A793D",
-      "mtime": "2026-12-20T14:11:00+00:00",
+      "mtime": "2026-12-21T10:59:18+00:00",
       "sha256": "5DDE263924DD6852AB1CA810A562FB0FCC3F4F4C3ADCF6D3B750A78F4D5A793D",
       "size_bytes": 36555
     },
-    "Content/Game/Characters/GPT_Q_Bailong_R5/MIC_GPT_Q_Bailong_R5.uasset": {
-      "backup_path": "Tools/out/backup/MIC_GPT_Q_Bailong_R5.uasset",
-      "backup_sha256": "92C61FAB44CD406E623EFB54CB86C11E7B880BEB56D8C0AB206E388AF2434BBE",
-      "mtime": "2026-12-21T05:06:51+00:00",
-      "sha256": "92C61FAB44CD406E623EFB54CB86C11E7B880BEB56D8C0AB206E388AF2434BBE",
-      "size_bytes": 7567
-    },
-    "Content/Game/Characters/GPT_Q_Bailong_R5/SM_GPT_Q_Bailong_R5.uasset": {
-      "backup_path": "Tools/out/backup/SM_GPT_Q_Bailong_R5.uasset",
-      "backup_sha256": "E065031D4AA1A0875D750EF2CC6831C2BB0F0A0760BD4BA43467A8D906613FEE",
-      "mtime": "2026-12-21T05:06:51+00:00",
-      "sha256": "E065031D4AA1A0875D750EF2CC6831C2BB0F0A0760BD4BA43467A8D906613FEE",
-      "size_bytes": 7623356
-    },
-    "Content/Game/Characters/GPT_Q_Bailong_R5/T_GPT_Q_Bailong_R5_BaseColor.uasset": {
-      "backup_path": "Tools/out/backup/T_GPT_Q_Bailong_R5_BaseColor.uasset",
-      "backup_sha256": "6E59613B0A01FAF2EDB95572EA579E3171A493A86BEAD71C090785EAFB3821DB",
-      "mtime": "2026-12-21T05:06:50+00:00",
-      "sha256": "6E59613B0A01FAF2EDB95572EA579E3171A493A86BEAD71C090785EAFB3821DB",
-      "size_bytes": 3560578
-    },
     "Content/Game/Core/BP_GameMode.uasset": {
       "backup_path": "Tools/out/backup/BP_GameMode.uasset",
-      "backup_sha256": "0A0EF7B311E238059B91F6425D36E46109B2CE1C2073CD9FCF15B8754EFB2910",
-      "mtime": "2026-12-21T06:08:19+00:00",
-      "sha256": "0A0EF7B311E238059B91F6425D36E46109B2CE1C2073CD9FCF15B8754EFB2910",
-      "size_bytes": 2376953
+      "backup_sha256": "F78B9BEB51B0059EED3F97B48AEB8483D8605E27D602A85D8AC8AC6B4709F15A",
+      "mtime": "2026-12-22T14:55:32+00:00",
+      "sha256": "F78B9BEB51B0059EED3F97B48AEB8483D8605E27D602A85D8AC8AC6B4709F15A",
+      "size_bytes": 2015162
     },
     "Content/Game/Core/BP_PlayerController.uasset": {
       "backup_path": "Tools/out/backup/BP_PlayerController.uasset",
       "backup_sha256": "4389F7F7143A00DCBC3B5636936174C95E16C7AD232E4486447C236E051E1CE2",
-      "mtime": "2026-12-20T14:11:00+00:00",
+      "mtime": "2026-12-21T10:59:19+00:00",
       "sha256": "4389F7F7143A00DCBC3B5636936174C95E16C7AD232E4486447C236E051E1CE2",
       "size_bytes": 44524
     },
     "Content/Game/Data/BP_GameConfig.uasset": {
       "backup_path": "Tools/out/backup/BP_GameConfig.uasset",
-      "backup_sha256": "921A24D05762C8F79CFFAC524204F509020DF7DE7BDDA8A59FC30DB716145798",
-      "mtime": "2026-12-21T07:33:58+00:00",
-      "sha256": "921A24D05762C8F79CFFAC524204F509020DF7DE7BDDA8A59FC30DB716145798",
-      "size_bytes": 200223
+      "backup_sha256": "5D589AE7431A322E1FF63AE4CEC00DFEA406EEEB3721790DCFA0397CEFC82E75",
+      "mtime": "2026-12-22T15:18:10+00:00",
+      "sha256": "5D589AE7431A322E1FF63AE4CEC00DFEA406EEEB3721790DCFA0397CEFC82E75",
+      "size_bytes": 205632
     },
     "Content/Game/Data/S_HUDView.uasset": {
       "backup_path": "Tools/out/backup/S_HUDView.uasset",
-      "backup_sha256": "F29D59BA6FF4798A68D4BBB39DC3823DA1165147CBF044D3A50C5A62179CDF01",
-      "mtime": "2026-12-21T03:26:20+00:00",
-      "sha256": "F29D59BA6FF4798A68D4BBB39DC3823DA1165147CBF044D3A50C5A62179CDF01",
-      "size_bytes": 27723
+      "backup_sha256": "819C8A88AE225F1754DC4705B5D0B287B05EB087A830B7D6A03C01B1CE221B1E",
+      "mtime": "2026-12-22T14:55:32+00:00",
+      "sha256": "819C8A88AE225F1754DC4705B5D0B287B05EB087A830B7D6A03C01B1CE221B1E",
+      "size_bytes": 30430
     },
     "Content/Game/Enemies/BP_EnemyBase.uasset": {
       "backup_path": "Tools/out/backup/BP_EnemyBase.uasset",
-      "backup_sha256": "F492CA510885DDA93CB938DD34C9FA5D05A6F26C28E561E9ADE13FF2169A220A",
-      "mtime": "2026-12-20T14:11:00+00:00",
-      "sha256": "F492CA510885DDA93CB938DD34C9FA5D05A6F26C28E561E9ADE13FF2169A220A",
-      "size_bytes": 1280388
+      "backup_sha256": "081CC3A3FDB2F58D7CCB53D660E8589A638AD40EA72FD65A8497F5FAB913EE47",
+      "mtime": "2026-12-21T11:57:30+00:00",
+      "sha256": "081CC3A3FDB2F58D7CCB53D660E8589A638AD40EA72FD65A8497F5FAB913EE47",
+      "size_bytes": 1345913
     },
     "Content/Game/Enemies/BP_Enemy_GPT.uasset": {
       "backup_path": "Tools/out/backup/BP_Enemy_GPT.uasset",
-      "backup_sha256": "FFEA77A96CABC52010B0E2F012A0E9A2589679AD446B8B5CE8199CEC1DFD9196",
-      "mtime": "2026-12-21T05:06:51+00:00",
-      "sha256": "FFEA77A96CABC52010B0E2F012A0E9A2589679AD446B8B5CE8199CEC1DFD9196",
-      "size_bytes": 27259
+      "backup_sha256": "D4F89FD17A23302AB0A836570A0EDB92E5A4C7569539D52AA70004685D382AF2",
+      "mtime": "2026-12-21T11:57:30+00:00",
+      "sha256": "D4F89FD17A23302AB0A836570A0EDB92E5A4C7569539D52AA70004685D382AF2",
+      "size_bytes": 21147
     },
     "Content/Game/Enemies/BP_GptSkillWarning.uasset": {
       "backup_path": "Tools/out/backup/BP_GptSkillWarning.uasset",
       "backup_sha256": "49FE407DBF8140C08380F8B167BC45A5B8CE975BCE3D46E47BB5FC0523C20C68",
-      "mtime": "2026-12-21T04:19:12+00:00",
+      "mtime": "2026-12-21T10:59:19+00:00",
       "sha256": "49FE407DBF8140C08380F8B167BC45A5B8CE975BCE3D46E47BB5FC0523C20C68",
       "size_bytes": 78370
     },
+    "Content/Game/Pickups/BP_XPGem.uasset": {
+      "backup_path": "Tools/out/backup/BP_XPGem.uasset",
+      "backup_sha256": "8448DB4DB29AB29ED5E0FC38FE8637B1EFA6D5C079B9FC41BD1BC0CE06078727",
+      "mtime": "2026-12-22T13:20:52+00:00",
+      "sha256": "8448DB4DB29AB29ED5E0FC38FE8637B1EFA6D5C079B9FC41BD1BC0CE06078727",
+      "size_bytes": 354332
+    },
+    "Content/Game/Pickups/M_XPGem.uasset": {
+      "backup_path": "Tools/out/backup/M_XPGem.uasset",
+      "backup_sha256": "4152532753C8D2BB5D28FAAA3DA4C4329E8AA8BBE41FAD828D2E6128E806D34B",
+      "mtime": "2026-12-22T13:20:52+00:00",
+      "sha256": "4152532753C8D2BB5D28FAAA3DA4C4329E8AA8BBE41FAD828D2E6128E806D34B",
+      "size_bytes": 10483
+    },
     "Content/Game/Player/BP_PlayerCharacter.uasset": {
       "backup_path": "Tools/out/backup/BP_PlayerCharacter.uasset",
-      "backup_sha256": "4302243C159952F1CE1F295E4F5EC77E7CA37D9E39735D19715632BB4DB1B64E",
-      "mtime": "2026-12-20T14:11:00+00:00",
-      "sha256": "4302243C159952F1CE1F295E4F5EC77E7CA37D9E39735D19715632BB4DB1B64E",
-      "size_bytes": 1103953
+      "backup_sha256": "9811AAA9339FA39006C22ED8EDCE0A4CB1230608403DE9148EFA6C44CACED9D9",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "9811AAA9339FA39006C22ED8EDCE0A4CB1230608403DE9148EFA6C44CACED9D9",
+      "size_bytes": 1232257
     },
-    "Content/Game/Player/Dafeiyu_Q/SM_Player_Dafeiyu_Q.uasset": {
-      "backup_path": "Tools/out/backup/SM_Player_Dafeiyu_Q.uasset",
-      "backup_sha256": "696A39E7C06C566E861D251F06CEE5F76BBA008584AED964CFE46DDD1CE8AB5F",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "696A39E7C06C566E861D251F06CEE5F76BBA008584AED964CFE46DDD1CE8AB5F",
-      "size_bytes": 8175864
+    "Content/Game/Player/Dafeiyu_Q_R6/M_R6_Player_Color.uasset": {
+      "backup_path": "Tools/out/backup/M_R6_Player_Color.uasset",
+      "backup_sha256": "9A9DC7F73A9436C86B5218A30254061F2FAB3632B3BB25524A521174A7FA36E9",
+      "mtime": "2026-12-22T13:20:52+00:00",
+      "sha256": "9A9DC7F73A9436C86B5218A30254061F2FAB3632B3BB25524A521174A7FA36E9",
+      "size_bytes": 13029
     },
-    "Content/Game/Player/Dafeiyu_Q/dafeiyu_q_basecolor.uasset": {
-      "backup_path": "Tools/out/backup/dafeiyu_q_basecolor.uasset",
-      "backup_sha256": "06F52491EEDA6F7CFFD9EBBCCA2369203354D94301439B388360F52ABA565B15",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "06F52491EEDA6F7CFFD9EBBCCA2369203354D94301439B388360F52ABA565B15",
-      "size_bytes": 5361262
+    "Content/Game/Player/Dafeiyu_Q_R6/SM_Player_Dafeiyu_Q_R6.uasset": {
+      "backup_path": "Tools/out/backup/SM_Player_Dafeiyu_Q_R6.uasset",
+      "backup_sha256": "F29E99B0B754DA6FAC115CFCF4292A58B6D7CEAC2017B2E1EF54C6D6C119C63B",
+      "mtime": "2026-12-22T13:20:52+00:00",
+      "sha256": "F29E99B0B754DA6FAC115CFCF4292A58B6D7CEAC2017B2E1EF54C6D6C119C63B",
+      "size_bytes": 6989371
     },
-    "Content/Game/Player/Dafeiyu_Q/dafeiyu_q_mat.uasset": {
-      "backup_path": "Tools/out/backup/dafeiyu_q_mat.uasset",
-      "backup_sha256": "515E738903E98A69DD0881FE3CE64C4FBFAA99246A8EA77C9300BB88EB091627",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "515E738903E98A69DD0881FE3CE64C4FBFAA99246A8EA77C9300BB88EB091627",
-      "size_bytes": 15889
+    "Content/Game/Player/Dafeiyu_Q_R6/dafeiyu_q_r6_basecolor.uasset": {
+      "backup_path": "Tools/out/backup/dafeiyu_q_r6_basecolor.uasset",
+      "backup_sha256": "C78BD366486532B7FC71BC51CBABFAC19E8464A8FEBCEA29B32072F88568AD9E",
+      "mtime": "2026-12-22T13:20:52+00:00",
+      "sha256": "C78BD366486532B7FC71BC51CBABFAC19E8464A8FEBCEA29B32072F88568AD9E",
+      "size_bytes": 4354067
+    },
+    "Content/Game/Player/Dafeiyu_Q_R6/dafeiyu_q_r6_mat.uasset": {
+      "backup_path": "Tools/out/backup/dafeiyu_q_r6_mat.uasset",
+      "backup_sha256": "2998597F85FA7876BC9109395F9186B8E1448ECA4C323074D0D29F42C9BA8E6E",
+      "mtime": "2026-12-22T13:20:52+00:00",
+      "sha256": "2998597F85FA7876BC9109395F9186B8E1448ECA4C323074D0D29F42C9BA8E6E",
+      "size_bytes": 17530
     },
     "Content/Game/Towers/BP_TargetTower.uasset": {
       "backup_path": "Tools/out/backup/BP_TargetTower.uasset",
       "backup_sha256": "623C1210D0AE4BAA7A84BC387B4EB766C5B6EE7486186BD8EC8A6D2382BEEC51",
-      "mtime": "2026-12-20T14:32:32+00:00",
+      "mtime": "2026-12-21T10:59:19+00:00",
       "sha256": "623C1210D0AE4BAA7A84BC387B4EB766C5B6EE7486186BD8EC8A6D2382BEEC51",
       "size_bytes": 31427
     },
     "Content/Game/UI/AC_UIFlow.uasset": {
       "backup_path": "Tools/out/backup/AC_UIFlow.uasset",
       "backup_sha256": "43A2B9FA7BF31C591F23B9C3FF0034E490F35133BD90B2FFFA983D11100D88E4",
-      "mtime": "2026-12-20T14:11:01+00:00",
+      "mtime": "2026-12-21T10:59:19+00:00",
       "sha256": "43A2B9FA7BF31C591F23B9C3FF0034E490F35133BD90B2FFFA983D11100D88E4",
       "size_bytes": 754362
     },
     "Content/Game/UI/WBP_HUD.uasset": {
       "backup_path": "Tools/out/backup/WBP_HUD.uasset",
-      "backup_sha256": "660F23C8108C6CC833DF0966047711DEDD393C1E6801B227A609902B371D8FD5",
-      "mtime": "2026-12-21T03:43:26+00:00",
-      "sha256": "660F23C8108C6CC833DF0966047711DEDD393C1E6801B227A609902B371D8FD5",
-      "size_bytes": 261874
+      "backup_sha256": "2A84E4CB085135B4C0B44F5230FF7390983F34FE5669FDE309DAB1F52551EB5B",
+      "mtime": "2026-12-22T14:55:32+00:00",
+      "sha256": "2A84E4CB085135B4C0B44F5230FF7390983F34FE5669FDE309DAB1F52551EB5B",
+      "size_bytes": 278186
     },
     "Content/Game/UI/WBP_LevelUp.uasset": {
       "backup_path": "Tools/out/backup/WBP_LevelUp.uasset",
-      "backup_sha256": "481B14A85B274857CE5A81FB045F44F6CC5AD12B3340411BD970D10C1322F110",
-      "mtime": "2026-12-21T06:09:36+00:00",
-      "sha256": "481B14A85B274857CE5A81FB045F44F6CC5AD12B3340411BD970D10C1322F110",
-      "size_bytes": 300313
+      "backup_sha256": "09F3EB551E44915A813641998AD49FF4CA109DD63F68A39B3C9B0AE618309A2F",
+      "mtime": "2026-12-22T14:55:32+00:00",
+      "sha256": "09F3EB551E44915A813641998AD49FF4CA109DD63F68A39B3C9B0AE618309A2F",
+      "size_bytes": 299615
     },
     "Content/Game/UI/WBP_Pause.uasset": {
       "backup_path": "Tools/out/backup/WBP_Pause.uasset",
       "backup_sha256": "72304A720EA0ECCA4CD3243BF0271CEF05F693627E67B15CC348FA2FC1845420",
-      "mtime": "2026-12-20T14:11:01+00:00",
+      "mtime": "2026-12-21T10:59:19+00:00",
       "sha256": "72304A720EA0ECCA4CD3243BF0271CEF05F693627E67B15CC348FA2FC1845420",
       "size_bytes": 89188
     },
     "Content/Game/Waves/BP_WaveSpawner.uasset": {
       "backup_path": "Tools/out/backup/BP_WaveSpawner.uasset",
-      "backup_sha256": "EFFE5CB9F6CDF09FDF73B261A85F684B5D35A3BC7DD64C9265525F5A4E15D3DD",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "EFFE5CB9F6CDF09FDF73B261A85F684B5D35A3BC7DD64C9265525F5A4E15D3DD",
-      "size_bytes": 3370315
+      "backup_sha256": "DAC88536DDCE29B10F23FE1715AADA26C765BA0D51005EFDE9855E38DAB51DD1",
+      "mtime": "2026-12-21T10:59:19+00:00",
+      "sha256": "DAC88536DDCE29B10F23FE1715AADA26C765BA0D51005EFDE9855E38DAB51DD1",
+      "size_bytes": 4163473
     },
     "Content/Game/Weapons/BP_EnemyProjectile.uasset": {
       "backup_path": "Tools/out/backup/BP_EnemyProjectile.uasset",
-      "backup_sha256": "198F179271338E597EB9875C27CC508CAB844D33E2CD955C63462F12A7612AC5",
-      "mtime": "2026-12-21T04:13:39+00:00",
-      "sha256": "198F179271338E597EB9875C27CC508CAB844D33E2CD955C63462F12A7612AC5",
-      "size_bytes": 30006
+      "backup_sha256": "565162DB923035791F14EC6DCF9BE2C950FDC0FC94737CA3EA7ECBE5E3707C97",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "565162DB923035791F14EC6DCF9BE2C950FDC0FC94737CA3EA7ECBE5E3707C97",
+      "size_bytes": 30680
     },
     "Content/Game/Weapons/BP_OpeningProjectile.uasset": {
       "backup_path": "Tools/out/backup/BP_OpeningProjectile.uasset",
-      "backup_sha256": "DE22FE33025060B56FE54CA0C98E64DDED428BD117AB457BA17787EDE96083BD",
-      "mtime": "2026-12-20T14:57:44+00:00",
-      "sha256": "DE22FE33025060B56FE54CA0C98E64DDED428BD117AB457BA17787EDE96083BD",
-      "size_bytes": 329613
+      "backup_sha256": "5CC75A70E38EA238A76173DB709163EC6E09B47C1203443EAD20C0874BD816DB",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "5CC75A70E38EA238A76173DB709163EC6E09B47C1203443EAD20C0874BD816DB",
+      "size_bytes": 347867
     },
     "Content/Game/Weapons/BP_OrbitBlade.uasset": {
       "backup_path": "Tools/out/backup/BP_OrbitBlade.uasset",
       "backup_sha256": "A5C9E4471D429BA80BD99330B7B59695CBAB853808801FEA37D781B7CF55A758",
-      "mtime": "2026-12-20T14:11:01+00:00",
+      "mtime": "2026-12-21T10:59:19+00:00",
       "sha256": "A5C9E4471D429BA80BD99330B7B59695CBAB853808801FEA37D781B7CF55A758",
       "size_bytes": 33130
     },
     "Content/Game/Weapons/BP_WeaponBase.uasset": {
       "backup_path": "Tools/out/backup/BP_WeaponBase.uasset",
-      "backup_sha256": "0A13FA0B844044665A792B8B3974BB0955E1454C5A8C96C7C56DA165449A6928",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "0A13FA0B844044665A792B8B3974BB0955E1454C5A8C96C7C56DA165449A6928",
-      "size_bytes": 33272
+      "backup_sha256": "4FF072DD5C6C54DEA76A8B1121E8EAD0CC3233CD169FA8696A1CDB6F80A416AD",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "4FF072DD5C6C54DEA76A8B1121E8EAD0CC3233CD169FA8696A1CDB6F80A416AD",
+      "size_bytes": 33288
     },
-    "Content/Game/Weapons/M_Bullet.uasset": {
-      "backup_path": "Tools/out/backup/M_Bullet.uasset",
-      "backup_sha256": "2A1E24FA02E34734B9AA1DE193B44628D0F0960223017A2B182E78226B114FD0",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "2A1E24FA02E34734B9AA1DE193B44628D0F0960223017A2B182E78226B114FD0",
-      "size_bytes": 11945
+    "Content/Game/Weapons/M_WhaleProjectile.uasset": {
+      "backup_path": "Tools/out/backup/M_WhaleProjectile.uasset",
+      "backup_sha256": "F7F9B79AD4DF72F3CFD6DA43981551894382165EB73BD677E859B27E186310B3",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "F7F9B79AD4DF72F3CFD6DA43981551894382165EB73BD677E859B27E186310B3",
+      "size_bytes": 15573
     },
-    "Content/Game/Weapons/M_Scythe.uasset": {
-      "backup_path": "Tools/out/backup/M_Scythe.uasset",
-      "backup_sha256": "D98595B5C863A6C1B1AD20ED3FFA8FC95D1E62439A795E5F8BB28371362684A9",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "D98595B5C863A6C1B1AD20ED3FFA8FC95D1E62439A795E5F8BB28371362684A9",
-      "size_bytes": 11356
+    "Content/Game/Weapons/M_WhaleTailBlade.uasset": {
+      "backup_path": "Tools/out/backup/M_WhaleTailBlade.uasset",
+      "backup_sha256": "2D788E68F39E96C0CA434D186C8B7532E666B428FF320E6FA8E83DB6F1ED630B",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "2D788E68F39E96C0CA434D186C8B7532E666B428FF320E6FA8E83DB6F1ED630B",
+      "size_bytes": 14010
     },
-    "Content/Game/Weapons/SM_Bullet.uasset": {
-      "backup_path": "Tools/out/backup/SM_Bullet.uasset",
-      "backup_sha256": "6556474A806B8EA2544624F3D50D1969FFF7BB5F2D760BC6DA2E06737B6BBFD6",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "6556474A806B8EA2544624F3D50D1969FFF7BB5F2D760BC6DA2E06737B6BBFD6",
-      "size_bytes": 24488
+    "Content/Game/Weapons/SM_WhaleProjectile.uasset": {
+      "backup_path": "Tools/out/backup/SM_WhaleProjectile.uasset",
+      "backup_sha256": "C115493AB6CC1F771E8F7FA09B78F7B4CE0FB021377FB2CA4C641DAACAB0ED37",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "C115493AB6CC1F771E8F7FA09B78F7B4CE0FB021377FB2CA4C641DAACAB0ED37",
+      "size_bytes": 135838
     },
-    "Content/Game/Weapons/SM_Scythe.uasset": {
-      "backup_path": "Tools/out/backup/SM_Scythe.uasset",
-      "backup_sha256": "1B2CC9E03403578F1CF006DE7A395D9596C71D2976CA4CD5F9DC63580CC132D8",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "1B2CC9E03403578F1CF006DE7A395D9596C71D2976CA4CD5F9DC63580CC132D8",
-      "size_bytes": 24414
+    "Content/Game/Weapons/SM_WhaleTailBlade.uasset": {
+      "backup_path": "Tools/out/backup/SM_WhaleTailBlade.uasset",
+      "backup_sha256": "EAF8AB2F2A674C424B2040F227C11DCD282FCC2796AA6EADFDE042AD534EED7E",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "EAF8AB2F2A674C424B2040F227C11DCD282FCC2796AA6EADFDE042AD534EED7E",
+      "size_bytes": 118546
     },
-    "Content/Game/Weapons/T_Bullet_BaseColor.uasset": {
-      "backup_path": "Tools/out/backup/T_Bullet_BaseColor.uasset",
-      "backup_sha256": "AA79D7AB057626B073092A1BAA850CA1606FEE59C7DEC60E60785DFEF0C8B401",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "AA79D7AB057626B073092A1BAA850CA1606FEE59C7DEC60E60785DFEF0C8B401",
-      "size_bytes": 90340
+    "Content/Game/Weapons/T_WhaleProjectile_BaseColor.uasset": {
+      "backup_path": "Tools/out/backup/T_WhaleProjectile_BaseColor.uasset",
+      "backup_sha256": "752A8A3590DEBCF50A4EA77C160B3805C06F188B91C18C84C6B63E14D5DFEDC4",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "752A8A3590DEBCF50A4EA77C160B3805C06F188B91C18C84C6B63E14D5DFEDC4",
+      "size_bytes": 429056
     },
-    "Content/Game/Weapons/T_Scythe_BaseColor.uasset": {
-      "backup_path": "Tools/out/backup/T_Scythe_BaseColor.uasset",
-      "backup_sha256": "3141258F178F15B3B6F5F913409A820746EA881BD93BF2101461FDF78B4205C3",
-      "mtime": "2026-12-20T14:11:01+00:00",
-      "sha256": "3141258F178F15B3B6F5F913409A820746EA881BD93BF2101461FDF78B4205C3",
-      "size_bytes": 266310
+    "Content/Game/Weapons/T_WhaleProjectile_Emissive.uasset": {
+      "backup_path": "Tools/out/backup/T_WhaleProjectile_Emissive.uasset",
+      "backup_sha256": "E3614F02CA617205EC11010B38ADE9CD3666055A942FF4E285FD708B8538C66B",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "E3614F02CA617205EC11010B38ADE9CD3666055A942FF4E285FD708B8538C66B",
+      "size_bytes": 227084
+    },
+    "Content/Game/Weapons/T_WhaleTailBlade_BaseColor.uasset": {
+      "backup_path": "Tools/out/backup/T_WhaleTailBlade_BaseColor.uasset",
+      "backup_sha256": "04F386C816CD2B80FB5530F31F0C920CEE2A61F264ED4B91288C4485C1D808BC",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "04F386C816CD2B80FB5530F31F0C920CEE2A61F264ED4B91288C4485C1D808BC",
+      "size_bytes": 302663
+    },
+    "Content/Game/Weapons/T_WhaleTailBlade_Emissive.uasset": {
+      "backup_path": "Tools/out/backup/T_WhaleTailBlade_Emissive.uasset",
+      "backup_sha256": "628DB30C1031516225F2F19E9A86079C1B71D2C9EEA13D67A1A10C6836B765FD",
+      "mtime": "2026-12-22T14:29:39+00:00",
+      "sha256": "628DB30C1031516225F2F19E9A86079C1B71D2C9EEA13D67A1A10C6836B765FD",
+      "size_bytes": 215387
     }
   },
   "cdo_fields": {},
-  "generated_at": "2026-12-21T07:41:53+00:00",
-  "manifest_sha256": "1AC14D4099850E1BBD36A8BEBE7C25DB7B738BC24E967468C14028C0324FF050"
+  "generated_at": "2026-12-22T15:18:27+00:00",
+  "manifest_sha256": "E6D84FF01C933789954CE83E4543FEF080EE888628454A1B3C620BF30AAE8D96"
 }

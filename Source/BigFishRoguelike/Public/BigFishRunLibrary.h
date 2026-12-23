@@ -35,6 +35,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
 	static FString FormatBossCountdown(double RemainingSeconds);
 
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static double GetMoveSpeedDisplay(double EffectiveSpeed);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static double GetGlobalCountdown(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static int32 GetTowerToastIndex(double Elapsed, double TowerFirstSpawnTime, double TowerSpawnInterval, int32 TowerSpawned, double TowerToastSeconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run")
+	static FText FormatTowerToast(int32 Index, int32 Total);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static void FillHUDShowValues(UObject* WorldContextObject);
+
+	static void CaptureLevelUpLayout(UWorld* World, FString& OutReport);
+
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool IsCombatBlocked(UObject* WorldContextObject);
 

@@ -1,4 +1,4 @@
-﻿#include "BigFishRunLibrary.h"
+#include "BigFishRunLibrary.h"
 #include "EnemyAttackPose.h"
 #include "BigFishEnemyProjectile.h"
 #include "BigFishGptSkillWarning.h"
@@ -23,6 +23,12 @@
 #include "TimerManager.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/TextBlock.h"
+#include "Components/Widget.h"
+#include "Engine/GameViewportClient.h"
 
 namespace
 {
@@ -128,9 +134,6 @@ namespace
 		FNumValue ContactInterval;
 		FNumValue ContactCooldown;
 		FNumValue MoveSpeed;
-		FNumValue ChargeSpeed;
-		FNumValue ChargeDuration;
-		FBoolProperty* MidBossProperty = nullptr;
 		FBoolProperty* FinalBossProperty = nullptr;
 		UFunction* MoveSpeedFunction = nullptr;
 		FNumericProperty* MoveSpeedReturn = nullptr;
@@ -162,9 +165,6 @@ namespace
 		Info.ContactInterval.Resolve(Class, TEXT("ContactInterval"));
 		Info.ContactCooldown.Resolve(Class, TEXT("ContactCooldown"));
 		Info.MoveSpeed.Resolve(Class, TEXT("MoveSpeed"));
-		Info.ChargeSpeed.Resolve(Class, TEXT("ChargeSpeed"));
-		Info.ChargeDuration.Resolve(Class, TEXT("ChargeDuration"));
-		Info.MidBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bMidBoss"));
 		Info.FinalBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bFinalBoss"));
 		Info.MoveSpeedFunction = Class->FindFunctionByName(TEXT("GetCurrentMoveSpeed"));
 		Info.MoveSpeedReturn = nullptr;
@@ -684,8 +684,6 @@ namespace
 		}
 	}
 
-	constexpr double ContactAttackPoseDuration = 0.28;
-
 	struct FEnemyAttackAnimState
 	{
 		double Remaining = 0.0;
@@ -724,36 +722,6 @@ namespace
 		State.Duration = Duration;
 		State.Style = Style;
 		State.bTimed = false;
-	}
-
-	void TriggerEnemyAttackPose(AActor* Enemy, EEnemyAttackPoseStyle Style, double Duration)
-	{
-		if (!Enemy || Style == EEnemyAttackPoseStyle::None || !(Duration > 0.0))
-		{
-			return;
-		}
-		FEnemyAttackAnimState& State = EnemyAttackPoseStates().FindOrAdd(Enemy);
-		State.Remaining = Duration;
-		State.Duration = Duration;
-		State.Style = Style;
-		State.bTimed = true;
-	}
-
-	void DriveTimedEnemyAttackPose(AActor* Enemy, bool bActive, EEnemyAttackPoseStyle Style, double Duration)
-	{
-		FEnemyAttackAnimState* State = EnemyAttackPoseStates().Find(Enemy);
-		if (!bActive || !(Duration > 0.0))
-		{
-			if (State && State->bTimed && State->Style == Style)
-			{
-				EnemyAttackPoseStates().Remove(Enemy);
-			}
-			return;
-		}
-		if (!State || !State->bTimed || State->Style != Style)
-		{
-			TriggerEnemyAttackPose(Enemy, Style, Duration);
-		}
 	}
 
 	void AdvanceEnemyAttackPose(AActor* Enemy, double DeltaSeconds)
@@ -1785,10 +1753,6 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	const double ApproachBand = Info->PlayerApproachBand.Get(Enemy);
 	const bool bMoving = FlatDistance > StopDistance + ApproachBand;
 	const double Speed = bMoving ? GetEnemyMoveSpeedFast(Enemy, *Info) : 0.0;
-	const double BaseMoveSpeed = Info->MoveSpeed.Get(Enemy);
-	const double ChargeSpeed = Info->ChargeSpeed.Get(Enemy);
-	const bool bChargeActive = bMoving && BaseMoveSpeed > 0.0 && ChargeSpeed > BaseMoveSpeed && Speed > BaseMoveSpeed;
-	DriveTimedEnemyAttackPose(Enemy, bChargeActive, EEnemyAttackPoseStyle::Lunge, Info->ChargeDuration.Get(Enemy));
 	FVector FrameOffset = (bMoving && FlatDistance > KINDA_SMALL_NUMBER) ? Direction * (Speed * DeltaSeconds) : FVector::ZeroVector;
 
 	if (FlatDistance > KINDA_SMALL_NUMBER)
@@ -1991,11 +1955,7 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		}
 	}
 
-	const bool bContactAttack = ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
-	if (bContactAttack && !bFinalBoss && Info->MidBossProperty && Info->MidBossProperty->GetPropertyValue_InContainer(Enemy))
-	{
-		TriggerEnemyAttackPose(Enemy, EEnemyAttackPoseStyle::Contact, ContactAttackPoseDuration);
-	}
+	ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
 	ClampEnemyToArena(Enemy);
 
 	TickEnemyAnim(Enemy, *Info, DeltaSeconds);
@@ -2320,7 +2280,6 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 
 	double TowerFirstSpawnTime = 0.0;
 	double TowerSpawnInterval = 0.0;
-	double TowerMaxHealth = 0.0;
 	double TowerHitRadius = 0.0;
 	double TowerPlayerMinDistance = 0.0;
 	double TowerEdgeMargin = 0.0;
@@ -2329,7 +2288,6 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	int32 TowerRandomSeed = 0;
 	if (!ReadActorDouble(ConfigCDO, TEXT("TowerFirstSpawnTime"), TowerFirstSpawnTime)
 		|| !ReadActorDouble(ConfigCDO, TEXT("TowerSpawnInterval"), TowerSpawnInterval)
-		|| !ReadActorDouble(ConfigCDO, TEXT("TowerMaxHealth"), TowerMaxHealth)
 		|| !ReadActorDouble(ConfigCDO, TEXT("TowerHitRadius"), TowerHitRadius)
 		|| !ReadActorDouble(ConfigCDO, TEXT("TowerPlayerMinDistance"), TowerPlayerMinDistance)
 		|| !ReadActorDouble(ConfigCDO, TEXT("TowerEdgeMargin"), TowerEdgeMargin)
@@ -2338,7 +2296,7 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	{
 		return false;
 	}
-	if (TowerCount <= 0 || TowerMaxHealth <= 0.0 || TowerHitRadius <= 0.0
+	if (TowerCount <= 0 || TowerHitRadius <= 0.0
 		|| TowerSpawnInterval < 0.0 || Elapsed < TowerFirstSpawnTime
 		|| State->TowerSpawned >= TowerCount)
 	{
@@ -2391,8 +2349,15 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	const FVector PlayerLocation = Pawn->GetActorLocation();
 	while (State->TowerSpawned < TowerCount)
 	{
+		const int32 NextTowerIndex = State->TowerSpawned;
 		const double NextSpawnTime = TowerFirstSpawnTime + State->TowerSpawned * TowerSpawnInterval;
 		if (Elapsed < NextSpawnTime)
+		{
+			break;
+		}
+
+		double TowerMaxHealth = 0.0;
+		if (!ABigFishTargetTower::ReadConfiguredMaxHealth(ConfigCDO, NextTowerIndex, TowerMaxHealth))
 		{
 			break;
 		}
@@ -2544,6 +2509,11 @@ bool UBigFishRunLibrary::IsBossCountdownExpired(double Elapsed, double FinalBoss
 
 FString UBigFishRunLibrary::FormatRunTime(double Seconds)
 {
+	if (Seconds < 0.0)
+	{
+		return FString();
+	}
+
 	const int32 Whole = FMath::Max(0, FMath::FloorToInt(Seconds));
 	return FString::Printf(TEXT("%02d:%02d"), Whole / 60, Whole % 60);
 }
@@ -2557,6 +2527,124 @@ FString UBigFishRunLibrary::FormatBossCountdown(double RemainingSeconds)
 
 	const int32 Whole = FMath::Max(0, FMath::FloorToInt(RemainingSeconds));
 	return FString::Printf(TEXT("Boss %02d:%02d"), Whole / 60, Whole % 60);
+}
+
+double UBigFishRunLibrary::GetMoveSpeedDisplay(double EffectiveSpeed)
+{
+	return FMath::RoundToDouble(EffectiveSpeed / 10.0) / 10.0;
+}
+
+double UBigFishRunLibrary::GetGlobalCountdown(double Elapsed, double FinalBossSpawnTime, double BossCountdownSeconds)
+{
+	if (Elapsed >= FinalBossSpawnTime)
+	{
+		return -1.0;
+	}
+
+	return FMath::Max(0.0, FinalBossSpawnTime + FMath::Max(BossCountdownSeconds, 0.0) - Elapsed);
+}
+
+int32 UBigFishRunLibrary::GetTowerToastIndex(double Elapsed, double TowerFirstSpawnTime, double TowerSpawnInterval, int32 TowerSpawned, double TowerToastSeconds)
+{
+	if (TowerSpawned <= 0 || TowerToastSeconds <= 0.0 || Elapsed < 0.0)
+	{
+		return 0;
+	}
+
+	const double LastSpawnTime = TowerFirstSpawnTime + static_cast<double>(TowerSpawned - 1) * FMath::Max(0.0, TowerSpawnInterval);
+	if (Elapsed < LastSpawnTime || Elapsed - LastSpawnTime >= TowerToastSeconds)
+	{
+		return 0;
+	}
+
+	return TowerSpawned;
+}
+
+FText UBigFishRunLibrary::FormatTowerToast(int32 Index, int32 Total)
+{
+	if (Index <= 0)
+	{
+		return FText::FromString(FString());
+	}
+
+	return FText::FromString(FString::Printf(TEXT("目标塔出现（%d/%d）"), Index, FMath::Max(0, Total)));
+}
+
+void UBigFishRunLibrary::FillHUDShowValues(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode)
+	{
+		return;
+	}
+
+	FProperty* RawViewProperty = FindFProperty<FProperty>(GameMode->GetClass(), TEXT("HUDViewRef"));
+	void* ViewMemory = nullptr;
+	const UClass* ViewClass = nullptr;
+	const UScriptStruct* ViewStruct = nullptr;
+	if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(RawViewProperty))
+	{
+		UObject* ViewObject = ObjectProperty->GetObjectPropertyValue_InContainer(GameMode);
+		if (ViewObject)
+		{
+			ViewMemory = ViewObject;
+			ViewClass = ViewObject->GetClass();
+		}
+	}
+	else if (FStructProperty* StructProperty = CastField<FStructProperty>(RawViewProperty))
+	{
+		if (StructProperty->Struct)
+		{
+			ViewMemory = StructProperty->ContainerPtrToValuePtr<void>(GameMode);
+			ViewStruct = StructProperty->Struct;
+		}
+	}
+	if (!ViewMemory)
+	{
+		return;
+	}
+	FNumericProperty* SpeedField = ViewClass ? FindFProperty<FNumericProperty>(ViewClass, TEXT("MoveSpeedDisplay")) : FindFProperty<FNumericProperty>(ViewStruct, TEXT("MoveSpeedDisplay"));
+	FNumericProperty* TimeField = ViewClass ? FindFProperty<FNumericProperty>(ViewClass, TEXT("TimeRemaining")) : FindFProperty<FNumericProperty>(ViewStruct, TEXT("TimeRemaining"));
+	FIntProperty* ToastField = ViewClass ? FindFProperty<FIntProperty>(ViewClass, TEXT("TowerToastIndex")) : FindFProperty<FIntProperty>(ViewStruct, TEXT("TowerToastIndex"));
+	if (!SpeedField || !TimeField || !ToastField)
+	{
+		return;
+	}
+
+	double Elapsed = 0.0;
+	ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed);
+	double MoveSpeed = 0.0;
+	if (const FObjectPropertyBase* PlayerProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("PlayerCharacterRef")))
+	{
+		UObject* Player = PlayerProperty->GetObjectPropertyValue_InContainer(GameMode);
+		ReadActorDouble(Player, TEXT("MoveSpeedRef"), MoveSpeed);
+	}
+
+	double FinalBossSpawnTime = 0.0;
+	double BossCountdownSeconds = 0.0;
+	double TowerFirstSpawnTime = 0.0;
+	double TowerSpawnInterval = 0.0;
+	double TowerToastSeconds = 0.0;
+	if (const FObjectPropertyBase* ConfigClassProperty = FindFProperty<FObjectPropertyBase>(GameMode->GetClass(), TEXT("GameConfigClass")))
+	{
+		const UClass* ConfigClass = Cast<UClass>(ConfigClassProperty->GetObjectPropertyValue_InContainer(GameMode));
+		const UObject* ConfigCDO = ConfigClass ? ConfigClass->GetDefaultObject() : nullptr;
+		ReadActorDouble(ConfigCDO, TEXT("FinalBossSpawnTime"), FinalBossSpawnTime);
+		ReadActorDouble(ConfigCDO, TEXT("BossCountdownSeconds"), BossCountdownSeconds);
+		ReadActorDouble(ConfigCDO, TEXT("TowerFirstSpawnTime"), TowerFirstSpawnTime);
+		ReadActorDouble(ConfigCDO, TEXT("TowerSpawnInterval"), TowerSpawnInterval);
+		ReadActorDouble(ConfigCDO, TEXT("TowerToastSeconds"), TowerToastSeconds);
+	}
+
+	int32 TowerSpawned = 0;
+	if (const UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>())
+	{
+		TowerSpawned = State->TowerSpawned;
+	}
+	SpeedField->SetFloatingPointPropertyValue(SpeedField->ContainerPtrToValuePtr<void>(ViewMemory), GetMoveSpeedDisplay(MoveSpeed));
+	TimeField->SetFloatingPointPropertyValue(TimeField->ContainerPtrToValuePtr<void>(ViewMemory), GetGlobalCountdown(Elapsed, FinalBossSpawnTime, BossCountdownSeconds));
+	ToastField->SetIntPropertyValue(ToastField->ContainerPtrToValuePtr<void>(ViewMemory), static_cast<int64>(GetTowerToastIndex(Elapsed, TowerFirstSpawnTime, TowerSpawnInterval, TowerSpawned, TowerToastSeconds)));
 }
 
 double UBigFishRunLibrary::GetEnemyMoveSpeed(UObject* Enemy)
@@ -2785,4 +2873,72 @@ void UBigFishRunLibrary::LogHitFxOnce(UWorld* World, const TCHAR* Key)
 	}
 	Keys.Add(Key);
 	UE_LOG(LogTemp, Display, TEXT("HITFX %s"), Key);
+}
+
+void UBigFishRunLibrary::CaptureLevelUpLayout(UWorld* World, FString& OutReport)
+{
+	OutReport.Empty();
+	if (!World || !World->IsGameWorld())
+	{
+		return;
+	}
+	TArray<UUserWidget*> Found;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Found, UUserWidget::StaticClass(), false);
+	UUserWidget* Panel = nullptr;
+	for (UUserWidget* Candidate : Found)
+	{
+		if (Candidate && Candidate->IsVisible() && Candidate->GetClass()->GetName().Contains(TEXT("WBP_LevelUp")))
+		{
+			Panel = Candidate;
+			break;
+		}
+	}
+	if (!Panel || !Panel->WidgetTree)
+	{
+		return;
+	}
+	TArray<FString> Lines;
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		const FIntPoint ViewportSize = GEngine->GameViewport->Viewport->GetSizeXY();
+		Lines.Add(FString::Printf(TEXT("card=-1|kind=Viewport|aw=%.2f|ah=%.2f"), static_cast<double>(ViewportSize.X), static_cast<double>(ViewportSize.Y)));
+	}
+	for (int32 Card = 0; Card < 3; ++Card)
+	{
+		const TPair<const TCHAR*, FString> Items[] = {
+			{ TEXT("Card"), FString::Printf(TEXT("Card%dSize"), Card) },
+			{ TEXT("CardBox"), FString::Printf(TEXT("Card%dBox"), Card) },
+			{ TEXT("Title"), FString::Printf(TEXT("TxtOpt%dTitle"), Card) },
+			{ TEXT("Desc"), FString::Printf(TEXT("TxtOpt%dDesc"), Card) },
+			{ TEXT("Lv"), FString::Printf(TEXT("TxtOpt%dLv"), Card) },
+			{ TEXT("Pick"), FString::Printf(TEXT("TxtPick%d"), Card) },
+			{ TEXT("Button"), FString::Printf(TEXT("BtnPick%d"), Card) },
+		};
+		for (const TPair<const TCHAR*, FString>& Item : Items)
+		{
+			UWidget* Widget = Panel->WidgetTree->FindWidget(FName(*Item.Value));
+			if (!Widget)
+			{
+				continue;
+			}
+			const FGeometry& Geometry = Widget->GetCachedGeometry();
+			const auto Position = Geometry.GetAbsolutePosition();
+			const auto Size = Geometry.GetAbsoluteSize();
+			FVector2D Desired = FVector2D::ZeroVector;
+			const TSharedPtr<SWidget> SlateWidget = Widget->GetCachedWidget();
+			if (SlateWidget.IsValid())
+			{
+				Desired = SlateWidget->GetDesiredSize();
+			}
+			FString Label;
+			if (const UTextBlock* Text = Cast<UTextBlock>(Widget))
+			{
+				Label = Text->GetText().ToString();
+			}
+			Label = Label.Replace(TEXT("|"), TEXT("/")).Replace(TEXT("\t"), TEXT(" ")).Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" "));
+			Lines.Add(FString::Printf(TEXT("card=%d|kind=%s|ax=%.2f|ay=%.2f|aw=%.2f|ah=%.2f|dw=%.2f|dh=%.2f|text=%s"),
+				Card, Item.Key, Position.X, Position.Y, Size.X, Size.Y, Desired.X, Desired.Y, *Label));
+		}
+	}
+	OutReport = FString::Join(Lines, TEXT("\n"));
 }

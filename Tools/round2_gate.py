@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import hashlib
 import json
 import math
 import re
@@ -11,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mcp_ue import TS_ACTOR, TS_ASSET, TS_BP, TS_OBJECT, TS_STATICMESH, TS_UMG, McpError, current_level, find_actors, get_props, load_level, ref_path, set_props, unwrap
 
 import gpt_skill_gate
+import xp_orb_check
 
 LEVELUP_WIDGET = "/Game/Game/UI/WBP_LevelUp.WBP_LevelUp"
 HUD_WIDGET = "/Game/Game/UI/WBP_HUD.WBP_HUD"
@@ -217,8 +219,8 @@ def levelup_layout_check(mcp):
         heights.append(h)
         if abs(w - 380.0) > 2.0:
             problems.append("第 %d 张卡宽 %.0f 应为 380" % (i + 1, w))
-        if not (280.0 <= h <= 320.0):
-            problems.append("第 %d 张卡高 %.0f 应在 280-320" % (i + 1, h))
+        if 0.0 < h < 280.0:
+            problems.append("第 %d 张卡高 %.0f 小于 280（装不下标题/描述/等级/按钮）" % (i + 1, h))
         pad = (get_props(mcp, {"refPath": base + "HBoxCards.HorizontalBoxSlot_%d" % i}, ["padding"]).get("padding") or {})
         left = float(pad.get("left") or 0.0)
         right = float(pad.get("right") or 0.0)
@@ -243,6 +245,8 @@ def levelup_layout_check(mcp):
             problems.append("第 %d 张卡缺圆角底板或细描边（drawAs=%s outline=%.1f）" % (i + 1, bg.get("drawAs"), float(outline.get("width") or 0.0)))
     if len(set(widths)) > 1:
         problems.append("三张卡不等宽：%s" % widths)
+    if len(set(heights)) > 1:
+        problems.append("三张卡不等高：%s" % heights)
     for i in range(3):
         for j in range(i + 1, 3):
             gap = pads[i][1] + pads[j][0]
@@ -278,11 +282,14 @@ def levelup_layout_check(mcp):
                 problems.append("第 %d 张卡 %s 字号 %.0f 应为 %.0f" % (i + 1, kind, fsize, want_size))
             if got.get("justification") != "Center":
                 problems.append("第 %d 张卡 %s 不是水平居中（%s）" % (i + 1, kind, got.get("justification")))
-            if got.get("autoWrapText") is not False:
-                problems.append("第 %d 张卡 %s 自动换行未关闭（%s）" % (i + 1, kind, got.get("autoWrapText")))
+            if kind == "Pick":
+                if got.get("autoWrapText") is not False:
+                    problems.append("第 %d 张卡 %s 自动换行未关闭（%s）" % (i + 1, kind, got.get("autoWrapText")))
+            elif got.get("autoWrapText") is not True:
+                problems.append("第 %d 张卡 %s 未开启自动换行（%s）" % (i + 1, kind, got.get("autoWrapText")))
             slot_ref = base + ("Card%d.VerticalBoxSlot_%d" % (i, slot_idx) if slot_idx is not None else "BtnPick%d.ButtonSlot_0" % i)
             salign = get_props(mcp, {"refPath": slot_ref}, ["horizontalAlignment"]).get("horizontalAlignment")
-            if slot_idx is not None and salign not in ("HAlign_Fill", "HAlign_Center"):
+            if slot_idx is not None and salign != "HAlign_Fill":
                 problems.append("第 %d 张卡 %s 的槽位左对齐/右对齐（%s），文字不居中" % (i + 1, kind, salign))
             if kind == "Pick":
                 color = (get_props(mcp, {"refPath": wref}, ["colorAndOpacity"]).get("colorAndOpacity") or {}).get("specifiedColor") or {}
@@ -423,8 +430,8 @@ def enemy_hpbar_check(mcp):
         b_src, _ = _pin_src(by, cond_src, "B") if ">=" in str(cinfo.get("type_id") or "") else ("", "")
         a_name = _vname((by.get(a_src) or {}).get("type_id"))
         b_val = _input_value(by.get(b_src) or {}, "Value").strip().strip("'")
-        if _tail(branch.get("type_id")) != "Branch" or ">=" not in str(cinfo.get("type_id") or "") or a_name != "EnemyKind" or b_val != "4":
-            problems.append("InitEnemyData 血条生成没被 EnemyKind>=4 门控（spawn上游=%s cond=%s A=%s B=%s）" % (_tail(branch.get("type_id")), _tail(cinfo.get("type_id")), a_name, b_val))
+        if _tail(branch.get("type_id")) != "Branch" or ">=" not in str(cinfo.get("type_id") or "") or a_name != "EnemyKind" or b_val != "6":
+            problems.append("InitEnemyData 血条生成没被 EnemyKind>=6（仅 GPT）门控（spawn上游=%s cond=%s A=%s B=%s）" % (_tail(branch.get("type_id")), _tail(cinfo.get("type_id")), a_name, b_val))
     show = _by(_infos(mcp, ENEMY_BP, "ShowEnemyHPBar"))
     if not show:
         problems.append("BP_EnemyBase:ShowEnemyHPBar 读不到节点")
@@ -1195,6 +1202,8 @@ def lighting_check(mcp):
                     problems.append("BP_XPGem 网格组件仍开 CastShadow")
     except Exception as exc:
         problems.append("BP_XPGem 组件核对异常：%s" % str(exc)[:100])
+    if gem_meshes < 1:
+        problems.append("BP_XPGem 没有可见网格组件（gem_meshes=0）")
 
     print("LIGHTING DL_old=%.2f DL=%.2f ratio=%.1f%% shadows=%s spec=%.2f sky=%.2f fog=(%.3f,%.2f,%.0f) pp_ov=%s shadow=%s enemy_meshes=%d enemies_bad=%d walls_ok=%d gem_meshes=%d 问题=%d" % (
         DL_OLD, float(dl.get("Intensity", 0.0)), (float(dl.get("Intensity", 0.0)) / DL_OLD * 100.0) if DL_OLD else 0.0,
@@ -1203,6 +1212,115 @@ def lighting_check(mcp):
         bool(pp_settings.get("bOverride_AutoExposureMinBrightness") and pp_settings.get("bOverride_AutoExposureMaxBrightness") and pp_settings.get("bOverride_AutoExposureBias")),
         "present" if shadow_ref else "absent", enemy_meshes, len(enemy_shadow_bad), walls_ok, gem_meshes, len(problems)), flush=True)
     return problems
+
+
+FENCE_MESH_REF = "/Game/Game/Art/Env/SM_Fence_Simple.SM_Fence_Simple"
+
+
+def _fence_plane(transform, name):
+    p = (transform or {}).get(name) or {}
+    return float(p.get("x", 0.0)), float(p.get("y", 0.0)), float(p.get("z", 0.0))
+
+
+def fence_instance_bounds(row, bounds, offset=(0.0, 0.0)):
+    transform = (row or {}).get("transform") or {}
+    xa, ya, za, w = (_fence_plane(transform, n) for n in ("xPlane", "yPlane", "zPlane", "wPlane"))
+    lo = bounds[:3]
+    hi = bounds[3:]
+    xs = []
+    ys = []
+    for lx in (lo[0], hi[0]):
+        for ly in (lo[1], hi[1]):
+            for lz in (lo[2], hi[2]):
+                xs.append(w[0] + offset[0] + lx * xa[0] + ly * ya[0] + lz * za[0])
+                ys.append(w[1] + offset[1] + lx * xa[1] + ly * ya[1] + lz * za[1])
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def fence_geometry_problems(rows, bounds, boundary=4000.0, tol=0.05, offset=(0.0, 0.0)):
+    problems = []
+    sides = {"north": [], "south": [], "east": [], "west": []}
+    outside = []
+    max_abs = 0.0
+    for index, row in enumerate(rows):
+        x0, y0, x1, y1 = fence_instance_bounds(row, bounds, offset)
+        max_abs = max(max_abs, abs(x0), abs(x1), abs(y0), abs(y1))
+        if x0 < -boundary - tol or x1 > boundary + tol or y0 < -boundary - tol or y1 > boundary + tol:
+            outside.append((index, x0, y0, x1, y1))
+        cx = (x0 + x1) / 2.0
+        cy = (y0 + y1) / 2.0
+        if abs(cy) >= abs(cx):
+            sides["north" if cy > 0 else "south"].append((x0, y0, x1, y1))
+        else:
+            sides["east" if cx > 0 else "west"].append((x0, y0, x1, y1))
+    if outside:
+        worst = max(outside, key=lambda b: max(abs(b[1]), abs(b[2]), abs(b[3]), abs(b[4])))
+        problems.append("木栅几何越出边界 ±%.0f：%d/%d 段，最远 %.2f（x[%.2f,%.2f] y[%.2f,%.2f]）" % (
+            boundary, len(outside), len(rows), max(abs(worst[1]), abs(worst[2]), abs(worst[3]), abs(worst[4])),
+            worst[1], worst[3], worst[2], worst[4]))
+    for side, boxes in sides.items():
+        if len(boxes) != 40:
+            problems.append("木栅 %s 段数=%d 应为 40" % (side, len(boxes)))
+        if not boxes:
+            continue
+        if side == "north":
+            outer = max(b[3] for b in boxes)
+            along = sorted((b[0], b[2]) for b in boxes)
+        elif side == "south":
+            outer = -min(b[1] for b in boxes)
+            along = sorted((b[0], b[2]) for b in boxes)
+        elif side == "east":
+            outer = max(b[2] for b in boxes)
+            along = sorted((b[1], b[3]) for b in boxes)
+        else:
+            outer = -min(b[0] for b in boxes)
+            along = sorted((b[1], b[3]) for b in boxes)
+        if abs(outer - boundary) > 0.5:
+            problems.append("木栅 %s 外沿=%.2f 未贴齐边界 ±%.0f" % (side, outer, boundary))
+        if abs(along[0][0] + boundary) > 0.5 or abs(along[-1][1] - boundary) > 0.5:
+            problems.append("木栅 %s 沿墙 %.2f..%.2f 未覆盖到边界 ±%.0f" % (side, along[0][0], along[-1][1], boundary))
+        gaps = []
+        centers = []
+        for i, (lo, hi) in enumerate(along):
+            centers.append((lo + hi) / 2.0)
+            if i:
+                gap = lo - along[i - 1][1]
+                if abs(gap) > tol:
+                    gaps.append(round(gap, 2))
+        if gaps:
+            problems.append("木栅 %s 段间有缝或重叠：%s" % (side, gaps[:6]))
+        steps = [round(b - a, 2) for a, b in zip(centers, centers[1:]) if abs((b - a) - 200.0) > 0.5]
+        if steps:
+            problems.append("木栅 %s 间距不一致：%s" % (side, steps[:6]))
+    metrics = {
+        "count": len(rows),
+        "sides": {k: len(v) for k, v in sides.items()},
+        "max_abs": round(max_abs, 2),
+        "outside": len(outside),
+    }
+    return problems, metrics
+
+
+def _fence_geometry(mcp, props, skin_transform):
+    rows = props.get("perInstanceSMData")
+    if not isinstance(rows, list):
+        rows = []
+    skin_loc = (skin_transform or {}).get("location") or {}
+    skin_rel = props.get("relativeLocation") or {}
+    offset = (
+        float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0)),
+        float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0)),
+    )
+    try:
+        raw = unwrap(mcp.call(TS_STATICMESH, "get_bounds", {"mesh": {"refPath": FENCE_MESH_REF}}, 60)) or {}
+        lo = raw.get("min") or {}
+        hi = raw.get("max") or {}
+        bounds = tuple(float(v) for v in (lo["x"], lo["y"], lo["z"], hi["x"], hi["y"], hi["z"])) if raw.get("isValid") else None
+    except Exception:
+        bounds = None
+    if bounds is None:
+        return None, ["木栅网格 SM_Fence_Simple 包围盒读不到或无效"]
+    return fence_geometry_problems(rows, bounds, offset=offset)
 
 
 def walls_check(mcp):
@@ -1256,6 +1374,7 @@ def walls_check(mcp):
     for name, face in air_faces.items():
         if abs(abs(face) - boundary) > 1.0:
             problems.append("空气墙 %s 内表面=%.1f 与木栅线 ±%.0f 不重合" % (name, face, boundary))
+    fence_metrics = None
     skin = next((a for a in find_actors(mcp) if "BP_ArenaWallSkin" in _decor_ref(a)), None)
     if not skin:
         problems.append("L_Arena 缺 BP_ArenaWallSkin，空气墙没有木栅线可对")
@@ -1269,35 +1388,8 @@ def walls_check(mcp):
             if not isinstance(instances, list):
                 instances = []
             skin_transform = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
-            skin_loc = skin_transform.get("location") or {}
-            skin_rel = props.get("relativeLocation") or {}
-            ox = float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0))
-            oy = float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0))
-            sides = {"north": [], "south": [], "east": [], "west": []}
-            for row in instances:
-                x, y, _ = _decor_instance_pos(row)
-                x += ox
-                y += oy
-                if abs(y - boundary) <= 1.0 and abs(x) <= 3900.5:
-                    sides["north"].append(x)
-                elif abs(y + boundary) <= 1.0 and abs(x) <= 3900.5:
-                    sides["south"].append(x)
-                elif abs(x - boundary) <= 1.0 and abs(y) <= 3900.5:
-                    sides["east"].append(y)
-                elif abs(x + boundary) <= 1.0 and abs(y) <= 3900.5:
-                    sides["west"].append(y)
-            if sum(len(v) for v in sides.values()) != len(instances):
-                problems.append("木栅有 %d 段不在 ±%.0f 木栅线上" % (len(instances) - sum(len(v) for v in sides.values()), boundary))
-            for side, vals in sides.items():
-                vals.sort()
-                if len(vals) != 40:
-                    problems.append("木栅 %s 段数=%d 应为 40（沿墙连续、中心 ±%.0f）" % (side, len(vals), boundary))
-                    continue
-                if abs(vals[0] + 3900.0) > 1.0 or abs(vals[-1] - 3900.0) > 1.0:
-                    problems.append("木栅 %s 端点 %.1f..%.1f 未贴齐边界 ±%.0f" % (side, vals[0], vals[-1], boundary))
-                gaps = [round(b - a, 1) for a, b in zip(vals, vals[1:]) if abs((b - a) - 200.0) > 1.0]
-                if gaps:
-                    problems.append("木栅 %s 有缺口或不等距：%s" % (side, gaps[:5]))
+            fence_problems, fence_metrics = _fence_geometry(mcp, props, skin_transform)
+            problems.extend(fence_problems)
     WS = "/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner"
     by = _by(_infos(mcp, WS, "EventGraph"))
     clamps = [r for r, i in by.items() if _tail(i.get("type_id")) == "Clamp(Float)"]
@@ -1360,7 +1452,8 @@ def walls_check(mcp):
         wired.add(vout)
     if wired != {"X", "Y"}:
         problems.append("刷怪位置夹紧未覆盖 X/Y 两轴（已接=%s）" % sorted(wired))
-    print("WALLS walls=%d visible=%d air=%s fence=±%.0f clamp_axes=%d 问题=%d" % (len(walls), len(visible_walls), json.dumps(air_faces, ensure_ascii=False), boundary, len(wired), len(problems)), flush=True)
+    fence_max = (fence_metrics or {}).get("max_abs", 0.0)
+    print("WALLS walls=%d visible=%d air=%s fence=±%.0f fence_max=%.2f clamp_axes=%d 问题=%d" % (len(walls), len(visible_walls), json.dumps(air_faces, ensure_ascii=False), boundary, fence_max, len(wired), len(problems)), flush=True)
     return problems
 
 
@@ -1606,10 +1699,6 @@ def decor_check(mcp):
         else:
             props = _decor_hism_props(mcp, comp)
             skin_transform = unwrap(mcp.call(TS_ACTOR, "get_actor_transform", {"actor": skin}, 60)) or {}
-            skin_loc = skin_transform.get("location") or {}
-            skin_rel = props.get("relativeLocation") or {}
-            skin_offset_x = float(skin_loc.get("x", 0.0)) + float(skin_rel.get("x", 0.0))
-            skin_offset_y = float(skin_loc.get("y", 0.0)) + float(skin_rel.get("y", 0.0))
             instances = props.get("perInstanceSMData")
             if not isinstance(instances, list):
                 problems.append("BP_ArenaWallSkin.WallFence perInstanceSMData 读不到")
@@ -1631,18 +1720,11 @@ def decor_check(mcp):
                 problems.append("BP_ArenaWallSkin CollisionEnabled=%s 应为 NoCollision" % collision)
             if any("enemy" in str(t).lower() for t in (props.get("componentTags") or [])):
                 problems.append("BP_ArenaWallSkin 带 Enemy 标签：%s" % (props.get("componentTags") or []))
-            for row in instances:
-                x, y, _ = _decor_instance_pos(row)
-                x += skin_offset_x
-                y += skin_offset_y
-                if abs(y - 4000.0) <= 1.0 and abs(x) <= 3900.5:
-                    wall_sides["north"] += 1
-                elif abs(y + 4000.0) <= 1.0 and abs(x) <= 3900.5:
-                    wall_sides["south"] += 1
-                elif abs(x - 4000.0) <= 1.0 and abs(y) <= 3900.5:
-                    wall_sides["east"] += 1
-                elif abs(x + 4000.0) <= 1.0 and abs(y) <= 3900.5:
-                    wall_sides["west"] += 1
+            fence_problems, fence_metrics = _fence_geometry(mcp, props, skin_transform)
+            if fence_metrics is None:
+                problems.extend(fence_problems)
+            else:
+                wall_sides = dict(fence_metrics["sides"])
             if any(count != 40 for count in wall_sides.values()):
                 problems.append("BP_ArenaWallSkin 四面段数不是各 40：%s" % wall_sides)
     wall_proxies = 0
@@ -1883,7 +1965,22 @@ R5C_BASE_FIELDS = (
     "TowerCount",
     "TowerFirstSpawnTime",
     "TowerSpawnInterval",
-    "TowerMaxHealth",
+    "TowerMaxHealth1",
+    "TowerMaxHealth2",
+    "TowerMaxHealth3",
+    "TowerMaxHealth4",
+    "TowerMaxHealth5",
+    "TowerMaxHealth6",
+    "TowerMaxHealth7",
+    "TowerMaxHealth8",
+    "TowerBladeDamageScale1",
+    "TowerBladeDamageScale2",
+    "TowerBladeDamageScale3",
+    "TowerBladeDamageScale4",
+    "TowerBladeDamageScale5",
+    "TowerBladeDamageScale6",
+    "TowerBladeDamageScale7",
+    "TowerBladeDamageScale8",
     "TowerBuffDamagePct",
     "TowerBuffAttackSpeedPct",
     "TowerBuffLifestealPct",
@@ -1901,12 +1998,25 @@ R5C_BASE_FIELDS = (
 R5C_PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 R5C_PROJECTILE_BP = "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile"
 R5W_ROOT = "/Game/Game/Weapons"
-R5W_SCYTHE_MESH = R5W_ROOT + "/SM_Scythe.SM_Scythe"
-R5W_BULLET_MESH = R5W_ROOT + "/SM_Bullet.SM_Bullet"
-R5W_SCYTHE_MAT = R5W_ROOT + "/M_Scythe.M_Scythe"
-R5W_BULLET_MAT = R5W_ROOT + "/M_Bullet.M_Bullet"
-R5W_SCYTHE_TEX = R5W_ROOT + "/T_Scythe_BaseColor.T_Scythe_BaseColor"
-R5W_BULLET_TEX = R5W_ROOT + "/T_Bullet_BaseColor.T_Bullet_BaseColor"
+R5W_RETIRED_NAMES = ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet", "T_Scythe_BaseColor", "T_Bullet_BaseColor")
+R5W_RETIRED = tuple(R5W_ROOT + "/" + name for name in R5W_RETIRED_NAMES)
+R5C_ENEMY_PROJECTILE_BP = "/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile"
+R5W_SCYTHE_MESH = R5W_ROOT + "/SM_WhaleTailBlade.SM_WhaleTailBlade"
+R5W_BULLET_MESH = R5W_ROOT + "/SM_WhaleProjectile.SM_WhaleProjectile"
+R5W_SCYTHE_MAT = R5W_ROOT + "/M_WhaleTailBlade.M_WhaleTailBlade"
+R5W_BULLET_MAT = R5W_ROOT + "/M_WhaleProjectile.M_WhaleProjectile"
+R5W_SCYTHE_TEX = R5W_ROOT + "/T_WhaleTailBlade_BaseColor.T_WhaleTailBlade_BaseColor"
+R5W_BULLET_TEX = R5W_ROOT + "/T_WhaleProjectile_BaseColor.T_WhaleProjectile_BaseColor"
+R5W_SCYTHE_EMISSIVE = R5W_ROOT + "/T_WhaleTailBlade_Emissive.T_WhaleTailBlade_Emissive"
+R5W_BULLET_EMISSIVE = R5W_ROOT + "/T_WhaleProjectile_Emissive.T_WhaleProjectile_Emissive"
+R5W_MESH_SPECS = {
+    R5W_SCYTHE_MESH: {"triangles": 3828, "min": (-79.5, -46.07, -7.39), "max": (88.0, 46.07, 7.39)},
+    R5W_BULLET_MESH: {"triangles": 3928, "min": (-30.0, -7.42, -7.8), "max": (32.0, 7.42, 7.8)},
+}
+R5W_MAT_SPECS = {
+    R5W_SCYTHE_MAT: {"base": R5W_SCYTHE_TEX, "emissive": R5W_SCYTHE_EMISSIVE, "roughness": 0.34, "metallic": 0.10, "emissive_strength": 1.5},
+    R5W_BULLET_MAT: {"base": R5W_BULLET_TEX, "emissive": R5W_BULLET_EMISSIVE, "roughness": 0.30, "metallic": 0.05, "emissive_strength": 1.3},
+}
 TS_MATERIAL = "editor_toolset.toolsets.material.MaterialTools"
 TS_TEXTURE = "editor_toolset.toolsets.texture.TextureTools"
 
@@ -1915,7 +2025,7 @@ def _r5w_package(ref):
     return str(ref).split(".", 1)[0]
 
 
-def _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind):
+def _r5w_material_check(mcp, mesh_ref, mat_ref, spec, problems, kind):
     pkg = _r5w_package(mesh_ref)
     if not truthy_asset(mcp, pkg):
         problems.append("%s 静态网格不存在：%s" % (kind, mesh_ref))
@@ -1936,31 +2046,74 @@ def _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind):
             problems.append("%s 材料槽 %s 指向 %s，应为 %s" % (kind, slot, got_path, mat_ref))
         if "WorldGridMaterial" in got_path or "/Engine/BasicShapes/" in got_path:
             problems.append("%s 材料槽 %s 仍是占位材质 %s" % (kind, slot, got_path))
-        inputs = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": "MP_BaseColor"}, 60)) or {}
-        expr = ref_path(inputs.get("expression"))
-        if not expr or expr == "None" or "TextureSample" not in expr:
-            problems.append("%s 材质 %s 的 BaseColor 未直接接贴图采样（读到 %s）" % (kind, got_path, expr or "空"))
         exprs = unwrap(mcp.call(TS_MATERIAL, "get_expressions", {"material_or_function": {"refPath": got_path}}, 60)) or []
+        classes = {}
+        tex_by_expr = {}
+        r_by_expr = {}
         for e in exprs:
             ep = ref_path(e)
-            if "TextureSample" not in ep:
+            try:
+                raw_cls = unwrap(mcp.call(TS_OBJECT, "get_class", {"instance": {"refPath": ep}}, 60))
+                cls = ref_path(raw_cls) if isinstance(raw_cls, dict) else str(raw_cls)
+                cls = cls.rsplit("/", 1)[-1].rsplit(".", 1)[-1]
+            except McpError:
+                cls = ""
+            if cls.startswith("MaterialExpression"):
+                cls = cls[len("MaterialExpression"):]
+            classes[ep] = cls
+            if "TextureSample" in cls:
+                tref = ref_path(get_props(mcp, {"refPath": ep}, ["texture"]).get("texture"))
+                if tref and tref != "None":
+                    tex_by_expr[ep] = _r5w_package(tref)
+                    textures.append(tref)
+            elif cls == "Constant":
+                rv = get_props(mcp, {"refPath": ep}, ["r"]).get("r")
+                if isinstance(rv, (int, float)):
+                    r_by_expr[ep] = float(rv)
+        base_input = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": "MP_BaseColor"}, 60)) or {}
+        base_src = ref_path(base_input.get("expression"))
+        if "TextureSample" not in classes.get(base_src, "") or tex_by_expr.get(base_src) != _r5w_package(spec["base"]):
+            problems.append("%s 材质 %s 的 BaseColor 未直接接基色 TextureSample %s（读到 %s）" % (kind, got_path, spec["base"], base_src or "空"))
+        em_input = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": "MP_EmissiveColor"}, 60)) or {}
+        em_src = ref_path(em_input.get("expression"))
+        upstream = set()
+        todo = [em_src] if em_src else []
+        while todo:
+            cur = todo.pop()
+            if not cur or cur in upstream:
                 continue
-            tp = get_props(mcp, {"refPath": ep}, ["texture"]).get("texture")
-            tref = ref_path(tp)
-            if tref and tref != "None":
-                textures.append(tref)
-    if tex_ref not in textures:
-        problems.append("%s 材质没有采样贴图 %s（采样到 %s）" % (kind, tex_ref, textures))
-    tex_pkg = _r5w_package(tex_ref)
-    if not truthy_asset(mcp, tex_pkg):
-        problems.append("%s 贴图不存在：%s" % (kind, tex_ref))
-    else:
-        cls = unwrap(mcp.call(TS_ASSET, "get_asset_class", {"asset_path": tex_ref}, 60))
-        size = unwrap(mcp.call(TS_TEXTURE, "get_size", {"texture": {"refPath": tex_ref}}, 60)) or {}
-        if str(cls) != "Texture2D":
-            problems.append("%s 贴图 %s 类型是 %s" % (kind, tex_ref, cls))
-        if int(size.get("x") or 0) <= 0 or int(size.get("y") or 0) <= 0:
-            problems.append("%s 贴图 %s 尺寸为空：%s" % (kind, tex_ref, size))
+            upstream.add(cur)
+            rows = unwrap(mcp.call(TS_MATERIAL, "get_expression_inputs", {"material_or_function": {"refPath": got_path}, "expression": {"refPath": cur}}, 60)) or []
+            for row in rows:
+                if isinstance(row, dict):
+                    nxt = ref_path(row.get("expression"))
+                    if nxt and nxt != "None":
+                        todo.append(nxt)
+        if not any("TextureSample" in classes.get(r, "") and tex_by_expr.get(r) == _r5w_package(spec["emissive"]) for r in upstream):
+            problems.append("%s 材质 %s 的 EmissiveColor 上游没有采样 %s（源=%s）" % (kind, got_path, spec["emissive"], em_src or "空"))
+        consts = [r_by_expr[r] for r in upstream if r in r_by_expr]
+        if not any(abs(v - spec["emissive_strength"]) <= 0.02 for v in consts):
+            problems.append("%s 材质 %s 的自发光强度常量不是 %.2f（读到 %s）" % (kind, got_path, spec["emissive_strength"], consts))
+        for prop, key in (("MP_Roughness", "roughness"), ("MP_Metallic", "metallic")):
+            pin = unwrap(mcp.call(TS_MATERIAL, "get_property_input", {"material": {"refPath": got_path}, "material_property": prop}, 60)) or {}
+            src = ref_path(pin.get("expression"))
+            val = r_by_expr.get(src)
+            if classes.get(src) != "Constant" or val is None or abs(val - spec[key]) > 0.02:
+                problems.append("%s 材质 %s 的 %s 不是 Constant %.2f（读到 %s）" % (kind, got_path, prop, spec[key], val))
+    for key in ("base", "emissive"):
+        tex_ref = spec[key]
+        tex_pkg = _r5w_package(tex_ref)
+        if tex_pkg not in [_r5w_package(t) for t in textures]:
+            problems.append("%s 材质没有采样贴图 %s（采样到 %s）" % (kind, tex_ref, textures))
+        if not truthy_asset(mcp, tex_pkg):
+            problems.append("%s 贴图不存在：%s" % (kind, tex_ref))
+        else:
+            cls = unwrap(mcp.call(TS_ASSET, "get_asset_class", {"asset_path": tex_ref}, 60))
+            size = unwrap(mcp.call(TS_TEXTURE, "get_size", {"texture": {"refPath": tex_ref}}, 60)) or {}
+            if str(cls) != "Texture2D":
+                problems.append("%s 贴图 %s 类型是 %s" % (kind, tex_ref, cls))
+            if int(size.get("x") or 0) != 1024 or int(size.get("y") or 0) != 1024:
+                problems.append("%s 贴图 %s 尺寸不是 1024x1024：%s" % (kind, tex_ref, size))
     deps = unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": pkg}, 60)) or []
     deps = [str(d) for d in deps]
     if any("/Engine/BasicShapes/" in d for d in deps):
@@ -1969,7 +2122,7 @@ def _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind):
         problems.append("%s 仍依赖默认占位材质 WorldGridMaterial" % kind)
     if not any(d == _r5w_package(mat_ref) for d in deps):
         problems.append("%s 没有依赖正式材质 %s（依赖=%s）" % (kind, _r5w_package(mat_ref), deps))
-    return len(textures)
+    return sum(1 for key in ("base", "emissive") if _r5w_package(spec[key]) in [_r5w_package(t) for t in textures])
 
 
 def truthy_asset(mcp, package_path):
@@ -1992,19 +2145,22 @@ def weapon_models_check(mcp):
     problems = []
     textures = 0
     slots_ok = 0
-    for kind, mesh_ref, mat_ref, tex_ref in (
-        ("镰刀", R5W_SCYTHE_MESH, R5W_SCYTHE_MAT, R5W_SCYTHE_TEX),
-        ("子弹", R5W_BULLET_MESH, R5W_BULLET_MAT, R5W_BULLET_TEX),
+    for kind, mesh_ref, mat_ref in (
+        ("鲸尾刃", R5W_SCYTHE_MESH, R5W_SCYTHE_MAT),
+        ("鲸鱼弹", R5W_BULLET_MESH, R5W_BULLET_MAT),
     ):
-        n = _r5w_material_check(mcp, mesh_ref, mat_ref, tex_ref, problems, kind)
-        textures += 1 if n else 0
-        if n:
+        spec = R5W_MESH_SPECS[mesh_ref]
+        n = _r5w_material_check(mcp, mesh_ref, mat_ref, R5W_MAT_SPECS[mat_ref], problems, kind)
+        textures += n
+        if n == 2:
             slots_ok += 1
         if not truthy_asset(mcp, _r5w_package(mesh_ref)):
             continue
         tris = unwrap(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": {"refPath": mesh_ref}}, 60))
         if not isinstance(tris, (int, float)) or float(tris) <= 0:
             problems.append("%s 静态网格三角面数非正：%s" % (kind, tris))
+        elif int(round(float(tris))) != int(spec["triangles"]):
+            problems.append("%s 静态网格三角面 %s，应为候选 %d" % (kind, tris, spec["triangles"]))
         b = _r5w_mesh_bounds(mcp, mesh_ref)
         if b is None:
             problems.append("%s 静态网格包围盒无效" % kind)
@@ -2013,18 +2169,22 @@ def weapon_models_check(mcp):
         dx = float(hi.get("x", 0.0)) - float(lo.get("x", 0.0))
         dy = float(hi.get("y", 0.0)) - float(lo.get("y", 0.0))
         dz = float(hi.get("z", 0.0)) - float(lo.get("z", 0.0))
-        if kind == "镰刀":
+        got_bounds = tuple(float(lo.get(k, 0.0)) for k in "xyz") + tuple(float(hi.get(k, 0.0)) for k in "xyz")
+        want_bounds = tuple(spec["min"]) + tuple(spec["max"])
+        if any(abs(a - b) > 0.25 for a, b in zip(got_bounds, want_bounds)):
+            problems.append("%s 包围盒 %s 偏离候选 %s 超过 0.25cm" % (kind, got_bounds, want_bounds))
+        if kind == "鲸尾刃":
             if not (110.0 <= dx <= 240.0 and 60.0 <= dy <= 140.0 and 0.0 < dz <= 32.0):
-                problems.append("镰刀包围盒 %.1f x %.1f x %.1f 不在预期（长 110–240、宽 60–140、厚 ≤32）" % (dx, dy, dz))
+                problems.append("鲸尾刃包围盒 %.1f x %.1f x %.1f 不在预期（长 110–240、宽 60–140、厚 ≤32）" % (dx, dy, dz))
             if float(hi.get("x", 0.0)) <= abs(float(lo.get("x", 0.0))):
-                problems.append("镰刀刃尖没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
+                problems.append("鲸尾刃朝向没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
         else:
             if not (30.0 <= dx <= 90.0 and dy <= 28.0 and dz <= 28.0):
-                problems.append("子弹包围盒 %.1f x %.1f x %.1f 不在预期（长 30–90、宽高 ≤28）" % (dx, dy, dz))
+                problems.append("鲸鱼弹包围盒 %.1f x %.1f x %.1f 不在预期（长 30–90、宽高 ≤28）" % (dx, dy, dz))
             if float(hi.get("x", 0.0)) <= abs(float(lo.get("x", 0.0))):
-                problems.append("子弹弹头没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
+                problems.append("鲸鱼弹头没有朝本地 +X（max.x=%.1f，|min.x|=%.1f）" % (float(hi.get("x", 0.0)), abs(float(lo.get("x", 0.0)))))
             if dx < dy * 1.8 or dx < dz * 1.8:
-                problems.append("子弹不是沿 +X 的细长弹体（长 %.1f，宽 %.1f，高 %.1f）" % (dx, dy, dz))
+                problems.append("鲸鱼弹不是沿 +X 的细长弹体（长 %.1f，宽 %.1f，高 %.1f）" % (dx, dy, dz))
 
     def cdo_ref(bp):
         cdo = unwrap(mcp.call(TS_BP, "get_default_object", {"blueprint": {"refPath": bp}}, 120))
@@ -2047,9 +2207,9 @@ def weapon_models_check(mcp):
             return 0.0, 0.0, 0.0
 
     for bp, comp, mesh_ref, kind in (
-        ("/Game/Game/Weapons/BP_WeaponBase.BP_WeaponBase", "BladeMesh", R5W_SCYTHE_MESH, "镰刀"),
-        ("/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade", "BladeMesh", R5W_SCYTHE_MESH, "镰刀"),
-        (R5C_PROJECTILE_BP, "Body_GEN_VARIABLE", R5W_BULLET_MESH, "子弹"),
+        ("/Game/Game/Weapons/BP_WeaponBase.BP_WeaponBase", "BladeMesh", R5W_SCYTHE_MESH, "鲸尾刃"),
+        ("/Game/Game/Weapons/BP_OrbitBlade.BP_OrbitBlade", "BladeMesh", R5W_SCYTHE_MESH, "鲸尾刃"),
+        (R5C_PROJECTILE_BP, "Body_GEN_VARIABLE", R5W_BULLET_MESH, "鲸鱼弹"),
     ):
         p = comp_props(bp, comp)
         if not p:
@@ -2071,48 +2231,93 @@ def weapon_models_check(mcp):
         if b:
             dx = float((b.get("max") or {}).get("x", 0.0)) - float((b.get("min") or {}).get("x", 0.0))
             eff = dx * max(sx, 0.0)
-            if kind == "镰刀" and not (110.0 <= eff <= 250.0):
-                problems.append("镰刀组件模板有效长度 %.1fcm 超出 110–250" % eff)
-            if kind == "子弹" and not (30.0 <= eff <= 90.0):
-                problems.append("子弹组件模板有效长度 %.1fcm 超出 30–90" % eff)
+            if kind == "鲸尾刃" and not (110.0 <= eff <= 250.0):
+                problems.append("鲸尾刃组件模板有效长度 %.1fcm 超出 110–250" % eff)
+            if kind == "鲸鱼弹" and not (30.0 <= eff <= 90.0):
+                problems.append("鲸鱼弹组件模板有效长度 %.1fcm 超出 30–90" % eff)
         deps_bp = unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": _r5w_package(bp)}, 60)) or []
         if any("/Engine/BasicShapes/" in str(d) for d in deps_bp):
             problems.append("%s 蓝图 %s 仍引用 BasicShapes 占位" % (kind, bp.rsplit("/", 1)[-1]))
 
+    def component_by_hint(bp, needle):
+        cdo = cdo_ref(bp)
+        if not cdo:
+            return ""
+        comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": cdo}}, 60)) or []
+        for c in comps:
+            rp = ref_path(c)
+            if needle.lower() in rp.rsplit(":", 1)[-1].lower():
+                return rp
+        return ""
+
+    enemy_template = component_by_hint(R5C_ENEMY_PROJECTILE_BP, "ProjectileMesh")
+    if not enemy_template:
+        problems.append("BP_EnemyProjectile 找不到 ProjectileMesh 组件模板")
+    else:
+        ep = get_props(mcp, {"refPath": enemy_template}, ["StaticMesh", "OverrideMaterials", "RelativeScale3D", "RelativeRotation", "CastShadow", "bVisible"])
+        enemy_mesh = ref_path(ep.get("StaticMesh"))
+        if enemy_mesh != R5W_BULLET_MESH:
+            problems.append("BP_EnemyProjectile.ProjectileMesh 的 StaticMesh=%s，应为 %s" % (enemy_mesh or "空", R5W_BULLET_MESH))
+        enemy_mats = [ref_path(m) for m in (ep.get("OverrideMaterials") or [])]
+        if enemy_mats != [R5W_BULLET_MAT]:
+            problems.append("BP_EnemyProjectile.ProjectileMesh 的 OverrideMaterials=%s，应为 [%s]" % (enemy_mats, R5W_BULLET_MAT))
+        ex, ey, ez = uniform_scale(ep.get("RelativeScale3D") or {})
+        if not (abs(ex - 2.0) <= 1e-3 and abs(ey - 2.0) <= 1e-3 and abs(ez - 2.0) <= 1e-3):
+            problems.append("BP_EnemyProjectile.ProjectileMesh 缩放=%s，应保持 (2,2,2)" % ep.get("RelativeScale3D"))
+        erot = ep.get("RelativeRotation") or {}
+        if any(abs(float(erot.get(k, 0.0))) > 0.01 for k in ("pitch", "yaw", "roll")):
+            problems.append("BP_EnemyProjectile.ProjectileMesh 相对旋转=%s，应保持 0" % erot)
+        if ep.get("CastShadow") is not False:
+            problems.append("BP_EnemyProjectile.ProjectileMesh CastShadow=%s，应保持 false" % ep.get("CastShadow"))
+        if ep.get("bVisible") is not True:
+            problems.append("BP_EnemyProjectile.ProjectileMesh bVisible=%s，应保持 true" % ep.get("bVisible"))
+        enemy_deps = [str(d) for d in (unwrap(mcp.call(TS_ASSET, "get_dependencies", {"asset_path": _r5w_package(R5C_ENEMY_PROJECTILE_BP)}, 60)) or [])]
+        stale_enemy = [d for d in enemy_deps if any(name in d for name in ("SM_Bullet", "M_Bullet", "M_Kenney_colorRed"))]
+        if stale_enemy:
+            problems.append("BP_EnemyProjectile 仍依赖旧子弹/旧红材质：%s" % stale_enemy)
+
+    for retired in R5W_RETIRED:
+        if truthy_asset(mcp, retired):
+            problems.append("旧武器资产仍在：%s" % retired)
     base_cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponBase.cpp").read_text(encoding="utf-8", errors="replace")
-    if "SM_Scythe" not in base_cpp:
-        problems.append("AWeaponBase 构造函数没有默认指向 SM_Scythe")
+    if "SM_WhaleTailBlade" not in base_cpp:
+        problems.append("AWeaponBase 构造函数没有默认指向 SM_WhaleTailBlade")
+    if any(token in base_cpp for token in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet")):
+        problems.append("AWeaponBase 仍引用旧武器资产")
     if "/Engine/BasicShapes/Cone" in base_cpp or "ConeMesh" in base_cpp:
         problems.append("AWeaponBase 仍写死圆锥占位")
     if "SetActorLocationAndRotation" not in base_cpp:
-        problems.append("AWeaponBase::Tick 没有同步朝向（镰刀刃尖不会朝运动切线）")
+        problems.append("AWeaponBase::Tick 没有同步朝向（鲸尾刃尖不会朝运动切线）")
     if "OrbitAngularSpeed >= 0.0f" not in base_cpp or "90.0f" not in base_cpp:
         problems.append("AWeaponBase::Tick 的朝向没有按角速度符号取切线方向")
     src_dir = ROOT / "设计" / "美术" / "武器源"
-    for name in ("SM_Scythe.obj", "SM_Bullet.obj", "T_Scythe_BaseColor.png", "T_Bullet_BaseColor.png", "README.md"):
-        if not (src_dir / name).is_file():
-            problems.append("缺武器美术源/记录：设计/美术/武器源/%s" % name)
-    readme = src_dir / "README.md"
-    text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
-    for token in ("CC0", "gen_weapon_models.py", "SM_Scythe", "SM_Bullet", "import_file"):
-        if token not in text:
-            problems.append("武器源 README 缺来源/许可/导入记录：%s" % token)
-    gen = ROOT / "Tools" / "gen_weapon_models.py"
-    if not gen.is_file():
-        problems.append("缺程序化源生成脚本 Tools/gen_weapon_models.py")
+    for name in ("SM_Scythe.obj", "SM_Bullet.obj", "T_Scythe_BaseColor.png", "T_Bullet_BaseColor.png", "weapon_art_manifest.json", "README.md"):
+        if (src_dir / name).exists():
+            problems.append("旧武器源/说明仍在：设计/美术/武器源/%s" % name)
+    if src_dir.exists():
+        problems.append("旧武器源目录仍在：设计/美术/武器源")
+    if (ROOT / "Tools" / "gen_weapon_models.py").exists():
+        problems.append("只生成旧武器的 Tools/gen_weapon_models.py 仍在")
+    whale_dir = ROOT / "设计" / "美术" / "武器候选" / "R6_136_鲸尾武器"
+    for name in ("SM_WhaleTailBlade_Candidate.obj", "SM_WhaleProjectile_Candidate.obj", "T_WhaleTailBlade_Candidate_BaseColor.png", "T_WhaleTailBlade_Candidate_Emissive.png", "T_WhaleProjectile_Candidate_BaseColor.png", "T_WhaleProjectile_Candidate_Emissive.png", "SHA256SUMS.txt", "SOURCE_RECORD.md", "README.md", "candidate_manifest.json"):
+        if not (whale_dir / name).is_file():
+            problems.append("缺鲸尾候选源/记录：%s" % name)
+    import_script = ROOT / "Tools" / "import_136_whale_preview.py"
+    if not import_script.is_file():
+        problems.append("缺鲸尾预览导入脚本 Tools/import_136_whale_preview.py")
     else:
-        gtext = gen.read_text(encoding="utf-8", errors="replace")
-        for token in ("SM_Scythe", "SM_Bullet", "T_Scythe_BaseColor", "T_Bullet_BaseColor"):
-            if token not in gtext:
-                problems.append("gen_weapon_models.py 缺 %s" % token)
+        itext = import_script.read_text(encoding="utf-8", errors="replace")
+        for token in ("SM_WhaleTailBlade", "SM_WhaleProjectile", "M_WhaleTailBlade", "M_WhaleProjectile", "T_WhaleTailBlade_BaseColor", "T_WhaleTailBlade_Emissive", "T_WhaleProjectile_BaseColor", "T_WhaleProjectile_Emissive"):
+            if token not in itext:
+                problems.append("鲸尾预览导入脚本缺 %s" % token)
     weapons_readme = ROOT / "Content" / "Game" / "Weapons" / "README.md"
     wtext = weapons_readme.read_text(encoding="utf-8", errors="replace") if weapons_readme.is_file() else ""
-    for token in ("SM_Scythe", "SM_Bullet", "M_Scythe", "M_Bullet"):
+    for token in ("SM_WhaleTailBlade", "SM_WhaleProjectile", "M_WhaleTailBlade", "M_WhaleProjectile", "T_WhaleTailBlade_BaseColor", "T_WhaleTailBlade_Emissive", "T_WhaleProjectile_BaseColor", "T_WhaleProjectile_Emissive"):
         if token not in wtext:
             problems.append("Content/Game/Weapons/README.md 缺模型/材质记录：%s" % token)
 
     print(
-        "WEAPON_MODELS scythe=%d bullet=%d textures=%d 问题=%d"
+        "WEAPON_MODELS whale_tail=%d whale_projectile=%d textures=%d 问题=%d"
         % (1 if truthy_asset(mcp, _r5w_package(R5W_SCYTHE_MESH)) else 0, 1 if truthy_asset(mcp, _r5w_package(R5W_BULLET_MESH)) else 0, textures, len(problems)),
         flush=True,
     )
@@ -2156,6 +2361,10 @@ def base_combat_check(mcp):
             problems.append("FORMAL_CFG 缺字段 %s" % field)
         elif abs(float(formal) - want) > 1e-3:
             problems.append("FORMAL_CFG.%s=%s，模型基线 %s" % (field, formal, want))
+
+    healths = [float(values.get("TowerMaxHealth%d" % (index + 1)) or 0.0) for index in range(8)]
+    if not all(healths[index] < healths[index + 1] for index in range(7)):
+        problems.append("BP_GameConfig 八塔血量未按座次严格递增：%s" % healths)
 
     spacing = FORMAL_CFG.get("TowerSpacingMin")
     if spacing is not None:
@@ -2487,7 +2696,7 @@ def timeline_countdown_check(mcp):
         problems.append("WBP_HUD.ApplyHUDView 没把 BossCountdown 转成 Boss mm:ss 写入 TxtBossTime")
 
     win_paths = []
-    for name in ("NotifyGPTDefeated", "NotifyGLMDefeated", "NotifyPlayerDead", "NotifyGPTSpawned", "EndRun", "EventGraph"):
+    for name in ("NotifyGPTDefeated", "NotifyPlayerDead", "NotifyGPTSpawned", "EndRun", "EventGraph"):
         script = read_dsl(GM, name)
         if "CallFunction|EndRun true" in script or "SetbWon true" in script:
             win_paths.append(name)
@@ -2523,7 +2732,7 @@ def timeline_countdown_check(mcp):
         return tokens, members
 
     stop_ok = {}
-    for label in ("Grok", "GLM", "GPT"):
+    for label in ("GPT",):
         found = next((r for r, i in by.items() if ("SpawnActorBPEnemy" + label) in str(i.get("type_id") or "")), "")
         if not found:
             problems.append("BP_WaveSpawner 找不到 %s 生成节点" % label)
@@ -2537,12 +2746,10 @@ def timeline_countdown_check(mcp):
                     cond_idx = conn.get("index_id")
                 break
         tokens, members = upstream(cond, cond_idx)
-        gate_ok = "GetbGptSpawned" in tokens and "NOTBoolean" in tokens
-        if label in ("Grok", "GLM"):
-            gate_ok = gate_ok and "FinalBossSpawnTime" in members
+        gate_ok = "GetbGptSpawned" in tokens and "NOTBoolean" in tokens and "FinalBossSpawnTime" in members
         stop_ok[label] = gate_ok
         if not gate_ok:
-            problems.append("%s 新刷条件没有同时受 GPT 出场和 FinalBossSpawnTime 闸门保护" % label)
+            problems.append("%s 出牌条件没有同时受 GPT 出场和 FinalBossSpawnTime 闸门保护" % label)
     stop_count = sum(1 for ok in stop_ok.values() if ok)
 
     print("TIMELINE_COUNTDOWN cfg=%s/%s state=%s hud=%s stop=%d win=%s 问题=%d" % (
@@ -2820,22 +3027,43 @@ def hit_feedback_check(mcp):
     return problems
 
 
-PLAYER_MODEL_FOLDER = "/Game/Game/Player/Dafeiyu_Q"
-PLAYER_MODEL_MESH = PLAYER_MODEL_FOLDER + "/SM_Player_Dafeiyu_Q"
-PLAYER_MODEL_MIC = PLAYER_MODEL_FOLDER + "/dafeiyu_q_mat"
-PLAYER_MODEL_TEXTURE = PLAYER_MODEL_FOLDER + "/dafeiyu_q_basecolor"
+PLAYER_MODEL_FOLDER = "/Game/Game/Player/Dafeiyu_Q_R6"
+PLAYER_MODEL_MESH = PLAYER_MODEL_FOLDER + "/SM_Player_Dafeiyu_Q_R6"
+PLAYER_MODEL_MIC = PLAYER_MODEL_FOLDER + "/dafeiyu_q_r6_mat"
+PLAYER_MODEL_TEXTURE = PLAYER_MODEL_FOLDER + "/dafeiyu_q_r6_basecolor"
+PLAYER_MODEL_MATERIAL = PLAYER_MODEL_FOLDER + "/M_R6_Player_Color"
+PLAYER_MODEL_BRIGHTNESS = 1.0
+PLAYER_MODEL_EMISSIVE_BOOST = 2.3
 PLAYER_BP = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
 PLAYER_CDO = "/Game/Game/Player/BP_PlayerCharacter.Default__BP_PlayerCharacter_C"
-PLAYER_OLD_MESH = "/Game/Game/Player/SM_Player_Dafeiyu_Hunyuan"
-PLAYER_OLD_MIC = "/Game/Game/Player/M_Player_Dafeiyu_Hunyuan"
-PLAYER_MODEL_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "hunyuan_dafeiyu_q_web.glb"
-PLAYER_MODEL_README = ROOT / "Content" / "Game" / "Player" / "Dafeiyu_Q" / "README.md"
-PLAYER_WORLD_HEIGHT = 140.0
+PLAYER_REMOVED_OLD_FOLDER = "/Game/Game/Player/Dafeiyu_Q"
+PLAYER_REMOVED_ROOT_NAMES = (
+    "M_Player_Dafeiyu",
+    "M_Player_Dafeiyu_3D",
+    "M_Player_Dafeiyu_Hunyuan",
+    "SM_Player_Dafeiyu",
+    "SM_Player_Dafeiyu_Hunyuan",
+    "T_Player_Dafeiyu",
+    "T_Player_Dafeiyu_3D",
+    "T_Player_Dafeiyu_Hunyuan_BaseColor",
+    "T_Player_Dafeiyu_Hunyuan_MR",
+    "T_Player_Dafeiyu_Hunyuan_N",
+)
+PLAYER_REMOVED_OLD_ASSETS = (
+    PLAYER_REMOVED_OLD_FOLDER + "/SM_Player_Dafeiyu_Q",
+    PLAYER_REMOVED_OLD_FOLDER + "/dafeiyu_q_basecolor",
+    PLAYER_REMOVED_OLD_FOLDER + "/dafeiyu_q_mat",
+) + tuple("/Game/Game/Player/" + name for name in PLAYER_REMOVED_ROOT_NAMES)
+PLAYER_MODEL_SOURCE = ROOT / "设计" / "美术" / "Q版AI娘" / "3D" / "R6_Dafeiyu_Q_Candidate" / "candidate" / "dafeiyu_q_r6_candidate_180cm.glb"
+PLAYER_MODEL_SOURCE_SHA256 = "2c6af891168a67237c5f8860fb83f4880e01eefbd4f5dae3742e8b4136b7955c"
+PLAYER_MODEL_README = ROOT / "Content" / "Game" / "Player" / "Dafeiyu_Q_R6" / "README.md"
+PLAYER_WORLD_HEIGHT = 180.0
 PLAYER_HEIGHT_TOLERANCE = 2.0
 PLAYER_STAND_Z = 100.0
 PLAYER_FOOT_TOLERANCE = 1.5
 PLAYER_MAX_LOD0_TRIS = 200000
 PLAYER_MIN_LODS = 3
+PLAYER_BODY_SCALE = 1.0
 
 
 def _pm_obj(asset):
@@ -2853,15 +3081,10 @@ def player_model_check(mcp):
         except McpError:
             return False
 
-    def referencers(asset):
-        try:
-            got = mcp.call(TS_ASSET, "get_referencers", {"asset_path": asset}, 120)
-            return [ref_path(item).split(".")[0] for item in got] if isinstance(got, list) else []
-        except McpError:
-            return []
-
     if not PLAYER_MODEL_SOURCE.is_file() or PLAYER_MODEL_SOURCE.stat().st_size <= 0:
-        problems.append("缺 #126 源模型 %s" % PLAYER_MODEL_SOURCE.name)
+        problems.append("缺 #135 候选源模型 %s" % PLAYER_MODEL_SOURCE.name)
+    elif hashlib.sha256(PLAYER_MODEL_SOURCE.read_bytes()).hexdigest() != PLAYER_MODEL_SOURCE_SHA256:
+        problems.append("玩家源模型不是用户 2026-12-21 通过的候选（sha256 不符）")
     if not PLAYER_MODEL_README.is_file():
         problems.append("缺玩家模型目录 README.md（源模型/导入参数/许可来源未记录）")
 
@@ -2889,7 +3112,7 @@ def player_model_check(mcp):
             except McpError:
                 assigned = ""
             if assigned != PLAYER_MODEL_MIC:
-                problems.append("%s 槽 %s 的材质是 %s，应为 dafeiyu_q_mat" % (mesh_name, slot, assigned.rsplit("/", 1)[-1] or "空"))
+                problems.append("%s 槽 %s 的材质是 %s，应为 dafeiyu_q_r6_mat" % (mesh_name, slot, assigned.rsplit("/", 1)[-1] or "空"))
         try:
             tris = int(mcp.call(TS_STATICMESH, "get_triangle_count", {"mesh": mesh_ref}, 120))
         except (McpError, TypeError, ValueError) as exc:
@@ -2921,25 +3144,45 @@ def player_model_check(mcp):
         except McpError:
             cls = ""
         if cls != "MaterialInstanceConstant":
-            problems.append("%s 不是 MaterialInstanceConstant（应为 M_Q_Char 实例）" % mi_name)
+            problems.append("%s 不是 MaterialInstanceConstant（应为 R6 专用补亮材质实例）" % mi_name)
         parent = ref_path(get_props(mcp, _pm_obj(PLAYER_MODEL_MIC), ["Parent"]).get("Parent")).split(".")[0]
-        if parent != "/Game/Game/Characters/M_Q_Char":
-            problems.append("%s 的父材质是 %s，应为 Characters/M_Q_Char" % (mi_name, parent.rsplit("/", 1)[-1] or "空"))
+        if parent != PLAYER_MODEL_MATERIAL:
+            problems.append("%s 的父材质是 %s，应为 Dafeiyu_Q_R6/M_R6_Player_Color（R6 专用补亮父材质，共享 M_Q_Char 不改）" % (mi_name, parent.rsplit("/", 1)[-1] or "空"))
+        if not exists(PLAYER_MODEL_MATERIAL):
+            problems.append("缺 R6 专用补亮父材质 M_R6_Player_Color")
+        else:
+            try:
+                mcls = mcp.call(TS_ASSET, "get_asset_class", {"asset_path": PLAYER_MODEL_MATERIAL}, 60)
+            except McpError:
+                mcls = ""
+            if mcls != "Material":
+                problems.append("M_R6_Player_Color 不是 Material（实际 %s）" % (mcls or "空"))
+        for pname, want in (("Brightness", PLAYER_MODEL_BRIGHTNESS), ("EmissiveBoost", PLAYER_MODEL_EMISSIVE_BOOST)):
+            try:
+                got = unwrap(mcp.call(MI, "get_scalar_parameter", {"instance": _pm_obj(PLAYER_MODEL_MIC), "name": pname}, 60))
+            except McpError as exc:
+                problems.append("%s 的 %s 标量参数读不到：%s" % (mi_name, pname, str(exc)[:80]))
+                continue
+            try:
+                if abs(float(got) - want) > 0.02:
+                    problems.append("%s 的 %s=%.2f，应为 %.2f（上色补偿固定档）" % (mi_name, pname, float(got), want))
+            except (TypeError, ValueError):
+                problems.append("%s 的 %s 返回值 %r 不是数字" % (mi_name, pname, got))
         try:
             tex = ref_path(unwrap(mcp.call(MI, "get_texture_parameter", {"instance": _pm_obj(PLAYER_MODEL_MIC), "name": "Param"}, 60))).split(".")[0]
         except McpError:
             tex = ""
         if tex != PLAYER_MODEL_TEXTURE:
-            problems.append("%s 的 Param 贴图是 %s，应为 dafeiyu_q_basecolor" % (mi_name, tex.rsplit("/", 1)[-1] or "空"))
+            problems.append("%s 的 Param 贴图是 %s，应为 dafeiyu_q_r6_basecolor" % (mi_name, tex.rsplit("/", 1)[-1] or "空"))
         if not exists(PLAYER_MODEL_TEXTURE):
-            problems.append("缺玩家基础贴图 dafeiyu_q_basecolor")
+            problems.append("缺玩家基础贴图 dafeiyu_q_r6_basecolor")
         else:
             try:
                 size = unwrap(mcp.call(TI, "get_size", {"texture": _pm_obj(PLAYER_MODEL_TEXTURE)}, 60)) or {}
                 if int(size.get("x") or 0) != 4096 or int(size.get("y") or 0) != 4096:
-                    problems.append("dafeiyu_q_basecolor 尺寸 %sx%s，应为导入的 4096x4096" % (size.get("x"), size.get("y")))
+                    problems.append("dafeiyu_q_r6_basecolor 尺寸 %sx%s，应为导入的 4096x4096" % (size.get("x"), size.get("y")))
             except McpError as exc:
-                problems.append("dafeiyu_q_basecolor 尺寸读不到：%s" % str(exc)[:120])
+                problems.append("dafeiyu_q_r6_basecolor 尺寸读不到：%s" % str(exc)[:120])
 
     try:
         params = mcp.call(MI, "list_parameters", {"material": _pm_obj("/Game/Game/Characters/M_Q_Char")}, 60) or []
@@ -2947,16 +3190,15 @@ def player_model_check(mcp):
             problems.append("共享主材质 M_Q_Char 的 Param 贴图参数丢了")
     except McpError as exc:
         problems.append("共享主材质 M_Q_Char 参数读不到：%s" % str(exc)[:120])
-    for label, mat, tex_asset in (
-        ("Grok", "/Game/Game/Characters/Grok_Q/grok_q_mat", "/Game/Game/Characters/Grok_Q/grok_q_basecolor"),
-        ("GLM", "/Game/Game/Characters/GLM_Q/glm_q_mat", "/Game/Game/Characters/GLM_Q/glm_q_basecolor"),
-    ):
-        try:
-            got_tex = ref_path(unwrap(mcp.call(MI, "get_texture_parameter", {"instance": _pm_obj(mat), "name": "Param"}, 60))).split(".")[0]
-        except McpError:
-            got_tex = ""
-        if got_tex != tex_asset:
-            problems.append("共享主材质 M_Q_Char 的 %s 实例贴图被改坏：%s" % (label, got_tex.rsplit("/", 1)[-1] or "空"))
+
+    try:
+        params = mcp.call(MI, "list_parameters", {"material": _pm_obj(PLAYER_MODEL_MATERIAL)}, 60) or []
+        names = {item.get("name") for item in params if isinstance(item, dict)}
+        for need in ("Param", "Brightness", "EmissiveBoost"):
+            if need not in names:
+                problems.append("R6 专用父材质 M_R6_Player_Color 缺参数 %s" % need)
+    except McpError as exc:
+        problems.append("R6 专用父材质 M_R6_Player_Color 参数读不到：%s" % str(exc)[:120])
 
     templates = []
     own = ""
@@ -2987,6 +3229,8 @@ def player_model_check(mcp):
             problems.append("BP_PlayerCharacter BodyMesh 三轴缩放不等（%.4f/%.4f/%.4f）" % (sx, sy, sz))
         if sx <= 0.0:
             problems.append("BP_PlayerCharacter BodyMesh 缩放非正（模型看不到）")
+        if abs(sx - PLAYER_BODY_SCALE) > 1e-3:
+            problems.append("BP_PlayerCharacter BodyMesh 缩放 %.4f，应为 %.4f（R6 网格已按 %.0fcm 高归一，不再放大）" % (sx, PLAYER_BODY_SCALE, PLAYER_WORLD_HEIGHT))
         if bounds_ok and sx > 0.0:
             height = (z_hi - z_lo) * sx
             if abs(height - PLAYER_WORLD_HEIGHT) > PLAYER_HEIGHT_TOLERANCE:
@@ -2999,13 +3243,22 @@ def player_model_check(mcp):
         if isinstance(overrides, list) and overrides:
             got_mat = ref_path(overrides[0]).split(".")[0]
             if got_mat != PLAYER_MODEL_MIC:
-                problems.append("BP_PlayerCharacter BodyMesh overrideMaterials[0] 是 %s，应为 dafeiyu_q_mat" % (got_mat.rsplit("/", 1)[-1] or "空"))
+                problems.append("BP_PlayerCharacter BodyMesh overrideMaterials[0] 是 %s，应为 dafeiyu_q_r6_mat" % (got_mat.rsplit("/", 1)[-1] or "空"))
         elif slots and not problems:
             problems.append("BP_PlayerCharacter BodyMesh 没有指定新材质实例")
 
-    for asset, label in ((PLAYER_OLD_MESH, "旧网格 SM_Player_Dafeiyu_Hunyuan"), (PLAYER_OLD_MIC, "旧材质 M_Player_Dafeiyu_Hunyuan")):
-        if exists(asset) and PLAYER_BP in referencers(asset):
-            problems.append("BP_PlayerCharacter 仍引用%s（旧外观没解除）" % label)
+    for asset in PLAYER_REMOVED_OLD_ASSETS:
+        if exists(asset):
+            problems.append("旧玩家资产仍在：%s（用户 2026-12-22 已批准清理）" % asset)
+    removed_set = set(PLAYER_REMOVED_OLD_ASSETS)
+    try:
+        deps = mcp.call(TS_ASSET, "get_dependencies", {"asset_path": PLAYER_BP}, 60) or []
+        dep_pkgs = [ref_path(item).split(".")[0] for item in deps]
+        old_deps = [dep for dep in dep_pkgs if dep in removed_set or dep.startswith(PLAYER_REMOVED_OLD_FOLDER + "/")]
+    except McpError as exc:
+        old_deps = [PLAYER_REMOVED_OLD_FOLDER + " 依赖读不到：" + str(exc)[:100]]
+    if old_deps:
+        problems.append("BP_PlayerCharacter 仍依赖旧玩家资产：%s" % old_deps)
 
     print(
         "PLAYER_MODEL mesh=%s slots=%s tris=%d lods=%d height=%.2f 问题=%d"
@@ -3033,9 +3286,107 @@ def upgrade_audit_static_check(_mcp):
     return upgrade_audit_check.source_problems(ROOT)
 
 
+
+def r6_137_ui_check(mcp):
+    problems = []
+    GM = "/Game/Game/Core/BP_GameMode.BP_GameMode"
+    HUD = "/Game/Game/UI/WBP_HUD.WBP_HUD"
+    STRUCT = "/Game/Game/Data/S_HUDView.S_HUDView"
+    vars_ = unwrap(mcp.call(TS_BP, "list_variables", {"blueprint": {"refPath": STRUCT}}, 120)) or []
+    for name in ("MoveSpeedDisplay", "TimeRemaining", "TowerToastIndex"):
+        if name not in vars_:
+            problems.append("S_HUDView 缺展示字段 %s" % name)
+    defaults = get_props(mcp, {"refPath": "/Game/Game/Data/S_HUDView.Default__S_HUDView_C"},
+                         ["MoveSpeedDisplay", "TimeRemaining", "TowerToastIndex"])
+    if len(defaults) != 3:
+        problems.append("S_HUDView 新展示字段默认值读不到：%s" % defaults)
+    build = ""
+    try:
+        build = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": GM + ":BuildHUDView"}}, 180)) or ""
+    except Exception as exc:
+        problems.append("BuildHUDView 读不到：%s" % str(exc)[:120])
+    if build.count("BigFish|Run|FillHUDShowValues") != 2:
+        problems.append("BuildHUDView 应在复用/新建两条分支各调 FillHUDShowValues，实际 %d" % build.count("BigFish|Run|FillHUDShowValues"))
+    apply_dsl = ""
+    try:
+        apply_dsl = unwrap(mcp.call(TS_BP, "read_graph_dsl", {"graph": {"refPath": HUD + ":ApplyHUDView"}}, 180)) or ""
+    except Exception as exc:
+        problems.append("ApplyHUDView 读不到：%s" % str(exc)[:120])
+    for token in ("GetMoveSpeedDisplay", "GetTimeRemaining", "GetTowerToastIndex", "FormatTowerToast", "GetTxtTowerToast"):
+        if token not in apply_dsl:
+            problems.append("WBP_HUD.ApplyHUDView 缺 %s（新展示字段/塔提示没上屏）" % token)
+    widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD}}, 120)) or {}
+    entries = widgets.get("widgets") or []
+    toast = next((w for w in entries if w.get("widgetName") == "TxtTowerToast"), None)
+    if toast is None:
+        problems.append("WBP_HUD 缺 TxtTowerToast 控件")
+    else:
+        cls = str((toast.get("widgetClassPath") or {}).get("refPath") or "")
+        if cls != "/Script/UMG.TextBlock":
+            problems.append("TxtTowerToast 不是 TextBlock：%s" % cls)
+        if not toast.get("bIsVariable"):
+            problems.append("TxtTowerToast 未暴露为变量")
+        wpath = (toast.get("widget") or {}).get("refPath") or (HUD + ":WidgetTree.TxtTowerToast")
+        wprops = get_props(mcp, {"refPath": wpath}, ["visibility", "justification", "font"])
+        if str(wprops.get("visibility")) not in ("HitTestInvisible", "SelfHitTestInvisible"):
+            problems.append("TxtTowerToast visibility=%s，应不拦截鼠标（HitTestInvisible）" % wprops.get("visibility"))
+        if str(wprops.get("justification")) != "Center":
+            problems.append("TxtTowerToast justification=%s，应居中" % wprops.get("justification"))
+        font = wprops.get("font") or {}
+        if int(font.get("size") or 0) < 16:
+            problems.append("TxtTowerToast 字号=%s 太小" % font.get("size"))
+        slot = toast.get("slot") or {}
+        slot_path = slot.get("refPath") if isinstance(slot, dict) else None
+        if not slot_path:
+            problems.append("TxtTowerToast 缺 slot")
+        else:
+            ld = (get_props(mcp, {"refPath": slot_path}, ["layoutData", "zOrder"]) or {})
+            layout = ld.get("layoutData") or {}
+            anchors = layout.get("anchors") or {}
+            mn = anchors.get("minimum") or {}
+            mx = anchors.get("maximum") or {}
+            align = layout.get("alignment") or {}
+            offsets = layout.get("offsets") or {}
+            centered = (abs(float(mn.get("x") or 0.0) - 0.5) < 1e-4 and abs(float(mx.get("x") or 0.0) - 0.5) < 1e-4
+                        and abs(float(mn.get("y") or 0.0)) < 1e-4 and abs(float(mx.get("y") or 0.0)) < 1e-4
+                        and abs(float(align.get("x") or 0.0) - 0.5) < 1e-4 and abs(float(align.get("y") or 0.0)) < 1e-4
+                        and 0.0 <= float(offsets.get("top") or 0.0) <= 48.0)
+            if not centered:
+                problems.append("TxtTowerToast 未锚定顶部居中（anchors=%s alignment=%s offsets=%s）" % (mn, align, offsets))
+            if int(ld.get("zOrder") or 0) < 1:
+                problems.append("TxtTowerToast zOrder=%s，应压在普通内容之上" % ld.get("zOrder"))
+    src = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8-sig")
+    for token in ("GetMoveSpeedDisplay", "FMath::RoundToDouble(EffectiveSpeed / 10.0) / 10.0",
+                  "FinalBossSpawnTime + FMath::Max(BossCountdownSeconds, 0.0) - Elapsed",
+                  "Elapsed - LastSpawnTime >= TowerToastSeconds", "目标塔出现（%d/%d）"):
+        if token not in src:
+            problems.append("BigFishRunLibrary 缺 %s" % token)
+    weapon_src = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishWeaponLibrary.cpp").read_text(encoding="utf-8-sig")
+    for token in ("吸血 +%.1f%%/级，单次上限 %.1f 点，每秒上限 %.1f 点", "吸血 +%.1f%%/层，加法叠加"):
+        if token not in weapon_src:
+            problems.append("BigFishWeaponLibrary 吸血文案格式缺 %s" % token)
+    from formal_defaults import FORMAL_CFG
+    if FORMAL_CFG.get("TowerToastSeconds") != 5.0:
+        problems.append("FORMAL_CFG.TowerToastSeconds=%s，应为 5.0" % FORMAL_CFG.get("TowerToastSeconds"))
+    cfg = get_props(mcp, {"refPath": "/Game/Game/Data/BP_GameConfig.Default__BP_GameConfig_C"}, ["TowerToastSeconds"])
+    if cfg.get("TowerToastSeconds") != 5.0:
+        problems.append("BP_GameConfig.TowerToastSeconds=%s，应为 5.0" % cfg.get("TowerToastSeconds"))
+    print("R6_137_UI vars=3 toast=%s build_fill=%d apply_tokens=%d 问题=%d" % (
+        toast is not None, build.count("BigFish|Run|FillHUDShowValues"),
+        sum(1 for t in ("GetMoveSpeedDisplay", "GetTimeRemaining", "GetTowerToastIndex", "FormatTowerToast", "GetTxtTowerToast") if t in apply_dsl),
+        len(problems)), flush=True)
+    return problems
+
+
+def player_model_uv_check(mcp):
+    import player_uv_check
+
+    return player_uv_check.gate_check()
+
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("八塔进度HUD", tower_hud_check), ("玩家新模型与落地", player_model_check), ("GPT 技能 25 字段", gpt_skill_gate.config_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("八塔进度HUD", tower_hud_check), ("玩家新模型与落地", player_model_check), ("玩家模型UV与源GLB一致", player_model_uv_check), ("经验球外观与50cm入账", xp_orb_check.static_check), ("GPT 技能 25 字段", gpt_skill_gate.config_check), ("R6 UI 收口（移速显示/全局倒计时/塔提示/吸血文案）", r6_137_ui_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

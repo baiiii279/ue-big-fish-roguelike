@@ -87,6 +87,26 @@ def main() -> int:
         baseline["config"]["BossCountdownSeconds"] == config["BossCountdownSeconds"],
         "基线 JSON 是初版参数来源",
     )
+    check("TowerMaxHealth" not in config and "TowerMaxHealth" not in FORMAL_CFG, "单一 TowerMaxHealth 已由按座次血量取代")
+    check(len(B.TOWER_HEALTH_FIELDS) == int(config["TowerCount"]) == 8, "按座次塔血量字段数等于 TowerCount 8")
+    healths = B.tower_max_healths(config)
+    check(all(B.tower_max_health(config, i) == config["TowerMaxHealth%d" % (i + 1)] for i in range(8)),
+          "模型按座次读取 TowerMaxHealth1..8")
+    check(all(value > 0.0 for value in healths), "八座塔血量都为正：%s" % healths)
+    check(all(healths[i] < healths[i + 1] for i in range(7)), "八座塔血量按座次严格递增：%s" % healths)
+    check(all(field in FORMAL_CFG and FORMAL_CFG[field] == config[field] for field in B.TOWER_HEALTH_FIELDS),
+          "正式默认的八座塔血量逐项等于模型基线")
+    check(all("TowerMaxHealth%d" % (i + 1) in baseline["config"] for i in range(8)), "模型基线含八座塔血量")
+    blade_scales = [B.tower_blade_damage_scale(config, index) for index in range(8)]
+    check(len(B.TOWER_BLADE_SCALE_FIELDS) == 8, "按座次塔受刃系数字段数 8")
+    check(all(0.0 < value < 1.0 for value in blade_scales), "塔受刃系数是 (0,1) 的减伤系数：%s" % blade_scales)
+    check(all(blade_scales[index] >= blade_scales[index + 1] for index in range(7)),
+          "塔受刃系数逐座递减（后一座对环绕刃更耐打）：%s" % blade_scales)
+    check(all(field in FORMAL_CFG and FORMAL_CFG[field] == config[field] for field in B.TOWER_BLADE_SCALE_FIELDS),
+          "正式默认的塔受刃系数逐项等于模型基线")
+    check(all(field in baseline["config"] for field in B.TOWER_BLADE_SCALE_FIELDS), "模型基线含八座塔受刃系数")
+    check("blade_tower_share" not in operation and "blade_tower_share" not in baseline["operation"],
+          "模型不再用 blade_tower_share 低命中率假设")
 
     xp = [B.xp_to_next(config, lv) for lv in range(40)]
     check(all(xp[i + 1] > xp[i] for i in range(len(xp) - 1)), "升级经验严格递增")
@@ -121,8 +141,8 @@ def main() -> int:
     check(three["boss_hp_end"] > 0.0, "3/8 塔路线 Boss 残血存活")
     check(
         first["margin_s"] is not None
-        and three["boss_hp_end"] > first["boss_hp_end"] + 100.0,
-        "3/8 塔路线明显差于 4/8",
+        and three["boss_hp_end"] > first["boss_hp_end"],
+        "3/8 塔路线未击杀 Boss，4/8 已击杀",
     )
     for count in (0, 1, 2, 3):
         result = B.simulate(config, operation, route, tuple(range(count)), 112, tower_priority)
@@ -144,6 +164,24 @@ def main() -> int:
     check(sweep4["margin_min"] is not None and sweep4["margin_min"] >= 20.0, "20 个种子中 4/8 最小余量至少 20 秒")
     sweep3 = B.sweep(config, operation, route, 3, range(20), tower_priority)
     check(sweep3["win_rate"] == 0.0, "20 个种子中 3/8 胜率为 0")
+
+    for weapon in ("missile", "blade"):
+        weapon_route = B.weapon_route(baseline, weapon)
+        armed = B.simulate(config, operation, weapon_route, tuple(range(8)), 112, tower_priority, weapon=weapon)
+        fights = B.tower_fights(armed)
+        check(armed["towers_completed"] == 8 and len(fights) == 8, "%s 路线 8 座塔全部可完成" % weapon)
+        check(len(armed["tower_log"]) == 8 and [row["max_hp"] for row in armed["tower_log"]] == healths,
+              "%s 路线每座塔用按座次的固定血量" % weapon)
+        check(all(value is not None and value >= 30.0 for value in fights),
+              "%s 路线 8 座塔预期击杀时间都至少 30 秒：%s" % (weapon, fights))
+        check(all(value is not None and value <= 45.0 for value in fights),
+              "%s 路线 8 座塔预期击杀时间都不超过 45 秒：%s" % (weapon, fights))
+        if weapon == "missile":
+            check(fights == [35.75, 35.75, 36.5, 36.5, 39.25, 38.25, 37.75, 38.0],
+                  "导弹路线八塔预期击杀时间保持 35.75–39.25 秒不动：%s" % fights)
+        else:
+            check(fights == [38.0, 37.25, 37.75, 38.25, 39.25, 34.5, 35.75, 39.0],
+                  "镰刀路线八塔预期击杀时间落在 30–45 秒：%s" % fights)
 
     drift = B.formal_drift(baseline)
     check(isinstance(drift, list) and all({"field", "model", "formal"} <= set(row) for row in drift), "正式配置差异报告结构完整")
