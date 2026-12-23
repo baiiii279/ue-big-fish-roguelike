@@ -1,0 +1,265 @@
+round2_check 报告  2026-12-23 00:35:16 Asia/Shanghai
+tag=r6141_final_unattended 通过=183 失败=36 共=219
+[FAIL] HUD 标签齐全（9 项，含塔进度）：缺 击杀、塔 0/8、攻击、时间、生命、移速、等级、经验、金币
+[FAIL] HUD 塔进度活文本：“塔 0/8” 缺
+[FAIL] HUD 进度条数量=0（血条+经验条，Slate 快照）
+[PASS] HUD 所有控件矩形两两不重叠（0 个）：重叠=[]
+[FAIL] HUD 全部在视口内：window=None os_scale=2.000 umg_scale=1.000，rects=[]
+[FAIL] HUD 两组间距=0px（要求≥16；组1标签底=-1，组2标签顶=-1）
+[FAIL] HUD 两组都在左上角：最左 x=9999，最上 y=9999
+[PASS] 相机俯角（PIE 运行期 CameraBoom）：pitch=-75 度 arm=800（要求 70-80 度）
+[PASS] 移速读数：配置基础 PlayerMoveSpeed=500（应为 500），PIE 角色 MoveSpeedRef=500，CharacterMovement.MaxWalkSpeed=500，HUDView.MoveSpeed=500 MoveSpeedDisplay=5（期望 5.0），Slate HUD 移速文本=None
+[PASS] HUD 移速显示换算：effective 500 / 100 → 一位小数 5（换算在 GameMode 视图数据，实际移速未改）
+[PASS] HUD 阶段配置已还原并读回一致：{"PlayerMaxHealth": 20, "EnemyContactDamage": 1}
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "冲击波", "Description": "每 4 秒释放冲击波，伤害 25×等级", "CurrentLv": 0, "MaxLv": 3, "OptionId": 6}, {"Title": "吸血强化", "Description": "吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点", "CurrentLv": 0, "MaxLv": 0, "OptionId": 12}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['冲击波', '吸血强化', '伤害强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：冲击波 / 每 4 秒释放冲击波，伤害 25×等级 / 已强化 0 次 | 吸血强化 / 吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "冲击波", "Description": "每 4 秒释放冲击波，伤害 25×等级", "CurrentLv": 0, "MaxLv": 3, "OptionId": 6}, {"Title": "吸血强化", "Description": "吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点", "CurrentLv": 0, "MaxLv": 0, "OptionId": 12}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['冲击波', '吸血强化', '伤害强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：冲击波 / 每 4 秒释放冲击波，伤害 25×等级 / 已强化 0 次 | 吸血强化 / 吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "冲击波", "Description": "每 4 秒释放冲击波，伤害 25×等级", "CurrentLv": 0, "MaxLv": 3, "OptionId": 6}, {"Title": "吸血强化", "Description": "吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点", "CurrentLv": 0, "MaxLv": 0, "OptionId": 12}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['冲击波', '吸血强化', '伤害强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：冲击波 / 每 4 秒释放冲击波，伤害 25×等级 / 已强化 0 次 | 吸血强化 / 吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "冲击波", "Description": "每 4 秒释放冲击波，伤害 25×等级", "CurrentLv": 0, "MaxLv": 3, "OptionId": 6}, {"Title": "吸血强化", "Description": "吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点", "CurrentLv": 0, "MaxLv": 0, "OptionId": 12}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['冲击波', '吸血强化', '伤害强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：冲击波 / 每 4 秒释放冲击波，伤害 25×等级 / 已强化 0 次 | 吸血强化 / 吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 选卡面板 lv=0 选项数=3：[{"Title": "冲击波", "Description": "每 4 秒释放冲击波，伤害 25×等级", "CurrentLv": 0, "MaxLv": 3, "OptionId": 6}, {"Title": "吸血强化", "Description": "吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点", "CurrentLv": 0, "MaxLv": 0, "OptionId": 12}, {"Title": "伤害强化", "Description": "武器伤害 +0.4／级", "CurrentLv": 0, "MaxLv": 0, "OptionId": 0}]
+[PASS] 三张标题非空、非「文本块」、非纯数字：['冲击波', '吸血强化', '伤害强化']
+[FAIL] Slate 活文本含三卡标题/描述/已强化次数：冲击波 / 每 4 秒释放冲击波，伤害 25×等级 / 已强化 0 次 | 吸血强化 / 吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点 / 已强化 0 次 | 伤害强化 / 武器伤害 +0.4／级 / 已强化 0 次
+[FAIL] Slate 活文本含「按 1/2/3 选择」按钮文本
+[FAIL] 三选一 Slate 快照缺「按 1/2/3 选择」按钮矩形：[]
+[FAIL] 点选后 Level 0→0
+[PASS] 连续完成 5 级升级选卡（5 次）
+[FAIL] 经验条 BarXP 百分比随经验变化：采样=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]（最大变化=0.00）
+[FAIL] XPToNext 序列（BaseXPToLevel=1，选卡前/每级选卡后）：[1, 1, 1, 1, 1, 1]
+[PASS] 配置已还原并读回一致：{"BaseXPToLevel": 10, "PlayerMaxHealth": 20}
+[PASS] 血条阶段小怪数=4
+[PASS] 小怪被打过（Health<MaxHealth 的只数=2）
+[PASS] 小怪不生成血条：小怪=4，小怪带血条=0，场上 BP_EnemyHPBar=0
+[PASS] 血条阶段配置已还原并读回一致：{"EnemyNormalHealth": 6, "FinalBossSpawnTime": 720}
+[PASS] GPT 带血条数=1
+[PASS] 血条屏幕位置贴头顶投影：样本=6 中位偏移=0.00px 最大偏移=0.00px（容差 5px，中位判据，单次投影工具抖动作离群）；血条=Screen 空间，锚点=敌人位置+(0,0,200)
+[PASS] 血条世界坐标跟随敌人头顶：最大世界偏差=0.00
+[PASS] 血条吸顶阶段配置已还原读回一致：{"FinalBossSpawnTime": 720, "GptMaxHealth": 4000}
+[PASS] 性能[同屏200] 同屏敌人数=200（目标≥195）
+[FAIL] 性能[同屏200] 平均 FPS=29.6（目标≥30）窗口帧数=740 尝试=3
+[FAIL] 性能[同屏200] 1% low FPS=18.6（目标≥20）尝试=3
+[PASS] 性能[同屏200] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+[PASS] 性能[常规密度] 同屏敌人数=27（目标≥25）
+[FAIL] 性能[常规密度] 平均 FPS=32.6（目标≥60，60 上限下 59.5+ 视为到线）窗口帧数=815 尝试=3
+[PASS] 性能[常规密度] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+[PASS] 性能[同屏200(分散对照)] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+[PASS] 封顶质变卡退出后第 1 次候选是三张不同基础卡：ids=[1, 11, 10] 基础池=[0, 1, 2, 10, 11, 12] Level=19
+[PASS] 封顶质变卡退出后第 2 次候选是三张不同基础卡：ids=[1, 11, 0] 基础池=[0, 1, 2, 10, 11, 12] Level=20
+[PASS] 基础卡 1 超过 MaxUpgradeLevel=1 后仍出现且已强化次数递增：2→3
+[PASS] 封顶质变卡退出后第 3 次候选是三张不同基础卡：ids=[0, 2, 10] 基础池=[0, 1, 2, 10, 11, 12] Level=21
+[PASS] 封顶质变卡退出后第 4 次候选是三张不同基础卡：ids=[2, 10, 11] 基础池=[0, 1, 2, 10, 11, 12] Level=22
+[PASS] 封顶质变卡退出后第 5 次候选是三张不同基础卡：ids=[1, 11, 0] 基础池=[0, 1, 2, 10, 11, 12] Level=23
+[PASS] 封顶质变卡退出后第 6 次候选是三张不同基础卡：ids=[0, 10, 11] 基础池=[0, 1, 2, 10, 11, 12] Level=24
+[PASS] 封顶质变卡退出后第 7 次候选是三张不同基础卡：ids=[11, 2, 10] 基础池=[0, 1, 2, 10, 11, 12] Level=25
+[PASS] 封顶质变卡退出后第 8 次候选是三张不同基础卡：ids=[10, 1, 11] 基础池=[0, 1, 2, 10, 11, 12] Level=26
+[PASS] 基础卡 11 超过 MaxUpgradeLevel=1 后仍出现且已强化次数递增：2→3
+[PASS] 封顶质变卡退出后连续三张不同选项的面板数=8（要求≥3）
+[PASS] 同一基础卡超过单卡上限后继续被选中并仍在候选中的核验次数=2（要求≥2）
+[PASS] 无限池阶段配置已还原读回一致：{"MaxUpgradeLevel": 3, "BaseXPToLevel": 10, "EnemyXP": 1}
+[PASS] [默认] 采样到导弹方向样本=7（无输入时基准=最后朝向）
+[PASS] [默认] 导弹方向与基准方向一致（无输入沿最后朝向/速度）：样本=7 最大角度误差=0.00° 样例=[0.0, 0.0, 0.0, 0.0]
+[PASS] 瞄准阶段默认配置已还原：{"PlayerMaxHealth": 20, "EnemyContactDamage": 1}
+[PASS] [AimDirection注入] 采样到导弹方向样本=6
+[PASS] [AimDirection] 导弹沿 AimDirection 飞（CDO 注入 AimDirection=(0,1,0)）：样本=6 最大角度误差=0.00° 样例=[90.0, 90.0, 90.0, 90.0] has_aim=[True, True, True, True] aim=[(0.0, 1.0, 1.0), (0.0, 1.0, 1.0), (0.0, 1.0, 1.0), (0.0, 1.0, 1.0)] expected=[(0.0, 1.0), (0.0, 1.0)] pawn=/Game/Game/Maps/UEDPIE_0_L_Arena.L_Arena:PersistentLevel.BP_PlayerCharacter_C_0
+[PASS] 瞄准阶段角色 CDO 已还原：{"bAimHasBeenSet": false, "AimDirection": {"x": 1, "y": 0, "z": 0}}
+[PASS] PIE 运行期四面外墙网格全部隐藏，只剩空气墙碰撞代理：{'Wall_East': (4050, 0, 200), 'Wall_West': (-4050, 0, 200), 'Wall_North': (0, 4050, 200), 'Wall_South': (0, -4050, 200)}；仍可见网格=[]
+[PASS] PIE 运行期木栅 160 段几何包围范围全在 ±4000 内并贴齐边界：max_abs=4000.0 越界=0 四面={'north': 40, 'south': 40, 'east': 40, 'west': 40} 问题=0
+[PASS] PIE 空气墙碰撞 trace（角色高度 z=95 从中心向外）：命中距离 {'east': 4000.0, 'west': 4000.0, 'north': 4000.0, 'south': 4000.0}（空气墙内表面与木栅线 4000 重合）
+[PASS] PIE 边界 8 点站立：玩家最大 |x|/|y|=3950.0（场地半宽 4000，超出=0.0），最低 z=100.0（未掉出场地）
+[PASS] PIE 玩家真实 CharacterMovement 抵住四面空气墙：最大坐标 {'east': 3965.8, 'west': 3965.8, 'north': 3965.7, 'south': 3965.8}（墙线 4000，从 3935 起推、均 <4000 且确实顶到墙边）
+[PASS] PIE 导弹真实飞行被 +X 空气墙挡住：观测弹数=10 最大 x=3960.0（墙线 4000，未越界）
+[PASS] 边界阶段配置与角色 CDO 已还原读回一致：{"SpawnCap1": 30, "EnemyContactDamage": 1} {"bAimHasBeenSet": false, "AimDirection": {"x": 1, "y": 0, "z": 0}}
+[PASS] PIE 木栅 160 段几何包围范围全在 ±4000 内并贴齐：max_abs=4000.0 越界=0 四面={'north': 40, 'south': 40, 'east': 40, 'west': 40} 问题=0
+[PASS] 隐藏 InViewport CaptureViewport(bShowUI) 实机截图 ne：亮度=121.61 过曝=0.0000% HUD节点=0 → D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\fence-140\fence_r6141_final_unattended_ne_viewport.png
+[PASS] 隐藏 InViewport CaptureViewport(bShowUI) 实机截图 nw：亮度=121.58 过曝=0.0000% HUD节点=0 → D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\fence-140\fence_r6141_final_unattended_nw_viewport.png
+[PASS] 隐藏 InViewport CaptureViewport(bShowUI) 实机截图 sw：亮度=121.55 过曝=0.0000% HUD节点=0 → D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\fence-140\fence_r6141_final_unattended_sw_viewport.png
+[PASS] 隐藏 InViewport CaptureViewport(bShowUI) 实机截图 se：亮度=121.52 过曝=0.0000% HUD节点=0 → D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\fence-140\fence_r6141_final_unattended_se_viewport.png
+[PASS] 围栏阶段配置已还原读回一致
+[PASS] PIE 采样新刷敌人=60 只（玩家在墙边 (3900,0) 与角落 (3900,3900)）
+[PASS] 刷怪（首次观测含 ≤0.2s 移动）全部仍在空气墙/木栅线 ±4000 内：越界=0，范围 x[2652.6,3832.9] y[-1110.7,3789.6]
+[PASS] 刷怪落点与玩家保持安全距离（测试期敌速置 0 排除慢机观测延迟，圆心=玩家+越界反射）：最小=498.2 中位=812.6 最大=1305.0（要求≥380；环半径 500-1200）
+[PASS] PIE 玩家贴角落 7s+7s 后全部存活敌人仍在场内：敌人=93 最大 |x|/|y|=3884.1 越界=0
+[PASS] PIE 出界敌人（瞬移到 x=4300）被 TickEnemy 收回场内：0.6s 后位置=(3950.0, 0.0)
+[PASS] 刷怪安全阶段配置已还原读回一致：{"SpawnInterval1": 0.8, "SpawnBatch1": 1, "SpawnCap1": 30}
+[PASS] R5 对账：默认 BP_GameConfig 基础战斗 45 项与模型基线一致（缺=[] 不符=[]）
+[PASS] R5 对账：FORMAL_CFG 基础战斗字段与模型基线一致（不符=[]）
+[PASS] R5 射程：默认配置 PIE 按各弹 StartLocation 采到导弹 6 枚（样本≥3）
+[PASS] R5 射程：默认配置 PIE 导弹最远观察 990.6cm ≤ 射程 1000cm+30（旧配置 2s×1800=3600cm）
+[PASS] R5 射程：3 枚导弹飞到射程末段（≥850cm），3 枚观察到销毁（最远样本=[882.6, 954.7, 990.6]）
+[PASS] R5 射程：PIE 导弹实例 Damage=2 LaunchSpeed=1100（模型 2.0/1100.0）
+[PASS] R5 击杀[Normal]：PIE 默认配置 MaxHealth=6.0（模型 6.0）
+[PASS] R5 击杀[Normal]：PIE 默认配置 MoveSpeed=190.0（模型 190.0）
+[PASS] R5 击杀[Normal]：PIE 敌人 ContactDamage=1.0（模型 1.0）
+[PASS] R5 击杀[Normal]：PIE 默认配置 Health 序列 [6.0, 4.0, 2.0, 0.0]（理论 [6.0, 4.0, 2.0, 0.0]，每次命中 -2.0，MaxHealth=6.0，死亡=True）
+[PASS] R5 击杀[Normal]：敌人被默认配置导弹击杀，Kills 0→1
+[PASS] R5 击杀[Fast]：PIE 默认配置 MaxHealth=4.0（模型 4.0）
+[PASS] R5 击杀[Fast]：PIE 默认配置 MoveSpeed=300.0（模型 300.0）
+[PASS] R5 击杀[Fast]：PIE 敌人 ContactDamage=1.0（模型 1.0）
+[PASS] R5 击杀[Fast]：PIE 默认配置 Health 序列 [4.0, 2.0, 0.0]（理论 [4.0, 2.0, 0.0]，每次命中 -2.0，MaxHealth=4.0，死亡=True）
+[PASS] R5 击杀[Fast]：敌人被默认配置导弹击杀，Kills 1→2
+[PASS] R5 击杀[Heavy]：PIE 默认配置 MaxHealth=16.0（模型 16.0）
+[PASS] R5 击杀[Heavy]：PIE 默认配置 MoveSpeed=125.0（模型 125.0）
+[PASS] R5 击杀[Heavy]：PIE 敌人 ContactDamage=1.0（模型 1.0）
+[PASS] R5 击杀[Heavy]：PIE 默认配置 Health 序列 [16.0, 14.0, 12.0, 10.0, 8.0, 6.0, 4.0, 2.0, 0.0]（理论 [16.0, 14.0, 12.0, 10.0, 8.0, 6.0, 4.0, 2.0, 0.0]，每次命中 -2.0，MaxHealth=16.0，死亡=True）
+[PASS] R5 击杀[Heavy]：敌人被默认配置导弹击杀，Kills 2→3
+[PASS] R5 受击：PIE 默认配置玩家 MaxHealth=20（模型 20.0）
+[PASS] R5 受击：PIE 开局 Health=20 ≤ 模型 20.0
+[PASS] R5 受击：PIE 默认配置采到 20 个受击时刻（[(1, 3.149), (2, 3.703), (3, 4.237), (4, 4.803), (5, 5.338), (6, 5.87), (7, 6.392), (8, 6.922), (9, 7.46), (10, 7.994), (11, 8.524), (12, 8.925)]），全部相邻平均间隔 ≥0.35s（pairs=[(1, 0.554, 0.554), (1, 0.534, 0.534), (1, 0.566, 0.566), (1, 0.535, 0.535), (1, 0.532, 0.532), (1, 0.522, 0.522), (1, 0.53, 0.53), (1, 0.538, 0.538), (1, 0.534, 0.534), (1, 0.53, 0.53), (1, 0.401, 0.401), (1, 0.435, 0.435), (1, 0.71, 0.71), (1, 0.567, 0.567), (1, 0.567, 0.567), (1, 0.566, 0.566), (1, 0.566, 0.566), (1, 0.568, 0.568), (1, 0.533, 0.533)]）
+[PASS] R5 受击：PIE 首次可观察受击时刻 Elapsed=3.149s ≥ SpawnProtectSeconds=3.0s
+[PASS] R5 受击：默认配置受击扣血直至 Health=0.000；MaxHealth=20.0 / ContactDamage=1.0 = 20 次命中
+[PASS] R5 结算：默认配置玩家死亡进入失败结算 bRunEnded=True bWon=False Elapsed=13.44s
+[FAIL] R5 结算：默认配置失败结算文案与活文本一致：结算：文案非占位；本局期望「挑战失败」；含回主菜单/再来一局与数值前缀。读到：TxtTitle=对局结束
+TxtMenu=回主菜单
+TxtRetry=再来一局
+TxtElapsed=时间 --
+TxtKills=击杀 --
+TxtLevel=等级 --
+TxtRunGold=本局金币 --
+ApplyResultView=通关成功
+ApplyResultView=挑战失败
+ApplyResultV live=[] err=未找到 PIE 预览窗口
+[PASS] R5 受击/结算：仅临时关闭经验/升级门控的配置已还原并读回一致：{"BaseXPToLevel": 10, "EnemyXP": 1}
+[PASS] R5 分裂弹：默认配置 + 仅开 GameMode CDO RunSplitLevel=2 采到分裂小弹 14 枚（脚本找到目标=True，扫到主弹读数=96，MaxRange读不到/不符=[]）
+[PASS] R5 分裂弹：分裂小弹实例的运行时 MaxRange=[1000.0, 1000.0, 1000.0, 1000.0, 1000.0, 1000.0] 等于默认配置射程 1000（与主弹同一 EventTick 射程门）
+[PASS] R5 分裂弹：同样受射程限制，位移最远观察 992.5cm ≤ 射程 1000cm+120（旧行为可飞 2s×1100=2200cm）
+[PASS] R5 分裂弹：仅临时打开 RunSplitLevel 的 GameMode CDO 已还原：{"RunSplitLevel": 0}
+[PASS] 基础卡 PIE：找到 GameMode 与玩家 Pawn
+[PASS] 新局首面板 0/1/2 等级从 0 开始：[(1, 0), (2, 0), (0, 0)]
+[PASS] 伤害卡第一次 选卡 伤害强化(Id=0) CurrentLv=0 Level 0→1
+[PASS] 伤害卡一次生效：RunDamageBonus 0.000→0.400（步长 0.4）
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=0 Level 1→2
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=1 Level 2→3
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=2 Level 3→4
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=3 Level 4→5
+[PASS] 伤害卡落到子弹实例 Damage=2.4（期望 OpeningProjectileDamage+RunDamageBonus=2.400）
+[PASS] 生命卡第一次 选卡 生命强化(Id=1) CurrentLv=0 Level 5→6
+[PASS] 生命卡一次生效：Health 99999.00→100001.00，MaxHealth 99999.00→100001.00（步长 2.0）
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=4 Level 6→7
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=5 Level 7→8
+[PASS] 移速卡一次 选卡 移速强化(Id=2) CurrentLv=6 Level 8→9
+[PASS] 移速卡一次生效：MoveSpeedRef 620.00→640.00，CharacterMovement.MaxWalkSpeed 620.00→640.00（步长 20.0）
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=7 Level 9→10
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=8 Level 10→11
+[PASS] 翻倍三张旧卡的每级步长后，面板 CurrentLv 仍为显式计数 {1: 1, 0: 1, 2: 9}（0/1 各选一次仍显示 1；若按属性反推会掉到 0）
+[PASS] 步长恢复后关闭面板 选卡 移速强化(Id=2) CurrentLv=9 Level 11→12
+[PASS] 攻速基线 0 级 6 秒实发弹 14 发，中位间隔 0.4988 秒
+[PASS] 弹速基线 0 级实测中位 1099.7 cm/s，LaunchSpeed=[1100.0]，MaxRange=[1000.0]
+[PASS] 攻速卡第1次 选卡 攻速强化(Id=10) CurrentLv=0 Level 12→13
+[PASS] 攻速卡第2次 选卡 攻速强化(Id=10) CurrentLv=1 Level 13→14
+[PASS] 攻速卡第3次 选卡 攻速强化(Id=10) CurrentLv=2 Level 14→15
+[PASS] 攻速卡第4次 选卡 攻速强化(Id=10) CurrentLv=3 Level 15→16
+[PASS] 攻速卡超过 MaxUpgradeLevel=3 后仍在池：CurrentLv=3
+[PASS] 攻速卡第5次 选卡 攻速强化(Id=10) CurrentLv=4 Level 16→17
+[PASS] 攻速卡第6次 选卡 攻速强化(Id=10) CurrentLv=5 Level 17→18
+[PASS] 攻速卡第7次 选卡 攻速强化(Id=10) CurrentLv=6 Level 18→19
+[PASS] 攻速卡第8次 选卡 攻速强化(Id=10) CurrentLv=7 Level 19→20
+[PASS] 攻速卡第9次 选卡 攻速强化(Id=10) CurrentLv=8 Level 20→21
+[PASS] 攻速卡第10次 选卡 攻速强化(Id=10) CurrentLv=9 Level 21→22
+[PASS] 攻速卡第11次 选卡 攻速强化(Id=10) CurrentLv=10 Level 22→23
+[PASS] 攻速卡第12次 选卡 攻速强化(Id=10) CurrentLv=11 Level 23→24
+[PASS] 攻速卡第13次 选卡 攻速强化(Id=10) CurrentLv=12 Level 24→25
+[PASS] 攻速卡第14次 选卡 攻速强化(Id=10) CurrentLv=13 Level 25→26
+[PASS] 攻速卡第15次 选卡 攻速强化(Id=10) CurrentLv=14 Level 26→27
+[PASS] 攻速卡第16次 选卡 攻速强化(Id=10) CurrentLv=15 Level 27→28
+[PASS] 攻速卡第17次 选卡 攻速强化(Id=10) CurrentLv=16 Level 28→29
+[PASS] 攻速卡第18次 选卡 攻速强化(Id=10) CurrentLv=17 Level 29→30
+[PASS] 攻速卡第19次 选卡 攻速强化(Id=10) CurrentLv=18 Level 30→31
+[PASS] 攻速卡连续 19 次 CurrentLv 逐次 0→18：[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+[PASS] 攻速卡标题=True 文案=攻速 +0.08／级，开火间隔下限 0.2 秒
+[PASS] 攻速卡文案数值来自正式配置：攻速 +0.08／级，开火间隔下限 0.2 秒
+[PASS] 攻速 10 级实发弹 25 发 > 基线 14 发的 1.4 倍；中位间隔 0.4988→0.2683 秒
+[PASS] 攻速 19 级实发弹 34 发 > 10 级 25 发的 1.2 倍；中位间隔 0.2683→0.2 秒
+[PASS] 攻速 19 级触底后退出候选，面板仍有三张不同有效选项：ids=[1, 2, 0] Level=31
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=1 Level 31→32
+[PASS] 弹速卡第1次 选卡 弹速强化(Id=11) CurrentLv=0 Level 32→33
+[PASS] 弹速卡第2次 选卡 弹速强化(Id=11) CurrentLv=1 Level 33→34
+[PASS] 弹速卡第3次 选卡 弹速强化(Id=11) CurrentLv=2 Level 34→35
+[PASS] 弹速卡第4次 选卡 弹速强化(Id=11) CurrentLv=3 Level 35→36
+[PASS] 弹速卡第5次 选卡 弹速强化(Id=11) CurrentLv=4 Level 36→37
+[PASS] 弹速卡连续 5 次 CurrentLv 逐次 0→4：[0, 1, 2, 3, 4]
+[PASS] 弹速卡标题/文案=子弹速度 +110／级
+[PASS] 弹速 5 级子弹 LaunchSpeed=[1650.0]（期望 1650），实测中位速度 1592.0 cm/s，MaxRange=[1000.0]，最远位移 937.4
+[PASS] 弹速 5 级实测速度 1592.0 > 基线 1099.7 的 1.3 倍；射程读数 [1000.0]→[1000.0]，最远位移 912.7→937.4
+[PASS] 弹速升级后射程未随速度增大：MaxRange=[1000.0]，最大观察位移 937.4
+[PASS] 基础卡 PIE 临时配置已还原读回一致：{"BaseXPToLevel": 10, "UpgradeMaxHealthAdd": 2, "UpgradeWeightFireRate": 3, "UpgradeWeightLifesteal": 3}
+[PASS] 吸血 PIE：GameMode CDO RunShockwaveLevel=1 生效
+[PASS] 吸血 PIE：接触伤害后玩家 Health=12（非满血）
+[PASS] 吸血卡第一次 选卡 吸血强化(Id=12) CurrentLv=0 Level 0→1
+[FAIL] 吸血卡标题/文案=吸血 +2.0%/级，单次上限 1.0 点，每秒上限 1.0 点
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=0 Level 1→2
+[PASS] 吸血 PIE：排空面板并停怪后玩家仍存活且非满血 Health=14
+[FAIL] 默认主弹吸血：1.6 秒内未观察到子弹命中 [{"t": 0.0926, "gm": 15.04, "hs": [100.0], "dgm": 0.0, "dhs": [0.0]}, {"t": 0.345, "gm": 15.079999999999998, "hs": [100.0], "dgm": 0.04, "dhs": [0.0]}, {"t": 0.9403, "gm": 15.119999999999997, "hs": [100.0], "dgm": 0.04, "dhs": [0.0]}, {"t": 1.4277, "gm": 15.159999999999997, "hs": [100.0], "dgm": 0.0
+[FAIL] 默认冲击波同帧命中 3 只：实际伤害总计 25.0、原始回血 0.500 被每秒上限截到 Health 增量 0.92（期望 1.0）
+[PASS] AoE 每秒窗口内后续事件回血不超过 1：[{"t": 0.1764, "drops": [25.0, 0.0, 0.0], "heal": 0.92, "sum_drop": 25.0, "gm": 16.319999999999993, "t_end": 0.1764}, {"t": 1.3032, "drops": [25.0, 25.0, 25.0], "heal": 1.0, "sum_drop": 75.0, "gm": 17.319999999999993, "t_end": 1.3032}]
+[PASS] 吸血单次上限（临时 UpgradeLifestealAdd=0.5）：实际伤害 25.0、原始回血 12.50 被截到 1.0（期望 1.0）
+[PASS] 过量伤害吸血：冲击波请求 40 点连续三次实际伤害=[40.0, 40.0, 20.0]，Health 增量=[0.8, 0.8, 0.4]（第三次只按剩余 20 点×0.02=0.4）
+[PASS] 吸血 PIE 临时配置与 GameMode CDO 已还原读回一致：{"UpgradeLifestealAdd": 0.02, "UpgradeShockwaveCooldown": 4, "EnemyNormalHealth": 6}
+[PASS] 扩散在 MultiShot=0 时退出候选，面板仅剩三张有效基础卡：ids=[2, 1, 0]
+[PASS] 扩散门槛面板关闭 选卡 移速强化(Id=2) CurrentLv=0 Level 0→1
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=1 Level 1→2
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=0 Level 2→3
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=1 Level 3→4
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=2 Level 4→5
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=3 Level 5→6
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=4 Level 6→7
+[PASS] 排空额外面板 选卡 移速强化(Id=2) CurrentLv=2 Level 7→8
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=5 Level 8→9
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=6 Level 9→10
+[PASS] 排空额外面板 选卡 生命强化(Id=1) CurrentLv=7 Level 10→11
+[PASS] 多重射击真实选卡 选卡 多重射击(Id=3) CurrentLv=0 Level 11→12
+[PASS] 多重射击真实生效：RunMultiShotCount 0→1，标题=多重射击
+[FAIL] 阶段 upgradeaudit 异常：Parameter error: /Game/Game/Maps/UEDPIE_0_L_Arena.L_Arena:PersistentLevel.BP_Enemy_Normal_C_33 is not valid Actor for property 'actor'.
+[PASS] PIE 零蓝图运行时错误（蓝图运行时错误=0、Accessed None=0、PIE Error=0；总 Error 行=1133）path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1081608→2724729)；closed_marker=True；Error=1133；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=13410
+
+摘记：
+  HUD 活文本与矩形：
+  移速五读数：配置=500 MoveSpeedRef=500 MaxWalkSpeed=500 View.MoveSpeed=500 View.MoveSpeedDisplay=5 HUD=None
+  升级看到的标题：["冲击波", "吸血强化", "伤害强化", "冲击波", "吸血强化", "伤害强化", "冲击波", "吸血强化", "伤害强化", "冲击波", "吸血强化", "伤害强化", "冲击波", "吸血强化", "伤害强化"]
+  血条门控：小怪=4 受伤=2 带血条=0 BP_EnemyHPBar=0
+  血条吸顶：elites=1 samples=6 worst_px=0.00 worst_world=0.00
+  性能[同屏200]：敌人=200 平均=29.6 1%low=18.6 窗口帧数=740 尝试记录=[(29.5, 15.2, False), (29.6, 18.6, False), (29.4, 13.3, False)] 序列(0.5s，采样本身有开销)=[0.0, 58.0, 0.0, 55.9, 0.0, 59.3, 0.0, 59.2, 0.0, 56.2]
+  性能[常规密度]：敌人=27 平均=32.6 1%low=18.8 窗口帧数=815 尝试记录=[(32.6, 18.8, False), (30.0, 28.2, False), (30.0, 20.5, False)] 序列(0.5s，采样本身有开销)=[55.6, 0.0, 56.1, 0.0, 56.2, 0.0, 56.4, 0.0, 56.2, 56.4]
+  性能[同屏200(分散对照)]：敌人=200 平均=30.0 1%low=21.1 窗口帧数=750 尝试记录=[(30.0, 21.1, True)] 序列(0.5s，采样本身有开销)=[56.4, 0.0, 56.1, 0.0, 56.1, 0.0, 56.0, 0.0, 56.2, 0.0]
+  无限池：seen=[0, 1, 2, 3, 5, 6, 7, 10, 11, 12] selected=[0, 1, 2, 3, 5, 6, 7, 10, 11, 12] base_offers=8 repeats=2 Level=27 XP=12 XPToNext=28
+  运行期木栅几何：{"metrics": {"count": 160, "sides": {"north": 40, "south": 40, "east": 40, "west": 40}, "max_abs": 4000.0, "outside": 0}, "problems": []}
+  边界：walls=['Wall_East', 'Wall_North', 'Wall_South', 'Wall_West'] visible=[] trace={'east': 4000.0, 'west': 4000.0, 'north': 4000.0, 'south': 4000.0} 边界8点 max_abs=3950.0 min_z=100.0 推向={'east': 3965.8, 'west': 3965.8, 'north': 3965.7, 'south': 3965.8} 导弹 max_x=3960.0 弹数=10
+  fence 几何：{"metrics": {"count": 160, "sides": {"north": 40, "south": 40, "east": 40, "west": 40}, "max_abs": 4000.0, "outside": 0}, "problems": []}
+  隐藏 InViewport 没有独立 Preview 窗口，ne 为 CaptureViewport 截图（无 Slate HUD）；带 Slate 的实机截图待可见窗口
+  隐藏 InViewport 没有独立 Preview 窗口，nw 为 CaptureViewport 截图（无 Slate HUD）；带 Slate 的实机截图待可见窗口
+  隐藏 InViewport 没有独立 Preview 窗口，sw 为 CaptureViewport 截图（无 Slate HUD）；带 Slate 的实机截图待可见窗口
+  隐藏 InViewport 没有独立 Preview 窗口，se 为 CaptureViewport 截图（无 Slate HUD）；带 Slate 的实机截图待可见窗口
+  fence 截图：[{"game_png": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-141\\Tools\\out\\fence-140\\fence_r6141_final_unattended_ne_viewport.png", "viewport_png": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-141\\Tools\\out\\fence-140\\fence_r6141_final_unattended_ne_viewport.png"}, {"game_png": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-141\\Tools\\out\\fence-140\\fence_r6141_final_unattended_nw_viewport.png", "viewport_png": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-141\\Tools\\out\\fence-140\\fence_r6141_final_unattended_nw_viewport.png"}, {"game_png": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-141\\Tools\\out\\fence-140\\fence_r6141_final_unattended_sw_viewport.png", "viewport_png": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-141\\Tools\\out\\fence-140\\fence_r6141_final_unattended_sw_viewport.png"}, {"game_png": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-141\\Tools\\out\\fence-140\\fence_r6141_final_unattended_se_viewport.png", "viewport_png": "D:\\Projects\\BigFishRoguelike.worktrees\\r6-141\\Tools\\out\\fence-140\\fence_r6141_final_unattended_se_viewport.png"}]
+  刷怪安全距离样本：[{"spot": [3900.0, 0.0], "x": 3019.6, "y": 24.3, "dist": 880.8}, {"spot": [3900.0, 0.0], "x": 3201.1, "y": -15.9, "dist": 699.1}, {"spot": [3900.0, 0.0], "x": 3212.6, "y": -710.1, "dist": 988.3}, {"spot": [3900.0, 0.0], "x": 3658.5, "y": -1110.7, "dist": 1136.7}, {"spot": [3900.0, 0.0], "x": 3828.5, "y": 1002.3, "dist": 1004.9}, {"spot": [3900.0, 0.0], "x": 2939.8, "y": 779.6, "dist": 1236.8}, {"spot": [3900.0, 0.0], "x": 3049.6, "y": -108.5, "dist": 857.3}, {"spot": [3900.0, 0.0], "x": 3299.7, "y": 847.4, "dist": 1038.5}, {"spot": [3900.0, 0.0], "x": 3261.4, "y": -794.2, "dist": 1019.1}, {"spot": [3900.0, 0.0], "x": 3714.8, "y": -593.3, "dist": 621.5}, {"spot": [3900.0, 0.0], "x": 3122.1, "y": 53.4, "dist": 779.7}, {"spot": [3900.0, 0.0], "x": 3782.1, "y": 754.0, "dist": 763.1}, {"spot": [3900.0, 0.0], "x": 2818.1, "y": -468.8, "dist": 1179.2}, {"spot": [3900.0, 0.0], "x": 2890.3, "y": -405.4, "dist": 1088.0}, {"spot": [3900.0, 0.0], "x": 3498.2, "y": -722.0, "dist": 826.2}, {"spot": [3900.0, 0.0], "x": 3719.1, "y": -752.2, "dist": 773.7}, {"spot": [3900.0, 0.0], "x": 3049.3, "y": -533.4, "dist": 1004.1}, {"spot": [3900.0, 0.0], "x": 2890.0, "y": -65.8, "dist": 1012.1}, {"spot": [3900.0, 0.0], "x": 3747.7, "y": 511.4, "dist": 533.5}, {"spot": [3900.0, 0.0], "x": 2652.6, "y": 13.6, "dist": 1247.5}, {"spot": [3900.0, 0.0], "x": 3721.0, "y": -849.2, "dist": 867.8}, {"spot": [3900.0, 0.0], "x": 3691.9, "y": -499.9, "dist": 541.4}, {"spot": [3900.0, 0.0], "x": 3572.6, "y": 647.0, "dist": 725.2}, {"spot": [3900.0, 0.0], "x": 3795.2, "y": 609.5, "dist": 618.5}]
+  R5 射程：limit=1000 speed=1100 elapsed=2.076120376586914 bullets={"BP_OpeningProjectile_C_1": {"max": 882.6252605766058, "last": 882.6252605766058, "n": 2, "first": 0.17574214935302734, "last_t": 0.276447057723999, "gone": true, "sx": 80.0, "sy": 0.0}, "BP_OpeningProjectile_C_2": {"max": 954.684503749013, "last": 954.684503749013, "n": 6, "first": 0.21138501167297363, "last_t": 0.8440835475921631, "gone": true, "sx": 80.0, "sy": 0.0}, "BP_OpeningProjectile_C_3": {"max": 990.614790096879, "last": 990.614790096879, "n": 6, "first": 0.5754978656768799, "last_t": 1.374234914779663, "gone": true, "sx": 80.0, "sy": 0.0}, "BP_OpeningProjectile_C_4": {"max": 843.9147185534239, "last": 843.9147185534239, "n": 5, "first": 1.0761277675628662, "last_t": 1.7083439826965332, "gone": true, "sx": 80.0, "sy": 0.0}, "BP_OpeningProjectile_C_5": {"max": 624.0940194576979, "last": 624.0940194576979, "n": 2, "first": 1.7745802402496338, "last_t": 2.0450592041015625, "gone": false, "sx": 80.0, "sy": 0.0}, "BP_OpeningProjectile_C_6": {"max": 72.68173061311245, "last": 72.68173061311245, "n": 1, "first": 2.076120376586914, "last_t": 2.076120376586914, "gone": false, "sx": 80.0, "sy": 0.0}}
+  R5 击杀[Normal]：seq=[6.0, 4.0, 2.0, 0.0] max=6.0 speed=190.0 kills=1 duration=1.32s
+  R5 击杀[Fast]：seq=[4.0, 2.0, 0.0] max=4.0 speed=300.0 kills=2 duration=0.92s
+  R5 击杀[Heavy]：seq=[16.0, 14.0, 12.0, 10.0, 8.0, 6.0, 4.0, 2.0, 0.0] max=16.0 speed=125.0 kills=3 duration=3.92s
+  R5 受击 fast_pairs=[(1, 0.554, 0.554), (1, 0.534, 0.534), (1, 0.566, 0.566), (1, 0.535, 0.535), (1, 0.532, 0.532), (1, 0.522, 0.522), (1, 0.53, 0.53), (1, 0.538, 0.538), (1, 0.534, 0.534), (1, 0.53, 0.53)]
+  R5 分裂弹 elapsed=25.00301718711853 near=2 split={"BP_OpeningProjectile_C_62": {"max": 76.14408880472183, "last": 76.14408880472183, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 116.72471009194851, "sy": 0.0}, "BP_OpeningProjectile_C_63": {"max": 0.0, "last": 0.0, "n": 0, "gone": true, "mr": 1000.0, "anchor": null}, "BP_OpeningProjectile_C_64": {"max": 0.0, "last": 0.0, "n": 0, "gone": true, "mr": 1000.0, "anchor": null}, "BP_OpeningProjectile_C_67": {"max": 992.5319835543633, "last": 992.5319835543633, "n": 4, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 299.49400044977665, "sy": 0.0}, "BP_OpeningProjectile_C_68": {"max": 182.75334164500237, "last": 182.75334164500237, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 299.49400044977665, "sy": 0.0}, "BP_OpeningProjectile_C_69": {"max": 256.27448186278343, "last": 256.27448186278343, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 299.49400044977665, "sy": 0.0}, "BP_OpeningProjectile_C_86": {"max": 183.28959047794336, "last": 183.28959047794336, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 519.7282965481281, "sy": 0.0}, "BP_OpeningProjectile_C_87": {"max": 256.72636069357407, "last": 256.72636069357407, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 519.7282965481281, "sy": 0.0}, "BP_OpeningProjectile_C_88": {"max": 295.081601291895, "last": 295.081601291895, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 519.7282965481281, "sy": 0.0}, "BP_OpeningProjectile_C_89": {"max": 295.0816012918949, "last": 295.0816012918949, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 519.7282965481281, "sy": 0.0}, "BP_OpeningProjectile_C_110": {"max": 808.5084695369004, "last": 808.5084695369004, "n": 2, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 80.0, "sy": 0.0}, "BP_OpeningProjectile_C_111": {"max": 881.3647713512181, "last": 881.3647713512181, "n": 2, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 80.0, "sy": 0.0}, "BP_OpeningProjectile_C_154": {"max": 588.6553198099136, "last": 588.6553198099136, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 80.0, "sy": 0.0}, "BP_OpeningProjectile_C_155": {"max": 662.179320305586, "last": 662.179320305586, "n": 1, "gone": false, "mr": 1000.0, "anchor": "StartLocation", "sx": 80.0, "sy": 0.0}}
+  基础卡 PIE：攻击速度基线 {"count": 14, "median": 0.4988, "gaps": [0.0261, 0.4934, 0.4967, 0.5076, 0.4953, 0.4927, 0.5017, 0.5007, 0.4988, 0.4995, 0.5009, 0.4985, 0.5008], "elapsed": 6.019}
+  基础卡 PIE：弹速基线 {"bullets": 7, "valid": 7, "median_speed": 1099.6628662598857, "speeds": [1393.567163089733, 1107.621609089678, 1099.6628662598857, 1011.9714323124718, 1142.3694552694217, 1098.9461479035692, 1072.534402750736], "launch": [1100.0], "ranges": [1000.0], "max_dist": 912.6630712300539, "elapsed": 2.661}
+  基础卡 PIE：攻速 10 级 {"count": 25, "median": 0.2683, "gaps": [0.0, 0.0, 0.0267, 0.2594, 0.2995, 0.2683, 0.267, 0.2982, 0.2671, 0.2686, 0.2988, 0.269, 0.2637, 0.3008, 0.2659, 0.2668, 0.2997, 0.2698, 0.2633, 0.3006, 0.2683, 0.2701, 0.2938, 0.2679], "elapsed": 6.027}
+  基础卡 PIE：攻速 19 级 {"count": 34, "median": 0.2, "gaps": [0.0, 0.0, 0.0, 0.0179, 0.2144, 0.1898, 0.2057, 0.2106, 0.2192, 0.1989, 0.1998, 0.2004, 0.1997, 0.2005, 0.1992, 0.1995, 0.201, 0.1998, 0.2001, 0.2001, 0.2006, 0.2, 0.1642, 0.2076, 0.1871, 0.1986, 0.2046, 0.2088, 0.2071, 0.1877, 0.206, 0.1852, 0.2031], "elapsed": 6.016}
+  基础卡 PIE：弹速 5 级 {"bullets": 17, "valid": 14, "median_speed": 1591.9552227593563, "speeds": [1384.0874342294387, 1336.4634739476678, 1532.515817214204, 1638.7469132797564, 1583.3745106076813, 1700.9577391665905, 1588.5268188604898, 1643.9596919087267, 1597.9070927161408, 1585.7401002357612, 1595.3836266582225, 1599.9291734880671, 1534.5260424759988, 1912.0803989120989], "launch": [1650.0], "ranges": [1000.0], "max_dist": 937.4270355328918, "elapsed": 2.645}
+  吸血 PIE：主弹事件=[{"t": 0.1764, "drops": [25.0, 0.0, 0.0], "heal": 0.92, "sum_drop": 25.0, "gm": 16.319999999999993, "t_end": 0.1764}, {"t": 1.3032, "drops": [25.0, 25.0, 25.0], "heal": 1.0, "sum_drop": 75.0, "gm": 17.319999999999993, "t_end": 1.3032}] AoE事件=[{"t": 0.1764, "drops": [25.0, 0.0, 0.0], "heal": 0.92, "sum_drop": 25.0, "gm": 16.319999999999993}, {"t": 1.3032, "drops": [25.0, 25.0, 25.0], "heal": 1.0, "sum_drop": 75.0, "gm": 17.319999999999993}] 单次上限事件=[{"t": 0.5676, "drops": [25.0], "heal": 1.0, "sum_drop": 25.0, "gm": 18.319999999999993}] 过量伤害事件=[{"t": 1.1377, "drops": [40.0], "heal": 0.8, "sum_drop": 40.0, "gm": 20.119999999999994}, {"t": 2.6311, "drops": [40.0], "heal": 0.8, "sum_drop": 40.0, "gm": 20.919999999999995}, {"t": 4.154, "drops": [20.0], "heal": 0.4, "sum_drop": 20.0, "gm": 21.319999999999993}]
+  收尾回主菜单失败：MCP 连不上 http://127.0.0.1:8141/mcp：<urlopen error [WinError 10061] 由于目标计算机积极拒绝，无法连接。>。请在已打开的编辑器控制台执行：ModelContextProtocol.StartServer 8141
+  session_log forced_path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log existed=True grew=True delta=1643121 baseline_size=1081608 reason=ok
+  path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (1081608→2724729)；closed_marker=True；Error=1133；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=13410

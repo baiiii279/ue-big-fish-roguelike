@@ -1,0 +1,17 @@
+PROBE MCP 在监听 127.0.0.1:8141
+session_log forced_path D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_MainMenu pie=False dirty=- save=skipped
+[PASS] 性能[同屏200] 同屏敌人数=200（目标≥195）
+[FAIL] 性能[同屏200] 平均 FPS=16.3（目标≥30）窗口帧数=408 尝试=3
+[FAIL] 性能[同屏200] 1% low FPS=14.5（目标≥20）尝试=3
+[PASS] 性能[同屏200] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] 性能[常规密度] 同屏敌人数=27（目标≥25）
+[FAIL] 性能[常规密度] 平均 FPS=16.4（目标≥60，60 上限下 59.5+ 视为到线）窗口帧数=410 尝试=3
+[PASS] 性能[常规密度] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] 性能[同屏200(分散对照)] 配置已还原读回一致：{"SpawnBatch1": 1, "SpawnCap1": 30, "EnemyNormalHealth": 6}
+LOAD_LEVEL /Game/Game/Maps/L_MainMenu cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+[PASS] PIE 零蓝图运行时错误（蓝图运行时错误=0、Accessed None=0、PIE Error=0；总 Error 行=0）path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (281020→410698)；closed_marker=False；Error=0；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=796
+报告： D:\Projects\BigFishRoguelike.worktrees\r6-141\Tools\out\round2_check_r6141_perf_unattended_20261223-000838_report.txt
+round2_check FAIL results=9

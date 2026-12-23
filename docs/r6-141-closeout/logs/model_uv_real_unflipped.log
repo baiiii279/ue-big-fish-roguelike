@@ -1,0 +1,4 @@
+FAIL vt 数 144180 != v 数 144183（每个顶点一条 UV，v/vt 用同一索引）
+FAIL 面角 v/vt 索引不一致 449476/449997 个（应为 f v/vt/vn 且 v 与 vt 索引相同）
+FAIL OBJ 的 V 没有为 UE 预翻转：1000/1000 个采样与源 GLB 的 (u,v) 一致、只有 10/1000 与 (u,1-v) 一致；UE OBJ 导入器还会再翻一次 V，请先写 vt.y=1-v
+MODEL_UV FAIL v=144183 vt=144180 samples=1000 raw=1000 flipped=10 both=10 unmatched=0 aligned=False problems=3

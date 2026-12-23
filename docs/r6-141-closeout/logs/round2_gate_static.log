@@ -1,0 +1,92 @@
+LEVELUP_TEXT title=3 desc=3 lv=3 btn=3 问题=0
+LEVELUP_LAYOUT card=380.0x0.0 gap=24.0 content=340.0 items=12 问题=0
+HUD_LAYOUT h1=144 h2=220 gap=16 anchors={'x': 0, 'y': 0} 问题=0
+XP_BAR BarXP=True SetPercent=True 问题=0
+ENEMY_HPBAR spawn=1 问题=0
+HPBAR_ANCHOR space=Screen tick=1 setloc=1 问题=0
+PERF_WIRING 变量=True 节点=1 问题=0
+UPDATEANIM_BODY cache=1 call=1 问题=0
+ENEMY_CAST casts=3 guarded=3 问题=0
+LEVEL_UNCAPPED BranchCap=0 CanStart=XP 问题=0
+XP_CURVE Refresh=1 SetLevel前置=True 初始=BaseXPToLevel 问题=0
+UNLIMITED_XP base_uncapped=True distinct3=True hud_pair=True 问题=0
+POOL_EMPTY quiet=True branch=True 问题=0
+AIM vars=21 锁敌=0 基准方向=True 问题=0
+COMBAT_GATE pure=True state=True enemy=True blade=True contact=True shock=True split=True Player=True Enemy=True 问题=0
+CAMERA pitch=-75.0 arm=800 问题=0
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+GRASS material=/Game/Game/Art/Env/M_Grass_LowPoly.M_Grass_LowPoly floor=/Game/Game/Art/Env/M_Grass_LowPoly.M_Grass_LowPoly base=LinearInterpolate textures=diff+normal tiling=48/4 mix_alpha=0.30 normal=SAMPLERTYPE_Normal roughness=0.85 desat=0.65,0.65 问题=0
+LIGHTING DL_old=6.00 DL=3.50 ratio=58.3% shadows=False spec=0.30 sky=0.80 fog=(0.008,0.40,2000) pp_ov=True shadow=absent enemy_meshes=12 enemies_bad=0 walls_ok=4 gem_meshes=1 问题=0
+LOAD_LEVEL /Game/Game/Maps/L_Arena cur=/Game/Game/Maps/L_Arena pie=False dirty=- save=skipped
+WALLS walls=4 visible=0 air={"Wall_East": 4000.0, "Wall_West": -4000.0, "Wall_North": 4000.0, "Wall_South": -4000.0} fence=±4000 fence_max=4000.00 clamp_axes=2 问题=0
+SPAWN_SAFETY center=Player reflect=True clamp=True 问题=0
+DECOR instances=106 meshes=8 counts={"TreeDefault": 4, "TreePineTallB": 4, "RockSmallA": 8, "RockSmallG": 8, "StumpRound": 12, "Grass": 40, "FlowerRedA": 15, "FlowerYellowA": 15} min_radius=362.0 big_min=959.1 big_nn=959.1-1146.4 wall_segments=160 wall_sides={"north": 40, "south": 40, "east": 40, "west": 40} wall_proxies=4 camera_pitch=-75.0 arm=800 lag=True speed=8 maxlag=150 lookahead=100 lean=3 dust=0.25/0.4000000059604645 问题=0
+SPEED 配置=500 校验表=500 升级增量=20 问题=0
+GM_DSL (fn BuildMinimapView () (bind _returnvalue (BigFish|Minimap|BuildMinimapSnapshot (not (BigFish|Run|IsCombatBlocked)) (Variables|Default|GetPlayerCharacterRef))) (return _returnvalue))
+PULL_DSL (fn PullHUD () (bind _hudwidget (Variables|Default|GetHUDWidget)) (bind _minimap (Class|WBPHUD|GetMinimap _hudwidget)) (if (|GetbSetupRunDone) (Utilities|IsValid _hudwidget (:"Is Valid" (bind _asbp_game_mode (Utilities|Casting|CastToBP_GameMode (Game|GetGameMode))) (bind _view (Class|BPGameMode|BuildHUDView _asbp_game_mode)) (Class|WBPHUD|ApplyHUDView _hudwidget _view) (bind _view_1 (Class|BPGameMode|BuildMinimapView _asbp_game_mode)) (Utilities|IsValid _minimap (:"Is Valid" (BigFish|Minimap|App
+MINIMAP_SLOT {"offsets": {"left": -24, "top": 24, "right": 240, "bottom": 240}, "anchors": {"minimum": {"x": 1, "y": 0}, "maximum": {"x": 1, "y": 0}}, "alignment": {"x": 1, "y": 0}}
+MINIMAP_WIDGET {"visibility": "HitTestInvisible", "info": {"widget": {"refPath": "/Game/Game/UI/WBP_HUD.WBP_HUD:WidgetTree.Minimap"}, "parent": {"refPath": "/Game/Game/UI/WBP_HUD.WBP_HUD:WidgetTree.RootCanvas"}, "slot": {"refPath": "/Game/Game/UI/WBP_HUD.WBP_HUD:WidgetTree.RootCanvas.CanvasPanelSlot_0"}, "namedSlotHost": "None", "widgetClassPath": {"refPath": "/Script/BigFishRoguelike.MinimapWidget"}, "widgetName": "Minimap", "bIsVariable": true, "bInherited": false, "uIComponents": []}}
+PASS UpdateRunAnim graph readable (62 nodes)
+PASS UpdateRunAnim has exactly one GetWeaponFacingDirection node (got 1)
+PASS facing node type is BigFish|Weapon|GetWeaponFacingDirection
+PASS facing.Owner <- self reference (Variables|Self-Reference)
+PASS facing.AimDirection <- GetAimDirection (GetAimDirection)
+PASS facing.bAimHasBeenSet <- GetbAimHasBeenSet (GetbAimHasBeenSet)
+PASS facing.ReturnValue -> exactly one MakeRotFromX (got 1)
+PASS facing.ReturnValue -> MakeRotFromX.X (pin=X)
+PASS MakeRotFromX.X only source is facing.ReturnValue
+PASS MakeRotFromX.ReturnValue -> exactly one RInterpTo (got 1)
+PASS MakeRotFromX.ReturnValue -> RInterpTo.Target (pin=Target)
+PASS RInterpTo.Current <- GetCurrentYawRot (GetCurrentYawRot)
+PASS RInterpTo.DeltaTime <- UpdateRunAnim.DeltaSeconds (K2Node_FunctionEntry_0.DeltaSeconds)
+PASS RInterpTo.InterpSpeed <- GetYawInterpSpeed (GetYawInterpSpeed)
+PASS RInterpTo.ReturnValue -> SetCurrentYawRot (got 1)
+PASS RInterpTo.ReturnValue -> SetCurrentYawRot.CurrentYawRot
+PASS UpdateRunAnim no longer contains SelectRotator
+PASS UpdateRunAnim no longer contains SelectVector
+PASS no MakeRotFromX directly fed by GetAimDirection (old aim-only path)
+PASS UpdateRunAnim function entry present
+PASS SetCurrentYawRot is reachable from the UpdateRunAnim entry exec chain
+PASS UpdateRunAnim keeps VectorLengthXY for walk blend
+PASS UpdateRunAnim keeps SetRelativeLocation with Target <- GetBodyMesh
+PASS UpdateRunAnim keeps SetWorldRotation with Target <- GetBodyMesh
+PASS UpdateIdleAnim still consumes CurrentYawRot (shared facing cache)
+PASS EventGraph UpdateRunAnim call is reachable from EventTick
+PASS EventGraph UpdateIdleAnim call is reachable from EventTick
+AIM vars=21 锁敌=0 基准方向=True 问题=0
+PASS round2_gate.aim_check passes (FireOpeningShot aim logic intact)
+PASS BigFishWeaponLibrary.h declares GetWeaponFacingDirection(WorldContext, Owner, AimDirection, bAimHasBeenSet)
+PASS BigFishWeaponLibrary.cpp defines GetWeaponFacingDirection
+PASS facing branches on weapon choice == 1 (blade)
+PASS blade branch reads Owner velocity with Z zeroed
+PASS blade branch returns normalized horizontal velocity, last facing when stopped
+PASS facing reads last facing via ReadCurrentFacing(Owner)
+PASS missile branch keeps AimDirection when bAimHasBeenSet, normalized horizontal
+PASS missile branch keeps current facing when Aim not set (no velocity fallback)
+PASS facing falls back to Forward for null Owner
+PASS ReadCurrentFacing reads pawn CurrentYawRot rotator and falls back to ActorForwardVector
+PASS ArrangeBladeOrbits sets SlotAngle=360/Total*Index and resets OrbitAngle=0 for every blade
+PASS ApplyBladeOrbit calls ArrangeBladeOrbits after speed/radius change
+PASS ApplyBladeOrbit does not touch WeaponDamage/HitInterval (attack cadence unchanged)
+PASS AddOrbitBlades calls ArrangeBladeOrbits after adding blades
+PASS AddOrbitBlades copies Template WeaponDamage/HitInterval to new blades
+PASS ApplyRunLoadout initial spawn uses SlotAngle=360/BladeCount*Index and OrbitAngle=0
+PASS ApplyRunLoadout existing-blade path calls ArrangeBladeOrbits
+PASS AWeaponBase::Tick advances OrbitAngle by OrbitAngularSpeed*DeltaSeconds and uses SlotAngle+OrbitAngle
+PASS AWeaponBase::ApplyContact still gates each blade by HitInterval via LastContactTime
+PASS slot model n=2 adjacent polar gaps ['180.0', '180.0'] -> 180.0 deg (want 180.0 +-2)
+PASS slot model n=3 adjacent polar gaps ['120.0', '120.0', '120.0'] -> 120.0 deg (want 120.0 +-2)
+PASS slot model n=4 adjacent polar gaps ['90.0', '90.0', '90.0', '90.0'] -> 90.0 deg (want 90.0 +-2)
+PAUSE_MENU texts=3/3 btn=True esc=True resume=True freeze=True openmenu=True 问题=0
+INPUT_FACING_STATIC move=['A', 'D', 'S', 'W'] aim=DownLeftRightUp facing_moves=False fallback=True problems=0
+R5_BASE 字段=45 问题=0
+HIT_FEEDBACK flash=1 end=1 sound=1 variants=3 问题=0
+WEAPON_MODELS whale_tail=1 whale_projectile=1 textures=4 问题=0
+UPGRADE_AUDIT spread_gate=True fire_saturation=True lifesteal_saturation=True problems=0
+TIMELINE_COUNTDOWN cfg=720.0/180.0 state=True hud=True stop=1 win=NotifyGPTDefeated 问题=0
+TOWER_HUD fields=['TowerDefeated', 'TowerTotal'] defaults={'TowerDefeated': 0, 'TowerTotal': 0} build_def=2 build_total=2 txt=True problems=0
+PLAYER_MODEL mesh=SM_Player_Dafeiyu_Q_R6 slots=['dafeiyu_q_r6_mat'] tris=149996 lods=3 height=179.99 问题=0
+PLAYER_UV PASS samples=6000 raw=6000 flipped=45 unmatched=0 problems=0 remote=ok
+GPT_SKILL_GATE config_fields=25 problems=0
+R6_137_UI vars=3 toast=True build_fill=2 apply_tokens=5 问题=0
+ROUND2_STATIC PASS problems=0

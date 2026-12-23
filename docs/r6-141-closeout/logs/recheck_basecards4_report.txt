@@ -1,0 +1,10 @@
+round2_check 报告  2026-12-23 10:19:43 Asia/Shanghai
+tag=r6141_recheck_basecards4 通过=3 失败=1 共=4
+[PASS] 基础卡 PIE：找到 GameMode 与玩家 Pawn
+[PASS] 新局首面板 0/1/2 等级从 0 开始：[(0, 0), (1, 0), (2, 0)]
+[FAIL] 伤害卡第一次 选卡 伤害强化(Id=0) CurrentLv=0 Level 0→0 clicked=True open=True
+[PASS] PIE 零蓝图运行时错误（蓝图运行时错误=0、Accessed None=0、PIE Error=0；总 Error 行=4）path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (404912→441958)；closed_marker=False；Error=4；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=335
+
+摘记：
+  session_log forced_path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log existed=True grew=True delta=37046 baseline_size=404912 reason=ok
+  path=D:\Projects\BigFishRoguelike.worktrees\r6-141\Saved\Logs\BigFishRoguelike.log；existed=True；grew=True (404912→441958)；closed_marker=False；Error=4；AccessedNone=0；BPRuntimeError=0；PIEError=0；lines=335

@@ -1,0 +1,6 @@
+PASS flipped aligned quad
+PASS unflipped quad rejected: OBJ 的 V 没有为 UE 预翻转：4/4 个采样与源 GLB 的 (u,v) 一致、只有 0/4 与 (u,1-v) 一致；UE OBJ 导入器还会再翻一次 V，请先写 vt.y=1-v
+PASS prepare.json self-declared flip ignored
+PASS misaligned v/vt rejected: 面角 v/vt 索引不一致 6/6 个（应为 f v/vt/vn 且 v 与 vt 索引相同）
+PASS vt/v count mismatch rejected: vt 数 5 != v 数 4（每个顶点一条 UV，v/vt 用同一索引）
+MODEL_UV_TEST failures=0

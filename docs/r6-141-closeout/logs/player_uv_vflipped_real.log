@@ -1,0 +1,2 @@
+FAIL UE 玩家网格 UV 是源 GLB 的 V 翻转（旧 #135 上色错误回归）：6000/6000 个采样匹配 (u,1-v)，只有 45/6000 匹配 (u,v)
+PLAYER_UV_SAMPLE FAIL samples=6000 raw=45 flipped=6000 unmatched=0 problems=1

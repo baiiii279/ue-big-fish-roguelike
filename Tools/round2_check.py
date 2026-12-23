@@ -2821,16 +2821,28 @@ def _bc_park_enemies(m, keep=None):
         for actor in find_actors(m, actor_type=cls):
             if ref_path(actor) in keep:
                 continue
-            _r5_pose(m, actor, 3800.0, -3800.0 - (moved % 4) * 90.0, 100.0)
+            try:
+                _r5_pose(m, actor, 3800.0, -3800.0 - (moved % 4) * 90.0, 100.0)
+            except mcp_ue.McpError as exc:
+                if "not valid Actor" not in str(exc):
+                    raise
+                continue
             moved += 1
     return moved
 
 
 def _bc_park_gems(m):
     gems = find_actors(m, actor_type=BC_GEM_CLASS)
+    parked = 0
     for index, gem in enumerate(gems):
-        _r5_pose(m, gem, 3800.0, 3600.0 + (index % 4) * 60.0, 100.0)
-    return len(gems)
+        try:
+            _r5_pose(m, gem, 3800.0, 3600.0 + (index % 4) * 60.0, 100.0)
+        except mcp_ue.McpError as exc:
+            if "not valid Actor" not in str(exc):
+                raise
+            continue
+        parked += 1
+    return parked
 
 
 def _bc_script_fire(duration):
@@ -3172,7 +3184,12 @@ def _bc_full_enemies(m, count, minimum=50.0):
     found = []
     for cls in resolve_enemy_classes(m, WAVE_CDO):
         for actor in find_actors(m, actor_type=cls):
-            value = get_props(m, actor, ["Health"]).get("Health")
+            try:
+                value = get_props(m, actor, ["Health"]).get("Health")
+            except mcp_ue.McpError as exc:
+                if "not valid Actor" not in str(exc):
+                    raise
+                continue
             if value is not None and float(value) >= minimum:
                 found.append(actor)
                 if len(found) >= count:
@@ -3576,7 +3593,10 @@ def _bc_run_lifesteal_session(run, m):
         if not p12:
             return
         set_props(m, {"refPath": CFG_CDO}, {"UpgradeLifestealAdd": 0.0})
-        run.record("吸血强化" in titles and "0.02" in titles.get("吸血强化", ""), "吸血卡标题/文案=%s" % titles.get("吸血强化"))
+        lifesteal_text = titles.get("吸血强化", "")
+        run.record("吸血强化" in titles and "吸血 +2.0%/级" in lifesteal_text
+                   and "单次上限 1.0 点" in lifesteal_text and "每秒上限 1.0 点" in lifesteal_text,
+                   "吸血卡标题/文案=%s" % titles.get("吸血强化"))
         _bc_drain_open(run, m, gm, 0, titles)
         _bc_set_spawn(m, 9999.0, 0)
         time.sleep(0.6)
