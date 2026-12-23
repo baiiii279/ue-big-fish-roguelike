@@ -1,10 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
 #include "GameFramework/Actor.h"
 #include "BigFishTargetTower.generated.h"
 
+class UProgressBar;
 class USphereComponent;
+class UTextBlock;
+class UWidgetComponent;
 
 UCLASS()
 class BIGFISHROGUELIKE_API ABigFishTargetTower : public AActor
@@ -18,6 +22,15 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Tower")
 	TObjectPtr<USphereComponent> HitArea;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BigFish|Tower")
+	TObjectPtr<UWidgetComponent> TowerHealthBar;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BigFish|Tower")
+	TSubclassOf<UUserWidget> TowerHealthBarClass;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	TObjectPtr<UUserWidget> TowerHealthBarWidget;
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
 	double MaxHealth = 0.0;
@@ -44,4 +57,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower")
 	void ClearWithoutReward();
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Tower")
+	void RefreshTowerHealthBar();
 };

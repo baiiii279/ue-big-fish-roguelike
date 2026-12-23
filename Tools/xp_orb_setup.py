@@ -359,7 +359,7 @@ def build_dsl(mcp):
         (else
           (Utilities|Casting|CastToBP_PlayerCharacter (Game|GetPlayerPawn 0)
             (:then
-              (if (<= (Transformation|GetDistanceTo :OtherActor _asbp_player_character) 50.0)
+              (if (<= (Transformation|GetHorizontalDistanceTo :OtherActor _asbp_player_character) 50.0)
                 ({ApplyPickup})))
             (:CastFailed)))))))
 """

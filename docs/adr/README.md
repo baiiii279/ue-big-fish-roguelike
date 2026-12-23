@@ -39,7 +39,8 @@
 | [0029](0029-round6-tower-health.md) | 改版 6：目标塔按座次血量，镰刀路线未达标 |
 | [0030](0030-round6-xp-orb-pickup-rule.md) | 改版 6：经验球 50 厘米单一入账与原地吸取动画 |
 | [0031](0031-round6-hud-display-and-card-text-lint.md) | 改版 6：HUD 移速/全局倒计时/塔提示与卡面文字边界 |
-| [0032](0032-round6-tower-blade-damage-scale.md) | 改版 6：塔受环绕刃伤害按座次系数，双路线 30–45 秒 |
+| [0032](0032-round6-tower-blade-damage-scale.md) | 改版 6：塔受环绕刃伤害按座次系数，双路线 30–45 秒（被 0033 取代） |
+| [0033](0033-round6-review-fixes.md) | 改版 6 试玩反馈：身体朝向、经验球平面拾取、塔血条与塔提示框 |
 
 ## 新增一条时
 

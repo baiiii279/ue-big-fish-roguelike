@@ -22,6 +22,10 @@
 - 先借现成再造，省 token：动手前先盘点能复用的东西——虚幻引擎自带的模板、Starter Content、基础几何体与材质、内置插件，仓库里已有的原型、资产、蓝图和 `Tools/` 常驻脚本；能改造或复用就不要从零做，确实没有才新做。外部素材只用许可证允许的来源。
 - 用最少动作做完：能脚本批量做的不手工重复点，已有常驻脚本能做的不要临时重写，只读需要的文件范围；同类流程沉淀进脚本或门禁，少让模型每轮现场编排。
 - 模型 UV：Blender/glTF 预览与 UE 的 V 方向相反，UE 的 OBJ 导入器还会再翻一次 V（#135 玩家贴图上下颠倒的根因）。给 UE 准备 OBJ 时每个顶点只留一条 UV、面角 v 索引与 vt 索引相同，并预翻转 `vt.y=1-v`，让导入后的 UE UV 等于源 GLB 的 `(u,v)`。改导入脚本后跑 `python Tools/model_uv_check.py --glb <源.glb> --obj <prepared.obj>`；在线判据是 `round2_gate` 的「玩家模型UV与源GLB一致」，不一致或 V 翻转即 FAIL。不得用材质补亮、换色或自报标志掩盖 UV 错。
+- 身体轴线：玩家模型视觉正面是本地 -Y（glTF 预览正面 +Z 经 #135 映射到 UE -Y），actor 前向是 +X。改朝向或换模型必须让 `round2_gate.body_facing_check` 与 `round2_check --phases bodyfacing` 通过：BodyMesh 世界旋转带 +90° Yaw 偏移；导弹与子弹方向、镰刀与水平速度按模型视觉正面比较，不能只验节点名或 actor yaw。
+- 经验球只在玩家与球的水平距离不超过 50 厘米时入账（`GetHorizontalDistanceTo`，不用三维 `GetDistanceTo`；敌人 z=0、玩家 z=100 的竖直差不能挡住拾取），半径只读 `BP_GameConfig.GemPickupRadius`；不追玩家、不磁吸。入账立即加一次经验并原地播收缩、变亮、消失动画，时长读 `GemPickupAnimDuration`，暂停、选卡、结算、未开局由 `IsCombatBlocked` 冻结（ADR-0030/0033）。门禁 `xp_orb_check` 与 `round2_check --phases xpnatural` 必须跑自然掉落、走近、入账、升级链路。
+- 塔血：TowerMaxHealth1..8 = 50/70/100/170/240/400/640/920，TowerBladeDamageScale1..8 = 0.057/0.041/0.033/0.030/0.025/0.020/0.020/0.020；满命中击杀 ≤10 秒、首塔 50 血按攻击力 5 约 10 发（ADR-0033）。塔必须有常显血条 BarHP + TxtHP（剩余/上限），掉血立即更新；门禁 `round2_gate.tower_healthbar_check` 与 `round2_check --phases towerbar`。不要恢复 30–45 秒目标。
+- 塔提示：必须是顶部居中、不拦鼠标的方框（TowerToastBox Border，卡片同款圆角金边深底），内部 TxtTowerToast 字号 ≥30、粗体浅色高对比；5 秒、x/8、暂停/选卡冻结不变（ADR-0033）。门禁 `round2_gate.r6_137_ui_check` 与 `round2_check --phases toastui` 核真实 UMG 几何与文字不溢出。
 
 - 工作区：开工先看 `git worktree list`；同分支已被 worktree 占用就复用，不另建。长门禁放后台 job 一次等足超时；后台编辑器与 PIE 只按 `Tools/UE_BACKGROUND.md` 跑，禁止弹出可见窗口。
 

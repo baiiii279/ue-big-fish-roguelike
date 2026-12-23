@@ -2,7 +2,11 @@
 
 #include "BigFishRunLibrary.h"
 #include "BigFishWeaponLibrary.h"
+#include "Components/ProgressBar.h"
 #include "Components/SphereComponent.h"
+#include "Components/TextBlock.h"
+#include "Components/WidgetComponent.h"
+#include "Blueprint/WidgetTree.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
 #include "Kismet/GameplayStatics.h"
@@ -56,6 +60,15 @@ ABigFishTargetTower::ABigFishTargetTower()
 	HitArea->SetCanEverAffectNavigation(false);
 	HitArea->SetHiddenInGame(true);
 
+	TowerHealthBar = CreateDefaultSubobject<UWidgetComponent>(TEXT("TowerHealthBar"));
+	TowerHealthBar->SetupAttachment(HitArea);
+	TowerHealthBar->SetRelativeLocation(FVector(0.0, 0.0, 170.0));
+	TowerHealthBar->SetWidgetSpace(EWidgetSpace::Screen);
+	TowerHealthBar->SetDrawSize(FVector2D(260.0, 52.0));
+	TowerHealthBar->SetBlendMode(EWidgetBlendMode::Masked);
+	TowerHealthBar->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	TowerHealthBar->SetGenerateOverlapEvents(false);
+
 	Tags.Add(FName(TEXT("Tower")));
 }
 
@@ -75,6 +88,15 @@ void ABigFishTargetTower::BeginPlay()
 			InitializeTower(ConfigHealth, static_cast<float>(ConfigRadius));
 		}
 	}
+	if (TowerHealthBar)
+	{
+		if (TowerHealthBarClass)
+		{
+			TowerHealthBar->SetWidgetClass(TowerHealthBarClass);
+		}
+		TowerHealthBar->InitWidget();
+	}
+	RefreshTowerHealthBar();
 }
 
 bool ABigFishTargetTower::ReadConfiguredMaxHealth(const UObject* ConfigCDO, int32 InTowerIndex, double& OutHealth)
@@ -103,6 +125,7 @@ void ABigFishTargetTower::InitializeTower(double InMaxHealth, float InHitRadius)
 		HitArea->SetSphereRadius(HitRadius, true);
 		HitArea->SetCollisionEnabled(MaxHealth > 0.0 && HitRadius > 0.0f ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 	}
+	RefreshTowerHealthBar();
 }
 
 void ABigFishTargetTower::TakeHit(double Damage)
@@ -131,6 +154,7 @@ void ABigFishTargetTower::TakeHit(double Damage)
 	}
 
 	Health = FMath::Max(0.0, Health - Damage);
+	RefreshTowerHealthBar();
 	UBigFishRunLibrary::PlayEnemyHitSound(this);
 	if (Health > 0.0)
 	{
@@ -161,4 +185,31 @@ void ABigFishTargetTower::ClearWithoutReward()
 		HitArea->SetGenerateOverlapEvents(false);
 	}
 	Destroy();
+}
+
+void ABigFishTargetTower::RefreshTowerHealthBar()
+{
+	if (!TowerHealthBar)
+	{
+		return;
+	}
+	if (TowerHealthBarClass && TowerHealthBar->GetWidgetClass() != TowerHealthBarClass)
+	{
+		TowerHealthBar->SetWidgetClass(TowerHealthBarClass);
+		TowerHealthBar->InitWidget();
+	}
+	UUserWidget* Widget = TowerHealthBar->GetUserWidgetObject();
+	TowerHealthBarWidget = Widget;
+	if (!Widget || !Widget->WidgetTree)
+	{
+		return;
+	}
+	if (UProgressBar* Bar = Cast<UProgressBar>(Widget->WidgetTree->FindWidget(TEXT("BarHP"))))
+	{
+		Bar->SetPercent(MaxHealth > 0.0 ? static_cast<float>(FMath::Clamp(Health / MaxHealth, 0.0, 1.0)) : 0.0f);
+	}
+	if (UTextBlock* Label = Cast<UTextBlock>(Widget->WidgetTree->FindWidget(TEXT("TxtHP"))))
+	{
+		Label->SetText(FText::FromString(FString::Printf(TEXT("%d/%d"), FMath::RoundToInt(static_cast<float>(Health)), FMath::RoundToInt(static_cast<float>(MaxHealth)))));
+	}
 }

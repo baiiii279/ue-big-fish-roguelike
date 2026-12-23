@@ -52,6 +52,8 @@ public:
 
 	static void CaptureLevelUpLayout(UWorld* World, FString& OutReport);
 
+	static void CaptureHudToastLayout(UWorld* World, FString& OutReport);
+
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool IsCombatBlocked(UObject* WorldContextObject);
 

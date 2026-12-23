@@ -3318,6 +3318,7 @@ def r6_137_ui_check(mcp):
     widgets = unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": HUD}}, 120)) or {}
     entries = widgets.get("widgets") or []
     toast = next((w for w in entries if w.get("widgetName") == "TxtTowerToast"), None)
+    box = next((w for w in entries if w.get("widgetName") == "TowerToastBox"), None)
     if toast is None:
         problems.append("WBP_HUD 缺 TxtTowerToast 控件")
     else:
@@ -3327,18 +3328,66 @@ def r6_137_ui_check(mcp):
         if not toast.get("bIsVariable"):
             problems.append("TxtTowerToast 未暴露为变量")
         wpath = (toast.get("widget") or {}).get("refPath") or (HUD + ":WidgetTree.TxtTowerToast")
-        wprops = get_props(mcp, {"refPath": wpath}, ["visibility", "justification", "font"])
-        if str(wprops.get("visibility")) not in ("HitTestInvisible", "SelfHitTestInvisible"):
-            problems.append("TxtTowerToast visibility=%s，应不拦截鼠标（HitTestInvisible）" % wprops.get("visibility"))
-        if str(wprops.get("justification")) != "Center":
-            problems.append("TxtTowerToast justification=%s，应居中" % wprops.get("justification"))
-        font = wprops.get("font") or {}
-        if int(font.get("size") or 0) < 16:
-            problems.append("TxtTowerToast 字号=%s 太小" % font.get("size"))
-        slot = toast.get("slot") or {}
+        tvis = get_props(mcp, {"refPath": wpath}, ["visibility"]).get("visibility")
+        if str(tvis) not in ("HitTestInvisible", "SelfHitTestInvisible"):
+            problems.append("TxtTowerToast visibility=%s，应不拦截鼠标（HitTestInvisible）" % tvis)
+        tjust = get_props(mcp, {"refPath": wpath}, ["justification"]).get("justification")
+        if str(tjust) != "Center":
+            problems.append("TxtTowerToast justification=%s，应居中" % tjust)
+        tfont = (get_props(mcp, {"refPath": wpath}, ["font"]).get("font") or {})
+        if int(tfont.get("size") or 0) < 30:
+            problems.append("TxtTowerToast 字号=%s 太小（要求 ≥30，旧版 24）" % tfont.get("size"))
+        tcolor = ((get_props(mcp, {"refPath": wpath}, ["colorAndOpacity"]).get("colorAndOpacity") or {}).get("specifiedColor") or {})
+    if box is None:
+        problems.append("WBP_HUD 缺 TowerToastBox（塔提示没有方框）")
+    else:
+        bcls = str((box.get("widgetClassPath") or {}).get("refPath") or "")
+        if bcls != "/Script/UMG.Border":
+            problems.append("TowerToastBox 不是 Border：%s" % bcls)
+        bref = (box.get("widget") or {}).get("refPath") or (HUD + ":WidgetTree.TowerToastBox")
+        bprops = get_props(mcp, {"refPath": bref}, ["visibility", "background", "brushColor", "padding"])
+        if str(bprops.get("visibility")) not in ("HitTestInvisible", "SelfHitTestInvisible"):
+            problems.append("TowerToastBox visibility=%s，应不拦截鼠标（HitTestInvisible）" % bprops.get("visibility"))
+        bg = bprops.get("background") or {}
+        if str(bg.get("drawAs")) != "RoundedBox":
+            problems.append("TowerToastBox 背景不是 RoundedBox（复用选项卡圆角框）：%s" % bg.get("drawAs"))
+        outline = bg.get("outlineSettings") or {}
+        if float(outline.get("width") or 0.0) < 1.0:
+            problems.append("TowerToastBox 没有描边（跟选项卡一样应有金边）")
+        bc = bprops.get("brushColor") or {}
+        try:
+            bl = [float(bc.get(k) or 0.0) for k in ("r", "g", "b")]
+            ba = float(bc.get("a") or 0.0)
+        except Exception:
+            bl = [0.0, 0.0, 0.0]; ba = 0.0
+        if ba < 0.7 or max(bl) > 0.25:
+            problems.append("TowerToastBox 底色不够深/不透：%s" % bc)
+        padding = bprops.get("padding") or {}
+        if not all(float(padding.get(k) or 0.0) >= 8.0 for k in ("left", "right", "top", "bottom")):
+            problems.append("TowerToastBox 内边距太小：%s" % padding)
+        if toast is not None:
+            parent_ref = toast.get("parent") or {}
+            parent_ref = parent_ref.get("refPath") if isinstance(parent_ref, dict) else parent_ref
+            if str(parent_ref or "") != bref:
+                problems.append("TxtTowerToast 不在 TowerToastBox 里（父控件=%s）" % parent_ref)
+            def _lum(rgb):
+                vals = []
+                for c in rgb:
+                    c = max(0.0, min(1.0, float(c)))
+                    vals.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+                return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2]
+            try:
+                text_l = _lum([tcolor.get("r") or 0.0, tcolor.get("g") or 0.0, tcolor.get("b") or 0.0])
+                box_l = _lum(bl)
+                ratio = (max(text_l, box_l) + 0.05) / (min(text_l, box_l) + 0.05)
+            except Exception:
+                ratio = 0.0
+            if ratio < 4.5:
+                problems.append("TowerToastBox 文字/底色对比度=%.2f <4.5（不够明显）" % ratio)
+        slot = box.get("slot") or {}
         slot_path = slot.get("refPath") if isinstance(slot, dict) else None
         if not slot_path:
-            problems.append("TxtTowerToast 缺 slot")
+            problems.append("TowerToastBox 缺 slot")
         else:
             ld = (get_props(mcp, {"refPath": slot_path}, ["layoutData", "zOrder"]) or {})
             layout = ld.get("layoutData") or {}
@@ -3352,9 +3401,9 @@ def r6_137_ui_check(mcp):
                         and abs(float(align.get("x") or 0.0) - 0.5) < 1e-4 and abs(float(align.get("y") or 0.0)) < 1e-4
                         and 0.0 <= float(offsets.get("top") or 0.0) <= 48.0)
             if not centered:
-                problems.append("TxtTowerToast 未锚定顶部居中（anchors=%s alignment=%s offsets=%s）" % (mn, align, offsets))
+                problems.append("TowerToastBox 未锚定顶部居中（anchors=%s alignment=%s offsets=%s）" % (mn, align, offsets))
             if int(ld.get("zOrder") or 0) < 1:
-                problems.append("TxtTowerToast zOrder=%s，应压在普通内容之上" % ld.get("zOrder"))
+                problems.append("TowerToastBox zOrder=%s，应压在普通内容之上" % ld.get("zOrder"))
     src = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishRunLibrary.cpp").read_text(encoding="utf-8-sig")
     for token in ("GetMoveSpeedDisplay", "FMath::RoundToDouble(EffectiveSpeed / 10.0) / 10.0",
                   "FinalBossSpawnTime + FMath::Max(BossCountdownSeconds, 0.0) - Elapsed",
@@ -3384,9 +3433,112 @@ def player_model_uv_check(mcp):
     return player_uv_check.gate_check()
 
 
+def body_facing_check(mcp):
+    problems = []
+    PLAYER = "/Game/Game/Player/BP_PlayerCharacter.BP_PlayerCharacter"
+    for graph in ("UpdateRunAnim", "UpdateIdleAnim"):
+        infos = _infos(mcp, PLAYER, graph)
+        by = _by(infos)
+        def _pin(info, name, direction):
+            key = "output_pins" if direction == "output" else "input_pins"
+            for p in (info or {}).get(key) or []:
+                if str(p.get("name")) == name:
+                    return p
+            return None
+        def _src(info, name):
+            p = _pin(info, name, "input")
+            cs = (p or {}).get("connected_pins") or []
+            return str((cs[0].get("node") or {}).get("refPath") or "") if cs else ""
+        def _has_yaw90(ref, depth=0):
+            if depth > 4:
+                return False
+            info = by.get(ref)
+            if not info:
+                return False
+            if _tail(info.get("type_id")) == "MakeRotator":
+                p = _pin(info, "Yaw", "input")
+                if p is None or (p.get("connected_pins") or []):
+                    return False
+                try:
+                    return abs(float(p.get("value") or 0.0) - 90.0) <= 1e-3
+                except Exception:
+                    return False
+            if _tail(info.get("type_id")) == "CombineRotators":
+                return _has_yaw90(_src(info, "A"), depth + 1) or _has_yaw90(_src(info, "B"), depth + 1)
+            return False
+        sets = []
+        for ref, info in by.items():
+            if _tail(info.get("type_id")) != "SetWorldRotation":
+                continue
+            sp = _pin(info, "self", "input")
+            cs = (sp or {}).get("connected_pins") or []
+            if any(_tail((by.get(str((c.get("node") or {}).get("refPath") or "")) or {}).get("type_id")) == "GetBodyMesh" for c in cs):
+                sets.append((ref, info))
+        if not sets:
+            problems.append("%s 没有对 BodyMesh 的 SetWorldRotation（朝向不会写到模型上）" % graph)
+        for ref, info in sets:
+            if not _has_yaw90(_src(info, "NewRotation")):
+                problems.append("%s.%s 的 BodyMesh 世界旋转没有叠加 +90° Yaw（模型视觉正面=本地 -Y，actor 前向=+X）" % (graph, ref.rsplit(".", 1)[-1]))
+    imp = (ROOT / "Tools" / "import_135_dafeiyu_r6.py").read_text(encoding="utf-8-sig")
+    if "ue[:, 1] = -wp[:, 2] * 100.0" not in imp or "ue[:, 0] = wp[:, 0] * 100.0" not in imp:
+        problems.append("import_135_dafeiyu_r6.py 的坐标映射变了：glTF +Z 正面不再映到 UE -Y（模型轴修正的 90° 依据失效）")
+    print("BODY_FACING graphs=2 model_front=-Y offset_yaw=90 问题=%d" % len(problems), flush=True)
+    return problems
+
+
+def tower_healthbar_check(mcp):
+    problems = []
+    TB = "/Game/Game/UI/WBP_TowerHPBar.WBP_TowerHPBar"
+    try:
+        exists = bool(unwrap(mcp.call(TS_ASSET, "exists", {"path": "/Game/Game/UI/WBP_TowerHPBar"}, 60)))
+    except Exception:
+        exists = False
+    if not exists:
+        return ["缺 WBP_TowerHPBar 资产"]
+    ws = (unwrap(mcp.call(TS_UMG, "GetWidgets", {"widgetBlueprint": {"refPath": TB}}, 120)) or {}).get("widgets") or []
+    byname = {w.get("widgetName"): w for w in ws}
+    bar = byname.get("BarHP")
+    txt = byname.get("TxtHP")
+    if bar is None:
+        problems.append("WBP_TowerHPBar 缺血条 BarHP")
+    elif str((bar.get("widgetClassPath") or {}).get("refPath") or "") != "/Script/UMG.ProgressBar":
+        problems.append("WBP_TowerHPBar.BarHP 不是 ProgressBar")
+    if txt is None:
+        problems.append("WBP_TowerHPBar 缺数字 TxtHP")
+    else:
+        tp = get_props(mcp, txt.get("widget"), ["font", "text"])
+        font = tp.get("font") or {}
+        if int(font.get("size") or 0) < 16:
+            problems.append("WBP_TowerHPBar.TxtHP 字号=%s 太小" % font.get("size"))
+        if not tp.get("text"):
+            problems.append("WBP_TowerHPBar.TxtHP 没有默认文本（数字显示不出来）")
+    cdo = "/Game/Game/Towers/BP_TargetTower.Default__BP_TargetTower_C"
+    cls = get_props(mcp, {"refPath": cdo}, ["TowerHealthBarClass"]).get("TowerHealthBarClass")
+    cls_ref = cls.get("refPath") if isinstance(cls, dict) else ""
+    if "WBP_TowerHPBar" not in str(cls_ref):
+        problems.append("BP_TargetTower.TowerHealthBarClass=%s，未指向 WBP_TowerHPBar" % cls_ref)
+    comps = unwrap(mcp.call(TS_ACTOR, "get_components", {"actor": {"refPath": cdo}}, 60)) or []
+    hb = next((c for c in comps if "TowerHealthBar" in ref_path(c)), None)
+    if hb is None:
+        problems.append("BP_TargetTower 没有 TowerHealthBar 组件（C++ UWidgetComponent）")
+    else:
+        hp = get_props(mcp, hb, ["drawSize", "relativeLocation"])
+        ds = hp.get("drawSize") or {}
+        if float(ds.get("x") or 0.0) < 160.0 or float(ds.get("y") or 0.0) < 32.0:
+            problems.append("塔血条 drawSize=%s 太小，读不清" % ds)
+    cpp = (ROOT / "Source" / "BigFishRoguelike" / "Private" / "BigFishTargetTower.cpp").read_text(encoding="utf-8-sig")
+    for token in ("CreateDefaultSubobject<UWidgetComponent>(TEXT(\"TowerHealthBar\"))", "SetWidgetSpace(EWidgetSpace::Screen)",
+                  "TxtHP", "BarHP", "SetPercent", "%d/%d", "Health / MaxHealth", "TowerHealthBarWidget = Widget"):
+        if token not in cpp:
+            problems.append("BigFishTargetTower.cpp 缺 %s" % token)
+    if cpp.count("RefreshTowerHealthBar();") < 3:
+        problems.append("BigFishTargetTower.cpp 的 RefreshTowerHealthBar 没接在生成/初始化/受击上")
+    print("TOWER_HEALTHBAR bar=1 txt=1 widget=1 问题=%d" % len(problems), flush=True)
+    return problems
+
 def round2_static_check(mcp):
     problems = []
-    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("八塔进度HUD", tower_hud_check), ("玩家新模型与落地", player_model_check), ("玩家模型UV与源GLB一致", player_model_uv_check), ("经验球外观与50cm入账", xp_orb_check.static_check), ("GPT 技能 25 字段", gpt_skill_gate.config_check), ("R6 UI 收口（移速显示/全局倒计时/塔提示/吸血文案）", r6_137_ui_check)):
+    for name, fn in (("三选一卡面文本", levelup_text_check), ("三选一卡面布局", levelup_layout_check), ("HUD 布局", hud_layout_check), ("HUD 经验条", xpbar_check), ("敌人血条门控", enemy_hpbar_check), ("血条吸顶跟随", hpbar_anchor_check), ("性能采样接线", perf_wiring_check), ("UpdateAnim 失效Body守卫", updateanim_body_check), ("GameMode Cast 空值守卫", enemy_cast_check), ("对局等级不封顶", level_uncap_check), ("经验曲线 XPToNext", xp_curve_check), ("无限等级与经验文本", unlimited_level_xp_check), ("卡池抽空不弹窗不报错", pool_empty_check), ("仅玩家方向弹道", aim_check), ("战斗门控统一入口", combat_gate_check), ("相机俯角75度", camera_check), ("草地贴图地面", grass_check), ("低光照与玩家圆影", lighting_check), ("四周围墙与刷怪夹紧", walls_check), ("刷怪圆心与安全距离", spawn_safety_check), ("地标镜头与玩家反馈", decor_check), ("玩家基础移速500", speed_check), ("前期刷怪提速配置", spawn_pacing_formal_check), ("小地图接线与布局", minimap_wiring_check), ("镰刀排布与WASD朝向接线", blade_formation_static_check), ("暂停菜单与冻结接线", pause_menu_check), ("输入与朝向分离", input_facing_static_check), ("基础战斗数值与有限射程", base_combat_check), ("受击表现与命中音效", hit_feedback_check), ("武器正式模型与朝向", weapon_models_check), ("冲击波环形特效", shockwave_fx_static_check), ("逐卡审计与饱和门槛", upgrade_audit_static_check), ("15分钟时间线与Boss倒计时", timeline_countdown_check), ("八塔进度HUD", tower_hud_check), ("玩家新模型与落地", player_model_check), ("玩家模型UV与源GLB一致", player_model_uv_check), ("经验球外观与50cm入账", xp_orb_check.static_check), ("GPT 技能 25 字段", gpt_skill_gate.config_check), ("R6 UI 收口（移速显示/全局倒计时/塔提示/吸血文案）", r6_137_ui_check), ("玩家身体朝向与瞄准/速度一致（90°模型轴）", body_facing_check), ("塔血条与血量数字", tower_healthbar_check)):
         try:
             got = fn(mcp)
         except McpError as exc:

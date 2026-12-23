@@ -2942,3 +2942,59 @@ void UBigFishRunLibrary::CaptureLevelUpLayout(UWorld* World, FString& OutReport)
 	}
 	OutReport = FString::Join(Lines, TEXT("\n"));
 }
+
+void UBigFishRunLibrary::CaptureHudToastLayout(UWorld* World, FString& OutReport)
+{
+	OutReport.Empty();
+	if (!World || !World->IsGameWorld())
+	{
+		return;
+	}
+	TArray<UUserWidget*> Found;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Found, UUserWidget::StaticClass(), false);
+	UUserWidget* Hud = nullptr;
+	for (UUserWidget* Candidate : Found)
+	{
+		if (Candidate && Candidate->IsVisible() && Candidate->GetClass()->GetName().Contains(TEXT("WBP_HUD")))
+		{
+			Hud = Candidate;
+			break;
+		}
+	}
+	if (!Hud || !Hud->WidgetTree)
+	{
+		return;
+	}
+	TArray<FString> Lines;
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		const FIntPoint ViewportSize = GEngine->GameViewport->Viewport->GetSizeXY();
+		Lines.Add(FString::Printf(TEXT("kind=Viewport|ax=0.00|ay=0.00|aw=%.2f|ah=%.2f|dw=0.00|dh=0.00|vis=Visible|text="), static_cast<double>(ViewportSize.X), static_cast<double>(ViewportSize.Y)));
+	}
+	for (const TCHAR* Name : { TEXT("RootCanvas"), TEXT("TowerToastBox"), TEXT("TxtTowerToast") })
+	{
+		UWidget* Widget = Hud->WidgetTree->FindWidget(FName(Name));
+		if (!Widget)
+		{
+			continue;
+		}
+		const FGeometry& Geometry = Widget->GetCachedGeometry();
+		const FVector2D Position = Geometry.GetAbsolutePosition();
+		const FVector2D Size = Geometry.GetAbsoluteSize();
+		FVector2D Desired = FVector2D::ZeroVector;
+		const TSharedPtr<SWidget> SlateWidget = Widget->GetCachedWidget();
+		if (SlateWidget.IsValid())
+		{
+			Desired = SlateWidget->GetDesiredSize();
+		}
+		FString Label;
+		if (const UTextBlock* Text = Cast<UTextBlock>(Widget))
+		{
+			Label = Text->GetText().ToString();
+		}
+		Label = Label.Replace(TEXT("|"), TEXT("/")).Replace(TEXT("\t"), TEXT(" ")).Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" "));
+		const FString Visibility = StaticEnum<ESlateVisibility>()->GetNameStringByValue(static_cast<int64>(Widget->GetVisibility()));
+		Lines.Add(FString::Printf(TEXT("kind=%s|ax=%.2f|ay=%.2f|aw=%.2f|ah=%.2f|dw=%.2f|dh=%.2f|vis=%s|text=%s"), Name, Position.X, Position.Y, Size.X, Size.Y, Desired.X, Desired.Y, *Visibility, *Label));
+	}
+	OutReport = FString::Join(Lines, TEXT("\n"));
+}

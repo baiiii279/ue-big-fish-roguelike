@@ -156,9 +156,9 @@ def static_check(mcp):
         cname = ref_path(comp).rsplit(":", 1)[-1]
         props = get_props(mcp, comp, ["StaticMesh", "CastShadow", "bVisible"])
         if props.get("StaticMesh"):
-            tail_props = get_props(mcp, comp, ["RelativeScale3D", "OverrideMaterials"])
+            tail_props = get_props(mcp, comp, ["RelativeScale3D", "OverrideMaterials", "RelativeLocation"])
             if not tail_props:
-                tail_props = get_props(mcp, comp, ["relativeScale3D", "overrideMaterials"])
+                tail_props = get_props(mcp, comp, ["relativeScale3D", "overrideMaterials", "relativeLocation"])
             merged = dict(props)
             merged.update(tail_props or {})
             mesh_comps.append((cname, comp, merged))
@@ -180,6 +180,11 @@ def static_check(mcp):
             vals = [0.0, 0.0, 0.0]
         if min(vals) <= 0.0:
             problems.append("BP_XPGem.%s 缩放非正：%s" % (cname, scale))
+        rel = props.get("RelativeLocation") or props.get("relativeLocation") or {}
+        rel_z = float(rel.get("z") or 0.0)
+        half = 50.0 * vals[2]
+        if rel_z < half - 1.0:
+            problems.append("BP_XPGem.%s 球心 z=%.1f 低于半径 %.1f，自然掉落在地面时埋进地面" % (cname, rel_z, half))
         mats = props.get("OverrideMaterials") or props.get("overrideMaterials") or []
         mat_path = ref_path(mats[0]) if mats else ""
         if not mat_path:
@@ -254,9 +259,11 @@ def static_check(mcp):
                 if str(pin.get("name")) in ("B", "InSphereRadius", "Radius"):
                     problems.append("BP_XPGem 仍保留旧阈值字面量 %s=%s" % (pin.get("name"), v))
 
-    dist_nodes = [ref for ref, i in ev_by.items() if _tail(i.get("type_id")) == "GetDistanceTo"]
+    if any(_tail(i.get("type_id")) == "GetDistanceTo" for i in ev if isinstance(i, dict)):
+        problems.append("BP_XPGem.EventGraph 仍用三维 GetDistanceTo（敌人在 z=0、玩家 z=100 时距离 100>50，永远捡不起来）")
+    dist_nodes = [ref for ref, i in ev_by.items() if _tail(i.get("type_id")) == "GetHorizontalDistanceTo"]
     if len(dist_nodes) != 1:
-        problems.append("BP_XPGem.EventGraph 距离比较应恰好 1 条 GetDistanceTo（现为 %d）" % len(dist_nodes))
+        problems.append("BP_XPGem.EventGraph 距离比较应恰好 1 条 GetHorizontalDistanceTo（现为 %d）" % len(dist_nodes))
     compare_nodes = []
     for ref, info in ev_by.items():
         tid = str(info.get("type_id") or "")

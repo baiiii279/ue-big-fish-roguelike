@@ -141,4 +141,5 @@ void UBigFishRunUpgradeState::Tick(float DeltaTime)
 	}
 	UBigFishRunLibrary::TickTowerTimeline(World);
 	UBigFishRunLibrary::CaptureLevelUpLayout(World, LevelUpLayoutReport);
+	UBigFishRunLibrary::CaptureHudToastLayout(World, HudToastLayoutReport);
 }

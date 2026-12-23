@@ -94,6 +94,8 @@ def main() -> int:
           "模型按座次读取 TowerMaxHealth1..8")
     check(all(value > 0.0 for value in healths), "八座塔血量都为正：%s" % healths)
     check(all(healths[i] < healths[i + 1] for i in range(7)), "八座塔血量按座次严格递增：%s" % healths)
+    check(healths[0] == 50.0, "首塔 50 血（攻击力 5 时约 10 发）：%s" % healths[0])
+    check(abs(healths[0] / 5.0 - 10.0) <= 1e-9, "首塔 50 血按攻击力 5 折合 10 下")
     check(all(field in FORMAL_CFG and FORMAL_CFG[field] == config[field] for field in B.TOWER_HEALTH_FIELDS),
           "正式默认的八座塔血量逐项等于模型基线")
     check(all("TowerMaxHealth%d" % (i + 1) in baseline["config"] for i in range(8)), "模型基线含八座塔血量")
@@ -172,16 +174,17 @@ def main() -> int:
         check(armed["towers_completed"] == 8 and len(fights) == 8, "%s 路线 8 座塔全部可完成" % weapon)
         check(len(armed["tower_log"]) == 8 and [row["max_hp"] for row in armed["tower_log"]] == healths,
               "%s 路线每座塔用按座次的固定血量" % weapon)
-        check(all(value is not None and value >= 30.0 for value in fights),
-              "%s 路线 8 座塔预期击杀时间都至少 30 秒：%s" % (weapon, fights))
-        check(all(value is not None and value <= 45.0 for value in fights),
-              "%s 路线 8 座塔预期击杀时间都不超过 45 秒：%s" % (weapon, fights))
+        full_hit = B.tower_full_hit_fight_s(armed, operation, weapon)
+        check(all(value is not None and value <= B.MAX_TOWER_FULL_HIT_SECONDS for value in full_hit),
+              "%s 路线 8 座塔满命中击杀时间都不超过 10 秒：%s" % (weapon, full_hit))
+        check(all(value is not None and value >= 5.0 for value in full_hit),
+              "%s 路线 8 座塔预期击杀时间不过短：%s" % (weapon, full_hit))
         if weapon == "missile":
-            check(fights == [35.75, 35.75, 36.5, 36.5, 39.25, 38.25, 37.75, 38.0],
-                  "导弹路线八塔预期击杀时间保持 35.75–39.25 秒不动：%s" % fights)
+            check(full_hit == [9.72, 9.72, 8.51, 9.59, 8.1, 8.91, 9.32, 8.64],
+                  "导弹路线八塔满命中击杀时间：%s" % full_hit)
         else:
-            check(fights == [38.0, 37.25, 37.75, 38.25, 39.25, 34.5, 35.75, 39.0],
-                  "镰刀路线八塔预期击杀时间落在 30–45 秒：%s" % fights)
+            check(full_hit == [9.0, 9.25, 9.0, 9.0, 9.0, 9.25, 9.0, 9.25],
+                  "镰刀路线八塔满命中击杀时间：%s" % full_hit)
 
     drift = B.formal_drift(baseline)
     check(isinstance(drift, list) and all({"field", "model", "formal"} <= set(row) for row in drift), "正式配置差异报告结构完整")

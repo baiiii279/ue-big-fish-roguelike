@@ -161,6 +161,13 @@ def tower_blade_damage_scale(config: dict, index: int) -> float:
         raise IndexError("tower index %s out of range" % index)
     return float(config[TOWER_BLADE_SCALE_FIELDS[index]])
 
+MAX_TOWER_FULL_HIT_SECONDS = 10.0
+
+
+def tower_full_hit_fight_s(result: dict, operation: dict, weapon: str) -> list[float]:
+    discount = 1.0 if weapon == "blade" else float(operation["aim_uptime_boss"]) * float(operation["tower_focus_share"])
+    return [round(row["fight_s"] * discount, 2) for row in sorted(result["tower_log"], key=lambda row: row["tower"])]
+
 
 def run_end(config: dict) -> float:
     return float(config["FinalBossSpawnTime"]) + float(config["BossCountdownSeconds"])
@@ -690,9 +697,11 @@ def render_report(baseline: dict | None = None) -> str:
     add()
     tower_rows = []
     tower_fights_by_weapon: dict[str, list[float]] = {}
+    tower_full_hit: dict[str, list[float]] = {}
     for weapon in ("missile", "blade"):
         weapon_result = simulate(config, operation, weapon_route(baseline, weapon), tuple(range(8)), seed, tower_priority, weapon=weapon)
         tower_fights_by_weapon[weapon] = tower_fights(weapon_result)
+        tower_full_hit[weapon] = tower_full_hit_fight_s(weapon_result, operation, weapon)
         fight_by_index = {row["tower"]: row for row in weapon_result["tower_log"]}
         for index in range(8):
             row = fight_by_index.get(index, {})
@@ -704,13 +713,14 @@ def render_report(baseline: dict | None = None) -> str:
                 row.get("attack_start_level"),
                 row.get("attack_start_s"),
                 row.get("fight_s"),
+                tower_full_hit[weapon][index],
                 RESULT_LABELS[weapon_result["result"]],
             ])
-    lines.extend(_markdown_table(["武器", "座次", "塔血量", "塔受刃倍率", "到达时等级", "开始输出 s", "预期击杀时间 s", "本局结果"], tower_rows))
+    lines.extend(_markdown_table(["武器", "座次", "塔血量", "塔受刃倍率", "到达时等级", "开始输出 s", "模型击杀时间 s", "满命中击杀 s", "本局结果"], tower_rows))
     add()
     missile_fights = tower_fights_by_weapon["missile"]
     blade_fights = tower_fights_by_weapon["blade"]
-    add("目标：每座塔的预期击杀时间不少于 30 秒，目标 30 到 45 秒。导弹路线 %.2f–%.2f 秒，镰刀路线 %.2f–%.2f 秒；两条路线 8 座塔全部落在 30–45 秒。" % (min(missile_fights), max(missile_fights), min(blade_fights), max(blade_fights)))
+    add("模型击杀时间含瞄准/集火折减；满命中击杀时间是玩家站在塔旁持续命中时的预期秒数。目标改为每座塔的满命中击杀时间不超过 %.0f 秒（攻击力 5 时约 10 发击倒 50 血首塔）。导弹路线 %.2f–%.2f 秒，镰刀路线 %.2f–%.2f 秒；两条路线 8 座塔全部不超过 %.0f 秒。" % (MAX_TOWER_FULL_HIT_SECONDS, min(tower_full_hit["missile"]), max(tower_full_hit["missile"]), min(tower_full_hit["blade"]), max(tower_full_hit["blade"]), MAX_TOWER_FULL_HIT_SECONDS))
     add()
     add("塔血量按座次固定为 `TowerMaxHealth1..8`，不按武器分流。塔受环绕刃伤害 = 刃的满命中单目标输出（刃数 × 单次伤害 ÷ 命中间隔，不折命中率）× `TowerBladeDamageScale{座次}`；逐座修正为 %s。导弹对塔伤害、环绕刃对普通怪与 Boss 的伤害都不变。" % "、".join(_number_text(tower_blade_damage_scale(config, index)) for index in range(8)))
     add()

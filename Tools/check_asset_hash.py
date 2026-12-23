@@ -41,6 +41,7 @@ ASSETS = [
     "Content/Game/UI/WBP_HUD.uasset",
     "Content/Game/UI/WBP_LevelUp.uasset",
     "Content/Game/UI/WBP_Pause.uasset",
+    "Content/Game/UI/WBP_TowerHPBar.uasset",
     "Content/Game/Waves/BP_WaveSpawner.uasset",
     "Content/Game/Weapons/BP_EnemyProjectile.uasset",
     "Content/Game/Weapons/BP_OpeningProjectile.uasset",

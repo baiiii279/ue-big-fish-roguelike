@@ -47,9 +47,9 @@ def _box(row):
 def layout_problems(rows: list[dict], max_lines_expect: int | None = None) -> list[str]:
     problems = []
     first_cards = _rows(rows, 0, "Card")
-    scale = first_cards[0]["aw"] / 380.0 if first_cards and 300.0 <= first_cards[0]["aw"] <= 600.0 else 1.0
+    scale = first_cards[0]["aw"] / 380.0 if first_cards and first_cards[0]["aw"] > 1.0 else 1.0
     if abs(scale - 1.0) > 0.001:
-        rows = [{**r, **{k: r[k] / scale for k in ("ax", "ay", "aw", "ah", "dw", "dh")}} for r in rows]
+        rows = [{**r, **{k: r[k] / scale for k in ("ax", "ay", "aw", "ah")}} for r in rows]
     viewport = next((r for r in rows if r["kind"] == "Viewport"), None)
     if viewport is None or viewport["aw"] <= 0 or viewport["ah"] <= 0:
         problems.append("缺 Viewport 尺寸")
@@ -124,4 +124,93 @@ def layout_problems(rows: list[dict], max_lines_expect: int | None = None) -> li
             problems.append("%d 卡按钮越出卡片纵向" % (card + 1))
     if len(card_heights) == 3 and max(card_heights) - min(card_heights) > 1.0:
         problems.append("三张卡不等高：%s" % [round(value, 1) for value in card_heights])
+    return problems
+
+
+def parse_hud_report(text: str) -> list[dict]:
+    rows = []
+    for line in str(text or "").splitlines():
+        fields = {}
+        for part in line.split("|"):
+            if "=" not in part:
+                continue
+            key, value = part.split("=", 1)
+            fields[key.strip()] = value.strip()
+        if "kind" not in fields:
+            continue
+        try:
+            rows.append({
+                "kind": fields["kind"],
+                "text": fields.get("text", ""),
+                "vis": fields.get("vis", ""),
+                "ax": float(fields.get("ax", 0.0)),
+                "ay": float(fields.get("ay", 0.0)),
+                "aw": float(fields.get("aw", 0.0)),
+                "ah": float(fields.get("ah", 0.0)),
+                "dw": float(fields.get("dw", 0.0)),
+                "dh": float(fields.get("dh", 0.0)),
+            })
+        except ValueError:
+            continue
+    return rows
+
+
+def _hud_dpi_scale(width: float, height: float) -> float:
+    short = min(width, height)
+    keys = ((480.0, 0.444), (720.0, 0.666), (1080.0, 1.0), (8640.0, 8.0))
+    if short <= keys[0][0]:
+        return keys[0][1]
+    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+        if short <= t1:
+            return v0 + (short - t0) * (v1 - v0) / (t1 - t0)
+    return keys[-1][1]
+
+
+def toast_layout_problems(rows: list[dict]) -> list[str]:
+    problems = []
+    viewport = next((r for r in rows if r["kind"] == "Viewport"), None)
+    root = next((r for r in rows if r["kind"] == "RootCanvas"), None)
+    box = next((r for r in rows if r["kind"] == "TowerToastBox"), None)
+    text = next((r for r in rows if r["kind"] == "TxtTowerToast"), None)
+    if viewport is None or viewport["aw"] <= 0 or viewport["ah"] <= 0:
+        return ["缺 Viewport 尺寸"]
+    if box is None:
+        return ["UMG 没有 TowerToastBox 几何"]
+    dpi = _hud_dpi_scale(viewport["aw"], viewport["ah"])
+    frame = root if root is not None else {"ax": 0.0, "ay": 0.0, "aw": viewport["aw"], "ah": viewport["ah"]}
+    if root is None:
+        problems.append("报告缺 RootCanvas 几何（位置无法归一）")
+    design_w = box["aw"] / dpi
+    design_h = box["ah"] / dpi
+    if design_w < 200.0:
+        problems.append("提示方框设计宽 %.1f 太小" % design_w)
+    if design_h < 56.0:
+        problems.append("提示方框设计高 %.1f 太小（字号/行高不够）" % design_h)
+    if abs(box["dw"] - design_w) > 2.0 or abs(box["dh"] - design_h) > 2.0:
+        problems.append("方框未按内容自动撑开：desired %.1fx%.1f vs allotted 设计 %.1fx%.1f" % (box["dw"], box["dh"], design_w, design_h))
+    center_x = box["ax"] + box["aw"] / 2.0
+    frame_center = frame["ax"] + frame["aw"] / 2.0
+    if abs(center_x - frame_center) > 4.0:
+        problems.append("提示方框未水平居中：%.1f vs %.1f" % (center_x, frame_center))
+    rel_top = box["ay"] - frame["ay"]
+    if rel_top < -0.5 or rel_top > 96.0:
+        problems.append("提示方框距 HUD 顶 %.1f 不在 0..96（设计单位）" % rel_top)
+    if box["ax"] < frame["ax"] - 0.5 or box["ax"] + box["aw"] > frame["ax"] + frame["aw"] + 0.5:
+        problems.append("提示方框横向越出 HUD")
+    if box["vis"] not in ("HitTestInvisible", "SelfHitTestInvisible"):
+        problems.append("提示方框 vis=%s 会拦截鼠标" % box["vis"])
+    if text is None:
+        problems.append("UMG 没有 TxtTowerToast 几何")
+    else:
+        if text["dw"] > text["aw"] / dpi + 0.5:
+            problems.append("提示文字渲染宽 %.1f 超出文本框宽 %.1f（设计单位）" % (text["dw"], text["aw"] / dpi))
+        if text["dh"] > text["ah"] / dpi + 0.5:
+            problems.append("提示文字渲染高 %.1f 超出文本框高 %.1f（设计单位）" % (text["dh"], text["ah"] / dpi))
+        if text["ah"] / dpi < 28.0:
+            problems.append("提示文字框设计高 %.1f 太小（字号/行高不够）" % (text["ah"] / dpi))
+        if (text["ax"] < box["ax"] - 0.5 or text["ax"] + text["aw"] > box["ax"] + box["aw"] + 0.5
+                or text["ay"] < box["ay"] - 0.5 or text["ay"] + text["ah"] > box["ay"] + box["ah"] + 0.5):
+            problems.append("提示文字越出方框")
+        if text["vis"] not in ("HitTestInvisible", "SelfHitTestInvisible"):
+            problems.append("提示文字 vis=%s 会拦截鼠标" % text["vis"])
     return problems

@@ -72,6 +72,35 @@ def main():
             item["ax"] = 610.0
     if not any("卡内边界" in p for p in U.layout_problems(outside)):
         failures.append("text outside card content must fail")
+    def toast_fixture():
+        return [
+            {"kind": "Viewport", "text": "", "vis": "Visible", "ax": 0.0, "ay": 0.0, "aw": 1284.0, "ah": 594.0, "dw": 0.0, "dh": 0.0},
+            {"kind": "RootCanvas", "text": "", "vis": "Visible", "ax": 7.0, "ay": 137.0, "aw": 1284.0, "ah": 594.0, "dw": 0.0, "dh": 0.0},
+            {"kind": "TowerToastBox", "text": "", "vis": "HitTestInvisible", "ax": 527.94, "ay": 150.0, "aw": 242.12, "ah": 39.99, "dw": 440.66, "dh": 72.78},
+            {"kind": "TxtTowerToast", "text": "目标塔出现（1/8）", "vis": "HitTestInvisible", "ax": 542.23, "ay": 155.48, "aw": 213.55, "ah": 29.0, "dw": 388.66, "dh": 52.78},
+        ]
+    if U.toast_layout_problems(toast_fixture()):
+        failures.append("toast fixture should pass: %s" % U.toast_layout_problems(toast_fixture()))
+    over = toast_fixture()
+    over[3]["dw"] = 520.0
+    if not any("提示文字渲染宽" in p for p in U.toast_layout_problems(over)):
+        failures.append("toast overflowing text width must fail")
+    shifted = toast_fixture()
+    shifted[2]["ax"] += 24.0
+    if not any("未水平居中" in p for p in U.toast_layout_problems(shifted)):
+        failures.append("off-centre toast box must fail")
+    blocky = toast_fixture()
+    blocky[2]["vis"] = "Visible"
+    if not any("拦截鼠标" in p for p in U.toast_layout_problems(blocky)):
+        failures.append("mouse-blocking toast box must fail")
+    tiny = toast_fixture()
+    tiny[2]["ah"] = 18.0
+    tiny[2]["dh"] = 18.0
+    if not any("设计高" in p for p in U.toast_layout_problems(tiny)):
+        failures.append("tiny toast box must fail")
+    parsed = U.parse_hud_report("kind=TxtTowerToast|ax=1|ay=2|aw=3|ah=4|dw=5|dh=6|vis=HitTestInvisible|text=目标塔出现（1/8）")
+    if not parsed or parsed[0]["text"] != "目标塔出现（1/8）" or parsed[0]["vis"] != "HitTestInvisible":
+        failures.append("parse_hud_report lost text/vis")
     print("UI137_CHECK_TEST failures=%d" % len(failures))
     for failure in failures:
         print("FAIL", failure)
