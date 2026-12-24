@@ -24,3 +24,4 @@
 - 淘汰资产清理：源码与当前 Content 文件名检索不到 Grok、GLM、旧白龙或旧大肥鱼占位；R7 的临时 `Dafeiyu_Q_R7`、`Material_0` 和探测脚本已移除。
 - R6 的旧 `verify_gate` 和旧验收脚本不在当前 clean 仓库；其中“经验球不吸附”“塔战 30–45 秒”等要求已经被 R7 用户决策取代。本轮以当前 main 的配置检查、函数回归、主菜单/局内 PIE 和 R7 性能基准收口。
 - 加速时间线：在内存中临时设置 `PlayerMaxHealth 999999`、`BaseXPToLevel 999999`（不保存资源），把 World Time Dilation 设为 20。日志采样到 Elapsed 21.55 塔 0、118.44 塔 1、214.32 塔 3、504.01 塔 7、600.04 塔 8、696.32 Boss 0、793.05 Boss 1 且塔 0、889.31 Boss 1、900.22 `bRunActive False / bRunEnded True / bWon False / GateMode 3`。确认默认配置的时间线可走完 15 分钟并在 720 秒切到 Boss。首次未屏蔽升级的试跑在 17.42 秒进入 `GateMode 2` 并停表，随后用临时高经验配置重跑；该试跑只验证了升级门控确实会暂停时间线。
+- W/S 朝向：修复前在隔离编辑器 `L_Arena` PIE 中用 W 等价输入让角色 x 从 0 到 2.50；`CurrentYawRot` yaw 为 0，但 `BodyMesh` 世界 yaw 约 +90，模型正面（组件局部 +Y 方向）为 -X，与位移相反。把三处 Yaw 默认值改为 -90 并重新编译、重启编辑器后复测：W 等价输入 x 从 0 到 2.43，`CurrentYawRot` yaw 为 0，`BodyMesh` 世界 yaw 约 -90，模型正面约 +X，与位移同向；S 仍沿 -X，朝向逻辑未改。
