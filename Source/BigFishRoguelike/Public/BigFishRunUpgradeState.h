@@ -87,6 +87,18 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
 	FString HudToastLayoutReport;
 
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|R8")
+	int32 R8MidBossSpawned = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|R8")
+	int32 R8RangedConverted = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|R8")
+	double R8RangedSpawnCredit = 0.0;
+
+	TMap<TWeakObjectPtr<AActor>, FVector> R8MidBossLastPositions;
+	TSet<TWeakObjectPtr<AActor>> R8RangedActors;
+
 	int32 GetCardLevel(int32 CardId) const;
 	bool IncrementCardLevel(int32 CardId);
 

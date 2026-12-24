@@ -2,6 +2,7 @@
 #include "EnemyAttackPose.h"
 #include "BigFishEnemyProjectile.h"
 #include "BigFishGptSkillWarning.h"
+#include "BigFishLaserBeam.h"
 #include "BigFishWeaponLibrary.h"
 #include "ArenaWallSkin.h"
 #include "BigFishRunUpgradeState.h"
@@ -27,6 +28,7 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
+#include "Components/TextRenderComponent.h"
 #include "Components/Widget.h"
 #include "Engine/GameViewportClient.h"
 
@@ -936,6 +938,10 @@ namespace
 		bool bChargeHit = false;
 		bool bEnraged = false;
 		bool bInitialized = false;
+		int32 FanBursts = 1;
+		int32 FanBurstIndex = 0;
+		double FanBurstInterval = 0.16;
+		double FanSpinDeg = 0.0;
 	};
 
 	TMap<TWeakObjectPtr<AActor>, FGptSkillState>& GptSkillStates()
@@ -970,6 +976,9 @@ namespace
 		double EnrageCooldownScale = 0.0;
 		double Recover = 0.0;
 		int32 FanVolley = 0;
+		int32 FanBursts = 1;
+		double FanBurstInterval = 0.16;
+		double FanSpinDeg = 0.0;
 		int32 SummonCount = 0;
 		int32 SummonTotal = 0;
 		UClass* FanProjectileClass = nullptr;
@@ -1321,6 +1330,10 @@ namespace
 		State.FanProjectileRadius = Cfg.FanProjectileRadius;
 		State.FanProjectileClass = Cfg.FanProjectileClass;
 		State.Warning = Warning;
+		State.FanBursts = Cfg.FanBursts;
+		State.FanBurstIndex = 0;
+		State.FanBurstInterval = Cfg.FanBurstInterval;
+		State.FanSpinDeg = Cfg.FanSpinDeg;
 		return true;
 	}
 
@@ -1415,6 +1428,9 @@ namespace
 		}
 		const FVector Origin = Enemy->GetActorLocation();
 		const double SpawnOffset = Info.ContactRadius.Get(Enemy);
+		const FVector FanDirection = State.FanBurstIndex > 0 && State.FanSpinDeg != 0.0
+			? State.LockedDirection.RotateAngleAxis(State.FanSpinDeg * static_cast<double>(State.FanBurstIndex), FVector::UpVector)
+			: State.LockedDirection;
 		for (int32 Index = 0; Index < Volley; ++Index)
 		{
 			double Yaw = 0.0;
@@ -1422,7 +1438,7 @@ namespace
 			{
 				Yaw = -State.FanSpreadDeg * 0.5 + State.FanSpreadDeg * static_cast<double>(Index) / static_cast<double>(Volley - 1);
 			}
-			const FVector ShotDirection = UBigFishWeaponLibrary::GetOpeningShotDirection(State.LockedDirection, static_cast<float>(Yaw));
+			const FVector ShotDirection = UBigFishWeaponLibrary::GetOpeningShotDirection(FanDirection, static_cast<float>(Yaw));
 			const FVector SpawnLocation = Origin + ShotDirection * SpawnOffset;
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -1536,6 +1552,165 @@ namespace
 		return !Bounded.Equals(Next);
 	}
 
+	int32 R8MidBossTier(const AActor* Enemy)
+	{
+		if (!Enemy)
+		{
+			return 0;
+		}
+		static const FName TierTags[5] = {
+			FName(TEXT("R8MidBoss1")), FName(TEXT("R8MidBoss2")), FName(TEXT("R8MidBoss3")),
+			FName(TEXT("R8MidBoss4")), FName(TEXT("R8MidBoss5"))
+		};
+		for (int32 Index = 0; Index < 5; ++Index)
+		{
+			if (Enemy->ActorHasTag(TierTags[Index]))
+			{
+				return Index + 1;
+			}
+		}
+		return 0;
+	}
+
+	FGptSkillConfig R8MidBossConfig(const FGptSkillConfig& Base, int32 Tier)
+	{
+		FGptSkillConfig Cfg = Base;
+		Cfg.bFanValid = false;
+		Cfg.bChargeValid = false;
+		Cfg.bSummonValid = false;
+		Cfg.bEnrageValid = false;
+		Cfg.FanBursts = 1;
+		Cfg.FanBurstInterval = 0.16;
+		Cfg.FanSpinDeg = 0.0;
+		Cfg.Recover = 0.3;
+		if (Tier == 1)
+		{
+			if (Base.bFanValid)
+			{
+				Cfg.bFanValid = true;
+				Cfg.FanVolley = 3;
+				Cfg.FanSpreadDeg = 30.0;
+				Cfg.FanCooldown = 3.2;
+				Cfg.FanDamage = 1.0;
+				Cfg.FanWindup = 0.7;
+				Cfg.FanProjectileSpeed = 500.0;
+				Cfg.FanProjectileRange = 1400.0;
+				Cfg.FanProjectileRadius = 24.0;
+			}
+			return Cfg;
+		}
+		if (Tier == 2)
+		{
+			if (Base.bFanValid)
+			{
+				Cfg.bFanValid = true;
+				Cfg.FanVolley = 3;
+				Cfg.FanSpreadDeg = 36.0;
+				Cfg.FanCooldown = 4.8;
+				Cfg.FanDamage = 1.2;
+				Cfg.FanWindup = 0.7;
+				Cfg.FanProjectileSpeed = 520.0;
+				Cfg.FanProjectileRange = 1450.0;
+				Cfg.FanProjectileRadius = 25.0;
+			}
+			if (Base.bSummonValid)
+			{
+				Cfg.bSummonValid = true;
+				Cfg.SummonCooldown = 8.5;
+				Cfg.SummonCount = 2;
+				Cfg.SummonTotal = 4;
+				Cfg.SummonHealth = 6.0;
+				Cfg.SummonWindup = 0.75;
+				Cfg.SummonRadius = 170.0;
+			}
+			return Cfg;
+		}
+		if (Tier == 3)
+		{
+			if (Base.bFanValid)
+			{
+				Cfg.bFanValid = true;
+				Cfg.FanVolley = 3;
+				Cfg.FanSpreadDeg = 40.0;
+				Cfg.FanCooldown = 4.2;
+				Cfg.FanDamage = 1.2;
+				Cfg.FanWindup = 0.7;
+				Cfg.FanProjectileSpeed = 560.0;
+				Cfg.FanProjectileRange = 1500.0;
+				Cfg.FanProjectileRadius = 25.0;
+			}
+			if (Base.bChargeValid)
+			{
+				Cfg.bChargeValid = true;
+				Cfg.ChargeCooldown = 2.3;
+				Cfg.ChargeDamage = 2.0;
+				Cfg.ChargeSpeed = 820.0;
+				Cfg.ChargeWindup = 0.65;
+				Cfg.ChargeDuration = 0.42;
+			}
+			return Cfg;
+		}
+		if (Tier == 4)
+		{
+			if (Base.bFanValid)
+			{
+				Cfg.bFanValid = true;
+				Cfg.FanVolley = 5;
+				Cfg.FanSpreadDeg = 50.0;
+				Cfg.FanCooldown = 4.8;
+				Cfg.FanDamage = 1.5;
+				Cfg.FanWindup = 0.75;
+				Cfg.FanProjectileSpeed = 600.0;
+				Cfg.FanProjectileRange = 1700.0;
+				Cfg.FanProjectileRadius = 26.0;
+				Cfg.FanBursts = 3;
+				Cfg.FanBurstInterval = 0.22;
+				Cfg.FanSpinDeg = 36.0;
+			}
+			return Cfg;
+		}
+		if (Tier == 5)
+		{
+			if (Base.bFanValid)
+			{
+				Cfg.bFanValid = true;
+				Cfg.FanVolley = 5;
+				Cfg.FanSpreadDeg = 60.0;
+				Cfg.FanCooldown = 4.6;
+				Cfg.FanDamage = 2.0;
+				Cfg.FanWindup = 0.75;
+				Cfg.FanProjectileSpeed = 600.0;
+				Cfg.FanProjectileRange = 1800.0;
+				Cfg.FanProjectileRadius = 28.0;
+			}
+			if (Base.bChargeValid)
+			{
+				Cfg.bChargeValid = true;
+				Cfg.ChargeCooldown = 6.5;
+				Cfg.ChargeDamage = 3.0;
+				Cfg.ChargeSpeed = 920.0;
+				Cfg.ChargeWindup = 0.7;
+				Cfg.ChargeDuration = 0.5;
+			}
+			if (Base.bSummonValid)
+			{
+				Cfg.bSummonValid = true;
+				Cfg.SummonCooldown = 9.5;
+				Cfg.SummonCount = 2;
+				Cfg.SummonTotal = 4;
+				Cfg.SummonHealth = 8.0;
+				Cfg.SummonWindup = 0.75;
+				Cfg.SummonRadius = 170.0;
+			}
+			Cfg.bEnrageValid = Base.bEnrageValid;
+			Cfg.EnrageHealthRatio = 0.5;
+			Cfg.EnrageCooldownScale = 0.7;
+			Cfg.Recover = 0.35;
+			return Cfg;
+		}
+		return Cfg;
+	}
+
 	EGptSkillPhase TickGptSkillState(AActor* Enemy, AGameModeBase* GameMode, UWorld* World, const APawn* Player, const FEnemyClassInfo& Info, double DeltaSeconds)
 	{
 		if (!IsValid(Enemy) || !Player || !World || !GameMode)
@@ -1551,7 +1726,12 @@ namespace
 			return EGptSkillPhase::Idle;
 		}
 
-		const FGptSkillConfig Cfg = ReadGptSkillConfig(ReadGptConfigCDO(GameMode));
+		FGptSkillConfig Cfg = ReadGptSkillConfig(ReadGptConfigCDO(GameMode));
+		const int32 R8Tier = R8MidBossTier(Enemy);
+		if (R8Tier > 0)
+		{
+			Cfg = R8MidBossConfig(Cfg, R8Tier);
+		}
 		FGptSkillState& State = GptSkillStates().FindOrAdd(Enemy);
 		if (!State.bInitialized)
 		{
@@ -1595,8 +1775,17 @@ namespace
 			if (State.PhaseRemaining <= 0.0)
 			{
 				ReleaseGptFan(Enemy, State, World, Info);
-				EndGptWarning(State);
-				EnterGptRecover(State, EGptSkillPhase::FanRecover);
+				if (State.FanBurstIndex + 1 < State.FanBursts)
+				{
+					State.FanBurstIndex += 1;
+					State.PhaseRemaining = State.FanBurstInterval;
+					State.PhaseDuration = State.FanBurstInterval;
+				}
+				else
+				{
+					EndGptWarning(State);
+					EnterGptRecover(State, EGptSkillPhase::FanRecover);
+				}
 			}
 			break;
 		case EGptSkillPhase::ChargeWindup:
@@ -1682,6 +1871,679 @@ namespace
 			SetEnemyRootTransform(Enemy, Bounded, nullptr);
 		}
 	}
+
+	const double R8MidBossHealth[5] = {700.0, 1100.0, 1700.0, 2600.0, 4000.0};
+	const double R8MidBossScale[5] = {1.12, 1.24, 1.37, 1.48, 1.60};
+	const double R8MidBossSpeed[5] = {125.0, 132.0, 138.0, 144.0, 150.0};
+	const double R8FinalBossHealth = 7200.0;
+	const double R8FinalBossScale = 1.72;
+	const double R8FinalLaserLength = 2600.0;
+	const double R8FinalLaserWidth = 90.0;
+
+	int32 R8GrowthBucket(double Elapsed)
+	{
+		if (Elapsed < 60.0)
+		{
+			return 0;
+		}
+		return FMath::Clamp(FMath::FloorToInt((Elapsed - 60.0) / 43.0), 0, 5);
+	}
+
+	void R8SetNumber(UObject* Object, const TCHAR* Field, double Value)
+	{
+		if (!Object)
+		{
+			return;
+		}
+		FNumValue Number;
+		Number.Resolve(Object->GetClass(), Field);
+		Number.Set(Object, Value);
+	}
+
+	void R8AttachBossLabel(AActor* Boss, const FString& LabelText, double Scale)
+	{
+		if (!Boss || !Boss->GetRootComponent())
+		{
+			return;
+		}
+		UTextRenderComponent* Label = NewObject<UTextRenderComponent>(Boss);
+		if (!Label)
+		{
+			return;
+		}
+		Label->SetText(FText::FromString(LabelText));
+		Label->SetTextRenderColor(FColor(255, 230, 110));
+		Label->SetHorizontalAlignment(EHTA_Center);
+		Label->SetVerticalAlignment(EVRTA_TextCenter);
+		Label->SetWorldSize(static_cast<float>(52.0 / FMath::Max(Scale, 0.5)));
+		Label->SetupAttachment(Boss->GetRootComponent());
+		Label->SetRelativeLocation(FVector(0.0, 0.0, 250.0 / FMath::Max(Scale, 0.5)));
+		Label->SetUsingAbsoluteRotation(true);
+		Label->RegisterComponent();
+		Label->SetWorldRotation(FRotator(75.0, 180.0, 0.0));
+	}
+
+	void R8ApplySmallGrowth(AActor* Enemy, const FEnemyClassInfo& Info, double Elapsed)
+	{
+		const int32 Bucket = R8GrowthBucket(Elapsed);
+		if (Bucket <= 0 || !Enemy)
+		{
+			return;
+		}
+		FNumValue MaxHealthField;
+		FNumValue HealthField;
+		MaxHealthField.Resolve(Enemy->GetClass(), TEXT("MaxHealth"));
+		HealthField.Resolve(Enemy->GetClass(), TEXT("Health"));
+		const double MaxHealth = MaxHealthField.Get(Enemy);
+		const double Health = HealthField.Get(Enemy);
+		if (MaxHealth <= 0.0)
+		{
+			return;
+		}
+		const double HealthScale = 1.0 + 0.04 * static_cast<double>(Bucket);
+		MaxHealthField.Set(Enemy, MaxHealth * HealthScale);
+		HealthField.Set(Enemy, FMath::Max(0.0, Health) * HealthScale);
+		if (Info.ContactDamage.Double || Info.ContactDamage.Float)
+		{
+			Info.ContactDamage.Set(Enemy, Info.ContactDamage.Get(Enemy) * (1.0 + 0.02 * static_cast<double>(Bucket)));
+		}
+	}
+
+	void R8SpawnEnemyShot(UWorld* World, UClass* ProjectileClass, const FVector& Origin, const FVector& Direction, double Speed, double Range, double Radius, double Damage)
+	{
+		if (!World || !ProjectileClass || Direction.IsNearlyZero())
+		{
+			return;
+		}
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ABigFishEnemyProjectile* Projectile = World->SpawnActor<ABigFishEnemyProjectile>(ProjectileClass, Origin, Direction.Rotation(), Params);
+		if (Projectile && !Projectile->Launch(Direction, Speed, Range, Radius, Damage))
+		{
+			Projectile->Destroy();
+		}
+	}
+
+	UClass* R8ConfiguredWarningClass(AGameModeBase* GameMode)
+	{
+		static TWeakObjectPtr<UClass> Cached;
+		if (!Cached.IsValid())
+		{
+			Cached = ReadGptClass(ReadGptConfigCDO(GameMode), TEXT("GptWarningActorClass"));
+		}
+		return Cached.Get();
+	}
+
+	UClass* R8ConfiguredProjectileClass(AGameModeBase* GameMode)
+	{
+		static TWeakObjectPtr<UClass> Cached;
+		if (!Cached.IsValid())
+		{
+			Cached = ReadGptClass(ReadGptConfigCDO(GameMode), TEXT("GptFanProjectileClass"));
+		}
+		return Cached.Get();
+	}
+
+	enum class ER8FinalPhase : uint8
+	{
+		Idle,
+		LaserWindup,
+		LaserFire,
+		LaserRecover,
+		RingWindup,
+		RingRecover
+	};
+
+	struct FR8FinalBossState
+	{
+		ER8FinalPhase Phase = ER8FinalPhase::Idle;
+		double PhaseRemaining = 0.0;
+		double PhaseDuration = 0.0;
+		double RingCooldown = 0.0;
+		double LaserCooldown = 0.0;
+		double EnrageRate = 1.0;
+		FVector LaserDirection = FVector::ZeroVector;
+		TWeakObjectPtr<AActor> Warning;
+		TWeakObjectPtr<ABigFishLaserBeam> Beam;
+		bool bLaserHit = false;
+		bool bEnraged = false;
+		bool bInitialized = false;
+	};
+
+	TMap<TWeakObjectPtr<AActor>, FR8FinalBossState>& R8FinalBossStates()
+	{
+		static TMap<TWeakObjectPtr<AActor>, FR8FinalBossState> States;
+		return States;
+	}
+
+	void R8EndFinalWarning(FR8FinalBossState& State)
+	{
+		if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(State.Warning.Get()))
+		{
+			Warning->FinishGptWarning();
+		}
+		State.Warning.Reset();
+	}
+
+	void R8EndFinalState(AActor* Enemy)
+	{
+		if (FR8FinalBossState* State = R8FinalBossStates().Find(Enemy))
+		{
+			R8EndFinalWarning(*State);
+			if (ABigFishLaserBeam* Beam = State->Beam.Get())
+			{
+				Beam->Destroy();
+			}
+			R8FinalBossStates().Remove(Enemy);
+		}
+		ClearEnemyAttackPose(Enemy);
+	}
+
+	void R8SweepFinalStates()
+	{
+		for (auto It = R8FinalBossStates().CreateIterator(); It; ++It)
+		{
+			AActor* Boss = It.Key().Get();
+			if (IsValid(Boss) && !Boss->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+			R8EndFinalWarning(It.Value());
+			if (ABigFishLaserBeam* Beam = It.Value().Beam.Get())
+			{
+				Beam->Destroy();
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	bool R8BeginFinalLaser(AActor* Enemy, FR8FinalBossState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection)
+	{
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Charge, Enemy->GetActorLocation(), AimDirection, R8FinalLaserLength, 0.0, 1.0);
+		if (!Warning)
+		{
+			return false;
+		}
+		FaceGptDirection(Enemy, AimDirection);
+		State.Phase = ER8FinalPhase::LaserWindup;
+		State.PhaseRemaining = 1.0;
+		State.PhaseDuration = 1.0;
+		State.LaserDirection = AimDirection;
+		State.Warning = Warning;
+		State.LaserCooldown = 6.5;
+		return true;
+	}
+
+	bool R8BeginFinalRing(AActor* Enemy, FR8FinalBossState& State, const FGptSkillConfig& Cfg, UWorld* World)
+	{
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Summon, Enemy->GetActorLocation(), FVector::ZeroVector, 520.0, 0.0, 0.8);
+		if (!Warning)
+		{
+			return false;
+		}
+		State.Phase = ER8FinalPhase::RingWindup;
+		State.PhaseRemaining = 0.8;
+		State.PhaseDuration = 0.8;
+		State.Warning = Warning;
+		State.RingCooldown = 4.5;
+		return true;
+	}
+
+	void R8ReleaseFinalRing(AActor* Enemy, UWorld* World, const FGptSkillConfig& Cfg)
+	{
+		UClass* ProjectileClass = R8ConfiguredProjectileClass(Cast<AGameModeBase>(UGameplayStatics::GetGameMode(World)));
+		if (!ProjectileClass)
+		{
+			return;
+		}
+		const FVector Origin = Enemy->GetActorLocation();
+		for (int32 Index = 0; Index < 12; ++Index)
+		{
+			const double Angle = 2.0 * UE_PI * static_cast<double>(Index) / 12.0;
+			const FVector Direction(FMath::Cos(Angle), FMath::Sin(Angle), 0.0);
+			R8SpawnEnemyShot(World, ProjectileClass, Origin + Direction * 70.0, Direction, 460.0, 1500.0, 26.0, 2.0);
+		}
+	}
+
+	ER8FinalPhase R8TickFinalBossState(AActor* Enemy, AGameModeBase* GameMode, UWorld* World, const APawn* Player, const FEnemyClassInfo& Info, double DeltaSeconds)
+	{
+		if (!IsValid(Enemy) || !Player || !World || !GameMode)
+		{
+			return ER8FinalPhase::Idle;
+		}
+		double Health = 0.0;
+		double MaxHealth = 0.0;
+		const bool bHasHealth = ReadActorDouble(Enemy, TEXT("Health"), Health) && ReadActorDouble(Enemy, TEXT("MaxHealth"), MaxHealth) && MaxHealth > 0.0;
+		if (bHasHealth && Health <= 0.0)
+		{
+			R8EndFinalState(Enemy);
+			return ER8FinalPhase::Idle;
+		}
+		FR8FinalBossState& State = R8FinalBossStates().FindOrAdd(Enemy);
+		if (!State.bInitialized)
+		{
+			State.bInitialized = true;
+			State.LaserCooldown = 0.8;
+			State.RingCooldown = 1.8;
+			R8SetNumber(Enemy, TEXT("MaxHealth"), R8FinalBossHealth);
+			R8SetNumber(Enemy, TEXT("Health"), R8FinalBossHealth);
+			Enemy->SetActorScale3D(FVector(R8FinalBossScale));
+			R8AttachBossLabel(Enemy, TEXT("FINAL"), R8FinalBossScale);
+		}
+		if (bHasHealth && !State.bEnraged && Health <= MaxHealth * 0.5)
+		{
+			State.bEnraged = true;
+			State.EnrageRate = 1.0 / 0.7;
+		}
+		const double CooldownRate = State.bEnraged ? State.EnrageRate : 1.0;
+		State.LaserCooldown = FMath::Max(0.0, State.LaserCooldown - DeltaSeconds * CooldownRate);
+		State.RingCooldown = FMath::Max(0.0, State.RingCooldown - DeltaSeconds * CooldownRate);
+		const FGptSkillConfig Cfg = ReadGptSkillConfig(ReadGptConfigCDO(GameMode));
+		const FVector PlayerLocation = Player->GetActorLocation();
+		const FVector Origin = Enemy->GetActorLocation();
+		if (State.Phase == ER8FinalPhase::Idle)
+		{
+			if (State.LaserCooldown <= 0.0 && R8BeginFinalLaser(Enemy, State, Cfg, World, GptAimDirection(Enemy, Origin, PlayerLocation)))
+			{
+				return State.Phase;
+			}
+			if (State.RingCooldown <= 0.0 && R8BeginFinalRing(Enemy, State, Cfg, World))
+			{
+				return State.Phase;
+			}
+			return ER8FinalPhase::Idle;
+		}
+		State.PhaseRemaining -= DeltaSeconds;
+		if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(State.Warning.Get()))
+		{
+			Warning->UpdateGptWarning(State.PhaseDuration - FMath::Max(State.PhaseRemaining, 0.0), State.PhaseDuration);
+		}
+		switch (State.Phase)
+		{
+		case ER8FinalPhase::LaserWindup:
+			if (State.PhaseRemaining <= 0.0)
+			{
+				R8EndFinalWarning(State);
+				State.Phase = ER8FinalPhase::LaserFire;
+				State.PhaseRemaining = 0.25;
+				State.PhaseDuration = 0.25;
+				State.bLaserHit = false;
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				ABigFishLaserBeam* Beam = World->SpawnActor<ABigFishLaserBeam>(ABigFishLaserBeam::StaticClass(), Origin, State.LaserDirection.Rotation(), Params);
+				if (Beam)
+				{
+					Beam->BeginLaserBeam(Origin + State.LaserDirection * 70.0, State.LaserDirection, R8FinalLaserLength, R8FinalLaserWidth, 0.25);
+					State.Beam = Beam;
+				}
+			}
+			break;
+		case ER8FinalPhase::LaserFire:
+			if (!State.bLaserHit)
+			{
+				const FVector PlayerLoc = Player->GetActorLocation();
+				const FVector End = Origin + State.LaserDirection * R8FinalLaserLength;
+				const FVector Closest = FMath::ClosestPointOnSegment(PlayerLoc, Origin, End);
+				const FVector Offset(Closest.X - PlayerLoc.X, Closest.Y - PlayerLoc.Y, 0.0);
+				if (Offset.SizeSquared() <= FMath::Square(R8FinalLaserWidth * 0.5))
+				{
+					CallApplyPlayerDamage(GameMode, 4.0);
+					State.bLaserHit = true;
+				}
+			}
+			if (State.PhaseRemaining <= 0.0)
+			{
+				if (ABigFishLaserBeam* Beam = State.Beam.Get())
+				{
+					Beam->Destroy();
+				}
+				State.Beam.Reset();
+				State.Phase = ER8FinalPhase::LaserRecover;
+				State.PhaseRemaining = 0.35;
+				State.PhaseDuration = 0.35;
+			}
+			break;
+		case ER8FinalPhase::RingWindup:
+			if (State.PhaseRemaining <= 0.0)
+			{
+				R8EndFinalWarning(State);
+				R8ReleaseFinalRing(Enemy, World, Cfg);
+				State.Phase = ER8FinalPhase::RingRecover;
+				State.PhaseRemaining = 0.35;
+				State.PhaseDuration = 0.35;
+			}
+			break;
+		case ER8FinalPhase::LaserRecover:
+		case ER8FinalPhase::RingRecover:
+			if (State.PhaseRemaining <= 0.0)
+			{
+				State.Phase = ER8FinalPhase::Idle;
+				State.PhaseRemaining = 0.0;
+			}
+			break;
+		default:
+			break;
+		}
+		return State.Phase;
+	}
+
+	EEnemyAttackPoseStyle R8FinalAttackPoseStyle(ER8FinalPhase Phase)
+	{
+		if (Phase == ER8FinalPhase::LaserWindup || Phase == ER8FinalPhase::RingWindup)
+		{
+			return EEnemyAttackPoseStyle::Cast;
+		}
+		if (Phase == ER8FinalPhase::LaserFire)
+		{
+			return EEnemyAttackPoseStyle::Lunge;
+		}
+		if (Phase == ER8FinalPhase::LaserRecover || Phase == ER8FinalPhase::RingRecover)
+		{
+			return EEnemyAttackPoseStyle::Contact;
+		}
+		return EEnemyAttackPoseStyle::None;
+	}
+
+	int32 R8RangedRole(const AActor* Enemy)
+	{
+		if (!Enemy)
+		{
+			return 0;
+		}
+		if (Enemy->ActorHasTag(FName(TEXT("R8RangedSniper"))))
+		{
+			return 1;
+		}
+		if (Enemy->ActorHasTag(FName(TEXT("R8RangedFan"))))
+		{
+			return 2;
+		}
+		return 0;
+	}
+
+	void R8TryConvertRanged(AActor* Enemy, UWorld* World, UBigFishRunUpgradeState* State, double Elapsed)
+	{
+		if (!Enemy || !World || !State || Elapsed < 48.0)
+		{
+			return;
+		}
+		for (auto It = State->R8RangedActors.CreateIterator(); It; ++It)
+		{
+			if (!IsValid(It->Get()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		if (State->R8RangedActors.Num() >= 40)
+		{
+			return;
+		}
+		const double Progress = FMath::Clamp((Elapsed - 48.0) / 96.0, 0.0, 1.0);
+		State->R8RangedSpawnCredit += 0.25 * Progress;
+		if (State->R8RangedSpawnCredit < 1.0)
+		{
+			return;
+		}
+		State->R8RangedSpawnCredit -= 1.0;
+		const bool bSniper = (State->R8RangedConverted % 2) == 0;
+		State->R8RangedConverted += 1;
+		Enemy->Tags.Add(FName(bSniper ? TEXT("R8RangedSniper") : TEXT("R8RangedFan")));
+		Enemy->SetActorScale3D(FVector(bSniper ? 0.72 : 0.90));
+		State->R8RangedActors.Add(Enemy);
+	}
+
+	struct FR8RangedState
+	{
+		double Cooldown = 0.0;
+		double WindupRemaining = 0.0;
+		double DamageFactor = 1.0;
+		FVector AimDirection = FVector::ZeroVector;
+		TWeakObjectPtr<AActor> Warning;
+		bool bWinding = false;
+		bool bInitialized = false;
+	};
+
+	TMap<TWeakObjectPtr<AActor>, FR8RangedState>& R8RangedStates()
+	{
+		static TMap<TWeakObjectPtr<AActor>, FR8RangedState> States;
+		return States;
+	}
+
+	void R8SweepRangedStates()
+	{
+		for (auto It = R8RangedStates().CreateIterator(); It; ++It)
+		{
+			AActor* Enemy = It.Key().Get();
+			if (IsValid(Enemy) && !Enemy->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+			if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(It.Value().Warning.Get()))
+			{
+				Warning->FinishGptWarning();
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	void R8TickRangedEnemy(AActor* Enemy, AGameModeBase* GameMode, UWorld* World, const APawn* Player, const FEnemyClassInfo& Info, int32 Role, double Elapsed, double DeltaSeconds)
+	{
+		FR8RangedState& State = R8RangedStates().FindOrAdd(Enemy);
+		if (!State.bInitialized)
+		{
+			State.bInitialized = true;
+			State.Cooldown = Role == 1 ? 1.2 : 1.5;
+			State.DamageFactor = 1.0 + 0.02 * static_cast<double>(R8GrowthBucket(Elapsed));
+		}
+		const FVector PlayerLocation = Player->GetActorLocation();
+		const FVector Before = Enemy->GetActorLocation();
+		FVector ToPlayer(PlayerLocation.X - Before.X, PlayerLocation.Y - Before.Y, 0.0);
+		const double Distance = ToPlayer.Size();
+		const FVector Direction = Distance > KINDA_SMALL_NUMBER ? ToPlayer / Distance : FVector::ZeroVector;
+		const double MinDistance = Role == 1 ? 520.0 : 380.0;
+		const double MaxDistance = Role == 1 ? 720.0 : 560.0;
+		const double MoveSpeed = Role == 1 ? 175.0 : 125.0;
+		double MoveSign = 0.0;
+		if (Distance < MinDistance)
+		{
+			MoveSign = -1.0;
+		}
+		else if (Distance > MaxDistance)
+		{
+			MoveSign = 1.0;
+		}
+		FVector Location = Before;
+		if (MoveSign != 0.0 && Distance > KINDA_SMALL_NUMBER)
+		{
+			Location += Direction * (MoveSign * MoveSpeed * DeltaSeconds);
+			const double Limit = AArenaWallSkin::HalfExtent - 50.0;
+			Location.X = FMath::Clamp(Location.X, -Limit, Limit);
+			Location.Y = FMath::Clamp(Location.Y, -Limit, Limit);
+			SetEnemyRootTransform(Enemy, Location, nullptr);
+		}
+		if (Distance > KINDA_SMALL_NUMBER)
+		{
+			const double DesiredYaw = Direction.Rotation().Yaw - 90.0;
+			const double CurrentYaw = Enemy->GetActorRotation().Yaw;
+			if (FMath::Abs(FRotator::NormalizeAxis(DesiredYaw - CurrentYaw)) > 0.5)
+			{
+				const FRotator NewRotation(0.0, DesiredYaw, 0.0);
+				SetEnemyRootTransform(Enemy, Enemy->GetActorLocation(), &NewRotation);
+			}
+		}
+		if (State.bWinding)
+		{
+			State.WindupRemaining -= DeltaSeconds;
+			if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(State.Warning.Get()))
+			{
+				const double Windup = Role == 1 ? 0.55 : 0.65;
+				Warning->UpdateGptWarning(Windup - FMath::Max(State.WindupRemaining, 0.0), Windup);
+			}
+			if (State.WindupRemaining > 0.0)
+			{
+				return;
+			}
+			if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(State.Warning.Get()))
+			{
+				Warning->FinishGptWarning();
+			}
+			State.Warning.Reset();
+			State.bWinding = false;
+			UClass* ProjectileClass = R8ConfiguredProjectileClass(GameMode);
+			if (ProjectileClass)
+			{
+				const FVector Origin = Enemy->GetActorLocation();
+				if (Role == 1)
+				{
+					R8SpawnEnemyShot(World, ProjectileClass, Origin + State.AimDirection * 45.0, State.AimDirection, 520.0, 1000.0, 24.0, 1.0 * State.DamageFactor);
+				}
+				else
+				{
+					for (int32 Index = 0; Index < 3; ++Index)
+					{
+						const double Side = (static_cast<double>(Index) - 1.0) * 17.0;
+						const FVector ShotDirection = UBigFishWeaponLibrary::GetOpeningShotDirection(State.AimDirection, static_cast<float>(Side));
+						R8SpawnEnemyShot(World, ProjectileClass, Origin + ShotDirection * 45.0, ShotDirection, 420.0, 900.0, 24.0, 1.0 * State.DamageFactor);
+					}
+				}
+			}
+			State.Cooldown = Role == 1 ? 2.4 : 3.2;
+			return;
+		}
+		State.Cooldown = FMath::Max(0.0, State.Cooldown - DeltaSeconds);
+		if (State.Cooldown > 0.0 || Distance <= KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+		UClass* WarningClass = R8ConfiguredWarningClass(GameMode);
+		if (!WarningClass)
+		{
+			State.Cooldown = 1.0;
+			return;
+		}
+		const double Windup = Role == 1 ? 0.55 : 0.65;
+		const double Range = Role == 1 ? 900.0 : 860.0;
+		const double Spread = Role == 1 ? 0.0 : 32.0;
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, WarningClass, Role == 1 ? EGptSkillWarningShape::Charge : EGptSkillWarningShape::Fan, Enemy->GetActorLocation(), Direction, Range, Spread, Windup);
+		if (Warning)
+		{
+			State.AimDirection = Direction;
+			State.WindupRemaining = Windup;
+			State.Warning = Warning;
+			State.bWinding = true;
+		}
+		else
+		{
+			State.Cooldown = 1.0;
+		}
+	}
+
+	UClass* R8EnemyClass()
+	{
+		static TWeakObjectPtr<UClass> Cached;
+		if (!Cached.IsValid())
+		{
+			Cached = LoadObject<UClass>(nullptr, TEXT("/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C"));
+		}
+		return Cached.Get();
+	}
+
+	UClass* R8XPGemClass()
+	{
+		static TWeakObjectPtr<UClass> Cached;
+		if (!Cached.IsValid())
+		{
+			Cached = LoadObject<UClass>(nullptr, TEXT("/Game/Game/Pickups/BP_XPGem.BP_XPGem_C"));
+		}
+		return Cached.Get();
+	}
+
+	void R8SpawnExtraXP(UWorld* World, const FVector& Location, int32 Count)
+	{
+		UClass* GemClass = R8XPGemClass();
+		if (!World || !GemClass || Count <= 0)
+		{
+			return;
+		}
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const double Angle = 2.0 * UE_PI * static_cast<double>(Index) / static_cast<double>(Count);
+			const double Radius = 55.0 + 35.0 * static_cast<double>(Index % 3);
+			const FVector GemLocation(Location.X + FMath::Cos(Angle) * Radius, Location.Y + FMath::Sin(Angle) * Radius, Location.Z);
+			World->SpawnActor<AActor>(GemClass, GemLocation, FRotator::ZeroRotator, Params);
+		}
+	}
+
+	bool R8SpawnMidBoss(UWorld* World, const APawn* Player, UBigFishRunUpgradeState* State, int32 Index)
+	{
+		UClass* EnemyClass = R8EnemyClass();
+		if (!EnemyClass || !Player || !State || Index < 0 || Index >= 5)
+		{
+			return false;
+		}
+		const FVector PlayerLocation = Player->GetActorLocation();
+		const double Angle = (45.0 + 67.0 * static_cast<double>(Index)) * UE_PI / 180.0;
+		FVector Location(PlayerLocation.X + FMath::Cos(Angle) * 900.0, PlayerLocation.Y + FMath::Sin(Angle) * 900.0, 0.0);
+		const double Limit = AArenaWallSkin::HalfExtent - 250.0;
+		Location.X = FMath::Clamp(Location.X, -Limit, Limit);
+		Location.Y = FMath::Clamp(Location.Y, -Limit, Limit);
+		const FVector ToPlayer(PlayerLocation.X - Location.X, PlayerLocation.Y - Location.Y, 0.0);
+		const double FaceYaw = ToPlayer.SizeSquared() > KINDA_SMALL_NUMBER ? ToPlayer.Rotation().Yaw - 90.0 : 0.0;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AActor* Boss = World->SpawnActor<AActor>(EnemyClass, Location, FRotator(0.0, FaceYaw, 0.0), Params);
+		if (!Boss)
+		{
+			return false;
+		}
+		Boss->Tags.Add(FName(*FString::Printf(TEXT("R8MidBoss%d"), Index + 1)));
+		Boss->SetActorScale3D(FVector(R8MidBossScale[Index]));
+		R8SetNumber(Boss, TEXT("MaxHealth"), R8MidBossHealth[Index]);
+		R8SetNumber(Boss, TEXT("Health"), R8MidBossHealth[Index]);
+		R8SetNumber(Boss, TEXT("MoveSpeed"), R8MidBossSpeed[Index]);
+		static const TCHAR* TierLabels[5] = {TEXT("BOSS I"), TEXT("BOSS II"), TEXT("BOSS III"), TEXT("BOSS IV"), TEXT("BOSS V")};
+		R8AttachBossLabel(Boss, TierLabels[Index], R8MidBossScale[Index]);
+		State->R8MidBossLastPositions.Add(Boss, Boss->GetActorLocation());
+		return true;
+	}
+
+	void R8TickBossTimeline(UWorld* World, const APawn* Player, UBigFishRunUpgradeState* State, double Elapsed)
+	{
+		if (!World || !Player || !State)
+		{
+			return;
+		}
+		for (auto It = State->R8MidBossLastPositions.CreateIterator(); It; ++It)
+		{
+			AActor* Boss = It.Key().Get();
+			if (IsValid(Boss) && !Boss->IsActorBeingDestroyed())
+			{
+				It.Value() = Boss->GetActorLocation();
+				continue;
+			}
+			const FVector DeathLocation = It.Value();
+			It.RemoveCurrent();
+			R8SpawnExtraXP(World, DeathLocation, 19);
+		}
+		for (auto It = State->R8RangedActors.CreateIterator(); It; ++It)
+		{
+			if (!IsValid(It->Get()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		static const double SpawnTimes[5] = {24.0, 84.0, 144.0, 204.0, 264.0};
+		while (State->R8MidBossSpawned < 5 && Elapsed >= SpawnTimes[State->R8MidBossSpawned])
+		{
+			if (!R8SpawnMidBoss(World, Player, State, State->R8MidBossSpawned))
+			{
+				break;
+			}
+			State->R8MidBossSpawned += 1;
+		}
+	}
 }
 
 void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
@@ -1701,6 +2563,14 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 		if (!GptSkillStates().IsEmpty())
 		{
 			SweepGptSkillStates();
+		}
+		if (!R8FinalBossStates().IsEmpty())
+		{
+			R8SweepFinalStates();
+		}
+		if (!R8RangedStates().IsEmpty())
+		{
+			R8SweepRangedStates();
 		}
 		if (!EnemyAttackPoseStates().IsEmpty())
 		{
@@ -1742,10 +2612,34 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	FVector ToPlayer(PlayerLocation.X - SelfLocation.X, PlayerLocation.Y - SelfLocation.Y, 0.0);
 	const double FlatDistance = ToPlayer.Size();
 	const FVector Direction = FlatDistance > KINDA_SMALL_NUMBER ? ToPlayer / FlatDistance : FVector::ZeroVector;
+	double Elapsed = 0.0;
+	ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed);
 
 	const bool bFinalBoss = Info->FinalBossProperty && Info->FinalBossProperty->GetPropertyValue_InContainer(Enemy);
+	const int32 R8Tier = R8MidBossTier(Enemy);
+	if (!bFinalBoss && R8Tier == 0)
+	{
+		if (!Enemy->ActorHasTag(FName(TEXT("R8Grown"))))
+		{
+			R8ApplySmallGrowth(Enemy, *Info, Elapsed);
+			Enemy->Tags.Add(FName(TEXT("R8Grown")));
+			if (UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>())
+			{
+				R8TryConvertRanged(Enemy, World, State, Elapsed);
+			}
+		}
+		const int32 RangedRole = R8RangedRole(Enemy);
+		if (RangedRole > 0)
+		{
+			R8TickRangedEnemy(Enemy, GameMode, World, Player, *Info, RangedRole, Elapsed, DeltaSeconds);
+			ClampEnemyToArena(Enemy);
+			TickEnemyAnim(Enemy, *Info, DeltaSeconds);
+			return;
+		}
+	}
 	EGptSkillPhase BossPhase = EGptSkillPhase::Idle;
-	if (bFinalBoss)
+	ER8FinalPhase FinalPhase = ER8FinalPhase::Idle;
+	if (R8Tier > 0)
 	{
 		BossPhase = TickGptSkillState(Enemy, GameMode, World, Player, *Info, DeltaSeconds);
 		if (BossPhase == EGptSkillPhase::Idle)
@@ -1757,9 +2651,22 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 			SyncEnemyAttackPose(Enemy, GptAttackPoseStyle(BossPhase), SkillState->PhaseRemaining, SkillState->PhaseDuration);
 		}
 	}
-	if (BossPhase != EGptSkillPhase::Idle)
+	else if (bFinalBoss)
 	{
-		const bool bChargePhase = BossPhase == EGptSkillPhase::ChargeWindup || BossPhase == EGptSkillPhase::Charging || BossPhase == EGptSkillPhase::ChargeRecover;
+		FinalPhase = R8TickFinalBossState(Enemy, GameMode, World, Player, *Info, DeltaSeconds);
+		if (FinalPhase == ER8FinalPhase::Idle)
+		{
+			ClearEnemyAttackPose(Enemy);
+		}
+		else if (const FR8FinalBossState* FinalState = R8FinalBossStates().Find(Enemy))
+		{
+			SyncEnemyAttackPose(Enemy, R8FinalAttackPoseStyle(FinalPhase), FinalState->PhaseRemaining, FinalState->PhaseDuration);
+		}
+	}
+	if (BossPhase != EGptSkillPhase::Idle || FinalPhase != ER8FinalPhase::Idle)
+	{
+		const bool bChargePhase = BossPhase == EGptSkillPhase::ChargeWindup || BossPhase == EGptSkillPhase::Charging || BossPhase == EGptSkillPhase::ChargeRecover
+			|| FinalPhase == ER8FinalPhase::LaserFire;
 		if (!bChargePhase)
 		{
 			ApplyGenericEnemyContact(Enemy, *Info, GameMode, FlatDistance, DeltaSeconds);
@@ -2495,6 +3402,11 @@ void UBigFishRunLibrary::TickRunTimeline(UObject* WorldContextObject)
 		|| !ReadActorDouble(ConfigCDO, TEXT("BossCountdownSeconds"), BossCountdownSeconds))
 	{
 		return;
+	}
+
+	if (UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>())
+	{
+		R8TickBossTimeline(World, UGameplayStatics::GetPlayerPawn(World, 0), State, Elapsed);
 	}
 
 	if (IsBossCountdownExpired(Elapsed, FinalBossSpawnTime, BossCountdownSeconds))
