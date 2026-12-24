@@ -1,0 +1,81 @@
+{
+  "coordinate_space": "world_m",
+  "centers": [
+    {
+      "x": -0.18918,
+      "z": 1.0419,
+      "depth_ref": -0.374
+    },
+    {
+      "x": 0.11822,
+      "z": 1.0412,
+      "depth_ref": -0.384
+    }
+  ],
+  "rx": 0.118,
+  "rz": 0.112,
+  "falloff": [
+    0.82,
+    1.0
+  ],
+  "depth_filter": [
+    -0.415,
+    -0.24
+  ],
+  "rejected_manual_final": {
+    "eyes": "R",
+    "face_slim": 0.085,
+    "center_x": -0.0358,
+    "fade_in": [0.8, 0.86],
+    "fade_out": [1.0, 1.045]
+  },
+  "qwen_final": {
+    "source": "qwen3.8-max",
+    "eye_scale": 1.22,
+    "eye_centers": [
+      {"x": -0.18918, "z": 1.0419, "inward": 0.018},
+      {"x": 0.11822, "z": 1.0412, "inward": 0.018}
+    ],
+    "rx": 0.10,
+    "rz": 0.095,
+    "y_filter": [-0.42, -0.22],
+    "y_blend": 0.04,
+    "radial_core": 0.55,
+    "radial_edge": 1.0,
+    "depth_center": -0.33,
+    "down": 0.012,
+    "head_width_scale": 0.03,
+    "head_width_fade": [0.78, 0.86],
+    "head_center_x": -0.0358
+  },
+  "variants": {
+    "A": {
+      "sx": 0.95,
+      "sz_top": 0.9,
+      "sz_bottom": 0.94,
+      "recess_m": 0.004,
+      "flatten": 0.08
+    },
+    "B": {
+      "sx": 0.9,
+      "sz_top": 0.79,
+      "sz_bottom": 0.87,
+      "recess_m": 0.006,
+      "flatten": 0.18
+    },
+    "C": {
+      "sx": 0.86,
+      "sz_top": 0.72,
+      "sz_bottom": 0.83,
+      "recess_m": 0.008,
+      "flatten": 0.28
+    },
+    "R": {
+      "sx": 0.99,
+      "sz_top": 0.97,
+      "sz_bottom": 1.0,
+      "recess_m": 0.0035,
+      "flatten": 0.22
+    }
+  }
+}
