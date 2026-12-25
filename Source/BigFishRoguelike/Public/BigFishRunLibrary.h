@@ -57,10 +57,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool IsCombatBlocked(UObject* WorldContextObject);
 
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static void ApplyPlayerDamageFromWorld(UObject* WorldContextObject, double Damage);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static double HealPlayer(UObject* WorldContextObject, double Amount);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static bool TickTowerTimeline(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Potion", meta = (WorldContext = "WorldContextObject"))
+	static void TickHealthPotions(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static void TickRunTimeline(UObject* WorldContextObject);

@@ -9,7 +9,8 @@ enum class EGptSkillWarningShape : uint8
 {
 	Fan,
 	Charge,
-	Summon
+	Summon,
+	Ring
 };
 
 UCLASS()
@@ -41,7 +42,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|GptSkill")
 	double Elapsed = 0.0;
 
-	void BeginGptWarning(EGptSkillWarningShape InShape, const FVector& InOrigin, const FVector& InDirection, double InRange, double InSpreadDegrees, double InDuration);
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|GptSkill")
+	int32 LineCount = 0;
+
+	void BeginGptWarning(EGptSkillWarningShape InShape, const FVector& InOrigin, const FVector& InDirection, double InRange, double InSpreadDegrees, double InDuration, int32 InLineCount = 0);
 	void UpdateGptWarning(double InElapsed, double InDuration);
 	void FinishGptWarning();
 
@@ -53,4 +57,16 @@ public:
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "BigFish|GptSkill")
 	void OnGptWarningEnded();
+
+private:
+	bool UsesLineWarning() const;
+	void ClearLineMeshes();
+	void BuildLineMeshes();
+	void UpdateLineOpacity();
+
+	UPROPERTY()
+	TArray<TObjectPtr<class UStaticMeshComponent>> LineMeshes;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class UMaterialInstanceDynamic>> LineMaterials;
 };

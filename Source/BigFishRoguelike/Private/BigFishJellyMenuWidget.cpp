@@ -261,6 +261,16 @@ void UBigFishJellyMenuWidget::BuildOverlay()
 		PlaceOnCanvas(DesignCanvas, Background, 0.0f, 0.0f, 1600.0f, 900.0f, 0);
 	}
 
+	UBorder* BadgeShadow = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyTimeBadgeShadow"));
+	BadgeShadow->SetBrush(FSlateRoundedBoxBrush(Srgb(42, 118, 161), 17.0f));
+	BadgeShadow->SetVisibility(ESlateVisibility::HitTestInvisible);
+	PlaceOnCanvas(DesignCanvas, BadgeShadow, 74.0f, 80.0f, 244.0f, 39.0f, 5);
+	UBorder* TimeBadge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyTimeBadge"));
+	TimeBadge->SetBrush(FSlateRoundedBoxBrush(Srgb(255, 255, 255), 17.0f, Srgb(23, 63, 114), 2.2f));
+	TimeBadge->SetVisibility(ESlateVisibility::HitTestInvisible);
+	PlaceOnCanvas(DesignCanvas, TimeBadge, 74.0f, 77.0f, 244.0f, 39.0f, 6);
+	AddLabel(TEXT("JellyTimeBadgeLabel"), TEXT("深海肉鸽 · 6 分钟生存"), 74.0f, 86.0f, 244.0f, 24.0f, 14.5f, Srgb(20, 49, 94), true, true);
+
 	if (UTexture2D* MascotTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Game/UI/Jelly/T_JellyMascot.T_JellyMascot")))
 	{
 		UImage* Mascot = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("JellyMascot"));
@@ -333,19 +343,81 @@ void UBigFishJellyMenuWidget::BuildOverlay()
 	UpgradeButtons[3]->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleBuyHeadStartClicked);
 	WeaponButtons[0]->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleWeaponMissileClicked);
 	WeaponButtons[1]->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleWeaponBladeClicked);
+
+	UButton* HelpButton = AddJellyButton(TEXT("JellyHelpButton"), 96.0f, 486.0f, 150.0f, 40.0f, Srgb(255, 255, 255), Srgb(23, 63, 114), 13.0f, 4.0f);
+	AddLabel(TEXT("JellyHelpLabel"), TEXT("玩法说明"), 96.0f, 494.0f, 150.0f, 25.0f, 14.5f, Srgb(18, 56, 97), true, true);
+	HelpButton->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleHelpClicked);
+
+	HelpOverlay = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("JellyHelpOverlay"));
+	PlaceOnCanvas(DesignCanvas, HelpOverlay, 0.0f, 0.0f, 1600.0f, 900.0f, 100);
+	HelpOverlay->SetVisibility(ESlateVisibility::Collapsed);
+
+	UButton* HelpBackdrop = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("JellyHelpBackdrop"));
+	HelpBackdrop->SetStyle(MakeJellyStyle(Srgb(9, 26, 50, 0.78f), Srgb(9, 26, 50, 0.0f), 0.0f));
+	PlaceOnCanvas(HelpOverlay, HelpBackdrop, 0.0f, 0.0f, 1600.0f, 900.0f, 0);
+	HelpBackdrop->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleHelpCloseClicked);
+
+	UBorder* HelpShadow = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyHelpShadow"));
+	HelpShadow->SetBrush(FSlateRoundedBoxBrush(Srgb(42, 118, 161), 24.0f));
+	HelpShadow->SetVisibility(ESlateVisibility::HitTestInvisible);
+	PlaceOnCanvas(HelpOverlay, HelpShadow, 390.0f, 157.0f, 820.0f, 650.0f, 1);
+	UBorder* HelpCard = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyHelpCard"));
+	HelpCard->SetBrush(FSlateRoundedBoxBrush(Srgb(247, 253, 255), 24.0f, Srgb(23, 63, 114), 3.0f));
+	HelpCard->SetVisibility(ESlateVisibility::Visible);
+	PlaceOnCanvas(HelpOverlay, HelpCard, 390.0f, 150.0f, 820.0f, 650.0f, 2);
+
+	UTextBlock* HelpTitle = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("JellyHelpTitle"));
+	HelpTitle->SetText(FText::FromString(TEXT("玩法说明")));
+	HelpTitle->SetFont(JellyFont(true, 33.0f));
+	HelpTitle->SetColorAndOpacity(FSlateColor(Srgb(20, 49, 94)));
+	HelpTitle->SetVisibility(ESlateVisibility::HitTestInvisible);
+	PlaceOnCanvas(HelpOverlay, HelpTitle, 438.0f, 196.0f, 500.0f, 48.0f, 5);
+
+	UTextBlock* HelpBody = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("JellyHelpBody"));
+	HelpBody->SetText(FText::FromString(TEXT(
+		"6 分钟一局。4:48 最终 Boss 出现，6:00 前击倒它即可获胜。\n\n"
+		"开局选导弹或镰刀；WASD 移动，武器自动攻击。击杀小怪捡经验，升级后从三项强化里选一项。\n\n"
+		"0:18 起，每 30 秒出现一座目标塔，击倒后选一项塔奖励。\n\n"
+		"0:24 起，五只中场 Boss 会陆续出现并留在场上。最终 Boss 出现时，剩余的目标塔会被清掉。\n\n"
+		"每 30 秒生成一个血瓶，场上最多 3 个。拾取回复 10 点生命，满血时不会消耗。\n\n"
+		"按 Esc 或 P 暂停。")));
+	HelpBody->SetFont(JellyFont(false, 19.5f));
+	HelpBody->SetColorAndOpacity(FSlateColor(Srgb(22, 62, 99)));
+	HelpBody->SetAutoWrapText(true);
+	HelpBody->SetVisibility(ESlateVisibility::HitTestInvisible);
+	PlaceOnCanvas(HelpOverlay, HelpBody, 442.0f, 268.0f, 716.0f, 490.0f, 5);
+
+	UButton* HelpCloseButton = AddJellyButtonOn(HelpOverlay, TEXT("JellyHelpCloseButton"), 1080.0f, 190.0f, 86.0f, 36.0f, Srgb(255, 210, 63), Srgb(20, 49, 94), 11.0f, 3.0f);
+	UTextBlock* HelpCloseLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("JellyHelpCloseLabel"));
+	HelpCloseLabel->SetText(FText::FromString(TEXT("关闭")));
+	HelpCloseLabel->SetFont(JellyFont(true, 14.0f));
+	HelpCloseLabel->SetColorAndOpacity(FSlateColor(Srgb(20, 49, 94)));
+	HelpCloseLabel->SetJustification(ETextJustify::Center);
+	HelpCloseLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
+	PlaceOnCanvas(HelpOverlay, HelpCloseLabel, 1080.0f, 198.0f, 86.0f, 24.0f, 5);
+	HelpCloseButton->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleHelpCloseClicked);
 }
 
 UButton* UBigFishJellyMenuWidget::AddJellyButton(const FString& Name, float X, float Y, float Width, float Height, const FLinearColor& Fill, const FLinearColor& Outline, float Radius, float ShadowOffset)
 {
+	return AddJellyButtonOn(DesignCanvas, Name, X, Y, Width, Height, Fill, Outline, Radius, ShadowOffset);
+}
+
+UButton* UBigFishJellyMenuWidget::AddJellyButtonOn(UCanvasPanel* Parent, const FString& Name, float X, float Y, float Width, float Height, const FLinearColor& Fill, const FLinearColor& Outline, float Radius, float ShadowOffset)
+{
+	if (!Parent)
+	{
+		return nullptr;
+	}
 	UBorder* Shadow = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), *(Name + TEXT("Shadow")));
 	Shadow->SetBrush(FSlateRoundedBoxBrush(Srgb(42, 118, 161), Radius));
 	Shadow->SetVisibility(ESlateVisibility::HitTestInvisible);
-	PlaceOnCanvas(DesignCanvas, Shadow, X, Y + ShadowOffset, Width, Height, 2);
+	PlaceOnCanvas(Parent, Shadow, X, Y + ShadowOffset, Width, Height, 2);
 
 	UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), *Name);
 	Button->SetStyle(MakeJellyStyle(Fill, Outline, Radius));
 	Button->SetVisibility(ESlateVisibility::Visible);
-	PlaceOnCanvas(DesignCanvas, Button, X, Y, Width, Height, 3);
+	PlaceOnCanvas(Parent, Button, X, Y, Width, Height, 3);
 	return Button;
 }
 
@@ -553,6 +625,24 @@ void UBigFishJellyMenuWidget::HandleWeaponMissileClicked()
 void UBigFishJellyMenuWidget::HandleWeaponBladeClicked()
 {
 	ForwardButtonClick(TEXT("BtnWeaponBlade"));
+}
+
+void UBigFishJellyMenuWidget::HandleHelpClicked()
+{
+	SetHelpVisible(true);
+}
+
+void UBigFishJellyMenuWidget::HandleHelpCloseClicked()
+{
+	SetHelpVisible(false);
+}
+
+void UBigFishJellyMenuWidget::SetHelpVisible(bool bVisible)
+{
+	if (HelpOverlay)
+	{
+		HelpOverlay->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
 }
 
 FReply UBigFishJellyMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)

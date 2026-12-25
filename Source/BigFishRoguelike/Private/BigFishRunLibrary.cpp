@@ -2,6 +2,7 @@
 #include "EnemyAttackPose.h"
 #include "BigFishEnemyProjectile.h"
 #include "BigFishGptSkillWarning.h"
+#include "BigFishHealthPotion.h"
 #include "BigFishLaserBeam.h"
 #include "BigFishWeaponLibrary.h"
 #include "ArenaWallSkin.h"
@@ -512,6 +513,25 @@ namespace
 			}
 		}
 
+		return false;
+	}
+
+	bool WriteActorDouble(UObject* Object, const TCHAR* Field, double Value)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+		if (FDoubleProperty* DoubleProperty = FindFProperty<FDoubleProperty>(Object->GetClass(), Field))
+		{
+			DoubleProperty->SetPropertyValue_InContainer(Object, Value);
+			return true;
+		}
+		if (FFloatProperty* FloatProperty = FindFProperty<FFloatProperty>(Object->GetClass(), Field))
+		{
+			FloatProperty->SetPropertyValue_InContainer(Object, static_cast<float>(Value));
+			return true;
+		}
 		return false;
 	}
 
@@ -1258,7 +1278,7 @@ namespace
 		SetEnemyRootTransform(Enemy, Enemy->GetActorLocation(), &Rotation);
 	}
 
-	ABigFishGptSkillWarning* SpawnGptWarning(UWorld* World, UClass* WarningClass, EGptSkillWarningShape Shape, const FVector& Origin, const FVector& Direction, double Range, double SpreadDegrees, double Duration)
+	ABigFishGptSkillWarning* SpawnGptWarning(UWorld* World, UClass* WarningClass, EGptSkillWarningShape Shape, const FVector& Origin, const FVector& Direction, double Range, double SpreadDegrees, double Duration, int32 LineCount = 0)
 	{
 		if (!World || !WarningClass)
 		{
@@ -1269,7 +1289,7 @@ namespace
 		ABigFishGptSkillWarning* Warning = World->SpawnActor<ABigFishGptSkillWarning>(WarningClass, Origin, FRotator::ZeroRotator, Params);
 		if (Warning)
 		{
-			Warning->BeginGptWarning(Shape, Origin, Direction, Range, SpreadDegrees, Duration);
+			Warning->BeginGptWarning(Shape, Origin, Direction, Range, SpreadDegrees, Duration, LineCount);
 		}
 		return Warning;
 	}
@@ -1310,7 +1330,7 @@ namespace
 	bool BeginGptFan(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection)
 	{
 		const FVector Origin = Enemy->GetActorLocation();
-		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Origin, AimDirection, Cfg.FanProjectileRange, Cfg.FanSpreadDeg, Cfg.FanWindup);
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Origin, AimDirection, Cfg.FanProjectileRange, Cfg.FanSpreadDeg, Cfg.FanWindup, Cfg.FanVolley);
 		if (!Warning)
 		{
 			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
@@ -1790,7 +1810,7 @@ namespace
 					State.PhaseDuration = State.FanBurstInterval;
 					EndGptWarning(State);
 					const FVector NextDirection = GptFanBurstDirection(State, State.FanBurstIndex);
-					if (ABigFishGptSkillWarning* NextWarning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Enemy->GetActorLocation(), NextDirection, State.FanProjectileRange, State.FanSpreadDeg, State.FanBurstInterval))
+					if (ABigFishGptSkillWarning* NextWarning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Enemy->GetActorLocation(), NextDirection, State.FanProjectileRange, State.FanSpreadDeg, State.FanBurstInterval, State.FanVolley))
 					{
 						State.Warning = NextWarning;
 						FaceGptDirection(Enemy, NextDirection);
@@ -1894,6 +1914,8 @@ namespace
 	const double R8FinalBossScale = 1.72;
 	const double R8FinalLaserLength = 2600.0;
 	const double R8FinalLaserWidth = 90.0;
+	const double R8FinalRingRange = 1500.0;
+	const int32 R8FinalRingProjectileCount = 12;
 	const FLinearColor R8MidBossColors[5] = {
 		FLinearColor(0.20f, 0.85f, 1.00f),
 		FLinearColor(0.12f, 0.18f, 0.95f),
@@ -2137,7 +2159,7 @@ namespace
 
 	bool R8BeginFinalRing(AActor* Enemy, FR8FinalBossState& State, const FGptSkillConfig& Cfg, UWorld* World)
 	{
-		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Summon, Enemy->GetActorLocation(), FVector::ZeroVector, 520.0, 0.0, 0.8);
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Ring, Enemy->GetActorLocation(), FVector::ZeroVector, R8FinalRingRange, 0.0, 0.8, R8FinalRingProjectileCount);
 		if (!Warning)
 		{
 			return false;
@@ -2158,11 +2180,11 @@ namespace
 			return;
 		}
 		const FVector Origin = Enemy->GetActorLocation();
-		for (int32 Index = 0; Index < 12; ++Index)
+		for (int32 Index = 0; Index < R8FinalRingProjectileCount; ++Index)
 		{
-			const double Angle = 2.0 * UE_PI * static_cast<double>(Index) / 12.0;
+			const double Angle = 2.0 * UE_PI * static_cast<double>(Index) / static_cast<double>(R8FinalRingProjectileCount);
 			const FVector Direction(FMath::Cos(Angle), FMath::Sin(Angle), 0.0);
-			R8SpawnEnemyShot(World, ProjectileClass, Origin + Direction * 70.0, Direction, 460.0, 1500.0, 26.0, 2.0);
+			R8SpawnEnemyShot(World, ProjectileClass, Origin + Direction * 70.0, Direction, 460.0, R8FinalRingRange, 26.0, 2.0);
 		}
 	}
 
@@ -2526,7 +2548,7 @@ namespace
 			State.Cooldown = 1.0;
 			return;
 		}
-		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, WarningClass, RoleInfo.WarningShape, Enemy->GetActorLocation(), Direction, RoleInfo.WarningRange, RoleInfo.WarningSpread, RoleInfo.Windup);
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, WarningClass, RoleInfo.WarningShape, Enemy->GetActorLocation(), Direction, RoleInfo.WarningRange, RoleInfo.WarningSpread, RoleInfo.Windup, RoleInfo.ProjectileCount);
 		if (Warning)
 		{
 			State.AimDirection = Direction;
@@ -3458,6 +3480,110 @@ bool UBigFishRunLibrary::TickTowerTimeline(UObject* WorldContextObject)
 	return bSpawnedAny;
 }
 
+void UBigFishRunLibrary::TickHealthPotions(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	if (!World || !World->IsGameWorld() || !GameMode || !State)
+	{
+		return;
+	}
+
+	bool bRunActive = false;
+	bool bRunEnded = false;
+	int32 GateMode = 0;
+	double Elapsed = 0.0;
+	if (!ReadActorBool(GameMode, TEXT("bRunActive"), bRunActive) || !bRunActive
+		|| !ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded) || bRunEnded
+		|| !ReadActorInt(GameMode, TEXT("GateMode"), GateMode) || GateMode != 0
+		|| !ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed))
+	{
+		return;
+	}
+
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!IsValid(Player))
+	{
+		return;
+	}
+	const FVector PlayerLocation = Player->GetActorLocation();
+
+	while (State->HealthPotionNextSpawnTime <= Elapsed + 0.0001)
+	{
+		int32 ActivePotions = 0;
+		for (TActorIterator<ABigFishHealthPotion> It(World); It; ++It)
+		{
+			if (IsValid(*It) && !It->IsActorBeingDestroyed() && !It->bPicked)
+			{
+				++ActivePotions;
+			}
+		}
+
+		if (ActivePotions < 3)
+		{
+			double GroundZ = static_cast<double>(PlayerLocation.Z) - 90.0;
+			FHitResult GroundHit;
+			FCollisionQueryParams GroundParams(TEXT("PotionGround"), false, Player);
+			FCollisionObjectQueryParams GroundObjects;
+			GroundObjects.AddObjectTypesToQuery(ECC_WorldStatic);
+			if (World->LineTraceSingleByObjectType(GroundHit, PlayerLocation, PlayerLocation - FVector(0.0, 0.0, 1000.0), GroundObjects, GroundParams))
+			{
+				GroundZ = GroundHit.ImpactPoint.Z;
+			}
+
+			const double Margin = 350.0;
+			const double Limit = FMath::Max(0.0, static_cast<double>(AArenaWallSkin::HalfExtent) - Margin);
+			FVector SpawnLocation = FVector::ZeroVector;
+			bool bFound = false;
+			for (int32 Attempt = 0; Attempt < 32 && !bFound; ++Attempt)
+			{
+				const double Angle = FMath::FRandRange(0.0, 2.0 * UE_PI);
+				const double Distance = FMath::FRandRange(500.0, 1500.0);
+				const double X = FMath::Clamp(static_cast<double>(PlayerLocation.X) + FMath::Cos(Angle) * Distance, -Limit, Limit);
+				const double Y = FMath::Clamp(static_cast<double>(PlayerLocation.Y) + FMath::Sin(Angle) * Distance, -Limit, Limit);
+				const FVector Candidate(X, Y, GroundZ);
+				if (FVector::Dist2D(Candidate, PlayerLocation) < 250.0)
+				{
+					continue;
+				}
+				bool bNearOtherPotion = false;
+				for (TActorIterator<ABigFishHealthPotion> Other(World); Other; ++Other)
+				{
+					if (IsValid(*Other) && !Other->IsActorBeingDestroyed() && !Other->bPicked
+						&& FVector::Dist2D(Candidate, Other->GetActorLocation()) < 300.0)
+					{
+						bNearOtherPotion = true;
+						break;
+					}
+				}
+				if (bNearOtherPotion)
+				{
+					continue;
+				}
+				SpawnLocation = Candidate;
+				bFound = true;
+			}
+
+			if (bFound)
+			{
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (ABigFishHealthPotion* Potion = World->SpawnActor<ABigFishHealthPotion>(ABigFishHealthPotion::StaticClass(), SpawnLocation, FRotator::ZeroRotator, Params))
+				{
+					State->HealthPotionSpawned += 1;
+				}
+				else
+				{
+					UE_LOG(LogTemp, Warning, TEXT("TickHealthPotions: spawn failed at %s"), *SpawnLocation.ToString());
+				}
+			}
+		}
+
+		State->HealthPotionNextSpawnTime += 30.0;
+	}
+}
+
 FText UBigFishRunLibrary::FormatTowerProgress(int32 Defeated, int32 Total)
 {
 	const int32 SafeTotal = FMath::Max(0, Total);
@@ -3474,6 +3600,30 @@ void UBigFishRunLibrary::ApplyPlayerDamageFromWorld(UObject* WorldContextObject,
 		return;
 	}
 	CallApplyPlayerDamage(GameMode, Damage);
+}
+
+double UBigFishRunLibrary::HealPlayer(UObject* WorldContextObject, double Amount)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!GameMode || Amount <= 0.0 || IsCombatBlocked(WorldContextObject))
+	{
+		return 0.0;
+	}
+
+	double Health = 0.0;
+	double MaxHealth = 0.0;
+	if (!ReadActorDouble(GameMode, TEXT("Health"), Health) || !ReadActorDouble(GameMode, TEXT("MaxHealth"), MaxHealth) || MaxHealth <= 0.0)
+	{
+		return 0.0;
+	}
+
+	const double Healed = FMath::Min(Amount, FMath::Max(0.0, MaxHealth - Health));
+	if (Healed <= 0.0 || !WriteActorDouble(GameMode, TEXT("Health"), FMath::Min(MaxHealth, Health + Healed)))
+	{
+		return 0.0;
+	}
+	return Healed;
 }
 
 void UBigFishRunLibrary::TickRunTimeline(UObject* WorldContextObject)

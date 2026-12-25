@@ -28,6 +28,7 @@ private:
 	void BuildOverlay();
 	void ForwardButtonClick(const TCHAR* ButtonName);
 	UButton* AddJellyButton(const FString& Name, float X, float Y, float Width, float Height, const FLinearColor& Fill, const FLinearColor& Outline, float Radius, float ShadowOffset);
+	UButton* AddJellyButtonOn(UCanvasPanel* Parent, const FString& Name, float X, float Y, float Width, float Height, const FLinearColor& Fill, const FLinearColor& Outline, float Radius, float ShadowOffset);
 	UTextBlock* AddLabel(const FString& Name, const FString& Text, float X, float Y, float Width, float Height, float FontSize, const FLinearColor& Color, bool bBold, bool bCenter);
 	FString SourceText(const TCHAR* WidgetName, const TCHAR* Fallback) const;
 	bool SourceButtonEnabled(const TCHAR* ButtonName) const;
@@ -51,12 +52,20 @@ private:
 	void HandleWeaponMissileClicked();
 	UFUNCTION()
 	void HandleWeaponBladeClicked();
+	UFUNCTION()
+	void HandleHelpClicked();
+	UFUNCTION()
+	void HandleHelpCloseClicked();
+	void SetHelpVisible(bool bVisible);
 
 	UPROPERTY()
 	TObjectPtr<UUserWidget> SourceMenu;
 
 	UPROPERTY()
 	TObjectPtr<UCanvasPanel> DesignCanvas;
+
+	UPROPERTY()
+	TObjectPtr<UCanvasPanel> HelpOverlay;
 
 	UPROPERTY()
 	TObjectPtr<UButton> StartButton;
