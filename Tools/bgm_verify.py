@@ -53,14 +53,15 @@ except Exception as e:
             print("BGM_VERIFY_FAIL")
             return 1
 
-        for _ in range(12):
+        for _ in range(6):
             session.run(PRE + r'''
 s=unreal.load_asset('/Game/Game/Audio/SFX/S_SFX_Hit.S_SFX_Hit')
-for i in range(20):
+for i in range(80):
     unreal.GameplayStatics.play_sound2d(w, s, 1.0, 1.0, 0.0, None, None, False)
 ''')
-            time.sleep(0.05)
+            time.sleep(0.02)
             after = bgm_state()
+            print("BGM_BURST", json.dumps(after))
             if after.get("audible", 0) >= 32:
                 break
         else:
