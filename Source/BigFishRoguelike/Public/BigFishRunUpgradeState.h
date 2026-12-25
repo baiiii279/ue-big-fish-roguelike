@@ -114,6 +114,5 @@ private:
 	void TickExperienceOrbs(float DeltaSeconds);
 
 	TSet<TWeakObjectPtr<AActor>> TrackedXPOrbs;
-	TSet<TWeakObjectPtr<AActor>> AttractedXPOrbs;
 	float XPOrbScanAccumulator = 1.0f;
 };

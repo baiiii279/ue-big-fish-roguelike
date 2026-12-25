@@ -200,7 +200,6 @@ void UBigFishRunUpgradeState::TickExperienceOrbs(float DeltaSeconds)
 	}
 
 	const UObject* Config = ReadGameConfigCDO(UGameplayStatics::GetGameMode(World));
-	const double AttractRadius = ReadConfigDouble(Config, TEXT("GemAttractRadius"), 140.0);
 	const double HomingSpeed = ReadConfigDouble(Config, TEXT("GemHomingSpeed"), 180.0);
 	const double PickupRadius = ReadConfigDouble(Config, TEXT("GemPickupRadius"), 50.0);
 
@@ -244,7 +243,6 @@ void UBigFishRunUpgradeState::TickExperienceOrbs(float DeltaSeconds)
 		AActor* Gem = Key.Get();
 		if (!IsValid(Gem) || Gem->IsActorBeingDestroyed())
 		{
-			AttractedXPOrbs.Remove(Key);
 			It.RemoveCurrent();
 			continue;
 		}
@@ -261,18 +259,8 @@ void UBigFishRunUpgradeState::TickExperienceOrbs(float DeltaSeconds)
 				Gem->ProcessEvent(PickupFunction, Params.GetStructMemory());
 			}
 			Gem->SetActorTickEnabled(true);
-			AttractedXPOrbs.Remove(Key);
 			It.RemoveCurrent();
 			continue;
-		}
-
-		if (!AttractedXPOrbs.Contains(Key))
-		{
-			if (Distance > AttractRadius)
-			{
-				continue;
-			}
-			AttractedXPOrbs.Add(Key);
 		}
 
 		if (HomingSpeed > 0.0 && Distance > KINDA_SMALL_NUMBER)
