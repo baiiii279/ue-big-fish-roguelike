@@ -27,14 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build editor module
-        shell: pwsh
+        shell: powershell
         run: "& \"$env:UE_ROOT\\Engine\\Build\\BatchFiles\\Build.bat\" BigFishRoguelikeEditor Win64 Development -Project=\"$PWD\\BigFishRoguelike.uproject\" -WaitMutex -FromMsBuild"
       - name: Run R8 PIE verification
-        shell: pwsh
+        shell: powershell
         run: python Tools/r8_pie_verify.py
       - name: Run combat UX PIE verification
-        shell: pwsh
+        shell: powershell
         run: python Tools/combat_ux_verify.py
       - name: Run BGM PIE verification
-        shell: pwsh
+        shell: powershell
         run: python Tools/bgm_verify.py
