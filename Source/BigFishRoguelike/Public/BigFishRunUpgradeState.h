@@ -96,6 +96,18 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|R8")
 	double R8RangedSpawnCredit = 0.0;
 
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Potion")
+	int32 HealthPotionSpawned = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Potion")
+	int32 HealthPotionCollected = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Potion")
+	double HealthPotionHealed = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Potion")
+	double HealthPotionNextSpawnTime = 30.0;
+
 	TMap<TWeakObjectPtr<AActor>, FVector> R8MidBossLastPositions;
 	TSet<TWeakObjectPtr<AActor>> R8RangedActors;
 

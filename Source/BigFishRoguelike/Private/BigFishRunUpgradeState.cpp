@@ -1,5 +1,6 @@
 #include "BigFishRunUpgradeState.h"
 
+#include "BigFishBossBarsWidget.h"
 #include "BigFishJellyMenuWidget.h"
 #include "BigFishRunLibrary.h"
 #include "BigFishWeaponLibrary.h"
@@ -181,6 +182,8 @@ void UBigFishRunUpgradeState::Tick(float DeltaTime)
 	}
 	UBigFishJellyMenuWidget::TickMenuOverlay(World);
 	UBigFishRunLibrary::TickTowerTimeline(World);
+	UBigFishRunLibrary::TickHealthPotions(World);
+	UBigFishBossBarsWidget::TickBossBars(World);
 	UBigFishWeaponLibrary::SnapBulletWeaponFacing(World);
 	TickExperienceOrbs(DeltaTime);
 }

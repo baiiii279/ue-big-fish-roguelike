@@ -2,7 +2,6 @@
 
 #include "BigFishRunLibrary.h"
 #include "BigFishRunUpgradeState.h"
-#include "BigFishTargetTower.h"
 #include "BigFishWeaponBase.h"
 #include "PlayerFeedbackActor.h"
 #include "Components/SceneComponent.h"
@@ -1430,38 +1429,9 @@ double UBigFishWeaponLibrary::DealBladeDamage(UObject* WorldContextObject, AActo
 	return DealPlayerDamage(WorldContextObject, Target, Damage);
 }
 
-float UBigFishWeaponLibrary::GetBladeTargetHitInterval(const AWeaponBase* Blade, const AActor* Target)
+float UBigFishWeaponLibrary::GetBladeTargetHitInterval(const AWeaponBase* Blade, const AActor*)
 {
-	if (!Blade)
-	{
-		return 0.0f;
-	}
-
-	const float BaseInterval = Blade->HitInterval;
-	const ABigFishTargetTower* Tower = Cast<ABigFishTargetTower>(Target);
-	if (!Tower || BaseInterval <= 0.0f)
-	{
-		return BaseInterval;
-	}
-
-	UWorld* World = WorldOf(Blade);
-	const UObject* ConfigCDO = ReadConfigCDO(World ? UGameplayStatics::GetGameMode(World) : nullptr);
-	double Factor = 0.0;
-	const FString Field = FString::Printf(TEXT("TowerBladeCooldownFactor%d"), Tower->TowerIndex + 1);
-	double BaseAngularSpeed = 0.0;
-	if (!ConfigCDO
-		|| !ReadDoubleField(ConfigCDO, *Field, Factor)
-		|| Factor <= 0.0
-		|| !ReadDoubleField(ConfigCDO, TEXT("OrbitBladeAngularSpeed"), BaseAngularSpeed)
-		|| BaseAngularSpeed <= 0.0
-		|| Blade->OrbitAngularSpeed <= 0.0f)
-	{
-		return BaseInterval;
-	}
-
-	const double AngularScale = BaseAngularSpeed / static_cast<double>(Blade->OrbitAngularSpeed);
-	const double Interval = static_cast<double>(BaseInterval) * Factor * AngularScale;
-	return static_cast<float>(FMath::Max(static_cast<double>(BaseInterval), Interval));
+	return Blade ? Blade->HitInterval : 0.0f;
 }
 
 double UBigFishWeaponLibrary::ApplyLifestealFromActualDamage(UObject* WorldContextObject, double ActualDamage)
