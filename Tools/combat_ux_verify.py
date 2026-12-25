@@ -1,0 +1,253 @@
+import json
+import sys
+import time
+
+from ue_session import UESession
+
+PRE = r'''
+import unreal, json
+ues=unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+w=ues.get_game_world()
+gm=unreal.GameplayStatics.get_game_mode(w) if w else None
+p=unreal.GameplayStatics.get_player_pawn(w,0) if w else None
+'''
+
+STATE_CODE = PRE + r'''
+try:
+    actors=unreal.GameplayStatics.get_all_actors_of_class(w,unreal.Actor)
+    pots=[a for a in actors if a.get_class().get_name()=='BigFishHealthPotion']
+    gpts=sum(1 for a in actors if a.get_class().get_name()=='BP_Enemy_GPT_C')
+    pl=p.get_actor_location()
+    print('PSTATE|'+json.dumps({'elapsed':round(float(gm.get_editor_property('Elapsed')),3),'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth')),'potions':[[round(a.get_actor_location().x,2),round(a.get_actor_location().y,2),round(a.get_actor_location().z,2)] for a in pots],'player':[round(pl.x,2),round(pl.y,2),round(pl.z,2)],'gpts':gpts}))
+except Exception as e:
+    print('PSTATE|'+json.dumps({'error':str(e)[:200]}))
+'''
+
+WARN_CODE = PRE + r'''
+try:
+    actors=unreal.GameplayStatics.get_all_actors_of_class(w,unreal.Actor)
+    found=[]
+    for a in actors:
+        if a.get_class().get_name()!='BP_GptSkillWarning_C':
+            continue
+        try:
+            shape=str(a.get_editor_property('Shape'))
+            count=int(a.get_editor_property('LineCount'))
+            if count<=0:
+                continue
+            lines=[]
+            for c in a.get_components_by_class(unreal.StaticMeshComponent):
+                name=c.get_name()
+                if not name.startswith('WarningLine'):
+                    continue
+                r=c.get_editor_property('relative_rotation')
+                s=c.get_editor_property('relative_scale3d')
+                lines.append({'name':name,'yaw':float(r.yaw),'sx':float(s.x),'sy':float(s.y)})
+            found.append({'shape':shape,'count':count,'range':float(a.get_editor_property('Range')),'spread':float(a.get_editor_property('SpreadDegrees')),'lines':lines})
+        except Exception:
+            pass
+    print('WARN|'+json.dumps(found))
+except Exception as e:
+    print('WARN|'+json.dumps({'error':str(e)[:200]}))
+'''
+
+
+def state(session):
+    output = session.run(STATE_CODE)
+    for line in output.splitlines():
+        if line.startswith("PSTATE|"):
+            return json.loads(line[len("PSTATE|"):])
+    raise RuntimeError("No PSTATE output: " + output[-500:])
+
+
+def warnings(session):
+    output = session.run(WARN_CODE)
+    for line in output.splitlines():
+        if line.startswith("WARN|"):
+            value = json.loads(line[len("WARN|"):])
+            return value if isinstance(value, list) else []
+    return []
+
+
+def set_dilation(session, value):
+    session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, " + str(value) + ")\n")
+
+
+def angle_delta(a, b):
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def check_lines(item):
+    problems = []
+    count = int(item.get("count", 0))
+    lines = item.get("lines", [])
+    if len(lines) != count:
+        problems.append(f"line component count {len(lines)} != LineCount {count}")
+    spread = float(item.get("spread", 0.0))
+    for line in lines:
+        try:
+            index = int(line["name"][len("WarningLine"):])
+        except ValueError:
+            problems.append(f"bad line name {line.get('name')}")
+            continue
+        if "RING" in item["shape"].upper():
+            expected = 360.0 * index / max(count, 1)
+        else:
+            expected = -spread * 0.5 + spread * index / (count - 1) if count > 1 else 0.0
+        if angle_delta(float(line["yaw"]), expected) > 0.5:
+            problems.append(f"{line['name']} yaw {line['yaw']} != {expected}")
+        if abs(float(line["sx"]) * 100.0 - float(item["range"])) > 0.5:
+            problems.append(f"{line['name']} length {float(line['sx']) * 100.0} != range {item['range']}")
+        if abs(float(line["sy"]) * 200.0 - 12.0) > 0.5:
+            problems.append(f"{line['name']} width {float(line['sy']) * 200.0} != 12")
+    return problems
+
+
+def wait_until(session, predicate, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        current = state(session)
+        if "error" not in current and predicate(current):
+            return current
+        time.sleep(0.05)
+    raise RuntimeError("Timed out waiting for game state")
+
+
+def main():
+    failures = []
+    session = UESession()
+    try:
+        session.start(sound=False)
+        session.run(PRE + r'''
+import unreal
+les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+cfg.set_editor_property('PlayerMaxHealth',999999.0)
+cfg.set_editor_property('BaseXPToLevel',999999)
+if les.is_in_play_in_editor():
+    les.editor_request_end_play()
+les.load_level('/Game/Game/Maps/L_Arena')
+les.editor_request_begin_play()
+print('COMBAT_STARTED')
+''')
+        wait_until(session, lambda x: x["elapsed"] > 0.2, 40)
+        initial = state(session)
+        origin_z = initial["player"][2]
+        set_dilation(session, 10.0)
+
+        wait_until(session, lambda x: x["elapsed"] >= 22.0, 30)
+        set_dilation(session, 0.25)
+        fan = None
+        deadline = time.time() + 30
+        while time.time() < deadline and fan is None:
+            for item in warnings(session):
+                if "FAN" in item.get("shape", "").upper():
+                    fan = item
+                    break
+            if fan is None:
+                time.sleep(0.03)
+        if fan is None:
+            failures.append("did not capture a Fan line warning")
+        else:
+            print("FAN", json.dumps(fan))
+            failures.extend(check_lines(fan))
+        set_dilation(session, 10.0)
+
+        first = wait_until(session, lambda x: len(x["potions"]) >= 1, 20)
+        set_dilation(session, 0.02)
+        time.sleep(0.2)
+        first = state(session)
+        potion = first["potions"][0]
+        session.run(PRE + "print('HEAL', unreal.BigFishRunLibrary.heal_player(w, 99999999.0))\n")
+        session.run(PRE + "p.set_actor_location(unreal.Vector(" + str(potion[0]) + "," + str(potion[1]) + "," + str(first["player"][2]) + "), False, True)\n")
+        time.sleep(0.4)
+        full = state(session)
+        if len(full["potions"]) != 1 or abs(full["health"] - full["max"]) > 0.01:
+            failures.append(f"full-health potion was consumed or health not full: {full}")
+
+        set_dilation(session, 1.0)
+        time.sleep(0.25)
+        before = None
+        picked = None
+        for _ in range(15):
+            before = state(session)
+            session.run(PRE + "unreal.BigFishRunLibrary.apply_player_damage_from_world(w, 20.0)\n")
+            time.sleep(0.12)
+            current = state(session)
+            if current["health"] < before["health"] - 0.5 or len(current["potions"]) < len(before["potions"]):
+                time.sleep(0.2)
+                picked = state(session)
+                break
+        if picked is None:
+            failures.append("could not verify potion pickup after damage")
+        else:
+            print("POTION_FIRST_PICK", json.dumps({"before": before, "picked": picked}))
+            if len(picked["potions"]) != 0:
+                failures.append("first potion was not consumed")
+            expected = before["health"] - 10.0
+            if abs(picked["health"] - expected) > 1.0:
+                failures.append(f"potion heal amount mismatch: expected {expected}, got {picked['health']}")
+
+        session.run(PRE + "unreal.BigFishRunLibrary.heal_player(w, 99999999.0)\n")
+        session.run(PRE + "p.set_actor_location(unreal.Vector(0.0,0.0," + str(origin_z) + "), False, True)\n")
+        set_dilation(session, 10.0)
+        wait_until(session, lambda x: x["elapsed"] >= 125.0, 30)
+        three = state(session)
+        if len(three["potions"]) != 3:
+            failures.append(f"expected potion cap 3 at 125s, got {len(three['potions'])}")
+        wait_until(session, lambda x: x["elapsed"] >= 162.0, 20)
+        capped = state(session)
+        if len(capped["potions"]) != 3:
+            failures.append(f"potion count changed before next spawn: {len(capped['potions'])}")
+
+        set_dilation(session, 0.02)
+        target = capped["potions"][0]
+        session.run(PRE + "p.set_actor_location(unreal.Vector(" + str(target[0]) + "," + str(target[1]) + "," + str(capped["player"][2]) + "), False, True)\n")
+        time.sleep(0.3)
+        second = state(session)
+        print("POTION_CAP_PICK", json.dumps({"before": capped, "after": second}))
+        if len(second["potions"]) != 2:
+            failures.append("potion count did not drop from 3 to 2 at the cap")
+        if abs((second["health"] - capped["health"]) - 10.0) > 2.0:
+            failures.append(f"potions did not heal 10 at the cap: {capped['health']} -> {second['health']}")
+        session.run(PRE + "unreal.BigFishRunLibrary.heal_player(w, 99999999.0)\n")
+        session.run(PRE + "p.set_actor_location(unreal.Vector(0.0,0.0," + str(origin_z) + "), False, True)\n")
+        set_dilation(session, 10.0)
+        wait_until(session, lambda x: x["elapsed"] >= 185.0, 20)
+        refill = state(session)
+        if len(refill["potions"]) != 3:
+            failures.append(f"potion did not refill to 3 at next 30s boundary: {len(refill['potions'])}")
+
+        wait_until(session, lambda x: x["elapsed"] >= 286.0, 40)
+        set_dilation(session, 1.0)
+        wait_until(session, lambda x: x["gpts"] >= 1, 15)
+        set_dilation(session, 0.25)
+        ring = None
+        deadline = time.time() + 40
+        while time.time() < deadline and ring is None:
+            for item in warnings(session):
+                if "RING" in item.get("shape", "").upper():
+                    ring = item
+                    break
+            if ring is None:
+                time.sleep(0.03)
+        if ring is None:
+            failures.append("did not capture a Ring line warning")
+        else:
+            print("RING", json.dumps(ring))
+            failures.extend(check_lines(ring))
+            if int(ring.get("count", 0)) != 12:
+                failures.append(f"Ring warning count is not 12: {ring.get('count')}")
+
+        print("COMBAT_UX_REPORT", json.dumps({"failures": failures}, ensure_ascii=False))
+        if failures:
+            print("COMBAT_UX_VERIFY_FAIL", len(failures))
+            return 1
+        print("COMBAT_UX_VERIFY_PASS")
+        return 0
+    finally:
+        session.stop()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
