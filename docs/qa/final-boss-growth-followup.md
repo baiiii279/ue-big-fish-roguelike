@@ -2,6 +2,8 @@
 
 日期：2026-12-25。环境：UE 5.8，离屏 PIE 1280×720，分支 `balance/final-boss-hp-growth-curve`。`BigFishRoguelikeEditor Win64 Development` 构建成功，更新后的 `Tools/r8_pie_verify.py` 返回 `R8_VERIFY_PASS`，没有失败项。
 
+> 后续调整：最终 Boss 已提高到 72000，BOSS IV/V、后期刷怪与 BGM 优先级见 [后期压力与最终 Boss 阶段验证](endgame-balance-followup.md)。下文是当时值。
+
 ## 最终 Boss
 
 - `R8FinalBossHealth` 从 7200 提高到 36000；配置字段 `GptMaxHealth` 从 7200 改为 36000。

@@ -15,23 +15,24 @@ EXPECTED_BOSSES = {
     "R8MidBoss1": (700.0, 1.12),
     "R8MidBoss2": (1100.0, 1.24),
     "R8MidBoss3": (1700.0, 1.37),
-    "R8MidBoss4": (2600.0, 1.48),
-    "R8MidBoss5": (4000.0, 1.60),
+    "R8MidBoss4": (13000.0, 1.48),
+    "R8MidBoss5": (20000.0, 1.60),
 }
-EXPECTED_FINAL = (36000.0, 1.72)
+EXPECTED_FINAL = (72000.0, 1.72)
 EXPECTED_CONFIG = {
     "FinalBossSpawnTime": 288.0,
     "BossCountdownSeconds": 72.0,
-    "GptMaxHealth": 36000.0,
+    "GptMaxHealth": 72000.0,
     "TowerFirstSpawnTime": 18.0,
     "TowerSpawnInterval": 30.0,
+    "SpawnInterval5": 0.4,
     "SpawnTierEnd1": 24.0,
     "SpawnTierEnd2": 72.0,
     "SpawnTierEnd3": 120.0,
-    "SpawnTierEnd4": 192.0,
-    "SpawnCap3": 100,
-    "SpawnCap4": 100,
-    "SpawnCap5": 100,
+    "SpawnTierEnd4": 180.0,
+    "SpawnCap3": 150,
+    "SpawnCap4": 150,
+    "SpawnCap5": 150,
 }
 
 STATE_CODE = """
@@ -177,7 +178,7 @@ import json
 import unreal
 les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
-keys=['FinalBossSpawnTime','BossCountdownSeconds','GptMaxHealth','TowerFirstSpawnTime','TowerSpawnInterval','SpawnTierEnd1','SpawnTierEnd2','SpawnTierEnd3','SpawnTierEnd4','SpawnCap3','SpawnCap4','SpawnCap5']
+keys=['FinalBossSpawnTime','BossCountdownSeconds','GptMaxHealth','TowerFirstSpawnTime','TowerSpawnInterval','SpawnInterval5','SpawnTierEnd1','SpawnTierEnd2','SpawnTierEnd3','SpawnTierEnd4','SpawnCap3','SpawnCap4','SpawnCap5']
 print('R8CONFIG|'+json.dumps({k:cfg.get_editor_property(k) for k in keys}))
 cfg.set_editor_property('PlayerMaxHealth',999999.0)
 cfg.set_editor_property('BaseXPToLevel',999999)
@@ -287,7 +288,7 @@ print('R8DIL')
             unique_colors.update(values)
         if seen_colors and len(unique_colors) < 6:
             failures.append(f"boss tints not distinct: {seen_colors}")
-        if max_regular_small > 100:
+        if max_regular_small > 150:
             failures.append(f"regular small enemy cap exceeded: {max_regular_small}")
         if max_ranged > 40:
             failures.append(f"ranged enemy cap exceeded: {max_ranged}")

@@ -1907,10 +1907,10 @@ namespace
 		}
 	}
 
-	const double R8MidBossHealth[5] = {700.0, 1100.0, 1700.0, 2600.0, 4000.0};
+	const double R8MidBossHealth[5] = {700.0, 1100.0, 1700.0, 13000.0, 20000.0};
 	const double R8MidBossScale[5] = {1.12, 1.24, 1.37, 1.48, 1.60};
 	const double R8MidBossSpeed[5] = {125.0, 132.0, 138.0, 144.0, 150.0};
-	const double R8FinalBossHealth = 36000.0;
+	const double R8FinalBossHealth = 72000.0;
 	const double R8FinalBossScale = 1.72;
 	const double R8FinalLaserLength = 2600.0;
 	const double R8FinalLaserWidth = 90.0;
