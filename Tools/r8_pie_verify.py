@@ -53,6 +53,9 @@ else:
     final=None
     growth={}
     towers=0
+    potions=0
+    spawner_total=-1
+    spawner_gpt=False
     for a in actors:
         n=a.get_class().get_name()
         tags=[str(t) for t in a.tags]
@@ -65,6 +68,14 @@ else:
             midbosses+=1
         if n=='BP_TargetTower_C':
             towers+=1
+        if n=='BigFishHealthPotion':
+            potions+=1
+        if n=='BP_WaveSpawner_C':
+            try:
+                spawner_total=int(a.get_editor_property('TotalSpawned'))
+                spawner_gpt=bool(a.get_editor_property('bGptSpawned'))
+            except Exception:
+                pass
         if 'R8RangedSniper' in tags:
             ranged['Sniper']+=1
         if 'R8RangedFan' in tags:
@@ -104,7 +115,17 @@ else:
                 final=item
             else:
                 bosses[tier]=item
-    print('R8STATE|' + json.dumps({'t':gm.get_editor_property('Elapsed'),'ended':gm.get_editor_property('bRunEnded'),'won':gm.get_editor_property('bWon'),'small':small,'regular_small':regular_small,'midbosses':midbosses,'ranged':ranged,'bosses':bosses,'final':final,'growth':sorted(growth.keys()),'towers':towers}))
+    boss_bars=[]
+    if final:
+        try:
+            for tb in unreal.ObjectIterator(unreal.TextBlock):
+                if tb.get_world()==w and str(tb.get_name()).startswith('BossBarName'):
+                    value=str(tb.get_text())
+                    if value:
+                        boss_bars.append(value)
+        except Exception:
+            pass
+    print('R8STATE|' + json.dumps({'t':gm.get_editor_property('Elapsed'),'ended':gm.get_editor_property('bRunEnded'),'won':gm.get_editor_property('bWon'),'small':small,'regular_small':regular_small,'midbosses':midbosses,'ranged':ranged,'bosses':bosses,'final':final,'growth':sorted(growth.keys()),'towers':towers,'potions':potions,'spawner_total':spawner_total,'spawner_gpt':spawner_gpt,'boss_bars':boss_bars}))
 """
 
 
@@ -178,8 +199,10 @@ import json
 import unreal
 les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
-keys=['FinalBossSpawnTime','BossCountdownSeconds','GptMaxHealth','TowerFirstSpawnTime','TowerSpawnInterval','SpawnInterval5','SpawnTierEnd1','SpawnTierEnd2','SpawnTierEnd3','SpawnTierEnd4','SpawnCap3','SpawnCap4','SpawnCap5']
+keys=['FinalBossSpawnTime','BossCountdownSeconds','GptMaxHealth','TowerFirstSpawnTime','TowerSpawnInterval','SpawnInterval5','SpawnTierEnd1','SpawnTierEnd2','SpawnTierEnd3','SpawnTierEnd4','SpawnCap3','SpawnCap4','SpawnCap5']+['TowerBladeCooldownFactor%d'%i for i in range(1,9)]
 print('R8CONFIG|'+json.dumps({k:cfg.get_editor_property(k) for k in keys}))
+bgm=unreal.load_asset('/Game/Game/Audio/BGM/S_BGM_Loop')
+print('R8AUDIO|'+json.dumps({'priority':float(bgm.get_editor_property('priority')) if bgm else -1.0}))
 cfg.set_editor_property('PlayerMaxHealth',999999.0)
 cfg.set_editor_property('BaseXPToLevel',999999)
 if les.is_in_play_in_editor():
@@ -190,10 +213,14 @@ print('R8BEGIN')
 """
         setup_out = run(remote, setup)
         config = {}
+        audio = {}
         for line in setup_out.splitlines():
             if line.startswith("R8CONFIG|"):
                 config = json.loads(line[len("R8CONFIG|"):])
+            elif line.startswith("R8AUDIO|"):
+                audio = json.loads(line[len("R8AUDIO|"):])
         report["config"] = config
+        report["audio"] = audio
         for key, expected in EXPECTED_CONFIG.items():
             actual = config.get(key)
             if isinstance(expected, float):
@@ -201,6 +228,12 @@ print('R8BEGIN')
                     failures.append(f"config {key}: expected {expected}, got {actual}")
             elif actual != expected:
                 failures.append(f"config {key}: expected {expected}, got {actual}")
+        for index in range(1, 9):
+            key = f"TowerBladeCooldownFactor{index}"
+            if abs(float(config.get(key, -1)) - 1.0) > 0.001:
+                failures.append(f"config {key}: expected 1.0, got {config.get(key)}")
+        if abs(float(audio.get("priority", -1)) - 100.0) > 0.001:
+            failures.append(f"BGM priority: expected 100, got {audio.get('priority')}")
 
         state = {"no_game": True}
         for _ in range(80):
@@ -227,6 +260,10 @@ print('R8DIL')
         max_ranged = 0
         max_ranged_split = 0
         max_towers = 0
+        max_potions = 0
+        final_spawner_first = None
+        final_spawner_max = -1
+        seen_boss_bars = set()
         start = time.time()
         while time.time() - start < args.timeout:
             state = read_state(remote)
@@ -240,6 +277,9 @@ print('R8DIL')
             max_ranged = max(max_ranged, rng_total)
             max_ranged_split = max(max_ranged_split, int(rng.get("Sniper", 0) > 0) + int(rng.get("Fan", 0) > 0))
             max_towers = max(max_towers, int(state.get("towers", 0)))
+            max_potions = max(max_potions, int(state.get("potions", 0)))
+            for value in (state.get("boss_bars") or []):
+                seen_boss_bars.add(str(value))
             seen_growth.update(float(v) for v in state.get("growth", []))
             for tier, item in (state.get("bosses") or {}).items():
                 seen_bosses.setdefault(tier, item)
@@ -249,6 +289,11 @@ print('R8DIL')
                     seen_colors.setdefault(tier, set()).add(tuple(item["color"]))
             if state.get("final"):
                 seen_final = state["final"]
+                spawned = state.get("spawner_total", -1)
+                if isinstance(spawned, (int, float)) and spawned >= 0:
+                    if final_spawner_first is None:
+                        final_spawner_first = int(spawned)
+                    final_spawner_max = max(final_spawner_max, int(spawned))
                 if seen_final.get("labels"):
                     seen_labels.setdefault("FINAL", set()).update(seen_final["labels"])
                 if seen_final.get("color"):
@@ -259,7 +304,7 @@ print('R8DIL')
             time.sleep(0.12)
         else:
             failures.append("PIE run did not reach the 6:00 result within the timeout")
-        report.update({"bosses": seen_bosses, "final": seen_final, "growth": sorted(seen_growth), "labels": {k: sorted(v) for k, v in seen_labels.items()}, "colors": {k: [list(c) for c in sorted(v)] for k, v in seen_colors.items()}, "max_small": max_small, "max_regular_small": max_regular_small, "max_ranged": max_ranged, "max_towers": max_towers, "ranged_types_seen": max_ranged_split})
+        report.update({"bosses": seen_bosses, "final": seen_final, "growth": sorted(seen_growth), "labels": {k: sorted(v) for k, v in seen_labels.items()}, "colors": {k: [list(c) for c in sorted(v)] for k, v in seen_colors.items()}, "max_small": max_small, "max_regular_small": max_regular_small, "max_ranged": max_ranged, "max_towers": max_towers, "ranged_types_seen": max_ranged_split, "max_potions": max_potions, "boss_bars": sorted(seen_boss_bars), "final_spawner_first": final_spawner_first, "final_spawner_max": final_spawner_max})
         for tier, (hp, scale) in EXPECTED_BOSSES.items():
             item = seen_bosses.get(tier)
             if not item:
@@ -298,6 +343,12 @@ print('R8DIL')
             failures.append(f"towers not spawned: max {max_towers}")
         if not seen_growth or max(seen_growth) < 7.19:
             failures.append(f"growth top bucket not observed: {sorted(seen_growth)}")
+        if max_potions != 3:
+            failures.append(f"potion cap/regeneration missing: max potions {max_potions}")
+        if "最终 Boss" not in seen_boss_bars:
+            failures.append(f"new boss bar missing final label: {sorted(seen_boss_bars)}")
+        if final_spawner_first is None or final_spawner_max <= final_spawner_first:
+            failures.append(f"small enemy spawn did not continue after final boss: {final_spawner_first} -> {final_spawner_max}")
         if report.get("end"):
             if not report["end"].get("ended") or report["end"].get("won"):
                 failures.append(f"unexpected final result: {report['end']}")

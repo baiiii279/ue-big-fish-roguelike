@@ -15,8 +15,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile verification script
-        run: python -m py_compile Tools/r8_pie_verify.py
+      - name: Compile verification scripts
+        run: python -m py_compile Tools/r8_pie_verify.py Tools/ue_remote.py
 
   r8-pie:
     if: ${{ vars.R8_PIE_RUNNER_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
