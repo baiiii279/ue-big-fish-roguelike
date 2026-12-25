@@ -1,0 +1,327 @@
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_EDITOR = Path(os.environ.get("UE_ROOT", r"D:\UE_5.8")) / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe"
+DEFAULT_PROJECT = ROOT / "BigFishRoguelike.uproject"
+MARK = "R8STATE|"
+
+EXPECTED_BOSSES = {
+    "R8MidBoss1": (700.0, 1.12),
+    "R8MidBoss2": (1100.0, 1.24),
+    "R8MidBoss3": (1700.0, 1.37),
+    "R8MidBoss4": (2600.0, 1.48),
+    "R8MidBoss5": (4000.0, 1.60),
+}
+EXPECTED_FINAL = (7200.0, 1.72)
+EXPECTED_CONFIG = {
+    "FinalBossSpawnTime": 288.0,
+    "BossCountdownSeconds": 72.0,
+    "TowerFirstSpawnTime": 18.0,
+    "TowerSpawnInterval": 30.0,
+    "SpawnTierEnd1": 24.0,
+    "SpawnTierEnd2": 72.0,
+    "SpawnTierEnd3": 120.0,
+    "SpawnTierEnd4": 192.0,
+    "SpawnCap3": 100,
+    "SpawnCap4": 100,
+    "SpawnCap5": 100,
+}
+
+STATE_CODE = """
+import json
+import unreal
+ues=unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+w=ues.get_game_world()
+gm=unreal.GameplayStatics.get_game_mode(w) if w else None
+if not w or not gm:
+    print('R8STATE|' + json.dumps({'no_game': True}))
+else:
+    actors=unreal.GameplayStatics.get_all_actors_of_class(w,unreal.Actor)
+    small=0
+    regular_small=0
+    midbosses=0
+    ranged={'Sniper':0,'Fan':0}
+    bosses={}
+    final=None
+    growth={}
+    towers=0
+    for a in actors:
+        n=a.get_class().get_name()
+        tags=[str(t) for t in a.tags]
+        tier = next((t for t in tags if t.startswith('R8MidBoss')), None)
+        if n in ('BP_Enemy_Normal_C','BP_Enemy_Fast_C','BP_Enemy_Heavy_C'):
+            small+=1
+            if tier is None:
+                regular_small+=1
+        if tier:
+            midbosses+=1
+        if n=='BP_TargetTower_C':
+            towers+=1
+        if 'R8RangedSniper' in tags:
+            ranged['Sniper']+=1
+        if 'R8RangedFan' in tags:
+            ranged['Fan']+=1
+        if 'R8Grown' in tags:
+            try:
+                growth[str(round(float(a.get_editor_property('MaxHealth')),2))]=1
+            except Exception:
+                pass
+        is_final = n=='BP_Enemy_GPT_C'
+        if is_final or tier:
+            item={}
+            try:
+                item['hp']=round(float(a.get_editor_property('MaxHealth')),2)
+                item['health']=round(float(a.get_editor_property('Health')),2)
+                s=a.get_actor_scale3d()
+                item['scale']=round(s.x,3)
+            except Exception as e:
+                item['error']=str(e)[:160]
+            try:
+                body=a.get_editor_property('BodyMesh')
+                mat=body.get_material(0)
+                item['mat']=mat.get_class().get_name() if mat else None
+                if isinstance(mat,unreal.MaterialInstanceDynamic):
+                    c=mat.get_vector_parameter_value('BaseColorFactor')
+                    item['color']=[round(c.r,3),round(c.g,3),round(c.b,3)]
+            except Exception as e:
+                item['color_error']=str(e)[:160]
+            labels=[]
+            try:
+                for c in a.get_components_by_class(unreal.TextRenderComponent):
+                    labels.append(str(c.get_editor_property('text')))
+                item['labels']=sorted(labels)
+            except Exception as e:
+                item['label_error']=str(e)[:160]
+            if is_final:
+                final=item
+            else:
+                bosses[tier]=item
+    print('R8STATE|' + json.dumps({'t':gm.get_editor_property('Elapsed'),'ended':gm.get_editor_property('bRunEnded'),'won':gm.get_editor_property('bWon'),'small':small,'regular_small':regular_small,'midbosses':midbosses,'ranged':ranged,'bosses':bosses,'final':final,'growth':sorted(growth.keys()),'towers':towers}))
+"""
+
+
+def run(remote, code):
+    result = remote.run_command(code, exec_mode=remote_execution.MODE_EXEC_FILE)
+    if not result.get("success"):
+        raise RuntimeError(result.get("result", "remote command failed"))
+    return "".join(item.get("output", "") for item in result.get("output", []))
+
+
+def read_state(remote):
+    output = run(remote, STATE_CODE)
+    for line in output.splitlines():
+        if line.startswith(MARK):
+            return json.loads(line[len(MARK):])
+    return {"no_game": True, "raw": output[:300]}
+
+
+def wait_for_node(remote, project, seconds=180):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        for node in remote.remote_nodes:
+            root = Path(node.get("project_root", ""))
+            try:
+                if root.resolve() in (project, project.parent):
+                    return node["node_id"]
+            except OSError:
+                continue
+        time.sleep(0.25)
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--editor", default=str(DEFAULT_EDITOR))
+    parser.add_argument("--project", default=str(DEFAULT_PROJECT))
+    parser.add_argument("--timeout", type=float, default=90.0)
+    args = parser.parse_args()
+    editor = Path(args.editor)
+    project = Path(args.project).resolve()
+    if not editor.exists():
+        raise SystemExit(f"UE editor not found: {editor}")
+    if not project.exists():
+        raise SystemExit(f"UE project not found: {project}")
+    running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq UnrealEditor.exe", "/NH"], capture_output=True, text=True)
+    if "UnrealEditor.exe" in running.stdout:
+        raise SystemExit("Close UnrealEditor before running this check.")
+    remote_python = editor.parents[2] / "Plugins" / "Experimental" / "PythonScriptPlugin" / "Content" / "Python"
+    sys.path.insert(0, str(remote_python))
+    global remote_execution
+    import remote_execution
+
+    proc = subprocess.Popen(
+        [str(editor), str(project), "-unattended", "-nosplash", "-nosound", "-RenderOffscreen", "-windowed", "-ResX=1280", "-ResY=720", "-log"],
+        cwd=str(project.parent),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    time.sleep(25.0)
+    remote = remote_execution.RemoteExecution()
+    remote.start()
+    node_id = wait_for_node(remote, project, 120.0)
+    failures = []
+    report = {}
+    try:
+        if remote is None or not node_id:
+            raise RuntimeError("Editor did not register a remote-execution node")
+        remote.open_command_connection(node_id)
+        setup = """
+import json
+import unreal
+les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+keys=['FinalBossSpawnTime','BossCountdownSeconds','TowerFirstSpawnTime','TowerSpawnInterval','SpawnTierEnd1','SpawnTierEnd2','SpawnTierEnd3','SpawnTierEnd4','SpawnCap3','SpawnCap4','SpawnCap5']
+print('R8CONFIG|'+json.dumps({k:cfg.get_editor_property(k) for k in keys}))
+cfg.set_editor_property('PlayerMaxHealth',999999.0)
+cfg.set_editor_property('BaseXPToLevel',999999)
+if les.is_in_play_in_editor():
+    les.editor_request_end_play()
+les.load_level('/Game/Game/Maps/L_Arena')
+les.editor_request_begin_play()
+print('R8BEGIN')
+"""
+        setup_out = run(remote, setup)
+        config = {}
+        for line in setup_out.splitlines():
+            if line.startswith("R8CONFIG|"):
+                config = json.loads(line[len("R8CONFIG|"):])
+        report["config"] = config
+        for key, expected in EXPECTED_CONFIG.items():
+            actual = config.get(key)
+            if isinstance(expected, float):
+                if actual is None or abs(float(actual) - expected) > 0.001:
+                    failures.append(f"config {key}: expected {expected}, got {actual}")
+            elif actual != expected:
+                failures.append(f"config {key}: expected {expected}, got {actual}")
+
+        state = {"no_game": True}
+        for _ in range(80):
+            state = read_state(remote)
+            if not state.get("no_game"):
+                break
+            time.sleep(0.25)
+        if state.get("no_game"):
+            raise RuntimeError("Arena PIE did not start")
+        run(remote, """
+import unreal
+ues=unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+w=ues.get_game_world()
+if w: unreal.GameplayStatics.set_global_time_dilation(w,20.0)
+print('R8DIL')
+""")
+        seen_bosses = {}
+        seen_final = None
+        seen_growth = set()
+        seen_labels = {}
+        seen_colors = {}
+        max_small = 0
+        max_regular_small = 0
+        max_ranged = 0
+        max_ranged_split = 0
+        max_towers = 0
+        start = time.time()
+        while time.time() - start < args.timeout:
+            state = read_state(remote)
+            if state.get("no_game"):
+                time.sleep(0.1)
+                continue
+            max_small = max(max_small, int(state.get("small", 0)))
+            max_regular_small = max(max_regular_small, int(state.get("regular_small", 0)))
+            rng = state.get("ranged") or {}
+            rng_total = int(rng.get("Sniper", 0)) + int(rng.get("Fan", 0))
+            max_ranged = max(max_ranged, rng_total)
+            max_ranged_split = max(max_ranged_split, int(rng.get("Sniper", 0) > 0) + int(rng.get("Fan", 0) > 0))
+            max_towers = max(max_towers, int(state.get("towers", 0)))
+            seen_growth.update(float(v) for v in state.get("growth", []))
+            for tier, item in (state.get("bosses") or {}).items():
+                seen_bosses.setdefault(tier, item)
+                if item.get("labels"):
+                    seen_labels.setdefault(tier, set()).update(item["labels"])
+                if item.get("color"):
+                    seen_colors.setdefault(tier, set()).add(tuple(item["color"]))
+            if state.get("final"):
+                seen_final = state["final"]
+                if seen_final.get("labels"):
+                    seen_labels.setdefault("FINAL", set()).update(seen_final["labels"])
+                if seen_final.get("color"):
+                    seen_colors.setdefault("FINAL", set()).add(tuple(seen_final["color"]))
+            if state.get("ended"):
+                report["end"] = {k: state.get(k) for k in ("t", "ended", "won", "small", "towers")}
+                break
+            time.sleep(0.12)
+        else:
+            failures.append("PIE run did not reach the 6:00 result within the timeout")
+        report.update({"bosses": seen_bosses, "final": seen_final, "growth": sorted(seen_growth), "labels": {k: sorted(v) for k, v in seen_labels.items()}, "colors": {k: [list(c) for c in sorted(v)] for k, v in seen_colors.items()}, "max_small": max_small, "max_regular_small": max_regular_small, "max_ranged": max_ranged, "max_towers": max_towers, "ranged_types_seen": max_ranged_split})
+        for tier, (hp, scale) in EXPECTED_BOSSES.items():
+            item = seen_bosses.get(tier)
+            if not item:
+                failures.append(f"missing {tier}")
+                continue
+            if abs(float(item.get("hp", -1)) - hp) > 0.1:
+                failures.append(f"{tier} MaxHealth: expected {hp}, got {item.get('hp')}")
+            if abs(float(item.get("scale", -1)) - scale) > 0.01:
+                failures.append(f"{tier} scale: expected {scale}, got {item.get('scale')}")
+            expected_label = "BOSS " + ["I", "II", "III", "IV", "V"][int(tier[-1]) - 1]
+            if expected_label not in (seen_labels.get(tier) or set()):
+                failures.append(f"{tier} missing label {expected_label}")
+        if not seen_final:
+            failures.append("missing final boss")
+        else:
+            if abs(float(seen_final.get("hp", -1)) - EXPECTED_FINAL[0]) > 0.1:
+                failures.append(f"final MaxHealth: expected {EXPECTED_FINAL[0]}, got {seen_final.get('hp')}")
+            if abs(float(seen_final.get("scale", -1)) - EXPECTED_FINAL[1]) > 0.01:
+                failures.append(f"final scale: expected {EXPECTED_FINAL[1]}, got {seen_final.get('scale')}")
+            if "FINAL" not in (seen_labels.get("FINAL") or set()):
+                failures.append("final missing FINAL label")
+        if len(seen_colors) != 6 or any(not v for v in seen_colors.values()):
+            failures.append(f"boss tints missing: {seen_colors}")
+        unique_colors = set()
+        for values in seen_colors.values():
+            unique_colors.update(values)
+        if seen_colors and len(unique_colors) < 6:
+            failures.append(f"boss tints not distinct: {seen_colors}")
+        if max_regular_small > 100:
+            failures.append(f"regular small enemy cap exceeded: {max_regular_small}")
+        if max_ranged > 40:
+            failures.append(f"ranged enemy cap exceeded: {max_ranged}")
+        if max_ranged_split < 2:
+            failures.append(f"both ranged roles not observed: {max_ranged_split}")
+        if max_towers < 8:
+            failures.append(f"towers not spawned: max {max_towers}")
+        if not seen_growth or max(seen_growth) < 7.19:
+            failures.append(f"growth top bucket not observed: {sorted(seen_growth)}")
+        if report.get("end"):
+            if not report["end"].get("ended") or report["end"].get("won"):
+                failures.append(f"unexpected final result: {report['end']}")
+        report["failures"] = failures
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if failures:
+            print("R8_VERIFY_FAIL", len(failures))
+            return 1
+        print("R8_VERIFY_PASS")
+        return 0
+    finally:
+        if remote is not None:
+            try:
+                remote.run_command("import unreal\nunreal.SystemLibrary.quit_editor()", exec_mode=remote_execution.MODE_EXEC_FILE)
+            except Exception:
+                pass
+            remote.stop()
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
