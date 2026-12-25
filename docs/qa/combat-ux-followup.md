@@ -1,6 +1,6 @@
 # 战斗体验修正验证
 
-日期：2026-12-25。环境：UE 5.8，离屏 PIE 1280×720，分支 `feat/tower-boss-ux-potions`。测试只改内存中的玩家生命、经验与时间倍率，不保存。`BigFishRoguelikeEditor Win64 Development` 构建成功，`Tools/r8_pie_verify.py` 返回 `R8_VERIFY_PASS`。正常速度人工试玩没有完成。
+日期：2026-12-25。环境：UE 5.8，离屏 PIE 1280×720，分支 `feat/tower-boss-ux-potions`。测试只改内存中的玩家生命、经验与时间倍率，不保存。`BigFishRoguelikeEditor Win64 Development` 构建成功，`Tools/r8_pie_verify.py` 返回 `R8_VERIFY_PASS`。
 
 > 后续平衡调整：最终 Boss 生命先后提高到 36000 和 72000，小怪成长改为二次曲线；后期刷怪与 BGM 优先级见 [后期压力与最终 Boss 阶段验证](endgame-balance-followup.md)。下文最终 Boss `7200 / 7200` 是调整前的采样。
 

@@ -4,7 +4,7 @@
 
 ## 数值
 
-- BOSS IV 的 `MaxHealth` 从 2600 改为 13000；BOSS V 从 4000 改为 20000；最终 Boss 从 36000 改为 72000。配置 `GptMaxHealth` 同步为 72000。
+- BOSS IV 的 `MaxHealth` 从 2600 改为 13000；BOSS V 从 4000 改为 20000；最终 Boss 从 36000 改为 72000。最终 Boss 生命只从 `BP_GameConfig.GptMaxHealth`（72000）读取。
 - 小怪成长沿用二次曲线，不随本次修改变化，Boss 不参与。
 - `SpawnTierEnd4` 从 192 改为 180；`SpawnInterval5` 从 0.5 改为 0.4；`SpawnCap3`、`SpawnCap4`、`SpawnCap5` 从 100 改为 150。
 - R8 PIE 报告：`final.hp=72000`、`final.health=71753.6`；BOSS IV 13000、BOSS V 20000；`max_regular_small=145`、`max_ranged=40`；结束 `Elapsed=361.38`、`bRunEnded=True`、`bWon=False`。
@@ -19,4 +19,4 @@
 
 - 用户日志显示音频设备 `Max Channels (voices): 32`。BGM 资源 `S_BGM_Loop` 的 `priority=1.0`、`volume=0.65`，而命中音效默认 `priority=1.0`、满音量；引擎会在并发声道超过上限时按音量加权优先级停掉排在前面的声音。最终 Boss 阶段命中和刀光音效密度上升，BGM 会被优先停掉。
 - `S_BGM_Loop` 的 `priority` 已改为 100.0。资源仍为 `looping=True`；`FAudioDevice::AddNewActiveSound` 使用资源优先级，BGM 不再参加低优先级淘汰。
-- 这项只验证了资源和优先级配置；没有进行可听的正常速度试玩确认。
+- 这项只验证了资源和优先级配置；没有做实际听感确认。

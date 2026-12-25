@@ -1,0 +1,38 @@
+# Unreal 运行时与 Blueprint 排查
+
+只在查运行时行为、UMG 或 Blueprint 图时读这份文档。
+
+## 编辑器与构建
+
+- 构建、切分支或加载配置资产前先关掉 `UnrealEditor.exe`。编辑器和 `UnrealEditor-Cmd.exe` 会锁 DLL 与 `.uasset`。
+- 构建：`D:\UE_5.8\Engine\Build\BatchFiles\Build.bat BigFishRoguelikeEditor Win64 Development -Project=<repo>\BigFishRoguelike.uproject -WaitMutex -FromMsBuild`。
+- 可重复的离屏 PIE 基线是 [r8_pie_verify.py](../../Tools/r8_pie_verify.py)。它启动独占的未在播放的编辑器，加载 `L_Arena`，用内存中的高生命、高经验与时间倍率采样，不改磁盘资源。
+- 对已打开的编辑器发临时 Python：把代码存文件，再运行 `python Tools/ue_remote.py script.py`。它按 `project_root` 精确匹配，避免多编辑器节点选错。
+- 测试临时改的配置只留在内存里。测试结束后若改了 C++ 或蓝图，重新构建。截图或采样时提高 `GlobalTimeDilation` 后，看到的是游戏时间；测试条件写清楚。
+
+## Blueprint 图
+
+C++ 搜索找不到 Blueprint 里的 Tick 和分支。先读图再改行为。
+
+- 图的变量和事件：`BlueprintEditorLibrary.list_member_variable_names(bp, False)`、`list_events(bp)`、`find_event_graph(bp)`。
+- `EdGraph.Nodes` 在 Python 里是 protected。用 `ObjectIterator(unreal.K2Node)`，按 `node.get_outer().get_path_name()` 过滤到目标 Blueprint 的图。
+- 节点的标题与引脚：`BlueprintEditorLibrary.get_node_title(node)`、`list_all_pins(node)`；引脚的 `get_pin_name()` 返回 `Name`，先 `str()`。
+
+  ```python
+  for pin in unreal.BlueprintEditorLibrary.list_all_pins(node):
+      targets = [
+          str(q.get_owning_node().get_name()) + "." + str(q.get_pin_name())
+          for q in pin.list_connected_pins()
+      ]
+  ```
+
+- 引脚默认值用 `pin.get_pin_value()`。布尔分支的 Condition 会连到一个 `AND Boolean` 节点；要继续追它的输入，不要只看 IfThenElse。
+- 改接线：`BlueprintGraphPinLibrary.break_single_pin_link(目标引脚, 旧来源引脚)`，然后 `try_create_connection(新来源引脚, 目标引脚)`。完成后必须 `BlueprintEditorLibrary.compile_blueprint(bp)` 和 `EditorAssetLibrary.save_loaded_asset(bp, False)`。改前确认工作树干净，改后跑 PIE 行为验证。
+- 一个布尔变量可能同时控制两件事。`BP_WaveSpawner` 曾让 `bGptSpawned` 既挡最终 Boss 重复生成，也挡住所有后续 `SpawnBatch`，造成最终 Boss 出场后停刷小怪。删门控前分别列出每个使用点。
+
+## UMG 与截图
+
+- 顶层控件：`WidgetLibrary.get_all_widgets_of_class(world, unreal.UserWidget, True)`。嵌套控件用 `ObjectIterator(unreal.TextBlock / unreal.ProgressBar / unreal.CanvasPanel)` 加 `get_world()` 过滤。
+- 测试 `OnClicked` 可以直接广播按钮的 `on_clicked` 委托。原生 `UUserWidget` 不向 Python 暴露 `widget_tree`。
+- 视口截图用 `unreal.BigFishJellyMenuWidget.capture_menu_screenshot(world, path)`。它会花时间，抓短时的预警前先把 `GlobalTimeDilation` 降到 0.1–0.25。
+- 加 `-nosound` 启动的编辑器没有 BGM 的 `AudioComponent`。测音乐、声道或音量时不能带这个参数。
