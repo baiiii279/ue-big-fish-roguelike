@@ -26,9 +26,6 @@ jobs:
       UE_ROOT: D:\UE_5.8
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
       - name: Build editor module
         shell: pwsh
         run: "& \"$env:UE_ROOT\\Engine\\Build\\BatchFiles\\Build.bat\" BigFishRoguelikeEditor Win64 Development -Project=\"$PWD\\BigFishRoguelike.uproject\" -WaitMutex -FromMsBuild"
