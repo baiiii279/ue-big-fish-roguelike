@@ -5,7 +5,9 @@
 #include "BigFishHealthPotion.h"
 #include "BigFishLaserBeam.h"
 #include "BigFishWeaponLibrary.h"
+#include "ActiveSound.h"
 #include "ArenaWallSkin.h"
+#include "AudioDevice.h"
 #include "BigFishRunUpgradeState.h"
 #include "BigFishTargetTower.h"
 #include "BigFishTowerPlacement.h"
@@ -3989,6 +3991,43 @@ void UBigFishRunLibrary::EndEnemyHitFlash(AActor* Enemy)
 
 	UWorld* World = Enemy->GetWorld();
 	RestoreHitFlash(Enemy, *State, World ? World->GetTimeSeconds() : 0.0, World != nullptr);
+}
+
+bool UBigFishRunLibrary::IsSoundAudiblyPlaying(UObject* WorldContextObject, const FString& SoundName)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	FAudioDevice* AudioDevice = World ? World->GetAudioDeviceRaw() : (GEngine ? GEngine->GetMainAudioDeviceRaw() : nullptr);
+	if (!AudioDevice)
+	{
+		return false;
+	}
+	for (const FActiveSound* ActiveSound : AudioDevice->GetActiveSounds())
+	{
+		if (ActiveSound && ActiveSound->GetSound() && ActiveSound->GetSound()->GetName().Contains(SoundName) && ActiveSound->IsPlayingAudio())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+int32 UBigFishRunLibrary::GetAudibleSoundCount(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	FAudioDevice* AudioDevice = World ? World->GetAudioDeviceRaw() : (GEngine ? GEngine->GetMainAudioDeviceRaw() : nullptr);
+	if (!AudioDevice)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (const FActiveSound* ActiveSound : AudioDevice->GetActiveSounds())
+	{
+		if (ActiveSound && ActiveSound->IsPlayingAudio())
+		{
+			++Count;
+		}
+	}
+	return Count;
 }
 
 void UBigFishRunLibrary::PlayEnemyHitSound(AActor* Enemy)

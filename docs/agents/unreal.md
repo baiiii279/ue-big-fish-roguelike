@@ -7,7 +7,8 @@
 - 构建、切分支或加载配置资产前先关掉 `UnrealEditor.exe`。编辑器和 `UnrealEditor-Cmd.exe` 会锁 DLL 与 `.uasset`。
 - 构建：`D:\UE_5.8\Engine\Build\BatchFiles\Build.bat BigFishRoguelikeEditor Win64 Development -Project=<repo>\BigFishRoguelike.uproject -WaitMutex -FromMsBuild`。
 - 可重复的离屏 PIE 基线是 [r8_pie_verify.py](../../Tools/r8_pie_verify.py)。它启动独占的未在播放的编辑器，加载 `L_Arena`，用内存中的高生命、高经验与时间倍率采样，不改磁盘资源。
-- 对已打开的编辑器发临时 Python：把代码存文件，再运行 `python Tools/ue_remote.py script.py`。它按 `project_root` 精确匹配，避免多编辑器节点选错。
+- `r8-pie` CI 在带 `windows`、`unreal` 标签的自托管 runner 上先构建编辑器模块，再依次运行 `r8_pie_verify.py`、`combat_ux_verify.py` 和 `bgm_verify.py`。
+- 对已打开的编辑器发临时 Python：把代码存文件，再运行 `python Tools/ue_remote.py script.py`。它按 `project_root` 精确匹配，避免多编辑器节点选错。需要由脚本启动编辑器的验证脚本可复用 `Tools/ue_session.py`。
 - 测试临时改的配置只留在内存里。测试结束后若改了 C++ 或蓝图，重新构建。截图或采样时提高 `GlobalTimeDilation` 后，看到的是游戏时间；测试条件写清楚。
 
 ## Blueprint 图
@@ -36,3 +37,4 @@ C++ 搜索找不到 Blueprint 里的 Tick 和分支。先读图再改行为。
 - 测试 `OnClicked` 可以直接广播按钮的 `on_clicked` 委托。原生 `UUserWidget` 不向 Python 暴露 `widget_tree`。
 - 视口截图用 `unreal.BigFishJellyMenuWidget.capture_menu_screenshot(world, path)`。它会花时间，抓短时的预警前先把 `GlobalTimeDilation` 降到 0.1–0.25。
 - 加 `-nosound` 启动的编辑器没有 BGM 的 `AudioComponent`。测音乐、声道或音量时不能带这个参数。
+- 音频是否真的在发声用 `BigFishRunLibrary.is_sound_audibly_playing(world, "SoundName")`；`AudioComponent.is_playing` 在声源被 32 声道上限淘汰后仍可能为真。`Tools/bgm_verify.py` 会先打满声道，再检查 BGM 仍可听。

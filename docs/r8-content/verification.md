@@ -68,3 +68,4 @@
 - 关闭 UnrealEditor 后运行 `python Tools/r8_pie_verify.py`。脚本会启动离屏编辑器、在 L_Arena 开 PIE、用临时高生命/高经验做 20 倍速时间线，再自动退出并输出 PASS/FAIL 报告。
 - 自动检查覆盖：配置时间、五只中场 Boss 与最终 Boss 的最大生命和体型、六种头顶文字、六种动态色调、目标塔数量、两种远程怪、小怪成长顶层、普通刷怪上限 150、远程上限 40、BGM 优先级 100、塔专属受击倍率全为 1、血瓶上限 3、顶部最终 Boss 血条标签，以及最终 Boss 出场后小怪继续刷怪和 6:00 未击杀最终 Boss 判负。
 - 通过时输出 `R8_VERIFY_PASS`；最近一次结果包含 `max_regular_small=146`、`max_ranged=40`、`max_potions=3`、`final_spawner_first=362`、`final_spawner_max=386`。
+- 补充入口：`python Tools/combat_ux_verify.py` 检查扇形和环形预警线的数量、角度、长度、宽度，以及血瓶满血不消耗、受伤回复 10、上限 3 和下一轮补充；`python Tools/bgm_verify.py` 在 32 声道饱和时确认 BGM 仍在实际发声。

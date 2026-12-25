@@ -99,6 +99,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Feedback", meta = (WorldContext = "WorldContextObject"))
 	static double GetEnemyHitShake(UObject* WorldContextObject);
 
+	UFUNCTION(BlueprintPure, Category = "BigFish|Audio", meta = (WorldContext = "WorldContextObject"))
+	static bool IsSoundAudiblyPlaying(UObject* WorldContextObject, const FString& SoundName);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Audio", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetAudibleSoundCount(UObject* WorldContextObject);
+
 	static bool NextEnemyHitSpark(UWorld* World, uint64 InSerial, FVector& OutLocation, double& OutTime, uint64& OutSerial);
 
 	static uint64 GetEnemyHitSparkSerial();

@@ -16,17 +16,28 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile verification scripts
-        run: python -m py_compile Tools/r8_pie_verify.py Tools/ue_remote.py
+        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/ue_session.py Tools/ue_remote.py
 
   r8-pie:
     if: ${{ vars.R8_PIE_RUNNER_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: [self-hosted, windows, unreal]
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      UE_ROOT: D:\UE_5.8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Build editor module
+        shell: pwsh
+        run: "& \"$env:UE_ROOT\\Engine\\Build\\BatchFiles\\Build.bat\" BigFishRoguelikeEditor Win64 Development -Project=\"$PWD\\BigFishRoguelike.uproject\" -WaitMutex -FromMsBuild"
       - name: Run R8 PIE verification
         shell: pwsh
         run: python Tools/r8_pie_verify.py
+      - name: Run combat UX PIE verification
+        shell: pwsh
+        run: python Tools/combat_ux_verify.py
+      - name: Run BGM PIE verification
+        shell: pwsh
+        run: python Tools/bgm_verify.py

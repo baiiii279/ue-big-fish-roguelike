@@ -18,5 +18,5 @@ Runtime probes, Blueprint graph inspection, UMG and audio checks: see `docs/agen
 
 ## Verification gates
 
-- R8 PIE regression: `python Tools/r8_pie_verify.py`; CI definition is `.github/workflows/r8-verify.yml`.
+- PIE regression: `python Tools/r8_pie_verify.py`, `python Tools/combat_ux_verify.py`, `python Tools/bgm_verify.py`; CI definition is `.github/workflows/r8-verify.yml`.
 - Never push directly to `main`. Work on a branch, open a PR, and merge through GitHub. Run `powershell -ExecutionPolicy Bypass -File Tools/Install-GitHooks.ps1` once per clone to enable the local pre-push block.
