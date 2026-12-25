@@ -18,10 +18,11 @@ EXPECTED_BOSSES = {
     "R8MidBoss4": (2600.0, 1.48),
     "R8MidBoss5": (4000.0, 1.60),
 }
-EXPECTED_FINAL = (7200.0, 1.72)
+EXPECTED_FINAL = (36000.0, 1.72)
 EXPECTED_CONFIG = {
     "FinalBossSpawnTime": 288.0,
     "BossCountdownSeconds": 72.0,
+    "GptMaxHealth": 36000.0,
     "TowerFirstSpawnTime": 18.0,
     "TowerSpawnInterval": 30.0,
     "SpawnTierEnd1": 24.0,
@@ -176,7 +177,7 @@ import json
 import unreal
 les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
-keys=['FinalBossSpawnTime','BossCountdownSeconds','TowerFirstSpawnTime','TowerSpawnInterval','SpawnTierEnd1','SpawnTierEnd2','SpawnTierEnd3','SpawnTierEnd4','SpawnCap3','SpawnCap4','SpawnCap5']
+keys=['FinalBossSpawnTime','BossCountdownSeconds','GptMaxHealth','TowerFirstSpawnTime','TowerSpawnInterval','SpawnTierEnd1','SpawnTierEnd2','SpawnTierEnd3','SpawnTierEnd4','SpawnCap3','SpawnCap4','SpawnCap5']
 print('R8CONFIG|'+json.dumps({k:cfg.get_editor_property(k) for k in keys}))
 cfg.set_editor_property('PlayerMaxHealth',999999.0)
 cfg.set_editor_property('BaseXPToLevel',999999)

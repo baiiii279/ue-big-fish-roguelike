@@ -1910,7 +1910,7 @@ namespace
 	const double R8MidBossHealth[5] = {700.0, 1100.0, 1700.0, 2600.0, 4000.0};
 	const double R8MidBossScale[5] = {1.12, 1.24, 1.37, 1.48, 1.60};
 	const double R8MidBossSpeed[5] = {125.0, 132.0, 138.0, 144.0, 150.0};
-	const double R8FinalBossHealth = 7200.0;
+	const double R8FinalBossHealth = 36000.0;
 	const double R8FinalBossScale = 1.72;
 	const double R8FinalLaserLength = 2600.0;
 	const double R8FinalLaserWidth = 90.0;
@@ -1932,6 +1932,18 @@ namespace
 			return 0;
 		}
 		return FMath::Clamp(FMath::FloorToInt((Elapsed - 60.0) / 43.0), 0, 5);
+	}
+
+	double R8GrowthHealthScale(int32 Bucket)
+	{
+		const double Step = static_cast<double>(FMath::Max(0, Bucket));
+		return 1.0 + 0.02 * Step * (Step + 1.0);
+	}
+
+	double R8GrowthDamageScale(int32 Bucket)
+	{
+		const double Step = static_cast<double>(FMath::Max(0, Bucket));
+		return 1.0 + 0.01 * Step * (Step + 1.0);
 	}
 
 	void R8SetNumber(UObject* Object, const TCHAR* Field, double Value)
@@ -2020,12 +2032,12 @@ namespace
 		{
 			return;
 		}
-		const double HealthScale = 1.0 + 0.04 * static_cast<double>(Bucket);
+		const double HealthScale = R8GrowthHealthScale(Bucket);
 		MaxHealthField.Set(Enemy, MaxHealth * HealthScale);
 		HealthField.Set(Enemy, FMath::Max(0.0, Health) * HealthScale);
 		if (Info.ContactDamage.Double || Info.ContactDamage.Float)
 		{
-			Info.ContactDamage.Set(Enemy, Info.ContactDamage.Get(Enemy) * (1.0 + 0.02 * static_cast<double>(Bucket)));
+			Info.ContactDamage.Set(Enemy, Info.ContactDamage.Get(Enemy) * R8GrowthDamageScale(Bucket));
 		}
 	}
 
@@ -2466,7 +2478,7 @@ namespace
 		{
 			State.bInitialized = true;
 			State.Cooldown = RoleInfo.InitialCooldown;
-			State.DamageFactor = 1.0 + 0.02 * static_cast<double>(R8GrowthBucket(Elapsed));
+			State.DamageFactor = R8GrowthDamageScale(R8GrowthBucket(Elapsed));
 		}
 		if (State.bWinding)
 		{
