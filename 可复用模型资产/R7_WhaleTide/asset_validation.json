@@ -1,0 +1,134 @@
+{
+  "glb": [
+    {
+      "file": "SM_WhaleTideScythe.glb",
+      "bytes": 1170080,
+      "imported_meshes": 121,
+      "imported_object_nodes": 1,
+      "verts": 35854,
+      "tris": 68552,
+      "min": [
+        -0.79,
+        -0.1378,
+        -0.011
+      ],
+      "max": [
+        0.6747,
+        0.094,
+        2.5496
+      ],
+      "mesh_count_ok": true,
+      "tri_count_ok": true,
+      "bounds_ok": true,
+      "materials_found": [
+        "WT_Abyss_Cobalt",
+        "WT_Aqua_Blue",
+        "WT_Azure",
+        "WT_Cobalt_Light",
+        "WT_Foam_White",
+        "WT_Ice_Blue",
+        "WT_Ice_Pearl",
+        "WT_Moon_Gold",
+        "WT_Ocean_Gem",
+        "WT_Pearl_Blue",
+        "WT_Pearl_White"
+      ],
+      "status": "PASS"
+    },
+    {
+      "file": "SM_WhaleTideBullet.glb",
+      "bytes": 844708,
+      "imported_meshes": 96,
+      "imported_object_nodes": 1,
+      "verts": 25455,
+      "tris": 49416,
+      "min": [
+        -1.0358,
+        -0.2254,
+        -0.3254
+      ],
+      "max": [
+        0.3897,
+        0.219,
+        0.4712
+      ],
+      "mesh_count_ok": true,
+      "tri_count_ok": true,
+      "bounds_ok": true,
+      "materials_found": [
+        "WT_Aqua_Blue",
+        "WT_Azure",
+        "WT_Cobalt_Light",
+        "WT_Eye_Glow",
+        "WT_Eye_Navy",
+        "WT_Foam_White",
+        "WT_Ice_Blue",
+        "WT_Ice_Pearl",
+        "WT_Pearl_White",
+        "WT_Sparkle_Ice",
+        "WT_Water_Glass",
+        "WT_Water_Rim",
+        "WT_Whale_Azure",
+        "WT_Whale_Belly",
+        "WT_Whale_Belly_Blue",
+        "WT_Whale_Cobalt"
+      ],
+      "water_material_method": "BLENDED",
+      "status": "PASS"
+    }
+  ],
+  "fbx": [
+    {
+      "file": "SM_WhaleTideScythe.fbx",
+      "bytes": 1466428,
+      "imported_meshes": 121,
+      "verts": 34492,
+      "tris": 68552,
+      "min": [
+        -0.79,
+        -0.1378,
+        -0.011
+      ],
+      "max": [
+        0.6747,
+        0.094,
+        2.5496
+      ],
+      "status": "IMPORT_OK"
+    },
+    {
+      "file": "SM_WhaleTideBullet.fbx",
+      "bytes": 1086108,
+      "imported_meshes": 96,
+      "verts": 24931,
+      "tris": 49416,
+      "min": [
+        -1.0358,
+        -0.2254,
+        -0.3254
+      ],
+      "max": [
+        0.3897,
+        0.219,
+        0.4712
+      ],
+      "status": "IMPORT_OK"
+    }
+  ],
+  "blend": {
+    "file": "WhaleTide_Weapons.blend",
+    "bytes": 943298,
+    "scene": "WhaleTide_Showcase",
+    "scythe_objects": 122,
+    "bullet_objects": 97,
+    "scythe_root_present": true,
+    "bullet_root_present": true,
+    "scythe_meshes": 121,
+    "bullet_meshes": 96,
+    "camera": "WT_Camera",
+    "render_engine": "CYCLES",
+    "studio_collection_present": true,
+    "status": "PASS"
+  },
+  "all_glb_pass": true
+}

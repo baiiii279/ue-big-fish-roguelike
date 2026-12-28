@@ -1,0 +1,149 @@
+{
+  "name": "R7 Whale Tide weapons",
+  "blender": "5.3.1",
+  "reference_image": {
+    "file": "reference.png",
+    "sha256": "45838f17dcc86433e93b358705450c9eab7266ebb92efd24dff87626ffa0bbd9"
+  },
+  "assets": {
+    "scythe": {
+      "root": "WhaleTideScythe_ROOT",
+      "mesh_objects": 121,
+      "evaluated_vertices": 34492,
+      "evaluated_triangles": 68552,
+      "materials": [
+        "WT_Abyss_Cobalt",
+        "WT_Aqua_Blue",
+        "WT_Azure",
+        "WT_Cobalt_Light",
+        "WT_Foam_White",
+        "WT_Ice_Blue",
+        "WT_Ice_Pearl",
+        "WT_Moon_Gold",
+        "WT_Ocean_Gem",
+        "WT_Pearl_Blue",
+        "WT_Pearl_White"
+      ],
+      "bounds_min": [
+        -0.79,
+        -0.1378,
+        -0.011
+      ],
+      "bounds_max": [
+        0.6747,
+        0.094,
+        2.5496
+      ],
+      "size_xyz": [
+        1.4647,
+        0.2318,
+        2.5606
+      ]
+    },
+    "bullet": {
+      "root": "WhaleTideBullet_ROOT",
+      "mesh_objects": 96,
+      "evaluated_vertices": 24931,
+      "evaluated_triangles": 49416,
+      "materials": [
+        "WT_Aqua_Blue",
+        "WT_Azure",
+        "WT_Cobalt_Light",
+        "WT_Eye_Glow",
+        "WT_Eye_Navy",
+        "WT_Foam_White",
+        "WT_Ice_Blue",
+        "WT_Ice_Pearl",
+        "WT_Pearl_White",
+        "WT_Sparkle_Ice",
+        "WT_Water_Glass",
+        "WT_Water_Rim",
+        "WT_Whale_Azure",
+        "WT_Whale_Belly",
+        "WT_Whale_Belly_Blue",
+        "WT_Whale_Cobalt"
+      ],
+      "bounds_min": [
+        -1.0358,
+        -0.2254,
+        -0.3254
+      ],
+      "bounds_max": [
+        0.3897,
+        0.219,
+        0.4712
+      ],
+      "size_xyz": [
+        1.4256,
+        0.4444,
+        0.7966
+      ]
+    }
+  },
+  "exports": {
+    "scythe": {
+      "glb": {
+        "file": "exports/SM_WhaleTideScythe.glb",
+        "bytes": 1170080,
+        "sha256": "6258cafba9c150ac239db48a1f584184202ffd79694a72fdb4017c4632246f1b"
+      },
+      "fbx": {
+        "file": "exports/SM_WhaleTideScythe.fbx",
+        "bytes": 1466428,
+        "sha256": "eb6c04c84b83e8336da1730a22c0fd31a69a4c31588e09f6dd3abb492442510f"
+      }
+    },
+    "bullet": {
+      "glb": {
+        "file": "exports/SM_WhaleTideBullet.glb",
+        "bytes": 844708,
+        "sha256": "2852b828be420776029c7ce23f9fa03241c74351412a98d70ef129bd89244362"
+      },
+      "fbx": {
+        "file": "exports/SM_WhaleTideBullet.fbx",
+        "bytes": 1086108,
+        "sha256": "b109bbfeeb7b000f70892dcd8afda05820bee78080cccaed49e772922bb8ac91"
+      }
+    }
+  },
+  "previews": {
+    "Preview_Hero.png": {
+      "bytes": 2193644,
+      "sha256": "2511f940043971c1870bb5ef957da0e7dce08dbc68f1e09db385da4567912fc0"
+    },
+    "Preview_Scythe.png": {
+      "bytes": 1894933,
+      "sha256": "23f546508293596585c177db7c43bb0c9ceb8b9d5a43fe5132549ed19e3813fa"
+    },
+    "Preview_ScytheDetail.png": {
+      "bytes": 2094216,
+      "sha256": "3a0e0e505eb5593aec0b24b6fc81dbb5087180478da5aea798ebd8dad6bfb200"
+    },
+    "Preview_Bullet.png": {
+      "bytes": 1510653,
+      "sha256": "9b52ea9712697c4073174237583b91a53d0b030051b503f23fbf0e8470a546ec"
+    },
+    "Preview_PBR_Compare.png": {
+      "bytes": 2522520,
+      "sha256": "e5b6d39ef17135d8c1cb435945349ea363d4270c1c2b74dd0eb1efc3ccef7f26"
+    }
+  },
+  "blend": {
+    "file": "WhaleTide_Weapons.blend",
+    "bytes": 943278,
+    "sha256": "b7b29905ad2c847811903a9cc5e65c6903221cde6ef42ecd3de8485b138d1a03"
+  },
+  "pbr_upgrade": {
+    "version": "v2_cycles_procedural",
+    "engine": "CYCLES / OPTIX",
+    "samples": {
+      "Hero": 128,
+      "Scythe": 128,
+      "ScytheDetail": 144,
+      "Bullet": 144
+    },
+    "procedural_materials": 23,
+    "lighting": "7 area lights, gradient world, shadow decals, subtle bloom",
+    "export_note": "GLB and FBX keep the original factor-based PBR; procedural micro-surface nodes live in the .blend."
+  }
+}
