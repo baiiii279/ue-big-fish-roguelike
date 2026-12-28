@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile verification scripts
-        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/ue_session.py Tools/ue_remote.py
+        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/arena_material_verify.py Tools/ue_session.py Tools/ue_remote.py
 
   r8-pie:
     if: ${{ vars.R8_PIE_RUNNER_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -38,3 +38,6 @@ jobs:
       - name: Run BGM PIE verification
         shell: powershell
         run: python Tools/bgm_verify.py
+      - name: Run arena material verification
+        shell: powershell
+        run: python Tools/arena_material_verify.py
