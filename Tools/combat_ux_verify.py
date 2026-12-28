@@ -18,7 +18,7 @@ try:
     pots=[a for a in actors if a.get_class().get_name()=='BigFishHealthPotion']
     gpts=sum(1 for a in actors if a.get_class().get_name()=='BP_Enemy_GPT_C')
     pl=p.get_actor_location()
-    print('PSTATE|'+json.dumps({'elapsed':round(float(gm.get_editor_property('Elapsed')),3),'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth')),'potions':[[round(a.get_actor_location().x,2),round(a.get_actor_location().y,2),round(a.get_actor_location().z,2)] for a in pots],'player':[round(pl.x,2),round(pl.y,2),round(pl.z,2)],'gpts':gpts}))
+    print('PSTATE|'+json.dumps({'elapsed':round(float(gm.get_editor_property('Elapsed')),3),'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth')),'potions':[[round(a.get_actor_location().x,2),round(a.get_actor_location().y,2),round(a.get_actor_location().z,2)] for a in pots],'player':[round(pl.x,2),round(pl.y,2),round(pl.z,2)],'gpts':gpts,'active':bool(gm.get_editor_property('bRunActive')),'possessed':bool(gm.get_editor_property('bPawnPossessed')),'ref':bool(gm.get_editor_property('PlayerCharacterRef'))}))
 except Exception as e:
     print('PSTATE|'+json.dumps({'error':str(e)[:200]}))
 '''
@@ -118,6 +118,13 @@ def main():
     session = UESession()
     try:
         session.start(sound=False)
+        session.run(r'''
+import unreal
+bp=unreal.load_asset('/Game/Game/Core/BP_GameMode')
+for name in ('bPawnPossessed','bRunActive','PlayerCharacterRef'):
+    unreal.BlueprintEditorLibrary.set_blueprint_variable_instance_editable(bp,name,True)
+print('RUN_START_META|'+str(unreal.BlueprintEditorLibrary.compile_blueprint(bp)))
+''')
         session.run(PRE + r'''
 import unreal
 les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -238,6 +245,22 @@ print('COMBAT_STARTED')
             failures.extend(check_lines(ring))
             if int(ring.get("count", 0)) != 12:
                 failures.append(f"Ring warning count is not 12: {ring.get('count')}")
+
+        session.run(PRE + r'''
+gm.set_editor_property('bPawnPossessed',False)
+gm.set_editor_property('bRunActive',False)
+gm.set_editor_property('PlayerCharacterRef',None)
+print('RUN_START_BROKEN')
+''')
+        try:
+            recovered = wait_until(session, lambda x: x["active"] and x["possessed"] and x["ref"], 5)
+            print("RUN_START_RECOVERY", json.dumps({
+                "active": recovered["active"],
+                "possessed": recovered["possessed"],
+                "ref": recovered["ref"],
+            }))
+        except RuntimeError:
+            failures.append("run did not recover after a missed possession notification")
 
         print("COMBAT_UX_REPORT", json.dumps({"failures": failures}, ensure_ascii=False))
         if failures:
