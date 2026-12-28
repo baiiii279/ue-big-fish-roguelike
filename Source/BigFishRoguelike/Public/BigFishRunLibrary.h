@@ -81,6 +81,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static void RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds);
 
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Perf", meta = (WorldContext = "WorldContextObject"))
+	static bool StartPerfCapture(UObject* WorldContextObject, double DurationSeconds, double ColdSeconds);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Perf")
+	static bool IsPerfCaptureComplete();
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Perf")
+	static FString GetPerfCaptureReport();
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
 	static void TickEnemy(AActor* Enemy, double DeltaSeconds);
 

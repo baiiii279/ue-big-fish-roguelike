@@ -1,0 +1,372 @@
+import argparse
+import datetime
+import json
+import math
+import platform
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from ue_session import ROOT, UESession
+
+SCHEMA = "bigfish.perf.baseline.v1"
+FRAME_RATE_CAP = 60.0
+THROTTLE_LOW_MS = 250.0
+THROTTLE_HIGH_MS = 500.0
+THROTTLE_MIN_RUN = 2
+
+SETUP_CODE = r'''
+import unreal
+les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+cfg = unreal.get_default_object(unreal.load_class(None, '/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+cfg.set_editor_property('PlayerMaxHealth', 999999.0)
+cfg.set_editor_property('BaseXPToLevel', 999999)
+if les.is_in_play_in_editor():
+    les.editor_request_end_play()
+les.load_level('/Game/Game/Maps/L_Arena')
+les.editor_request_begin_play()
+print('PERF_SETUP|ok')
+'''
+
+STATE_CODE = r'''
+import json
+import unreal
+ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+w = ues.get_game_world()
+gm = unreal.GameplayStatics.get_game_mode(w) if w else None
+if not w:
+    print('PERF_STATE|' + json.dumps({'no_world': True, 'no_game': True}))
+elif not gm:
+    print('PERF_STATE|' + json.dumps({'no_world': False, 'no_game': True}))
+else:
+    item = {'no_world': False, 'no_game': False}
+    for name, key, kind in (
+        ('Elapsed', 'elapsed', float),
+        ('bRunActive', 'active', bool),
+        ('bRunEnded', 'ended', bool),
+        ('bManualPaused', 'paused', bool),
+        ('bLevelUpOpen', 'levelup', bool),
+        ('GateMode', 'gate', int),
+        ('Health', 'health', float),
+        ('MaxHealth', 'max_health', float),
+    ):
+        try:
+            item[key] = kind(gm.get_editor_property(name))
+        except Exception:
+            item[key] = None
+    try:
+        item['dilation'] = float(unreal.GameplayStatics.get_global_time_dilation(w))
+        item['bgm_audible'] = bool(unreal.BigFishRunLibrary.is_sound_audibly_playing(w, 'S_BGM_Loop'))
+        item['audible_sounds'] = int(unreal.BigFishRunLibrary.get_audible_sound_count(w))
+    except Exception as exc:
+        item['audio_error'] = str(exc)[:200]
+    print('PERF_STATE|' + json.dumps(item, ensure_ascii=False))
+'''
+
+START_CODE = r'''
+import json
+import unreal
+ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+w = ues.get_game_world()
+if not w:
+    print('PERF_START|' + json.dumps({'ok': False, 'error': 'no_game_world'}))
+else:
+    unreal.GameplayStatics.set_global_time_dilation(w, 1.0)
+    unreal.SystemLibrary.execute_console_command(w, 't.MaxFPS 60')
+    unreal.SystemLibrary.execute_console_command(w, 'r.VSync 0')
+    ok = bool(unreal.BigFishRunLibrary.start_perf_capture(w, __DURATION__, __COLD__))
+    print('PERF_START|' + json.dumps({'ok': ok}))
+'''
+
+COMPLETE_CODE = r'''
+import unreal
+print('PERF_COMPLETE|' + ('1' if unreal.BigFishRunLibrary.is_perf_capture_complete() else '0'))
+'''
+
+CAPTURE_CODE = r'''
+import json
+import unreal
+print('PERF_CAPTURE|' + unreal.BigFishRunLibrary.get_perf_capture_report())
+'''
+
+
+def summarize(deltas_ms):
+    values = sorted(float(value) for value in deltas_ms)
+    count = len(values)
+    if count == 0:
+        return {
+            "frames": 0,
+            "sample_seconds": 0.0,
+            "avg_fps": 0.0,
+            "p50_ms": 0.0,
+            "p95_ms": 0.0,
+            "p99_ms": 0.0,
+            "max_ms": 0.0,
+            "over_20ms": 0,
+            "over_33ms": 0,
+            "over_50ms": 0,
+            "over_100ms": 0,
+        }
+    total_ms = sum(values)
+
+    def percentile(fraction):
+        return values[max(0, math.ceil(fraction * count) - 1)]
+
+    return {
+        "frames": count,
+        "sample_seconds": round(total_ms / 1000.0, 3),
+        "avg_fps": round(count * 1000.0 / total_ms, 3) if total_ms > 0.0 else 0.0,
+        "p50_ms": round(percentile(0.50), 3),
+        "p95_ms": round(percentile(0.95), 3),
+        "p99_ms": round(percentile(0.99), 3),
+        "max_ms": round(values[-1], 3),
+        "over_20ms": sum(1 for value in values if value > 20.0),
+        "over_33ms": sum(1 for value in values if value > 33.0),
+        "over_50ms": sum(1 for value in values if value > 50.0),
+        "over_100ms": sum(1 for value in values if value > 100.0),
+    }
+
+
+def split_windows(deltas_ms, cold_seconds):
+    cold = []
+    steady = []
+    cold_limit_ms = float(cold_seconds) * 1000.0
+    elapsed_ms = 0.0
+    for value in deltas_ms:
+        elapsed_ms += float(value)
+        if elapsed_ms <= cold_limit_ms:
+            cold.append(float(value))
+        else:
+            steady.append(float(value))
+    return cold, steady
+
+
+def throttle_stats(deltas_ms):
+    current = 0
+    longest = 0
+    frames = 0
+    for value in deltas_ms:
+        if THROTTLE_LOW_MS <= float(value) <= THROTTLE_HIGH_MS:
+            current += 1
+            frames += 1
+            longest = max(longest, current)
+        else:
+            current = 0
+    return {
+        "frames": frames,
+        "longest_run": longest,
+        "window_low_ms": THROTTLE_LOW_MS,
+        "window_high_ms": THROTTLE_HIGH_MS,
+        "min_run": THROTTLE_MIN_RUN,
+    }
+
+
+def invalid_reasons(capture, deltas_ms, state, windows):
+    reasons = []
+    if not capture.get("complete"):
+        reasons.append("capture_incomplete")
+    if capture.get("aborted"):
+        reasons.append("capture_aborted")
+    if not capture.get("started") or not deltas_ms:
+        reasons.append("no_gameplay_frames")
+    if throttle_stats(deltas_ms)["longest_run"] >= THROTTLE_MIN_RUN:
+        reasons.append("editor_background_throttle")
+    if abs(float(capture.get("frame_rate_cap", -1.0)) - FRAME_RATE_CAP) > 0.1:
+        reasons.append("frame_rate_cap_mismatch")
+    if int(capture.get("vsync", -1)) != 0:
+        reasons.append("vsync_enabled")
+    if abs(float(state.get("dilation") or 0.0) - 1.0) > 0.001:
+        reasons.append("time_dilation_not_normal")
+    if not state.get("bgm_audible"):
+        reasons.append("audio_device_not_active")
+    hit_sounds = capture.get("hit_sounds") or {}
+    if int(hit_sounds.get("events", 0)) <= 0:
+        reasons.append("no_hit_sound_observed")
+    if int(hit_sounds.get("loaded", 0)) < int(hit_sounds.get("events", 0)):
+        reasons.append("hit_sound_not_loaded")
+    if windows.get("cold", {}).get("frames", 0) == 0:
+        reasons.append("no_cold_frames")
+    if windows.get("steady", {}).get("frames", 0) == 0:
+        reasons.append("no_steady_frames")
+    return sorted(set(reasons))
+
+
+def command_text(arguments):
+    try:
+        result = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if result.returncode != 0:
+        return ""
+    return result.stdout.strip()
+
+
+def powershell_lines(command):
+    output = command_text(["powershell", "-NoProfile", "-NonInteractive", "-Command", command])
+    return [line.strip() for line in output.splitlines() if line.strip()]
+
+
+def environment_info(editor):
+    engine_root = Path(editor).resolve().parents[2]
+    version = {}
+    try:
+        version = json.loads((engine_root / "Build" / "Build.version").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        pass
+    gpu = powershell_lines("Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name")
+    cpu = powershell_lines("Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandProperty Name")
+    return {
+        "os": platform.platform(),
+        "machine": platform.machine(),
+        "hostname": socket.gethostname(),
+        "cpu": cpu[0] if cpu else platform.processor(),
+        "gpu": gpu,
+        "engine_root": str(engine_root),
+        "engine_version": f"{version.get('MajorVersion', 0)}.{version.get('MinorVersion', 0)}.{version.get('PatchVersion', 0)}",
+        "engine_branch": version.get("BranchName", ""),
+        "engine_changelist": version.get("Changelist", 0),
+    }
+
+
+def git_info():
+    return {
+        "commit": command_text(["git", "-C", str(ROOT), "rev-parse", "HEAD"]),
+        "branch": command_text(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"]),
+        "dirty": bool(command_text(["git", "-C", str(ROOT), "status", "--porcelain"])),
+    }
+
+
+def marked_json(output, marker):
+    for line in reversed(output.splitlines()):
+        if line.startswith(marker):
+            return json.loads(line[len(marker):])
+    raise RuntimeError(f"Missing {marker} in remote output: {output[-500:]}")
+
+
+def read_state(session):
+    return marked_json(session.run(STATE_CODE), "PERF_STATE|")
+
+
+def write_report(report, output_path):
+    compact = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    print("PERF_BASELINE_REPORT|" + compact, flush=True)
+    if output_path:
+        path = Path(output_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("PERF_BASELINE_WRITTEN|" + str(path.resolve()), flush=True)
+    if report.get("status") == "valid":
+        print("PERF_BASELINE_VALID", flush=True)
+    elif report.get("status") == "invalid":
+        print("PERF_BASELINE_INVALID|" + ",".join(report.get("invalid_reasons", [])), flush=True)
+    else:
+        print("PERF_BASELINE_ERROR|" + report.get("error", "unknown"), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--duration", type=float, default=40.0)
+    parser.add_argument("--cold", type=float, default=10.0)
+    parser.add_argument("--output", default="")
+    parser.add_argument("--editor-timeout", type=float, default=180.0)
+    parser.add_argument("--sample-timeout", type=float, default=180.0)
+    args = parser.parse_args()
+    if args.duration <= 0.0 or args.cold < 0.0 or args.cold >= args.duration:
+        parser.error("--cold must be >= 0 and less than --duration")
+    session = UESession()
+    report = {
+        "schema": SCHEMA,
+        "status": "error",
+        "valid": False,
+        "invalid_reasons": [],
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "command": "python Tools/perf_baseline.py " + " ".join(sys.argv[1:]),
+        "git": git_info(),
+        "environment": environment_info(session.editor),
+        "config": {
+            "map": "/Game/Game/Maps/L_Arena",
+            "resolution": [1280, 720],
+            "offscreen": True,
+            "audio": True,
+            "time_dilation": 1.0,
+            "frame_rate_cap_requested": FRAME_RATE_CAP,
+            "vsync": 0,
+            "duration_seconds": args.duration,
+            "cold_seconds": args.cold,
+            "steady_seconds": round(args.duration - args.cold, 3),
+            "temporary_memory_overrides": {"PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999},
+            "saves_assets": False,
+            "gate_gameplay_thresholds": False,
+        },
+        "audio": {},
+        "capture": {},
+        "metrics": {"all": summarize([]), "cold": summarize([]), "steady": summarize([])},
+    }
+    try:
+        session.start(sound=True, wait_seconds=args.editor_timeout)
+        session.run(SETUP_CODE)
+        deadline = time.time() + args.sample_timeout
+        state = {}
+        while time.time() < deadline:
+            state = read_state(session)
+            if not state.get("no_game"):
+                break
+            time.sleep(0.2)
+        else:
+            raise RuntimeError("Arena PIE did not start")
+        start_code = START_CODE.replace("__DURATION__", repr(float(args.duration))).replace("__COLD__", repr(float(args.cold)))
+        start_result = marked_json(session.run(start_code), "PERF_START|")
+        if not start_result.get("ok"):
+            raise RuntimeError("Perf capture did not arm: " + json.dumps(start_result))
+        deadline = time.time() + args.sample_timeout
+        while time.time() < deadline:
+            if "PERF_COMPLETE|1" in session.run(COMPLETE_CODE):
+                break
+            time.sleep(0.25)
+        else:
+            raise TimeoutError("Perf capture did not complete")
+        capture = marked_json(session.run(CAPTURE_CODE), "PERF_CAPTURE|")
+        state = read_state(session)
+        deltas = [float(value) for value in capture.get("deltas_ms", [])]
+        cold, steady = split_windows(deltas, args.cold)
+        windows = {"all": summarize(deltas), "cold": summarize(cold), "steady": summarize(steady)}
+        report["capture"] = capture
+        report["metrics"] = windows
+        report["audio"] = {
+            "enabled": True,
+            "bgm_audible": bool(state.get("bgm_audible")),
+            "audible_sounds": state.get("audible_sounds"),
+            "hit_sounds": capture.get("hit_sounds", {}),
+        }
+        report["windows"] = {
+            "cold": f"first {args.cold} s of captured gameplay by cumulative frame end time",
+            "steady": f"remaining {round(args.duration - args.cold, 3)} s after cold window",
+            "excluded": "pre-run, map load, first anchor frame, gates, level-up, manual pause and run end",
+        }
+        report["diagnostics"] = {"throttle": throttle_stats(deltas), "final_state": state}
+        report["config"]["frame_rate_cap_actual"] = capture.get("frame_rate_cap")
+        report["config"]["vsync_actual"] = capture.get("vsync")
+        report["config"]["time_dilation_actual"] = state.get("dilation")
+        report["config"]["sample_seconds_actual"] = windows["all"]["sample_seconds"]
+        report["invalid_reasons"] = invalid_reasons(capture, deltas, state, windows)
+        report["valid"] = not report["invalid_reasons"]
+        report["status"] = "valid" if report["valid"] else "invalid"
+    except Exception as exc:
+        report["status"] = "error"
+        report["valid"] = False
+        report["error"] = str(exc)
+        report["invalid_reasons"] = ["error"]
+    finally:
+        session.stop()
+    write_report(report, args.output)
+    if report["status"] == "valid":
+        return 0
+    if report["status"] == "invalid":
+        return 2
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
