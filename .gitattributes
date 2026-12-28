@@ -1,0 +1,6 @@
+可复用模型资产/**/**.blend filter=lfs diff=lfs merge=lfs -text
+可复用模型资产/**/**.blend1 filter=lfs diff=lfs merge=lfs -text
+可复用模型资产/**/**.glb filter=lfs diff=lfs merge=lfs -text
+可复用模型资产/**/**.fbx filter=lfs diff=lfs merge=lfs -text
+可复用模型资产/**/**.png filter=lfs diff=lfs merge=lfs -text
+可复用模型资产/**/**.npy filter=lfs diff=lfs merge=lfs -text
