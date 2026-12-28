@@ -3111,6 +3111,58 @@ void UBigFishRunLibrary::TickEnemy(AActor* Enemy, double DeltaSeconds)
 	TickEnemyAnim(Enemy, *Info, DeltaSeconds);
 }
 
+namespace
+{
+	constexpr float OpeningProjectileVisualScale = 2.0f;
+
+	void EnsureOpeningProjectileVisual(AActor* Actor)
+	{
+		UStaticMeshComponent* Body = nullptr;
+		for (UActorComponent* Component : Actor->GetComponents())
+		{
+			UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Component);
+			if (!Mesh)
+			{
+				continue;
+			}
+			if (Mesh->GetFName() == TEXT("Body"))
+			{
+				Body = Mesh;
+			}
+			else if (Mesh->GetFName() == TEXT("BodyVisual2x"))
+			{
+				return;
+			}
+		}
+		if (!Body)
+		{
+			return;
+		}
+		USceneComponent* Parent = Body->GetAttachParent();
+		if (!Parent)
+		{
+			return;
+		}
+
+		UStaticMeshComponent* Visual = NewObject<UStaticMeshComponent>(Actor, TEXT("BodyVisual2x"));
+		Visual->SetMobility(EComponentMobility::Movable);
+		Visual->SetStaticMesh(Body->GetStaticMesh());
+		for (int32 Index = 0; Index < Body->GetNumMaterials(); ++Index)
+		{
+			Visual->SetMaterial(Index, Body->GetMaterial(Index));
+		}
+		Visual->SetRelativeTransform(Body->GetRelativeTransform());
+		Visual->SetRelativeScale3D(Body->GetRelativeScale3D() * OpeningProjectileVisualScale);
+		Visual->AttachToComponent(Parent, FAttachmentTransformRules::KeepRelativeTransform);
+		Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Visual->SetGenerateOverlapEvents(false);
+		Visual->SetCastShadow(Body->CastShadow);
+		Actor->AddInstanceComponent(Visual);
+		Visual->RegisterComponent();
+		Body->SetVisibility(false);
+	}
+}
+
 int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, double DeltaSeconds)
 {
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
@@ -3130,6 +3182,7 @@ int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, d
 		{
 			continue;
 		}
+		EnsureOpeningProjectileVisual(Actor);
 		UProjectileMovementComponent* Movement = Actor->FindComponentByClass<UProjectileMovementComponent>();
 		const FVector Location = Actor->GetActorLocation();
 		const FVector Velocity = Movement ? Movement->Velocity : FVector::ZeroVector;
