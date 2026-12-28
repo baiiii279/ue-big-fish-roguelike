@@ -6,6 +6,8 @@ import sys
 import time
 from pathlib import Path
 
+from ue_session import project_editor_running
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EDITOR = Path(os.environ.get("UE_ROOT", r"D:\UE_5.8")) / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe"
 DEFAULT_PROJECT = ROOT / "BigFishRoguelike.uproject"
@@ -170,8 +172,7 @@ def main():
         raise SystemExit(f"UE editor not found: {editor}")
     if not project.exists():
         raise SystemExit(f"UE project not found: {project}")
-    running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq UnrealEditor.exe", "/NH"], capture_output=True, text=True)
-    if "UnrealEditor.exe" in running.stdout:
+    if project_editor_running(project):
         raise SystemExit("Close UnrealEditor before running this check.")
     remote_python = editor.parents[2] / "Plugins" / "Experimental" / "PythonScriptPlugin" / "Content" / "Python"
     sys.path.insert(0, str(remote_python))

@@ -8,6 +8,22 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "BigFishRoguelike.uproject"
 
 
+def project_editor_running(project=PROJECT):
+    query = [
+        "powershell", "-NoProfile", "-NonInteractive", "-Command",
+        "Get-CimInstance Win32_Process -Filter \"Name='UnrealEditor.exe'\" | Select-Object -ExpandProperty CommandLine",
+    ]
+    try:
+        result = subprocess.run(query, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        result = None
+    if result is None or result.returncode != 0:
+        running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq UnrealEditor.exe", "/NH"], capture_output=True, text=True)
+        return "UnrealEditor.exe" in running.stdout
+    project_path = str(Path(project).resolve()).replace("\\", "/").lower()
+    return any(project_path in line.replace("\\", "/").lower() for line in result.stdout.splitlines() if line.strip())
+
+
 class UESession:
     def __init__(self):
         self.editor = Path(os.environ.get("UE_ROOT", r"D:\UE_5.8")) / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe"
@@ -17,8 +33,7 @@ class UESession:
     def start(self, sound=False, wait_seconds=180.0):
         deadline = time.time() + 30.0
         while True:
-            running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq UnrealEditor.exe", "/NH"], capture_output=True, text=True)
-            if "UnrealEditor.exe" not in running.stdout:
+            if not project_editor_running():
                 break
             if time.time() >= deadline:
                 raise RuntimeError("Close UnrealEditor before starting a verification editor.")
