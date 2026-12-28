@@ -7,20 +7,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
-namespace
-{
-	constexpr float GWarningLineWidth = 12.0f;
-}
-
 ABigFishGptSkillWarning::ABigFishGptSkillWarning()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-}
-
-bool ABigFishGptSkillWarning::UsesLineWarning() const
-{
-	return LineCount > 0 && (Shape == EGptSkillWarningShape::Fan || Shape == EGptSkillWarningShape::Ring);
 }
 
 void ABigFishGptSkillWarning::ClearLineMeshes()
@@ -32,26 +22,54 @@ void ABigFishGptSkillWarning::ClearLineMeshes()
 			Mesh->DestroyComponent();
 		}
 	}
+	if (IsValid(ChargeOrb))
+	{
+		ChargeOrb->DestroyComponent();
+		ChargeOrb = nullptr;
+	}
 	LineMeshes.Reset();
 	LineMaterials.Reset();
 }
 
-void ABigFishGptSkillWarning::BuildLineMeshes()
+void ABigFishGptSkillWarning::BuildLineMeshes(FBigFishWarningLayout Layout)
 {
 	ClearLineMeshes();
-	if (!UsesLineWarning())
-	{
-		return;
-	}
-
-	UStaticMesh* LaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Art/Env/SM_GptSkillLane.SM_GptSkillLane"));
-	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Art/Env/M_DustRing.M_DustRing"));
+	const bool bSummon = Shape == EGptSkillWarningShape::Summon;
+	// A sniper reports one projectile. Rushes and the final beam have no projectile.
+	const bool bCharge = Shape == EGptSkillWarningShape::Charge && LineCount == 0;
+	const bool bBeam = Layout.bLaser;
+	const TCHAR* Path = bSummon ? TEXT("/Game/Game/Harbor/SM_HarborCall.SM_HarborCall")
+		: bBeam ? TEXT("/Game/Game/Harbor/SM_HarborFocus.SM_HarborFocus")
+		: bCharge ? TEXT("/Game/Game/Harbor/SM_HarborRush.SM_HarborRush")
+		: TEXT("/Game/Game/Harbor/SM_HarborLane.SM_HarborLane");
+	UStaticMesh* LaneMesh = LoadObject<UStaticMesh>(nullptr, Path);
 	if (!LaneMesh)
 	{
 		return;
 	}
 
-	for (int32 Index = 0; Index < LineCount; ++Index)
+	// Replace the old Blueprint shapes, retaining the Blueprint as a fallback.
+	TInlineComponentArray<UStaticMeshComponent*> LegacyParts(this);
+	for (UStaticMeshComponent* Part : LegacyParts)
+	{
+		Part->SetHiddenInGame(true);
+	}
+	if (bBeam)
+	{
+		if (UStaticMesh* Orb = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Harbor/SM_HarborAura.SM_HarborAura")))
+		{
+			ChargeOrb = NewObject<UStaticMeshComponent>(this, TEXT("ChargeOrb"));
+			ChargeOrb->SetupAttachment(RootComponent);
+			ChargeOrb->SetStaticMesh(Orb);
+			ChargeOrb->SetRelativeLocation(FVector(130, 0, 64));
+			ChargeOrb->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			ChargeOrb->SetCastShadow(false);
+			ChargeOrb->RegisterComponent();
+		}
+	}
+	UMaterialInterface* Material = LaneMesh->GetMaterial(0);
+	const int32 Count = FMath::Max(1, LineCount);
+	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		double Yaw = 0.0;
 		if (Shape == EGptSkillWarningShape::Fan)
@@ -61,9 +79,9 @@ void ABigFishGptSkillWarning::BuildLineMeshes()
 				Yaw = -SpreadDegrees * 0.5 + SpreadDegrees * static_cast<double>(Index) / static_cast<double>(LineCount - 1);
 			}
 		}
-		else
+		else if (Shape == EGptSkillWarningShape::Ring)
 		{
-			Yaw = 360.0 * static_cast<double>(Index) / static_cast<double>(LineCount);
+			Yaw = 360.0 * static_cast<double>(Index) / static_cast<double>(Count);
 		}
 
 		UStaticMeshComponent* Line = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("WarningLine%d"), Index));
@@ -76,9 +94,9 @@ void ABigFishGptSkillWarning::BuildLineMeshes()
 		Line->SetReceivesDecals(false);
 		Line->SetupAttachment(RootComponent);
 		Line->RegisterComponent();
-		Line->SetRelativeLocation(FVector(0.0, 0.0, 3.0));
+		Line->SetRelativeLocation(FRotator(0, Yaw, 0).RotateVector(FVector(Layout.MuzzleOffset, 0.0, 6.0)));
 		Line->SetRelativeRotation(FRotator(0.0, Yaw, 0.0));
-		Line->SetRelativeScale3D(FVector(Range / 100.0, GWarningLineWidth / 200.0, 1.0));
+		Line->SetRelativeScale3D(FVector(Range / 100.0, bSummon ? Range / 100.0 : Layout.Width / 200.0, 1.0));
 		if (Material)
 		{
 			UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
@@ -95,7 +113,16 @@ void ABigFishGptSkillWarning::BuildLineMeshes()
 void ABigFishGptSkillWarning::UpdateLineOpacity()
 {
 	const double Progress = Duration > 0.0 ? FMath::Clamp(Elapsed / Duration, 0.0, 1.0) : 1.0;
-	const float Opacity = static_cast<float>(0.35 + 0.5 * Progress);
+	const float Opacity = static_cast<float>(0.56 + 0.42 * Progress);
+	if (ChargeOrb)
+	{
+		ChargeOrb->SetRelativeScale3D(FVector(.54 + Progress * 1.06));
+		ChargeOrb->SetRelativeRotation(FRotator(0, Progress * 180.0, 0));
+	}
+	if (Shape == EGptSkillWarningShape::Summon && !LineMeshes.IsEmpty())
+	{
+		LineMeshes[0]->SetRelativeRotation(FRotator(0, Progress * 65.0, 0));
+	}
 	for (UMaterialInstanceDynamic* Material : LineMaterials)
 	{
 		if (Material)
@@ -105,7 +132,7 @@ void ABigFishGptSkillWarning::UpdateLineOpacity()
 	}
 }
 
-void ABigFishGptSkillWarning::BeginGptWarning(EGptSkillWarningShape InShape, const FVector& InOrigin, const FVector& InDirection, double InRange, double InSpreadDegrees, double InDuration, int32 InLineCount)
+void ABigFishGptSkillWarning::BeginGptWarning(EGptSkillWarningShape InShape, const FVector& InOrigin, const FVector& InDirection, double InRange, double InSpreadDegrees, double InDuration, int32 InLineCount, FBigFishWarningLayout Layout)
 {
 	Shape = InShape;
 	Origin = InOrigin;
@@ -120,9 +147,9 @@ void ABigFishGptSkillWarning::BeginGptWarning(EGptSkillWarningShape InShape, con
 	{
 		SetActorRotation(FRotator(0.0, InDirection.Rotation().Yaw, 0.0));
 	}
-	if (UsesLineWarning())
+	BuildLineMeshes(Layout);
+	if (!LineMeshes.IsEmpty())
 	{
-		BuildLineMeshes();
 		UpdateLineOpacity();
 		return;
 	}
@@ -134,7 +161,7 @@ void ABigFishGptSkillWarning::UpdateGptWarning(double InElapsed, double InDurati
 {
 	Elapsed = InElapsed;
 	Duration = InDuration;
-	if (UsesLineWarning())
+	if (!LineMeshes.IsEmpty())
 	{
 		UpdateLineOpacity();
 		return;
@@ -148,7 +175,7 @@ void ABigFishGptSkillWarning::FinishGptWarning()
 	{
 		return;
 	}
-	if (!UsesLineWarning())
+	if (LineMeshes.IsEmpty())
 	{
 		OnGptWarningEnded();
 	}

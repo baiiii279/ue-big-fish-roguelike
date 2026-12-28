@@ -1,6 +1,8 @@
 #include "BigFishRunLibrary.h"
 #include "EnemyAttackPose.h"
 #include "BigFishEnemyProjectile.h"
+#include "BigFishBodyMotionComponent.h"
+#include "Engine/StaticMesh.h"
 #include "BigFishGptSkillWarning.h"
 #include "BigFishHealthPotion.h"
 #include "BigFishLaserBeam.h"
@@ -33,6 +35,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
 #include "Components/TextRenderComponent.h"
+#include "Components/WidgetComponent.h"
 #include "Components/Widget.h"
 #include "Engine/GameViewportClient.h"
 
@@ -537,6 +540,33 @@ namespace
 		return false;
 	}
 
+	void ShowHarborImpact(APawn* Pawn)
+	{
+		if (!Pawn || !Pawn->GetRootComponent())
+		{
+			return;
+		}
+		UStaticMesh* Burst = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Harbor/SM_HarborHit.SM_HarborHit"));
+		if (!Burst)
+		{
+			return;
+		}
+		UStaticMeshComponent* Spark = NewObject<UStaticMeshComponent>(Pawn);
+		Spark->SetupAttachment(Pawn->GetRootComponent());
+		Spark->SetStaticMesh(Burst);
+		Spark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Spark->SetCanEverAffectNavigation(false);
+		Spark->SetCastShadow(false);
+		Spark->SetRelativeLocation(FVector(0, 0, 57));
+		Spark->SetRelativeScale3D(FVector(.76));
+		Spark->RegisterComponent();
+		FTimerHandle Release;
+		Pawn->GetWorldTimerManager().SetTimer(Release, FTimerDelegate::CreateWeakLambda(Spark, [Spark]()
+		{
+			Spark->DestroyComponent();
+		}), .14f, false);
+	}
+
 	void CallApplyPlayerDamage(UObject* GameMode, double Damage)
 	{
 		UFunction* Func = GameMode ? GameMode->FindFunction(TEXT("ApplyPlayerDamage")) : nullptr;
@@ -554,7 +584,14 @@ namespace
 				Num->SetFloatingPointPropertyValue(It->ContainerPtrToValuePtr<void>(Parms.GetStructMemory()), Damage);
 			}
 		}
+		double Before = 0.0;
+		const bool bHasHealth = ReadActorDouble(GameMode, TEXT("Health"), Before);
 		GameMode->ProcessEvent(Func, Parms.GetStructMemory());
+		double After = 0.0;
+		if (bHasHealth && IsValid(GameMode) && ReadActorDouble(GameMode, TEXT("Health"), After) && After < Before)
+		{
+			ShowHarborImpact(UGameplayStatics::GetPlayerPawn(GameMode, 0));
+		}
 	}
 
 	constexpr double HitFlashHardCap = 0.15;
@@ -1280,7 +1317,7 @@ namespace
 		SetEnemyRootTransform(Enemy, Enemy->GetActorLocation(), &Rotation);
 	}
 
-	ABigFishGptSkillWarning* SpawnGptWarning(UWorld* World, UClass* WarningClass, EGptSkillWarningShape Shape, const FVector& Origin, const FVector& Direction, double Range, double SpreadDegrees, double Duration, int32 LineCount = 0)
+	ABigFishGptSkillWarning* SpawnGptWarning(UWorld* World, UClass* WarningClass, EGptSkillWarningShape Shape, const FVector& Origin, const FVector& Direction, double Range, double SpreadDegrees, double Duration, int32 LineCount = 0, FBigFishWarningLayout Layout = {})
 	{
 		if (!World || !WarningClass)
 		{
@@ -1291,7 +1328,7 @@ namespace
 		ABigFishGptSkillWarning* Warning = World->SpawnActor<ABigFishGptSkillWarning>(WarningClass, Origin, FRotator::ZeroRotator, Params);
 		if (Warning)
 		{
-			Warning->BeginGptWarning(Shape, Origin, Direction, Range, SpreadDegrees, Duration, LineCount);
+			Warning->BeginGptWarning(Shape, Origin, Direction, Range, SpreadDegrees, Duration, LineCount, Layout);
 		}
 		return Warning;
 	}
@@ -1329,10 +1366,10 @@ namespace
 		}
 	}
 
-	bool BeginGptFan(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection)
+	bool BeginGptFan(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection, double ContactRadius)
 	{
 		const FVector Origin = Enemy->GetActorLocation();
-		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Origin, AimDirection, Cfg.FanProjectileRange, Cfg.FanSpreadDeg, Cfg.FanWindup, Cfg.FanVolley);
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Origin, AimDirection, Cfg.FanProjectileRange, Cfg.FanSpreadDeg, Cfg.FanWindup, Cfg.FanVolley, {ContactRadius});
 		if (!Warning)
 		{
 			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
@@ -1360,10 +1397,10 @@ namespace
 		return true;
 	}
 
-	bool BeginGptCharge(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection)
+	bool BeginGptCharge(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection, double ContactRadius)
 	{
 		const FVector Origin = Enemy->GetActorLocation();
-		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Charge, Origin, AimDirection, Cfg.ChargeSpeed * Cfg.ChargeDuration, 0.0, Cfg.ChargeWindup);
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Charge, Origin, AimDirection, Cfg.ChargeSpeed * Cfg.ChargeDuration, 0.0, Cfg.ChargeWindup, 0, {0.0, 2.0 * ContactRadius});
 		if (!Warning)
 		{
 			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
@@ -1407,19 +1444,19 @@ namespace
 		return true;
 	}
 
-	bool TryStartGptSkill(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& PlayerLocation)
+	bool TryStartGptSkill(AActor* Enemy, FGptSkillState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& PlayerLocation, double ContactRadius)
 	{
 		const FVector AimDirection = GptAimDirection(Enemy, Enemy->GetActorLocation(), PlayerLocation);
 		if (Cfg.bFanValid && State.FanCooldown <= 0.0)
 		{
-			if (BeginGptFan(Enemy, State, Cfg, World, AimDirection))
+			if (BeginGptFan(Enemy, State, Cfg, World, AimDirection, ContactRadius))
 			{
 				return true;
 			}
 		}
 		if (Cfg.bChargeValid && State.ChargeCooldown <= 0.0)
 		{
-			if (BeginGptCharge(Enemy, State, Cfg, World, AimDirection))
+			if (BeginGptCharge(Enemy, State, Cfg, World, AimDirection, ContactRadius))
 			{
 				return true;
 			}
@@ -1473,7 +1510,7 @@ namespace
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			ABigFishEnemyProjectile* Projectile = World->SpawnActor<ABigFishEnemyProjectile>(ProjectileClass, SpawnLocation, ShotDirection.Rotation(), Params);
-			if (Projectile && !Projectile->Launch(ShotDirection, State.FanProjectileSpeed, State.FanProjectileRange, State.FanProjectileRadius, State.FanDamage))
+			if (Projectile && !Projectile->Launch(ShotDirection, State.FanProjectileSpeed, State.FanProjectileRange, State.FanProjectileRadius, State.FanDamage, true))
 			{
 				Projectile->Destroy();
 			}
@@ -1789,7 +1826,7 @@ namespace
 
 		if (State.Phase == EGptSkillPhase::Idle)
 		{
-			TryStartGptSkill(Enemy, State, Cfg, World, Player->GetActorLocation());
+			TryStartGptSkill(Enemy, State, Cfg, World, Player->GetActorLocation(), Info.ContactRadius.Get(Enemy));
 			return State.Phase;
 		}
 
@@ -1812,7 +1849,7 @@ namespace
 					State.PhaseDuration = State.FanBurstInterval;
 					EndGptWarning(State);
 					const FVector NextDirection = GptFanBurstDirection(State, State.FanBurstIndex);
-					if (ABigFishGptSkillWarning* NextWarning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Enemy->GetActorLocation(), NextDirection, State.FanProjectileRange, State.FanSpreadDeg, State.FanBurstInterval, State.FanVolley))
+					if (ABigFishGptSkillWarning* NextWarning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Enemy->GetActorLocation(), NextDirection, State.FanProjectileRange, State.FanSpreadDeg, State.FanBurstInterval, State.FanVolley, {Info.ContactRadius.Get(Enemy)}))
 					{
 						State.Warning = NextWarning;
 						FaceGptDirection(Enemy, NextDirection);
@@ -1859,7 +1896,7 @@ namespace
 				State.Phase = EGptSkillPhase::Idle;
 				State.PhaseRemaining = 0.0;
 				State.PhaseDuration = 0.0;
-				TryStartGptSkill(Enemy, State, Cfg, World, Player->GetActorLocation());
+				TryStartGptSkill(Enemy, State, Cfg, World, Player->GetActorLocation(), Info.ContactRadius.Get(Enemy));
 			}
 			break;
 		default:
@@ -1915,6 +1952,8 @@ namespace
 	const double R8FinalBossScale = 1.72;
 	const double R8FinalLaserLength = 2600.0;
 	const double R8FinalLaserWidth = 90.0;
+	constexpr double R8FinalMuzzleOffset = 70.0;
+	constexpr double R8RangedMuzzleOffset = 45.0;
 	const double R8FinalRingRange = 1500.0;
 	const int32 R8FinalRingProjectileCount = 12;
 	const FLinearColor R8MidBossColors[5] = {
@@ -1964,6 +2003,19 @@ namespace
 		{
 			return;
 		}
+		// Boss health already lives in the screen HUD. The generic overhead
+		// widget intersects a scaled head when seen from the harbor camera.
+		if (const FObjectPropertyBase* BarField = FindFProperty<FObjectPropertyBase>(Boss->GetClass(), TEXT("HPBarActor")))
+		{
+			AActor* Bar = Cast<AActor>(BarField->GetObjectPropertyValue_InContainer(Boss));
+			if (IsValid(Bar))
+			{
+				if (UWidgetComponent* Widget = Bar->FindComponentByClass<UWidgetComponent>())
+				{
+					Widget->SetHiddenInGame(true);
+				}
+			}
+		}
 		UTextRenderComponent* Label = NewObject<UTextRenderComponent>(Boss);
 		if (!Label)
 		{
@@ -1981,6 +2033,28 @@ namespace
 		Label->SetWorldRotation(FRotator(75.0, 180.0, 0.0));
 	}
 
+	void AttachHarborCrown(AActor* Boss)
+	{
+		UBigFishBodyMotionComponent* Body = Boss->FindComponentByClass<UBigFishBodyMotionComponent>();
+		const FName Socket(TEXT("Crown"));
+		if (!Body || !Body->DoesSocketExist(Socket))
+		{
+			return;
+		}
+		if (UStaticMesh* Asset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Harbor/SM_HarborCrest.SM_HarborCrest")))
+		{
+			UStaticMeshComponent* Crown = NewObject<UStaticMeshComponent>(Boss, TEXT("HarborCrown"));
+			Crown->SetupAttachment(Body, Socket);
+			Crown->SetStaticMesh(Asset);
+			Crown->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Crown->SetCanEverAffectNavigation(false);
+			Crown->SetCastShadow(false);
+			Crown->RegisterComponent();
+			Crown->SetWorldRotation(Body->GetComponentRotation() + FRotator(0, 180, 0));
+			Crown->SetRelativeScale3D(FVector(.41));
+		}
+	}
+
 	UMaterialInstanceDynamic* R8TintEnemyBody(AActor* Enemy, const FLinearColor& Color)
 	{
 		if (!Enemy)
@@ -1995,6 +2069,13 @@ namespace
 		FHitFlashState* FlashState = HitFlashStates().Find(Enemy);
 		const bool bFlashing = FlashState && FlashState->bFlashing;
 		UMaterialInterface* BaseMaterial = bFlashing ? FlashState->OriginalMaterial.Get() : Body->GetMaterial(0);
+		if (Enemy->FindComponentByClass<UBigFishBodyMotionComponent>())
+		{
+			if (UMaterialInterface* Regalia = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Harbor/M_HarborRegalia.M_HarborRegalia")))
+			{
+				BaseMaterial = Regalia;
+			}
+		}
 		if (!BaseMaterial)
 		{
 			return nullptr;
@@ -2042,7 +2123,7 @@ namespace
 		}
 	}
 
-	void R8SpawnEnemyShot(UWorld* World, UClass* ProjectileClass, const FVector& Origin, const FVector& Direction, double Speed, double Range, double Radius, double Damage)
+	void R8SpawnEnemyShot(UWorld* World, UClass* ProjectileClass, const FVector& Origin, const FVector& Direction, double Speed, double Range, double Radius, double Damage, bool bBossShot = false)
 	{
 		if (!World || !ProjectileClass || Direction.IsNearlyZero())
 		{
@@ -2051,7 +2132,7 @@ namespace
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		ABigFishEnemyProjectile* Projectile = World->SpawnActor<ABigFishEnemyProjectile>(ProjectileClass, Origin, Direction.Rotation(), Params);
-		if (Projectile && !Projectile->Launch(Direction, Speed, Range, Radius, Damage))
+		if (Projectile && !Projectile->Launch(Direction, Speed, Range, Radius, Damage, bBossShot))
 		{
 			Projectile->Destroy();
 		}
@@ -2155,7 +2236,7 @@ namespace
 
 	bool R8BeginFinalLaser(AActor* Enemy, FR8FinalBossState& State, const FGptSkillConfig& Cfg, UWorld* World, const FVector& AimDirection)
 	{
-		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Charge, Enemy->GetActorLocation(), AimDirection, R8FinalLaserLength, 0.0, 1.0);
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Charge, Enemy->GetActorLocation(), AimDirection, R8FinalLaserLength, 0.0, 1.0, 0, {0.0, R8FinalLaserWidth, true});
 		if (!Warning)
 		{
 			return false;
@@ -2172,7 +2253,7 @@ namespace
 
 	bool R8BeginFinalRing(AActor* Enemy, FR8FinalBossState& State, const FGptSkillConfig& Cfg, UWorld* World)
 	{
-		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Ring, Enemy->GetActorLocation(), FVector::ZeroVector, R8FinalRingRange, 0.0, 0.8, R8FinalRingProjectileCount);
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Ring, Enemy->GetActorLocation(), FVector::ZeroVector, R8FinalRingRange, 0.0, 0.8, R8FinalRingProjectileCount, {R8FinalMuzzleOffset});
 		if (!Warning)
 		{
 			return false;
@@ -2197,7 +2278,7 @@ namespace
 		{
 			const double Angle = 2.0 * UE_PI * static_cast<double>(Index) / static_cast<double>(R8FinalRingProjectileCount);
 			const FVector Direction(FMath::Cos(Angle), FMath::Sin(Angle), 0.0);
-			R8SpawnEnemyShot(World, ProjectileClass, Origin + Direction * 70.0, Direction, 460.0, R8FinalRingRange, 26.0, 2.0);
+			R8SpawnEnemyShot(World, ProjectileClass, Origin + Direction * R8FinalMuzzleOffset, Direction, 460.0, R8FinalRingRange, 26.0, 2.0, true);
 		}
 	}
 
@@ -2229,6 +2310,7 @@ namespace
 			}
 			Enemy->SetActorScale3D(FVector(R8FinalBossScale));
 			R8TintEnemyBody(Enemy, R8FinalBossColor);
+			AttachHarborCrown(Enemy);
 			R8AttachBossLabel(Enemy, TEXT("FINAL"), R8FinalBossScale);
 		}
 		if (bHasHealth && !State.bEnraged && Health <= MaxHealth * 0.5)
@@ -2274,7 +2356,7 @@ namespace
 				ABigFishLaserBeam* Beam = World->SpawnActor<ABigFishLaserBeam>(ABigFishLaserBeam::StaticClass(), Origin, State.LaserDirection.Rotation(), Params);
 				if (Beam)
 				{
-					Beam->BeginLaserBeam(Origin + State.LaserDirection * 70.0, State.LaserDirection, R8FinalLaserLength, R8FinalLaserWidth, 0.25);
+					Beam->BeginLaserBeam(Origin, State.LaserDirection, R8FinalLaserLength, R8FinalLaserWidth, 0.25);
 					State.Beam = Beam;
 				}
 			}
@@ -2515,7 +2597,7 @@ namespace
 					const FVector ShotDirection = Side != 0.0
 						? UBigFishWeaponLibrary::GetOpeningShotDirection(State.AimDirection, static_cast<float>(Side))
 						: State.AimDirection;
-					R8SpawnEnemyShot(World, ProjectileClass, Origin + ShotDirection * 45.0, ShotDirection, RoleInfo.ProjectileSpeed, RoleInfo.ProjectileRange, RoleInfo.ProjectileRadius, RoleInfo.ProjectileDamage * State.DamageFactor);
+					R8SpawnEnemyShot(World, ProjectileClass, Origin + ShotDirection * R8RangedMuzzleOffset, ShotDirection, RoleInfo.ProjectileSpeed, RoleInfo.ProjectileRange, RoleInfo.ProjectileRadius, RoleInfo.ProjectileDamage * State.DamageFactor);
 				}
 			}
 			State.Cooldown = RoleInfo.CooldownInterval - RoleInfo.Windup;
@@ -2565,7 +2647,7 @@ namespace
 			State.Cooldown = 1.0;
 			return;
 		}
-		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, WarningClass, RoleInfo.WarningShape, Enemy->GetActorLocation(), Direction, RoleInfo.WarningRange, RoleInfo.WarningSpread, RoleInfo.Windup, RoleInfo.ProjectileCount);
+		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, WarningClass, RoleInfo.WarningShape, Enemy->GetActorLocation(), Direction, RoleInfo.WarningRange, RoleInfo.WarningSpread, RoleInfo.Windup, RoleInfo.ProjectileCount, {R8RangedMuzzleOffset});
 		if (Warning)
 		{
 			State.AimDirection = Direction;

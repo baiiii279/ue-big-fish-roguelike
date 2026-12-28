@@ -4,10 +4,10 @@
 #include "Blueprint/UserWidget.h"
 #include "BigFishBossBarsWidget.generated.h"
 
-class UBorder;
+class UCanvasPanel;
 class UProgressBar;
 class UTextBlock;
-class UVerticalBox;
+
 
 UCLASS()
 class BIGFISHROGUELIKE_API UBigFishBossBarsWidget : public UUserWidget
@@ -23,13 +23,13 @@ protected:
 
 private:
 	void BuildOverlay();
-	void HideLegacyBossBars();
+	bool UpdateCombatScreens(float Scale);
 
 	UPROPERTY()
-	TObjectPtr<UVerticalBox> StackBox;
+	TArray<TObjectPtr<UCanvasPanel>> RowPanels;
 
-	UPROPERTY()
-	TArray<TObjectPtr<UBorder>> RowPanels;
+	TSet<TWeakObjectPtr<UUserWidget>> StyledScreens;
+	float TimeUntilRefresh = 0.f;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextBlock>> NameLabels;

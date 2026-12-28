@@ -32,7 +32,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|EnemyProjectile")
 	FVector Direction = FVector::ZeroVector;
 
-	bool Launch(const FVector& InDirection, double InSpeed, double InRange, double InHitRadius, double InDamage);
+	bool Launch(const FVector& InDirection, double InSpeed, double InRange, double InHitRadius, double InDamage, bool bBossShot = false);
 
 private:
 	bool bLaunched = false;

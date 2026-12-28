@@ -1,7 +1,6 @@
 #include "BigFishLaserBeam.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
 ABigFishLaserBeam::ABigFishLaserBeam()
@@ -12,15 +11,10 @@ ABigFishLaserBeam::ABigFishLaserBeam()
 	BeamMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	BeamMesh->SetCastShadow(false);
 	BeamMesh->SetReceivesDecals(false);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (Cube.Succeeded())
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Beam(TEXT("/Game/Game/Harbor/SM_HarborBeam.SM_HarborBeam"));
+	if (Beam.Succeeded())
 	{
-		BeamMesh->SetStaticMesh(Cube.Object);
-	}
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BeamMaterial(TEXT("/Game/Game/Weapons/M_WhaleProjectile.M_WhaleProjectile"));
-	if (BeamMaterial.Succeeded())
-	{
-		BeamMesh->SetMaterial(0, BeamMaterial.Object);
+		BeamMesh->SetStaticMesh(Beam.Object);
 	}
 }
 
@@ -32,7 +26,7 @@ void ABigFishLaserBeam::BeginLaserBeam(const FVector& Origin, const FVector& Dir
 		Destroy();
 		return;
 	}
-	SetActorLocationAndRotation(Origin + SafeDirection * (Length * 0.5), SafeDirection.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorLocationAndRotation(Origin + SafeDirection * (Length * 0.5) + FVector(0, 0, 12), SafeDirection.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 	SetActorScale3D(FVector(Length / 100.0, Width / 100.0, Width / 100.0));
 	SetLifeSpan(static_cast<float>(FMath::Max(Duration, 0.05)));
 }

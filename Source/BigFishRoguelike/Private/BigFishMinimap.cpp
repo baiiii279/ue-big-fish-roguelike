@@ -1,7 +1,7 @@
 #include "BigFishMinimap.h"
 #include "BigFishMinimapProjection.h"
 
-#include "Brushes/SlateColorBrush.h"
+#include "HarborHUD.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
@@ -27,7 +27,8 @@ namespace
 	{
 		bool bFinalBoss = false;
 		ReadObjectBool(Enemy, TEXT("bFinalBoss"), bFinalBoss);
-		return bFinalBoss ? EMinimapMarkerKind::Boss : EMinimapMarkerKind::Normal;
+		return bFinalBoss || Enemy->GetClass()->GetName() == TEXT("BP_Enemy_GPT_C") || HarborUI::MidBossTier(Enemy) > 0
+			? EMinimapMarkerKind::Boss : EMinimapMarkerKind::Normal;
 	}
 }
 
@@ -58,112 +59,41 @@ int32 UMinimapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 		return BaseLayer;
 	}
 
-	const ESlateDrawEffect DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	static const FSlateColorBrush WhiteBrush(FLinearColor::White);
-	static const FLinearColor PanelColor(0.0392f, 0.0588f, 0.0902f, 0.86f);
-	static const FSlateRoundedBoxBrush PanelBrush(FLinearColor::White, 10.0f, FLinearColor(0.27f, 0.36f, 0.47f, 0.9f), 1.0f);
-
-	int32 Layer = BaseLayer;
-	FSlateDrawElement::MakeBox(
-		OutDrawElements,
-		Layer,
-		AllottedGeometry.ToPaintGeometry(FVector2D(Size.X, Size.Y), FSlateLayoutTransform(FVector2D(0.0, 0.0))),
-		&PanelBrush,
-		DrawEffects,
-		PanelColor);
-
-	const double Inset = 12.0;
-	const double MapX = Inset;
-	const double MapY = Inset;
-	const double MapW = Size.X - Inset * 2.0;
-	const double MapH = Size.Y - Inset * 2.0;
-	if (MapW <= 1.0 || MapH <= 1.0)
+	const ESlateDrawEffect Effects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
+	static const auto Chart = HarborUI::Art(TEXT("Chart.svg"), 208, 208);
+	static const auto Player = HarborUI::Art(TEXT("Captain.svg"), 18, 18);
+	static const auto Tower = HarborUI::Art(TEXT("Beacon.svg"), 16, 18);
+	static const auto Boss = HarborUI::Art(TEXT("Threat.svg"), 21, 21);
+	static const FSlateRoundedBoxBrush Enemy(FLinearColor::FromSRGBColor(FColor(255, 131, 121)), 2.75f);
+	const auto Paint = [&](const FSlateBrush& Brush, int32 Layer, FVector2D Position, FVector2D Dimensions)
 	{
-		return Layer;
-	}
-
-	const FLinearColor GridColor(0.32f, 0.43f, 0.55f, 0.28f);
-	++Layer;
-	for (int32 GridIndex = 1; GridIndex < 4; ++GridIndex)
-	{
-		const float Fraction = static_cast<float>(GridIndex) / 4.0f;
-		TArray<FVector2f> Vertical;
-		Vertical.Add(FVector2f(static_cast<float>(MapX + MapW * Fraction), static_cast<float>(MapY)));
-		Vertical.Add(FVector2f(static_cast<float>(MapX + MapW * Fraction), static_cast<float>(MapY + MapH)));
-		FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), MoveTemp(Vertical), DrawEffects, GridColor, true, 1.0f);
-
-		TArray<FVector2f> Horizontal;
-		Horizontal.Add(FVector2f(static_cast<float>(MapX), static_cast<float>(MapY + MapH * Fraction)));
-		Horizontal.Add(FVector2f(static_cast<float>(MapX + MapW), static_cast<float>(MapY + MapH * Fraction)));
-		FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), MoveTemp(Horizontal), DrawEffects, GridColor, true, 1.0f);
-	}
-
-	const auto ToPaint = [MapX, MapY, MapW, MapH](const FVector2D& MapPosition) -> FVector2D
-	{
-		return FVector2D(MapX + MapPosition.X * MapW, MapY + MapPosition.Y * MapH);
+		const FVector2D Unit = Size / 208.;
+		const FPaintGeometry Geo = AllottedGeometry.ToPaintGeometry(Dimensions * Unit, FSlateLayoutTransform(Position * Unit));
+		FSlateDrawElement::MakeBox(OutDrawElements, BaseLayer + Layer, Geo, &Brush, Effects, InWidgetStyle.GetColorAndOpacityTint());
 	};
 
-	const auto DrawSquare = [&](const FVector2D& Center, double Side, int32 MarkerLayer, const FLinearColor& Color, float AngleRadians)
-	{
-		const FVector2D TopLeft(Center.X - Side * 0.5, Center.Y - Side * 0.5);
-		const FPaintGeometry PaintGeometry = AllottedGeometry.ToPaintGeometry(FVector2D(Side, Side), FSlateLayoutTransform(TopLeft));
-		if (AngleRadians != 0.0f)
-		{
-			FSlateDrawElement::MakeRotatedBox(OutDrawElements, MarkerLayer, PaintGeometry, &WhiteBrush, DrawEffects, AngleRadians, TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, Color);
-		}
-		else
-		{
-			FSlateDrawElement::MakeBox(OutDrawElements, MarkerLayer, PaintGeometry, &WhiteBrush, DrawEffects, Color);
-		}
-	};
-
-	const FLinearColor NormalColor(0.35f, 0.86f, 1.0f, 0.95f);
-	const FLinearColor BossColor(1.0f, 0.22f, 0.26f, 1.0f);
-	const FLinearColor PlayerColor(1.0f, 0.92f, 0.35f, 1.0f);
-	const FLinearColor TowerColor(0.3f, 1.0f, 0.45f, 1.0f);
-	const FLinearColor OutlineColor(0.04f, 0.06f, 0.09f, 0.95f);
-	const float DiamondAngle = FMath::DegreesToRadians(45.0f);
-
-	++Layer;
+	Paint(Chart, 0, FVector2D::ZeroVector, FVector2D(208, 208));
+	// The 160-unit square sits inside the compass rim. Keep all four corners in view.
 	for (const FMinimapMarker& Marker : LastView.Markers)
 	{
-		if (Marker.Kind == EMinimapMarkerKind::Normal)
+		const FVector2D Center = FVector2D(24, 24) + Marker.MapPosition * 160.;
+		switch (Marker.Kind)
 		{
-			DrawSquare(ToPaint(Marker.MapPosition), 3.0, Layer, NormalColor, 0.0f);
+		case EMinimapMarkerKind::Normal:
+			Paint(Enemy, 1, Center - FVector2D(2.75, 2.75), FVector2D(5.5, 5.5));
+			break;
+		case EMinimapMarkerKind::Tower:
+			Paint(Tower, 2, Center - FVector2D(8, 9), FVector2D(16, 18));
+			break;
+		case EMinimapMarkerKind::Boss:
+			Paint(Boss, 3, Center - FVector2D(10.5, 10.5), FVector2D(21, 21));
+			break;
+		case EMinimapMarkerKind::Player:
+			Paint(Player, 4, Center - FVector2D(9, 9), FVector2D(18, 18));
+			break;
 		}
 	}
-
-	++Layer;
-	for (const FMinimapMarker& Marker : LastView.Markers)
-	{
-		if (Marker.Kind == EMinimapMarkerKind::Tower)
-		{
-			DrawSquare(ToPaint(Marker.MapPosition), 12.0, Layer, TowerColor, DiamondAngle);
-			DrawSquare(ToPaint(Marker.MapPosition), 7.0, Layer, OutlineColor, DiamondAngle);
-		}
-	}
-
-	++Layer;
-	for (const FMinimapMarker& Marker : LastView.Markers)
-	{
-		if (Marker.Kind == EMinimapMarkerKind::Boss)
-		{
-			DrawSquare(ToPaint(Marker.MapPosition), 11.0, Layer, FLinearColor::White, 0.0f);
-			DrawSquare(ToPaint(Marker.MapPosition), 8.0, Layer, BossColor, 0.0f);
-		}
-	}
-
-	++Layer;
-	for (const FMinimapMarker& Marker : LastView.Markers)
-	{
-		if (Marker.Kind == EMinimapMarkerKind::Player)
-		{
-			DrawSquare(ToPaint(Marker.MapPosition), 11.0, Layer, OutlineColor, DiamondAngle);
-			DrawSquare(ToPaint(Marker.MapPosition), 8.0, Layer, PlayerColor, DiamondAngle);
-		}
-	}
-
-	return Layer;
+	return BaseLayer + 4;
 }
 
 FMinimapView UBigFishMinimapLibrary::BuildMinimapSnapshot(UObject* WorldContextObject, bool bVisible, AActor* PlayerActor)

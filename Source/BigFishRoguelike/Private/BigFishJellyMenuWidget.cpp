@@ -35,22 +35,15 @@ namespace
 	const TCHAR* const GUpgradeLevels[4] = { TEXT("TxtHealthLv"), TEXT("TxtSharpLv"), TEXT("TxtStepLv"), TEXT("TxtHeadStartLv") };
 	const TCHAR* const GUpgradePrices[4] = { TEXT("TxtHealthPrice"), TEXT("TxtSharpPrice"), TEXT("TxtStepPrice"), TEXT("TxtHeadStartPrice") };
 	const TCHAR* const GUpgradeFallbackNames[4] = { TEXT("生命"), TEXT("锋利"), TEXT("步伐"), TEXT("先机") };
-	const TCHAR* const GUpgradeSymbols[4] = { TEXT("命"), TEXT("刃"), TEXT("行"), TEXT("先") };
-	const TCHAR* const GUpgradeDescriptions[4] = { TEXT("上限 +2"), TEXT("伤害提升"), TEXT("移速提升"), TEXT("开局加成") };
-	const float GUpgradeX[4] = { 321.4f, 522.8f, 321.4f, 522.8f };
-	const float GUpgradeY[4] = { 625.8f, 625.8f, 687.7f, 687.7f };
-	const float GUpgradeWidth = 194.7f;
-	const float GUpgradeHeight = 55.2f;
+	const TCHAR* const GUpgradeDescriptions[4] = { TEXT("生命上限 +2"), TEXT("提升伤害"), TEXT("提升移速"), TEXT("获得开局加成") };
+	const float GUpgradeX[4] = { 83.0f, 271.0f, 83.0f, 271.0f };
+	const float GUpgradeY[4] = { 458.0f, 458.0f, 560.0f, 560.0f };
 
-	const TCHAR* const GWeaponButtons[2] = { TEXT("BtnWeaponMissile"), TEXT("BtnWeaponBlade") };
 	const TCHAR* const GWeaponNameWidgets[2] = { TEXT("TxtMissile"), TEXT("TxtBlade") };
 	const TCHAR* const GWeaponFallbackNames[2] = { TEXT("导弹"), TEXT("镰刀") };
-	const TCHAR* const GWeaponSymbols[2] = { TEXT("弹"), TEXT("刃") };
-	const TCHAR* const GWeaponDescriptions[2] = { TEXT("远程 · 单发"), TEXT("环绕 · 切割") };
-	const float GWeaponX = 733.5f;
-	const float GWeaponY[2] = { 625.8f, 686.1f };
-	const float GWeaponWidth = 221.7f;
-	const float GWeaponHeight = 53.6f;
+	const TCHAR* const GWeaponDescriptions[2] = { TEXT("远程单发"), TEXT("环绕切割") };
+	const float GWeaponY[2] = { 459.0f, 567.0f };
+	constexpr float GWeaponRadius = 22.0f;
 
 	FLinearColor Srgb(uint8 R, uint8 G, uint8 B, float Alpha = 1.0f)
 	{
@@ -59,19 +52,16 @@ namespace
 		return Color;
 	}
 
-	FLinearColor UpgradeFill(int32 Index)
+	// The painted card faces are part of the background. Only draw their interaction states.
+	FButtonStyle MakeHarborStyle(float Radius, bool bSelected = false)
 	{
-		switch (Index)
-		{
-		case 0:
-			return Srgb(255, 243, 168);
-		case 1:
-			return Srgb(255, 217, 233);
-		case 2:
-			return Srgb(201, 255, 242);
-		default:
-			return Srgb(228, 220, 255);
-		}
+		const FLinearColor Gold = Srgb(255, 170, 25);
+		FButtonStyle Style;
+		Style.Normal = FSlateRoundedBoxBrush(FLinearColor::Transparent, Radius, bSelected ? Gold : FLinearColor::Transparent, 4.0f);
+		Style.Hovered = FSlateRoundedBoxBrush(Srgb(255, 255, 245, 0.18f), Radius, bSelected ? Gold : Srgb(79, 168, 247), 3.5f);
+		Style.Pressed = FSlateRoundedBoxBrush(Srgb(22, 57, 128, 0.14f), Radius, Gold, 4.0f);
+		Style.Disabled = FSlateRoundedBoxBrush(Srgb(117, 140, 166, 0.16f), Radius);
+		return Style;
 	}
 
 	FString JellyFontPath(bool bBold)
@@ -117,7 +107,7 @@ namespace
 		return Slot;
 	}
 
-int32 ReadStartWeapon(UWorld* World)
+	int32 ReadStartWeapon(UWorld* World)
 	{
 		UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 		if (!GameInstance)
@@ -129,7 +119,7 @@ int32 ReadStartWeapon(UWorld* World)
 			return Property->GetPropertyValue_InContainer(GameInstance);
 		}
 		return 0;
-}
+	}
 }
 
 bool UBigFishJellyMenuWidget::CaptureMenuScreenshot(UObject* WorldContextObject, const FString& FilePath)
@@ -253,7 +243,7 @@ void UBigFishJellyMenuWidget::BuildOverlay()
 	DesignCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("JellyDesignCanvas"));
 	DesignSize->SetContent(DesignCanvas);
 
-	if (UTexture2D* BackgroundTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Game/UI/Jelly/T_JellyMenuBackground.T_JellyMenuBackground")))
+	if (UTexture2D* BackgroundTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Game/Harbor/T_HarborMenu.T_HarborMenu")))
 	{
 		UImage* Background = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("JellyBackground"));
 		Background->SetBrushFromTexture(BackgroundTexture, false);
@@ -261,81 +251,34 @@ void UBigFishJellyMenuWidget::BuildOverlay()
 		PlaceOnCanvas(DesignCanvas, Background, 0.0f, 0.0f, 1600.0f, 900.0f, 0);
 	}
 
-	UBorder* BadgeShadow = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyTimeBadgeShadow"));
-	BadgeShadow->SetBrush(FSlateRoundedBoxBrush(Srgb(42, 118, 161), 17.0f));
-	BadgeShadow->SetVisibility(ESlateVisibility::HitTestInvisible);
-	PlaceOnCanvas(DesignCanvas, BadgeShadow, 74.0f, 80.0f, 244.0f, 39.0f, 5);
-	UBorder* TimeBadge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyTimeBadge"));
-	TimeBadge->SetBrush(FSlateRoundedBoxBrush(Srgb(255, 255, 255), 17.0f, Srgb(23, 63, 114), 2.2f));
-	TimeBadge->SetVisibility(ESlateVisibility::HitTestInvisible);
-	PlaceOnCanvas(DesignCanvas, TimeBadge, 74.0f, 77.0f, 244.0f, 39.0f, 6);
-	AddLabel(TEXT("JellyTimeBadgeLabel"), TEXT("深海肉鸽 · 6 分钟生存"), 74.0f, 86.0f, 244.0f, 24.0f, 14.5f, Srgb(20, 49, 94), true, true);
-
-	if (UTexture2D* MascotTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Game/UI/Jelly/T_JellyMascot.T_JellyMascot")))
-	{
-		UImage* Mascot = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("JellyMascot"));
-		Mascot->SetBrushFromTexture(MascotTexture, false);
-		Mascot->SetVisibility(ESlateVisibility::HitTestInvisible);
-		PlaceOnCanvas(DesignCanvas, Mascot, 978.3f, 84.8f, 584.2f, 725.6f, 1);
-	}
-
 	LastUpgradeEnabled.Init(255, 4);
 	LastWeaponSelected.Init(255, 2);
+	const FLinearColor Navy = Srgb(21, 51, 117);
+	GoldLabel = AddLabel(TEXT("JellyGoldValue"), TEXT("0"), 511.0f, 392.0f, 117.0f, 40.0f, 21.0f, Srgb(255, 250, 225), true, true);
 
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
 		const float X = GUpgradeX[Index];
 		const float Y = GUpgradeY[Index];
-		UpgradeButtons.Add(AddJellyButton(FString::Printf(TEXT("JellyUpgradeButton%d"), Index), X, Y, GUpgradeWidth, GUpgradeHeight, UpgradeFill(Index), Srgb(23, 63, 114), 13.8f, 4.5f));
-
-		UBorder* Chip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), *FString::Printf(TEXT("JellyUpgradeChip%d"), Index));
-		Chip->SetBrush(FSlateRoundedBoxBrush(Srgb(255, 255, 255), 16.65f, Srgb(23, 63, 114), 2.1f));
-		Chip->SetVisibility(ESlateVisibility::HitTestInvisible);
-		PlaceOnCanvas(DesignCanvas, Chip, X + 10.3f, Y + 11.0f, 33.3f, 33.3f, 2);
-
-		UpgradeSymbols.Add(AddLabel(FString::Printf(TEXT("JellyUpgradeSymbol%d"), Index), GUpgradeSymbols[Index], X + 10.3f, Y + 16.0f, 33.3f, 22.0f, 16.0f, Srgb(23, 63, 114), true, true));
-		UpgradeNames.Add(AddLabel(FString::Printf(TEXT("JellyUpgradeName%d"), Index), GUpgradeFallbackNames[Index], X + 51.5f, Y + 10.6f, 110.0f, 20.0f, 14.0f, Srgb(18, 56, 97), true, false));
-		UpgradeDescriptions.Add(AddLabel(FString::Printf(TEXT("JellyUpgradeDesc%d"), Index), GUpgradeDescriptions[Index], X + 51.5f, Y + 30.4f, 110.0f, 15.0f, 10.0f, Srgb(18, 56, 97, 0.68f), false, false));
-		UpgradeLevels.Add(AddLabel(FString::Printf(TEXT("JellyUpgradeLevel%d"), Index), TEXT("Lv.0"), X + GUpgradeWidth - 72.0f, Y + 12.0f, 62.0f, 15.0f, 9.5f, Srgb(18, 56, 97, 0.62f), false, true));
-		UpgradePrices.Add(AddLabel(FString::Printf(TEXT("JellyUpgradePrice%d"), Index), TEXT("0"), X + GUpgradeWidth - 82.0f, Y + 25.2f, 72.0f, 21.0f, 13.0f, Srgb(220, 63, 112), true, true));
+		UButton* Button = AddHarborButton(FString::Printf(TEXT("JellyUpgradeButton%d"), Index), X, Y, 178.0f, 92.0f, 21.0f);
+		Button->SetToolTipText(FText::FromString(GUpgradeDescriptions[Index]));
+		UpgradeButtons.Add(Button);
+		UpgradeNames.Add(AddLabel(FString::Printf(TEXT("JellyUpgradeName%d"), Index), GUpgradeFallbackNames[Index], X + 85.0f, Y + 6.0f, 86.0f, 30.0f, 17.0f, Navy, true, true));
+		UpgradeLevels.Add(AddLabel(FString::Printf(TEXT("JellyUpgradeLevel%d"), Index), TEXT("Lv.0"), X + 85.0f, Y + 36.0f, 86.0f, 19.0f, 11.0f, Navy, false, true));
+		UpgradePrices.Add(AddLabel(FString::Printf(TEXT("JellyUpgradePrice%d"), Index), TEXT("0"), X + 85.0f, Y + 56.0f, 86.0f, 24.0f, 13.0f, Navy, true, true));
 	}
 
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		const float Y = GWeaponY[Index];
-		WeaponButtons.Add(AddJellyButton(FString::Printf(TEXT("JellyWeaponButton%d"), Index), GWeaponX, Y, GWeaponWidth, GWeaponHeight, Srgb(255, 255, 255), Srgb(23, 63, 114), 13.8f, 4.2f));
-
-		UBorder* Chip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), *FString::Printf(TEXT("JellyWeaponChip%d"), Index));
-		Chip->SetBrush(FSlateRoundedBoxBrush(Srgb(233, 252, 255), 17.2f, Srgb(23, 63, 114), 2.1f));
-		Chip->SetVisibility(ESlateVisibility::HitTestInvisible);
-		PlaceOnCanvas(DesignCanvas, Chip, GWeaponX + 10.6f, Y + 9.6f, 34.4f, 34.4f, 2);
-
-		WeaponSymbols.Add(AddLabel(FString::Printf(TEXT("JellyWeaponSymbol%d"), Index), GWeaponSymbols[Index], GWeaponX + 10.6f, Y + 15.0f, 34.4f, 22.0f, 16.0f, Srgb(23, 63, 114), true, true));
-		WeaponTitles.Add(AddLabel(FString::Printf(TEXT("JellyWeaponTitle%d"), Index), GWeaponFallbackNames[Index], GWeaponX + 53.8f, Y + 10.2f, 120.0f, 20.0f, 14.0f, Srgb(18, 56, 97), true, false));
-		WeaponDescriptions.Add(AddLabel(FString::Printf(TEXT("JellyWeaponDesc%d"), Index), GWeaponDescriptions[Index], GWeaponX + 53.8f, Y + 30.0f, 120.0f, 15.0f, 10.0f, Srgb(18, 56, 97, 0.68f), false, false));
+		UButton* Button = AddHarborButton(FString::Printf(TEXT("JellyWeaponButton%d"), Index), 460.0f, Y, 244.0f, 101.0f, GWeaponRadius);
+		Button->SetToolTipText(FText::FromString(GWeaponDescriptions[Index]));
+		WeaponButtons.Add(Button);
+		WeaponTitles.Add(AddLabel(FString::Printf(TEXT("JellyWeaponTitle%d"), Index), GWeaponFallbackNames[Index], 620.0f, Y + 20.0f, 78.0f, 32.0f, 18.0f, Navy, true, true));
+		WeaponDescriptions.Add(AddLabel(FString::Printf(TEXT("JellyWeaponDesc%d"), Index), GWeaponDescriptions[Index], 620.0f, Y + 55.0f, 78.0f, 24.0f, 12.0f, Navy, true, true));
 	}
 
-	UBorder* CoinShadow = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyCoinShadow"));
-	CoinShadow->SetBrush(FSlateRoundedBoxBrush(Srgb(42, 118, 161), 16.0f));
-	CoinShadow->SetVisibility(ESlateVisibility::HitTestInvisible);
-	PlaceOnCanvas(DesignCanvas, CoinShadow, 96.0f, 659.0f, 132.0f, 32.5f, 2);
-
-	UBorder* CoinPill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyCoinPill"));
-	CoinPill->SetBrush(FSlateRoundedBoxBrush(Srgb(255, 255, 255), 16.0f, Srgb(23, 63, 114), 2.2f));
-	CoinPill->SetVisibility(ESlateVisibility::HitTestInvisible);
-	PlaceOnCanvas(DesignCanvas, CoinPill, 96.0f, 655.0f, 132.0f, 32.5f, 3);
-
-	UBorder* CoinIcon = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyCoinIcon"));
-	CoinIcon->SetBrush(FSlateRoundedBoxBrush(Srgb(255, 210, 63), 8.9f, Srgb(23, 63, 114), 1.8f));
-	CoinIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
-	PlaceOnCanvas(DesignCanvas, CoinIcon, 104.5f, 661.6f, 17.8f, 17.8f, 4);
-	AddLabel(TEXT("JellyCoinGlyph"), TEXT("金"), 104.5f, 663.0f, 17.8f, 15.0f, 9.0f, Srgb(23, 63, 114), true, true);
-	GoldLabel = AddLabel(TEXT("JellyGoldValue"), TEXT("金币 0"), 125.0f, 658.7f, 96.0f, 24.0f, 13.0f, Srgb(18, 56, 97), true, false);
-
-	StartButton = AddJellyButton(TEXT("JellyStartButton"), 96.0f, 764.4f, 859.2f, 56.5f, Srgb(255, 210, 63), Srgb(20, 49, 94), 17.3f, 6.7f);
-	StartLabel = AddLabel(TEXT("JellyStartLabel"), TEXT("开始游戏"), 96.0f, 774.0f, 859.2f, 38.0f, 23.0f, Srgb(20, 49, 94), true, true);
-	StartLabel->SetFont(JellyFont(false, 23.0f));
-
+	StartButton = AddHarborButton(TEXT("JellyStartButton"), 80.0f, 690.0f, 414.0f, 89.0f, 44.0f);
 	StartButton->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleStartClicked);
 	UpgradeButtons[0]->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleBuyHealthClicked);
 	UpgradeButtons[1]->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleBuySharpClicked);
@@ -344,8 +287,7 @@ void UBigFishJellyMenuWidget::BuildOverlay()
 	WeaponButtons[0]->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleWeaponMissileClicked);
 	WeaponButtons[1]->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleWeaponBladeClicked);
 
-	UButton* HelpButton = AddJellyButton(TEXT("JellyHelpButton"), 96.0f, 486.0f, 150.0f, 40.0f, Srgb(255, 255, 255), Srgb(23, 63, 114), 13.0f, 4.0f);
-	AddLabel(TEXT("JellyHelpLabel"), TEXT("玩法说明"), 96.0f, 494.0f, 150.0f, 25.0f, 14.5f, Srgb(18, 56, 97), true, true);
+	UButton* HelpButton = AddHarborButton(TEXT("JellyHelpButton"), 513.0f, 706.0f, 187.0f, 56.0f, 28.0f);
 	HelpButton->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleHelpClicked);
 
 	HelpOverlay = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("JellyHelpOverlay"));
@@ -358,11 +300,11 @@ void UBigFishJellyMenuWidget::BuildOverlay()
 	HelpBackdrop->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleHelpCloseClicked);
 
 	UBorder* HelpShadow = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyHelpShadow"));
-	HelpShadow->SetBrush(FSlateRoundedBoxBrush(Srgb(42, 118, 161), 24.0f));
+	HelpShadow->SetBrush(FSlateRoundedBoxBrush(Srgb(19, 47, 105), 24.0f));
 	HelpShadow->SetVisibility(ESlateVisibility::HitTestInvisible);
 	PlaceOnCanvas(HelpOverlay, HelpShadow, 390.0f, 157.0f, 820.0f, 650.0f, 1);
 	UBorder* HelpCard = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("JellyHelpCard"));
-	HelpCard->SetBrush(FSlateRoundedBoxBrush(Srgb(247, 253, 255), 24.0f, Srgb(23, 63, 114), 3.0f));
+	HelpCard->SetBrush(FSlateRoundedBoxBrush(Srgb(255, 249, 235), 24.0f, Srgb(237, 176, 84), 4.0f));
 	HelpCard->SetVisibility(ESlateVisibility::Visible);
 	PlaceOnCanvas(HelpOverlay, HelpCard, 390.0f, 150.0f, 820.0f, 650.0f, 2);
 
@@ -398,9 +340,12 @@ void UBigFishJellyMenuWidget::BuildOverlay()
 	HelpCloseButton->OnClicked.AddUniqueDynamic(this, &UBigFishJellyMenuWidget::HandleHelpCloseClicked);
 }
 
-UButton* UBigFishJellyMenuWidget::AddJellyButton(const FString& Name, float X, float Y, float Width, float Height, const FLinearColor& Fill, const FLinearColor& Outline, float Radius, float ShadowOffset)
+UButton* UBigFishJellyMenuWidget::AddHarborButton(const FString& Name, float X, float Y, float Width, float Height, float Radius)
 {
-	return AddJellyButtonOn(DesignCanvas, Name, X, Y, Width, Height, Fill, Outline, Radius, ShadowOffset);
+	UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), *Name);
+	Button->SetStyle(MakeHarborStyle(Radius));
+	PlaceOnCanvas(DesignCanvas, Button, X, Y, Width, Height, 3);
+	return Button;
 }
 
 UButton* UBigFishJellyMenuWidget::AddJellyButtonOn(UCanvasPanel* Parent, const FString& Name, float X, float Y, float Width, float Height, const FLinearColor& Fill, const FLinearColor& Outline, float Radius, float ShadowOffset)
@@ -480,12 +425,10 @@ void UBigFishJellyMenuWidget::ApplyUpgradeState(int32 Index, bool bEnabled)
 	}
 	LastUpgradeEnabled[Index] = static_cast<uint8>(bEnabled);
 	UpgradeButtons[Index]->SetIsEnabled(bEnabled);
-	const FLinearColor Ink = bEnabled ? Srgb(18, 56, 97) : Srgb(82, 103, 122, 0.62f);
-	const FLinearColor SubInk = bEnabled ? Srgb(18, 56, 97, 0.68f) : Srgb(82, 103, 122, 0.5f);
-	const FLinearColor PriceInk = bEnabled ? Srgb(220, 63, 112) : Srgb(82, 103, 122, 0.62f);
+	const FLinearColor Ink = bEnabled ? Srgb(21, 51, 117) : Srgb(69, 86, 115);
+	const FLinearColor SubInk = bEnabled ? Srgb(54, 81, 136) : Srgb(80, 94, 114);
+	const FLinearColor PriceInk = bEnabled ? Srgb(173, 80, 18) : Srgb(101, 80, 74);
 	UpgradeNames[Index]->SetColorAndOpacity(FSlateColor(Ink));
-	UpgradeSymbols[Index]->SetColorAndOpacity(FSlateColor(Ink));
-	UpgradeDescriptions[Index]->SetColorAndOpacity(FSlateColor(SubInk));
 	UpgradeLevels[Index]->SetColorAndOpacity(FSlateColor(SubInk));
 	UpgradePrices[Index]->SetColorAndOpacity(FSlateColor(PriceInk));
 }
@@ -497,20 +440,19 @@ void UBigFishJellyMenuWidget::ApplyWeaponState(int32 Index, bool bSelected)
 		return;
 	}
 	LastWeaponSelected[Index] = static_cast<uint8>(bSelected);
-	const FLinearColor Fill = bSelected ? Srgb(255, 248, 194) : Srgb(255, 255, 255);
-	const FLinearColor Outline = bSelected ? Srgb(255, 91, 138) : Srgb(23, 63, 114);
-	WeaponButtons[Index]->SetStyle(MakeJellyStyle(Fill, Outline, 13.8f));
+	WeaponButtons[Index]->SetStyle(MakeHarborStyle(GWeaponRadius, bSelected));
+	RefreshText(WeaponDescriptions[Index], bSelected ? TEXT("已选择") : GWeaponDescriptions[Index]);
+	WeaponDescriptions[Index]->SetColorAndOpacity(FSlateColor(bSelected ? Srgb(164, 77, 14) : Srgb(66, 89, 139)));
 }
 
 void UBigFishJellyMenuWidget::RefreshLabels()
 {
 	FString Gold = SourceText(TEXT("TxtGold"), TEXT("0"));
-	if (!Gold.Contains(TEXT("金币")))
-	{
-		Gold = TEXT("金币 ") + Gold;
-	}
-	RefreshText(GoldLabel, Gold);
-	RefreshText(StartLabel, SourceText(TEXT("TxtStart"), TEXT("开始游戏")));
+	Gold.RemoveFromStart(TEXT("金币"));
+	Gold.TrimStartInline();
+	Gold.RemoveFromStart(TEXT("："));
+	Gold.RemoveFromStart(TEXT(":"));
+	RefreshText(GoldLabel, Gold.TrimStart());
 
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
@@ -521,7 +463,10 @@ void UBigFishJellyMenuWidget::RefreshLabels()
 			Level = TEXT("Lv.") + Level;
 		}
 		RefreshText(UpgradeLevels[Index], Level);
-		RefreshText(UpgradePrices[Index], SourceText(GUpgradePrices[Index], TEXT("0")));
+		FString Price = SourceText(GUpgradePrices[Index], TEXT("0"));
+		Price.RemoveFromStart(TEXT("价格"));
+		Price.TrimStartInline();
+		RefreshText(UpgradePrices[Index], Price.IsNumeric() ? Price + TEXT(" 金") : Price);
 	}
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
@@ -572,7 +517,6 @@ void UBigFishJellyMenuWidget::RefreshOverlay()
 	{
 		ApplyWeaponState(Index, Choice == Index);
 	}
-	LastWeaponChoice = Choice;
 	ConfigureUiInput();
 }
 

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="208" height="208" viewBox="0 0 208 208">
+<defs>
+<linearGradient id="blue" x1="0%" y1="0%" x2="0%" y2="100%">
+  <stop offset="0%" stop-color="#244b98"/>
+  <stop offset="50%" stop-color="#122e70"/>
+  <stop offset="100%" stop-color="#102459"/>
+</linearGradient>
+<linearGradient id="ivory" x1="0%" y1="0%" x2="0%" y2="100%">
+  <stop offset="0%" stop-color="#ffffff"/>
+  <stop offset="50%" stop-color="#fff7e4"/>
+  <stop offset="100%" stop-color="#ffe5b9"/>
+</linearGradient>
+<linearGradient id="gold" x1="0%" y1="0%" x2="0%" y2="100%">
+  <stop offset="0%" stop-color="#fff6c2"/>
+  <stop offset="50%" stop-color="#e5a14a"/>
+  <stop offset="100%" stop-color="#ffe2a0"/>
+</linearGradient>
+<linearGradient id="glass" x1="0%" y1="0%" x2="0%" y2="100%">
+  <stop offset="0%" stop-color="#35889f"/>
+  <stop offset="50%" stop-color="#1d577d"/>
+  <stop offset="100%" stop-color="#112c57"/>
+</linearGradient>
+</defs>
+<rect x="3" y="7" width="202" height="199" rx="29" fill="#0c184c" opacity=".35"/>
+<rect x="3" y="2" width="202" height="202" rx="27" stroke="#8e5425" stroke-width="2" fill="url(#ivory)"/>
+<rect x="7" y="6" width="194" height="194" rx="23" stroke="url(#gold)" stroke-width="4" fill="url(#blue)"/>
+<rect x="19" y="18" width="170" height="170" rx="13" fill="url(#glass)" stroke="#fbd49e" stroke-width="2"/>
+<path d="M24 11v6 M24 197v-6 M11 24h6 M197 24h-6 M34 11v3 M34 197v-3 M11 34h3 M197 34h-3 M44 11v3 M44 197v-3 M11 44h3 M197 44h-3 M54 11v3 M54 197v-3 M11 54h3 M197 54h-3 M64 11v6 M64 197v-6 M11 64h6 M197 64h-6 M74 11v3 M74 197v-3 M11 74h3 M197 74h-3 M84 11v3 M84 197v-3 M11 84h3 M197 84h-3 M94 11v3 M94 197v-3 M11 94h3 M197 94h-3 M104 11v6 M104 197v-6 M11 104h6 M197 104h-6 M114 11v3 M114 197v-3 M11 114h3 M197 114h-3 M124 11v3 M124 197v-3 M11 124h3 M197 124h-3 M134 11v3 M134 197v-3 M11 134h3 M197 134h-3 M144 11v6 M144 197v-6 M11 144h6 M197 144h-6 M154 11v3 M154 197v-3 M11 154h3 M197 154h-3 M164 11v3 M164 197v-3 M11 164h3 M197 164h-3 M174 11v3 M174 197v-3 M11 174h3 M197 174h-3 M184 11v6 M184 197v-6 M11 184h6 M197 184h-6" fill="none" stroke="#efcd8c" stroke-width="1.4"/>
+<path d="M64 24V184 M104 24V184 M144 24V184 M24 64H184 M24 104H184 M24 144H184" stroke="#9ce4ff" stroke-opacity=".28" fill="none" stroke-width="1.5"/>
+<circle cx="104" cy="104" r="49" stroke="#9ccfed" stroke-opacity=".28" stroke-width="1.4" fill="none"/>
+<circle cx="104" cy="104" r="45" stroke="#9ccfed" stroke-opacity=".24" fill="none"/>
+<path d="M104 41L110 89L131 77L119 98L167 104L119 110L131 131L110 119L104 167L98 119L77 131L89 110L41 104L89 98L77 77L98 89Z" stroke="#abdef7" stroke-opacity=".26" fill="#8ab7db" fill-opacity=".14"/>
+<path d="M104 8L112 17L104 23L96 17Z" fill="url(#gold)"/>
+<path d="M104 11L108 17L104 19L100 17Z" fill="#59ddff"/>
+</svg>

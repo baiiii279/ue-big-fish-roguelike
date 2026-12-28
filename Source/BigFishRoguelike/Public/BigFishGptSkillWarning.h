@@ -13,6 +13,14 @@ enum class EGptSkillWarningShape : uint8
 	Ring
 };
 
+// Distances in cm. X starts at the projectile muzzle, not the actor pivot.
+struct FBigFishWarningLayout
+{
+	double MuzzleOffset = 0.0;
+	double Width = 12.0;
+	bool bLaser = false;
+};
+
 UCLASS()
 class BIGFISHROGUELIKE_API ABigFishGptSkillWarning : public AActor
 {
@@ -45,7 +53,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|GptSkill")
 	int32 LineCount = 0;
 
-	void BeginGptWarning(EGptSkillWarningShape InShape, const FVector& InOrigin, const FVector& InDirection, double InRange, double InSpreadDegrees, double InDuration, int32 InLineCount = 0);
+	void BeginGptWarning(EGptSkillWarningShape InShape, const FVector& InOrigin, const FVector& InDirection, double InRange, double InSpreadDegrees, double InDuration, int32 InLineCount, FBigFishWarningLayout Layout);
 	void UpdateGptWarning(double InElapsed, double InDuration);
 	void FinishGptWarning();
 
@@ -59,9 +67,11 @@ public:
 	void OnGptWarningEnded();
 
 private:
-	bool UsesLineWarning() const;
+	UPROPERTY()
+	TObjectPtr<class UStaticMeshComponent> ChargeOrb;
+
 	void ClearLineMeshes();
-	void BuildLineMeshes();
+	void BuildLineMeshes(FBigFishWarningLayout Layout);
 	void UpdateLineOpacity();
 
 	UPROPERTY()
