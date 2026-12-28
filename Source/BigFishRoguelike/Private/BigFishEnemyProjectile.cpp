@@ -2,6 +2,8 @@
 #include "ArenaWallSkin.h"
 #include "BigFishRunLibrary.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
@@ -12,7 +14,7 @@ ABigFishEnemyProjectile::ABigFishEnemyProjectile()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
-bool ABigFishEnemyProjectile::Launch(const FVector& InDirection, double InSpeed, double InRange, double InHitRadius, double InDamage)
+bool ABigFishEnemyProjectile::Launch(const FVector& InDirection, double InSpeed, double InRange, double InHitRadius, double InDamage, bool bBossShot)
 {
 	if (InDirection.IsNearlyZero() || InSpeed <= 0.0 || InRange <= 0.0 || InHitRadius <= 0.0 || InDamage <= 0.0)
 	{
@@ -26,6 +28,19 @@ bool ABigFishEnemyProjectile::Launch(const FVector& InDirection, double InSpeed,
 	Traveled = 0.0;
 	bLaunched = true;
 	SetActorRotation(Direction.Rotation());
+	if (UStaticMeshComponent* Visual = FindComponentByClass<UStaticMeshComponent>())
+	{
+		const TCHAR* Path = bBossShot ? TEXT("/Game/Game/Harbor/SM_HarborScale.SM_HarborScale")
+			: TEXT("/Game/Game/Harbor/SM_HarborRipple.SM_HarborRipple");
+		if (UStaticMesh* Shot = LoadObject<UStaticMesh>(nullptr, Path))
+		{
+			Visual->SetStaticMesh(Shot);
+			Visual->EmptyOverrideMaterials();
+			Visual->SetRelativeTransform(FTransform(FRotator::ZeroRotator, FVector(0, 0, 27), FVector(bBossShot ? 1.08 : .90)));
+			Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Visual->SetCastShadow(false);
+		}
+	}
 	return true;
 }
 

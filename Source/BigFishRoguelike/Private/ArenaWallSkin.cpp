@@ -21,7 +21,20 @@ AArenaWallSkin::AArenaWallSkin()
 void AArenaWallSkin::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	UStaticMesh* Fence = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Art/Env/SM_Fence_Simple.SM_Fence_Simple"));
+	BuildHarbor();
+}
+
+// A placed Blueprint can load serialized instances without rerunning construction.
+void AArenaWallSkin::BeginPlay()
+{
+	Super::BeginPlay();
+	BuildHarbor();
+}
+
+void AArenaWallSkin::BuildHarbor()
+{
+	UStaticMesh* Fence = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Harbor/SM_HarborParapet.SM_HarborParapet"));
+	FenceMesh->EmptyOverrideMaterials();
 	FenceMesh->SetStaticMesh(Fence);
 	FenceMesh->ClearInstances();
 	FenceMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -33,7 +46,7 @@ void AArenaWallSkin::OnConstruction(const FTransform& Transform)
 	Transforms.Reserve(160);
 	const float Step = 200.0f;
 	const float HalfStep = Step * 0.5f;
-	const float Center = HalfExtent - HalfStep;
+	const float Center = HalfExtent - 5.0f;
 	for (int32 Side = 0; Side < 4; ++Side)
 	{
 		for (int32 Index = 0; Index < 40; ++Index)
@@ -61,7 +74,7 @@ void AArenaWallSkin::OnConstruction(const FTransform& Transform)
 				Yaw = 90.0f;
 				Location = FVector(-Center, Along, 0.0f);
 			}
-			Transforms.Add(FTransform(FRotator(0.0f, Yaw, 0.0f), Location, FVector(20.0f)));
+			Transforms.Add(FTransform(FRotator(0.0f, Yaw, 0.0f), Location, FVector::OneVector));
 		}
 	}
 	FenceMesh->AddInstances(Transforms, false, false, false);

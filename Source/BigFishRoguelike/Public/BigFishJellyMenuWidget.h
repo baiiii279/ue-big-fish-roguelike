@@ -27,7 +27,7 @@ protected:
 private:
 	void BuildOverlay();
 	void ForwardButtonClick(const TCHAR* ButtonName);
-	UButton* AddJellyButton(const FString& Name, float X, float Y, float Width, float Height, const FLinearColor& Fill, const FLinearColor& Outline, float Radius, float ShadowOffset);
+	UButton* AddHarborButton(const FString& Name, float X, float Y, float Width, float Height, float Radius);
 	UButton* AddJellyButtonOn(UCanvasPanel* Parent, const FString& Name, float X, float Y, float Width, float Height, const FLinearColor& Fill, const FLinearColor& Outline, float Radius, float ShadowOffset);
 	UTextBlock* AddLabel(const FString& Name, const FString& Text, float X, float Y, float Width, float Height, float FontSize, const FLinearColor& Color, bool bBold, bool bCenter);
 	FString SourceText(const TCHAR* WidgetName, const TCHAR* Fallback) const;
@@ -74,9 +74,6 @@ private:
 	TObjectPtr<UTextBlock> GoldLabel;
 
 	UPROPERTY()
-	TObjectPtr<UTextBlock> StartLabel;
-
-	UPROPERTY()
 	TArray<TObjectPtr<UButton>> UpgradeButtons;
 
 	UPROPERTY()
@@ -86,16 +83,10 @@ private:
 	TArray<TObjectPtr<UTextBlock>> UpgradeNames;
 
 	UPROPERTY()
-	TArray<TObjectPtr<UTextBlock>> UpgradeDescriptions;
-
-	UPROPERTY()
 	TArray<TObjectPtr<UTextBlock>> UpgradeLevels;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextBlock>> UpgradePrices;
-
-	UPROPERTY()
-	TArray<TObjectPtr<UTextBlock>> UpgradeSymbols;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTextBlock>> WeaponTitles;
@@ -103,12 +94,8 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UTextBlock>> WeaponDescriptions;
 
-	UPROPERTY()
-	TArray<TObjectPtr<UTextBlock>> WeaponSymbols;
-
 	TArray<uint8> LastUpgradeEnabled;
 	TArray<uint8> LastWeaponSelected;
-	int32 LastWeaponChoice = -1;
 	bool bInputConfigured = false;
 	bool bStartRequested = false;
 };

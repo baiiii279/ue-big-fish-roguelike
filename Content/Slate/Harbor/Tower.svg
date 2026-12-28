@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="186" height="42" viewBox="0 0 186 42">
+<defs>
+<linearGradient id="blue" x1="0%" y1="0%" x2="0%" y2="100%">
+  <stop offset="0%" stop-color="#244b98"/>
+  <stop offset="50%" stop-color="#122e70"/>
+  <stop offset="100%" stop-color="#102459"/>
+</linearGradient>
+<linearGradient id="gold" x1="0%" y1="0%" x2="0%" y2="100%">
+  <stop offset="0%" stop-color="#fff6c2"/>
+  <stop offset="50%" stop-color="#e5a14a"/>
+  <stop offset="100%" stop-color="#ffe2a0"/>
+</linearGradient>
+<linearGradient id="ivory" x1="0%" y1="0%" x2="0%" y2="100%">
+  <stop offset="0%" stop-color="#ffffff"/>
+  <stop offset="50%" stop-color="#fff7e4"/>
+  <stop offset="100%" stop-color="#ffe5b9"/>
+</linearGradient>
+</defs>
+<rect x="2" y="3" width="182" height="37" rx="18" fill="url(#blue)" stroke="url(#gold)" stroke-width="3"/>
+<path d="M31 32L34 18H48L51 32Z" fill="url(#ivory)" stroke="#c28439" stroke-width="1.4"/>
+<path d="M31 18L41 8L51 18Z" fill="url(#gold)" stroke="#fff1bc" stroke-width="1.5"/>
+<path d="M41 23V28" stroke="#194185" stroke-width="4" stroke-linecap="round"/>
+<path d="M152 13L155 19L161 22L155 25L152 31L149 25L143 22L149 19Z" fill="#ffe5a6"/>
+</svg>

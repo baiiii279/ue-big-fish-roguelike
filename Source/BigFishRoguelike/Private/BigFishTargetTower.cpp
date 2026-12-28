@@ -1,9 +1,13 @@
 #include "BigFishTargetTower.h"
+#include "HarborPresentation.h"
+#include "HarborHUD.h"
 
 #include "BigFishRunLibrary.h"
 #include "BigFishWeaponLibrary.h"
 #include "Components/ProgressBar.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetComponent.h"
 #include "Blueprint/WidgetTree.h"
@@ -75,6 +79,25 @@ ABigFishTargetTower::ABigFishTargetTower()
 void ABigFishTargetTower::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (UStaticMesh* Tower = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Harbor/SM_HarborTower.SM_HarborTower")))
+	{
+		TInlineComponentArray<UStaticMeshComponent*> OriginalParts(this);
+		for (UStaticMeshComponent* Part : OriginalParts)
+		{
+			Part->SetHiddenInGame(true);
+		}
+		UStaticMeshComponent* Beacon = NewObject<UStaticMeshComponent>(this, TEXT("HarborBeacon"));
+		Beacon->SetupAttachment(RootComponent);
+		Beacon->SetStaticMesh(Tower);
+		Beacon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Beacon->SetCanEverAffectNavigation(false);
+		Beacon->SetCastShadow(false);
+		Beacon->RegisterComponent();
+		Beacon->SetWorldScale3D(FVector(.58));
+		HarborPresentation::AttachShade(this, 177.0);
+		Beacon->SetWorldLocation(FVector(GetActorLocation().X, GetActorLocation().Y, 0.0));
+	}
 
 	if (MaxHealth <= 0.0)
 	{
@@ -199,10 +222,15 @@ void ABigFishTargetTower::RefreshTowerHealthBar()
 		TowerHealthBar->InitWidget();
 	}
 	UUserWidget* Widget = TowerHealthBar->GetUserWidgetObject();
+	const bool bNewWidget = Widget != TowerHealthBarWidget;
 	TowerHealthBarWidget = Widget;
 	if (!Widget || !Widget->WidgetTree)
 	{
 		return;
+	}
+	if (bNewWidget)
+	{
+		HarborUI::StyleTower(Widget->WidgetTree);
 	}
 	if (UProgressBar* Bar = Cast<UProgressBar>(Widget->WidgetTree->FindWidget(TEXT("BarHP"))))
 	{
