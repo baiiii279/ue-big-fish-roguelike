@@ -22,6 +22,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
@@ -470,6 +471,47 @@ namespace
 		}
 
 		return false;
+	}
+
+	void RecoverRunStart(UWorld* World)
+	{
+		AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+		if (!GameMode)
+		{
+			return;
+		}
+
+		bool bRunActive = false;
+		bool bRunEnded = true;
+		if (!ReadActorBool(GameMode, TEXT("bRunActive"), bRunActive) || bRunActive)
+		{
+			return;
+		}
+		if (!ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded) || bRunEnded)
+		{
+			return;
+		}
+
+		APlayerController* Controller = UGameplayStatics::GetPlayerController(World, 0);
+		APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+		if (!Pawn || Pawn->GetClass()->GetName() != TEXT("BP_PlayerCharacter_C"))
+		{
+			return;
+		}
+
+		bool bPawnPossessed = false;
+		if (ReadActorBool(GameMode, TEXT("bPawnPossessed"), bPawnPossessed) && !bPawnPossessed)
+		{
+			if (FBoolProperty* PossessedField = FindFProperty<FBoolProperty>(GameMode->GetClass(), TEXT("bPawnPossessed")))
+			{
+				PossessedField->SetPropertyValue_InContainer(GameMode, true);
+			}
+		}
+
+		if (UFunction* StartRun = GameMode->FindFunction(TEXT("TryStartRun")))
+		{
+			GameMode->ProcessEvent(StartRun, nullptr);
+		}
 	}
 
 	bool ReadActorInt(const UObject* Object, const TCHAR* Field, int32& OutValue)
@@ -3337,6 +3379,8 @@ void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double Del
 	{
 		return;
 	}
+
+	RecoverRunStart(World);
 
 	RecordRunFrameCapture(World, DeltaSeconds);
 
