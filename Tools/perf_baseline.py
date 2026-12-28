@@ -2,7 +2,6 @@ import argparse
 import datetime
 import json
 import math
-import os
 import platform
 import socket
 import subprocess
@@ -210,7 +209,7 @@ def powershell_lines(command):
 
 
 def environment_info(editor):
-    engine_root = Path(editor).resolve().parents[3]
+    engine_root = Path(editor).resolve().parents[2]
     version = {}
     try:
         version = json.loads((engine_root / "Build" / "Build.version").read_text(encoding="utf-8-sig"))
