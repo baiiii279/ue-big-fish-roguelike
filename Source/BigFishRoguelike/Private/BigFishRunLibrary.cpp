@@ -24,6 +24,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/ProjectileMovementComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -39,44 +40,6 @@
 #include "Components/WidgetComponent.h"
 #include "Components/Widget.h"
 #include "Engine/GameViewportClient.h"
-
-namespace
-{
-	struct FPerfWindow
-	{
-		TWeakObjectPtr<UWorld> World;
-		TArray<double> Deltas;
-		TArray<double> Times;
-		int32 Next = 0;
-		int32 SincePublish = 0;
-		double Ticks = 0.0;
-	};
-
-	FPerfWindow& PerfWindow()
-	{
-		static FPerfWindow Window;
-		return Window;
-	}
-
-	void WritePerfDouble(UObject* Object, const TCHAR* Field, double Value)
-	{
-		if (!Object)
-		{
-			return;
-		}
-
-		if (FDoubleProperty* DoubleProperty = FindFProperty<FDoubleProperty>(Object->GetClass(), Field))
-		{
-			DoubleProperty->SetPropertyValue_InContainer(Object, Value);
-			return;
-		}
-
-		if (FFloatProperty* FloatProperty = FindFProperty<FFloatProperty>(Object->GetClass(), Field))
-		{
-			FloatProperty->SetPropertyValue_InContainer(Object, static_cast<float>(Value));
-		}
-	}
-}
 
 namespace
 {
@@ -3261,206 +3224,220 @@ int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, d
 
 namespace
 {
-	struct FRunFrameCapture
+	struct FPerfCapture
 	{
 		TWeakObjectPtr<UWorld> World;
+		TWeakObjectPtr<UClass> GameModeClass;
+		FBoolProperty* RunActive = nullptr;
+		FBoolProperty* ManualPaused = nullptr;
+		FBoolProperty* LevelUpOpen = nullptr;
+		FBoolProperty* RunEnded = nullptr;
+		FIntProperty* GateMode = nullptr;
 		TArray<float> Deltas;
-		int32 Serial = 0;
-		int32 NextLogIndex = 0;
+		double TargetSeconds = 0.0;
+		double ColdSeconds = 0.0;
+		double CapturedSeconds = 0.0;
+		double LastTime = 0.0;
+		int32 ExcludedInactive = 0;
+		int32 ExcludedLevelUp = 0;
+		int32 ExcludedPause = 0;
+		int32 ExcludedGate = 0;
+		int32 HitSoundEvents = 0;
+		int32 HitSoundLoaded = 0;
+		uint32 HitSoundVariants = 0;
+		bool bArmed = false;
 		bool bStarted = false;
-		bool bEnded = false;
+		bool bComplete = false;
+		bool bAborted = false;
+		bool bNeedAnchor = true;
 	};
 
-	FRunFrameCapture& RunFrameCapture()
+	FPerfCapture& PerfCapture()
 	{
-		static FRunFrameCapture Capture;
+		static FPerfCapture Capture;
 		return Capture;
 	}
 
-	int32& RunFrameCaptureSerial()
+	void RecordPerfHitSound(UWorld* World, int32 Variant, bool bLoaded)
 	{
-		static int32 Serial = 0;
-		return Serial;
-	}
-
-	void FlushRunFrameCapture(FRunFrameCapture& Capture)
-	{
-		const int32 Count = Capture.Deltas.Num() - Capture.NextLogIndex;
-		if (Count <= 0)
+		FPerfCapture& Capture = PerfCapture();
+		if (!Capture.bArmed || Capture.bComplete || !World || Capture.World.Get() != World)
 		{
 			return;
 		}
-		FString Samples;
-		Samples.Reserve(Count * 10);
-		for (int32 Index = Capture.NextLogIndex; Index < Capture.Deltas.Num(); ++Index)
+		++Capture.HitSoundEvents;
+		if (bLoaded)
 		{
-			if (!Samples.IsEmpty())
-			{
-				Samples += TEXT(" ");
-			}
-			Samples += FString::Printf(TEXT("%.6f"), static_cast<double>(Capture.Deltas[Index]));
+			++Capture.HitSoundLoaded;
 		}
-		UE_LOG(LogTemp, Display, TEXT("RT_PERF_CHUNK %d %d %d %s"), Capture.Serial, Capture.NextLogIndex, Count, *Samples);
-		Capture.NextLogIndex = Capture.Deltas.Num();
+		if (Variant >= 0 && Variant < 32)
+		{
+			Capture.HitSoundVariants |= (1u << Variant);
+		}
 	}
 
-	void RecordRunFrameCapture(UWorld* World, double DeltaSeconds)
+	void CapturePerfFrame(UWorld* World)
 	{
-		if (!World)
-		{
-			return;
-		}
-		FRunFrameCapture& Capture = RunFrameCapture();
-		if (Capture.World.Get() != World)
-		{
-			Capture = FRunFrameCapture();
-			Capture.World = World;
-		}
-		if (Capture.bEnded)
+		FPerfCapture& Capture = PerfCapture();
+		if (!Capture.bArmed || Capture.bComplete || !World || Capture.World.Get() != World)
 		{
 			return;
 		}
 		UObject* GameMode = UGameplayStatics::GetGameMode(World);
-		bool bRunActive = false;
-		bool bManualPaused = false;
-		bool bLevelUpOpen = false;
-		bool bRunEnded = false;
-		int32 GateMode = 0;
-		if (!GameMode
-			|| !ReadActorBool(GameMode, TEXT("bRunActive"), bRunActive)
-			|| !ReadActorBool(GameMode, TEXT("bManualPaused"), bManualPaused)
-			|| !ReadActorBool(GameMode, TEXT("bLevelUpOpen"), bLevelUpOpen)
-			|| !ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded)
-			|| !ReadActorInt(GameMode, TEXT("GateMode"), GateMode))
+		if (!GameMode)
 		{
 			return;
 		}
-		if (!Capture.bStarted)
+		UClass* Class = GameMode->GetClass();
+		if (Capture.GameModeClass.Get() != Class)
 		{
-			if (!bRunActive || bRunEnded)
-			{
-				return;
-			}
-			Capture.bStarted = true;
-			Capture.Serial = ++RunFrameCaptureSerial();
-			Capture.Deltas.Reserve(8192);
-			UE_LOG(LogTemp, Display, TEXT("RT_PERF_BEGIN %d"), Capture.Serial);
+			Capture.GameModeClass = Class;
+			Capture.RunActive = FindFProperty<FBoolProperty>(Class, TEXT("bRunActive"));
+			Capture.ManualPaused = FindFProperty<FBoolProperty>(Class, TEXT("bManualPaused"));
+			Capture.LevelUpOpen = FindFProperty<FBoolProperty>(Class, TEXT("bLevelUpOpen"));
+			Capture.RunEnded = FindFProperty<FBoolProperty>(Class, TEXT("bRunEnded"));
+			Capture.GateMode = FindFProperty<FIntProperty>(Class, TEXT("GateMode"));
 		}
-		if (bRunEnded)
+		if (!Capture.RunActive || !Capture.ManualPaused || !Capture.LevelUpOpen || !Capture.RunEnded || !Capture.GateMode)
 		{
-			FlushRunFrameCapture(Capture);
-			Capture.bEnded = true;
-			double Duration = 0.0;
-			for (const float Delta : Capture.Deltas)
-			{
-				Duration += static_cast<double>(Delta);
-			}
-			UE_LOG(LogTemp, Display, TEXT("RT_PERF_END %d %d %.6f"), Capture.Serial, Capture.Deltas.Num(), Duration);
+			return;
+		}
+
+		const bool bRunActive = Capture.RunActive->GetPropertyValue_InContainer(GameMode);
+		const bool bManualPaused = Capture.ManualPaused->GetPropertyValue_InContainer(GameMode);
+		const bool bLevelUpOpen = Capture.LevelUpOpen->GetPropertyValue_InContainer(GameMode);
+		const bool bRunEnded = Capture.RunEnded->GetPropertyValue_InContainer(GameMode);
+		const int32 GateMode = Capture.GateMode->GetPropertyValue_InContainer(GameMode);
+
+		if (bRunEnded && !Capture.bComplete)
+		{
+			Capture.bArmed = false;
+			Capture.bAborted = true;
 			return;
 		}
 		if (!bRunActive || bManualPaused || bLevelUpOpen || GateMode != 0)
 		{
+			if (!bRunActive)
+			{
+				++Capture.ExcludedInactive;
+			}
+			else if (bManualPaused)
+			{
+				++Capture.ExcludedPause;
+			}
+			else if (bLevelUpOpen)
+			{
+				++Capture.ExcludedLevelUp;
+			}
+			else
+			{
+				++Capture.ExcludedGate;
+			}
+			Capture.bNeedAnchor = true;
 			return;
 		}
-		if (DeltaSeconds > 0.0 && FMath::IsFinite(DeltaSeconds))
+
+		const double Now = FPlatformTime::Seconds();
+		if (!Capture.bStarted || Capture.bNeedAnchor)
 		{
-			Capture.Deltas.Add(static_cast<float>(DeltaSeconds));
-			if (Capture.Deltas.Num() - Capture.NextLogIndex >= 128)
-			{
-				FlushRunFrameCapture(Capture);
-			}
+			Capture.bStarted = true;
+			Capture.bNeedAnchor = false;
+			Capture.LastTime = Now;
+			return;
+		}
+		const double Delta = Now - Capture.LastTime;
+		Capture.LastTime = Now;
+		if (Delta <= 0.0 || !FMath::IsFinite(Delta))
+		{
+			return;
+		}
+		Capture.Deltas.Add(static_cast<float>(Delta));
+		Capture.CapturedSeconds += Delta;
+		if (Capture.CapturedSeconds >= Capture.TargetSeconds)
+		{
+			Capture.bComplete = true;
+			Capture.bArmed = false;
 		}
 	}
+
+	int32 PerfVsync()
+	{
+		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.VSync"));
+		return Variable ? Variable->GetInt() : -1;
+	}
 }
+
+bool UBigFishRunLibrary::StartPerfCapture(UObject* WorldContextObject, double DurationSeconds, double ColdSeconds)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World)
+	{
+		return false;
+	}
+	FPerfCapture& Capture = PerfCapture();
+	Capture = FPerfCapture();
+	Capture.World = World;
+	Capture.TargetSeconds = FMath::Max(DurationSeconds, 1.0);
+	Capture.ColdSeconds = FMath::Clamp(ColdSeconds, 0.0, Capture.TargetSeconds);
+	Capture.bArmed = true;
+	Capture.Deltas.Reserve(static_cast<int32>(Capture.TargetSeconds * 90.0) + 16);
+	return true;
+}
+
+bool UBigFishRunLibrary::IsPerfCaptureComplete()
+{
+	const FPerfCapture& Capture = PerfCapture();
+	return Capture.bComplete || Capture.bAborted;
+}
+
+FString UBigFishRunLibrary::GetPerfCaptureReport()
+{
+	const FPerfCapture& Capture = PerfCapture();
+	FString Deltas;
+	Deltas.Reserve(Capture.Deltas.Num() * 10);
+	for (int32 Index = 0; Index < Capture.Deltas.Num(); ++Index)
+	{
+		if (Index > 0)
+		{
+			Deltas += TEXT(",");
+		}
+		Deltas += FString::Printf(TEXT("%.4f"), static_cast<double>(Capture.Deltas[Index]) * 1000.0);
+	}
+	FString Variants;
+	for (int32 Variant = 0; Variant < 32; ++Variant)
+	{
+		if ((Capture.HitSoundVariants & (1u << Variant)) == 0)
+		{
+			continue;
+		}
+		if (!Variants.IsEmpty())
+		{
+			Variants += TEXT(",");
+		}
+		Variants += FString::FromInt(Variant);
+	}
+	const double FrameRateCap = GEngine ? static_cast<double>(GEngine->GetMaxFPS()) : -1.0;
+	const FString Armed = Capture.bArmed ? TEXT("true") : TEXT("false");
+	const FString Started = Capture.bStarted ? TEXT("true") : TEXT("false");
+	const FString Complete = Capture.bComplete ? TEXT("true") : TEXT("false");
+	const FString Aborted = Capture.bAborted ? TEXT("true") : TEXT("false");
+	return FString::Printf(
+		TEXT("{\"armed\":%s,\"started\":%s,\"complete\":%s,\"aborted\":%s,\"target_seconds\":%.3f,\"cold_seconds\":%.3f,\"sample_seconds\":%.4f,\"excluded_inactive\":%d,\"excluded_levelup\":%d,\"excluded_pause\":%d,\"excluded_gate\":%d,\"frame_rate_cap\":%.3f,\"vsync\":%d,\"hit_sounds\":{\"events\":%d,\"loaded\":%d,\"variants\":[%s]},\"deltas_ms\":[%s]}"),
+		*Armed, *Started, *Complete, *Aborted, Capture.TargetSeconds, Capture.ColdSeconds, Capture.CapturedSeconds,
+		Capture.ExcludedInactive, Capture.ExcludedLevelUp, Capture.ExcludedPause, Capture.ExcludedGate,
+		FrameRateCap, PerfVsync(), Capture.HitSoundEvents, Capture.HitSoundLoaded, *Variants, *Deltas);
+}
+
 void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds)
 {
+	static_cast<void>(DeltaSeconds);
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
 	if (!World)
 	{
 		return;
 	}
-
 	RecoverRunStart(World);
-
-	RecordRunFrameCapture(World, DeltaSeconds);
-
-	FPerfWindow& Window = PerfWindow();
-	if (Window.World.Get() != World)
-	{
-		Window.World = World;
-		Window.Deltas.Reset();
-		Window.Times.Reset();
-		Window.Next = 0;
-		Window.SincePublish = 0;
-		Window.Ticks = 0.0;
-	}
-
-	Window.Ticks += 1.0;
-	if (DeltaSeconds <= 0.0 || DeltaSeconds > 1.0)
-	{
-		return;
-	}
-
-	constexpr int32 Capacity = 4096;
-	constexpr double WindowSeconds = 25.0;
-	const double Now = FPlatformTime::Seconds();
-	if (Window.Deltas.Num() < Capacity)
-	{
-		Window.Deltas.Add(DeltaSeconds);
-		Window.Times.Add(Now);
-	}
-	else
-	{
-		Window.Deltas[Window.Next] = DeltaSeconds;
-		Window.Times[Window.Next] = Now;
-		Window.Next = (Window.Next + 1) % Capacity;
-	}
-
-	const int32 Num = Window.Deltas.Num();
-	const bool bFull = Num == Capacity;
-	int32 Recent = 0;
-	for (int32 Back = 1; Back <= Num; ++Back)
-	{
-		const int32 Index = bFull ? (Window.Next - Back + Capacity) % Capacity : Num - Back;
-		if (Now - Window.Times[Index] > WindowSeconds)
-		{
-			break;
-		}
-		++Recent;
-	}
-
-	if (++Window.SincePublish < 30 || Recent < 30)
-	{
-		return;
-	}
-	Window.SincePublish = 0;
-
-	TArray<double> RecentDeltas;
-	RecentDeltas.Reserve(Recent);
-	double Sum = 0.0;
-	for (int32 Back = 1; Back <= Recent; ++Back)
-	{
-		const int32 Index = bFull ? (Window.Next - Back + Capacity) % Capacity : Num - Back;
-		const double Delta = Window.Deltas[Index];
-		RecentDeltas.Add(Delta);
-		Sum += Delta;
-	}
-
-	const double AvgFPS = Sum > 0.0 ? static_cast<double>(Recent) / Sum : 0.0;
-	RecentDeltas.Sort();
-	const int32 LowCount = FMath::Max(1, FMath::FloorToInt(static_cast<double>(Recent) * 0.01));
-	double LowSum = 0.0;
-	for (int32 Index = Recent - LowCount; Index < Recent; ++Index)
-	{
-		LowSum += RecentDeltas[Index];
-	}
-	const double LowFPS = LowSum > 0.0 ? static_cast<double>(LowCount) / LowSum : 0.0;
-
-	UObject* GameMode = UGameplayStatics::GetGameMode(World);
-	WritePerfDouble(GameMode, TEXT("PerfAvgFPS"), AvgFPS);
-	WritePerfDouble(GameMode, TEXT("PerfLowFPS"), LowFPS);
-	WritePerfDouble(GameMode, TEXT("PerfFrames"), static_cast<double>(Recent));
-	WritePerfDouble(GameMode, TEXT("PerfTicks"), Window.Ticks);
+	CapturePerfFrame(World);
 }
 
 bool UBigFishRunLibrary::IsCombatBlocked(UObject* WorldContextObject)
@@ -4233,7 +4210,9 @@ void UBigFishRunLibrary::PlayEnemyHitSound(AActor* Enemy)
 	ReadActorInt(Enemy, TEXT("EnemyKind"), Kind);
 	if (Kind >= 4)
 	{
-		if (USoundBase* Sound = CachedEnemyHitSound(3, TEXT("/Game/Game/Audio/SFX/S_SFX_BossHit.S_SFX_BossHit")))
+		USoundBase* Sound = CachedEnemyHitSound(3, TEXT("/Game/Game/Audio/SFX/S_SFX_BossHit.S_SFX_BossHit"));
+		RecordPerfHitSound(World, 3, Sound != nullptr);
+		if (Sound)
 		{
 			UGameplayStatics::PlaySound2D(World, Sound);
 		}
@@ -4243,7 +4222,9 @@ void UBigFishRunLibrary::PlayEnemyHitSound(AActor* Enemy)
 
 	const int32 Variant = NextVariant % 3;
 	NextVariant = Variant + 1;
-	if (USoundBase* Sound = CachedEnemyHitSound(Variant, VariantPaths[Variant]))
+	USoundBase* Sound = CachedEnemyHitSound(Variant, VariantPaths[Variant]);
+	RecordPerfHitSound(World, Variant, Sound != nullptr);
+	if (Sound)
 	{
 		UGameplayStatics::PlaySound2D(World, Sound, 1.0f, FMath::FRandRange(0.97f, 1.03f));
 	}
