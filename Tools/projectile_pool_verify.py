@@ -259,26 +259,53 @@ print('POOL_VERIFY_ACCEL')
 
         deadline = time.time() + 150.0
         last = None
+        reuse_seen = None
         while time.time() < deadline:
             last = read_state(session)
-            if saw_reuse(last):
-                break
+            if reuse_seen is None and saw_reuse(last):
+                reuse_seen = last
+                report["during"] = last
+                report["reuse_seen_elapsed"] = last.get("elapsed")
             if last.get("ended"):
                 break
             time.sleep(0.1)
-        report["during"] = last
-        if not saw_reuse(last):
+        if reuse_seen is None:
+            report["during"] = last
             failures.append(
                 "reuse not observed: "
                 + json.dumps({k: {f: pool_of(last, k).get(f) for f in ("acquires", "reuses", "created", "exhausted", "overflow_created", "active", "idle")} for k in POOL_KEYS})
             )
-        for key in POOL_KEYS:
-            info = pool_of(last, key)
-            if int(info.get("acquires", 0)) <= int(info.get("reuses", 0)):
-                failures.append(f"{key} acquires {info.get('acquires')} <= reuses {info.get('reuses')}")
-            if int(info.get("created", 0)) <= 0:
-                failures.append(f"{key} created count missing")
+            for key in POOL_KEYS:
+                info = pool_of(last, key)
+                if int(info.get("reuses", 0)) <= 0:
+                    failures.append(f"{key} reuses {info.get('reuses')}")
+                if int(info.get("acquires", 0)) < int(info.get("reuses", 0)):
+                    failures.append(f"{key} acquires {info.get('acquires')} < reuses {info.get('reuses')}")
+                if int(info.get("created", 0)) <= 0:
+                    failures.append(f"{key} created count missing")
         report["actors_after"] = {k: len(v) for k, v in (last.get("actors") or {}).items()}
+
+        def reset_after_run(state):
+            pool = state.get("pool") or {}
+            if not state.get("ended") or int(pool.get("reset_count") or 0) < 1:
+                return False
+            return all(int(pool_of(state, key).get("active", -1)) == 0 for key in POOL_KEYS)
+
+        try:
+            state = wait_for(session, reset_after_run, 150.0, "run end release")
+        except Exception as exc:
+            failures.append(str(exc)[:400])
+            state = read_state(session)
+        report["after_run"] = state.get("pool")
+        report["after_run_state"] = {k: state.get(k) for k in ("ended", "elapsed", "xp", "kills")}
+        if not state.get("ended"):
+            failures.append("accelerated run did not end")
+        for key in POOL_KEYS:
+            info = pool_of(state, key)
+            if int(info.get("active", -1)) != 0:
+                failures.append(f"{key} active after run end {info.get('active')}")
+            if int(info.get("idle", -1)) != int(info.get("created", -2)):
+                failures.append(f"{key} idle {info.get('idle')} != created {info.get('created')} after run end")
 
         session.run("""
 import unreal
