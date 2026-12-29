@@ -32,7 +32,7 @@ bool ABigFishEnemyProjectile::Launch(const FVector& InDirection, double InSpeed,
 	{
 		const TCHAR* Path = bBossShot ? TEXT("/Game/Game/Harbor/SM_HarborScale.SM_HarborScale")
 			: TEXT("/Game/Game/Harbor/SM_HarborRipple.SM_HarborRipple");
-		if (UStaticMesh* Shot = LoadObject<UStaticMesh>(nullptr, Path))
+		if (UStaticMesh* Shot = Cast<UStaticMesh>(UBigFishRunLibrary::GetPrewarmedCombatAsset(this, Path)))
 		{
 			Visual->SetStaticMesh(Shot);
 			Visual->EmptyOverrideMaterials();

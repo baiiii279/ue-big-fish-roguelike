@@ -2082,7 +2082,7 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 		UE_LOG(LogTemp, Error, TEXT("TryFireShockwave: game mode has no field RunShockwaveReadyTime"));
 		return false;
 	}
-	if (USoundBase* ShockwaveSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_Shockwave.S_SFX_Shockwave")))
+	if (USoundBase* ShockwaveSound = Cast<USoundBase>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, TEXT("/Game/Game/Audio/SFX/S_SFX_Shockwave.S_SFX_Shockwave"))))
 	{
 		UGameplayStatics::PlaySound2D(World, ShockwaveSound);
 	}

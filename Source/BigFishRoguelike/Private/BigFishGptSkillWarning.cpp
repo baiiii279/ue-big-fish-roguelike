@@ -1,5 +1,6 @@
 #include "BigFishGptSkillWarning.h"
 
+#include "BigFishRunLibrary.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -42,7 +43,7 @@ void ABigFishGptSkillWarning::BuildLineMeshes(FBigFishWarningLayout Layout)
 		: bBeam ? TEXT("/Game/Game/Harbor/SM_HarborFocus.SM_HarborFocus")
 		: bCharge ? TEXT("/Game/Game/Harbor/SM_HarborRush.SM_HarborRush")
 		: TEXT("/Game/Game/Harbor/SM_HarborLane.SM_HarborLane");
-	UStaticMesh* LaneMesh = LoadObject<UStaticMesh>(nullptr, Path);
+	UStaticMesh* LaneMesh = Cast<UStaticMesh>(UBigFishRunLibrary::GetPrewarmedCombatAsset(this, Path));
 	if (!LaneMesh)
 	{
 		return;
@@ -56,7 +57,7 @@ void ABigFishGptSkillWarning::BuildLineMeshes(FBigFishWarningLayout Layout)
 	}
 	if (bBeam)
 	{
-		if (UStaticMesh* Orb = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Harbor/SM_HarborAura.SM_HarborAura")))
+		if (UStaticMesh* Orb = Cast<UStaticMesh>(UBigFishRunLibrary::GetPrewarmedCombatAsset(this, TEXT("/Game/Game/Harbor/SM_HarborAura.SM_HarborAura"))))
 		{
 			ChargeOrb = NewObject<UStaticMeshComponent>(this, TEXT("ChargeOrb"));
 			ChargeOrb->SetupAttachment(RootComponent);
