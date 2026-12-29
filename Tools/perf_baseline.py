@@ -425,13 +425,14 @@ def write_report(report, output_path):
 
 def wait_for_log_marker(log_path, marker, offset, timeout):
     deadline = time.time() + timeout
+    marker_bytes = marker.encode("utf-8")
     while time.time() < deadline:
         try:
-            text = Path(log_path).read_text(encoding="utf-8", errors="replace")[offset:]
+            data = Path(log_path).read_bytes()
         except OSError:
-            text = ""
-        if marker in text:
-            return text
+            data = b""
+        if marker_bytes in data[offset:]:
+            return data[offset:].decode("utf-8", errors="replace")
         time.sleep(0.25)
     raise TimeoutError(f"Timed out waiting for log marker {marker}")
 

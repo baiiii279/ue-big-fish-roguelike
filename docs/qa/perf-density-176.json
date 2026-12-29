@@ -5,7 +5,7 @@
   "invalid_reasons": [],
   "generated_at": "2026-12-29T05:30:48.615356+00:00",
   "label": "",
-  "command": "python Tools/perf_density.py --output C:\\Users\\baiiii\\AppData\\Local\\Temp\\bigfish-perf\\wip\\r6-final-density.json",
+  "command": "python Tools/perf_density.py --output r6-final-density.json",
   "git": {
     "commit": "f395bd2332dc1185e47a5a1f4fbd731a55e5875f",
     "branch": "perf/176-perf-gate",
@@ -23,7 +23,7 @@
       "NVIDIA GeForce RTX 5060 Laptop GPU",
       "AMD Radeon(TM) 860M Graphics"
     ],
-    "engine_root": "D:\\UE_5.8\\Engine",
+    "engine_root": "UE_5.8/Engine",
     "engine_version": "5.8.2",
     "engine_branch": "++UE5+Release-5.8",
     "engine_changelist": 56702186
@@ -3200,7 +3200,7 @@
       "p95_ms": -0.187,
       "p99_ms": -1.082
     },
-    "baseline_path": "D:\\Projects\\BigFishRoguelike-Worktrees\\perf-r2-t176\\docs\\qa\\perf-density-baseline-176.json",
+    "baseline_path": "docs/qa/perf-density-baseline-176.json",
     "baseline_label": "origin/main 8289fcc source, best avg_fps sample of 3 consecutive 15s windows"
   },
   "gate": {

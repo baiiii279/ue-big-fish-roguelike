@@ -184,6 +184,14 @@ def test_portable_paths_and_command_text():
     assert baseline.engine_root_label(Path("D:/UE_5.8/Engine")) == "UE_5.8/Engine"
 
 
+def test_embedded_probe_scripts_compile():
+    for module in (baseline, density):
+        for name in dir(module):
+            value = getattr(module, name)
+            if name.endswith("_CODE") and isinstance(value, str):
+                compile(value, module.__name__ + "." + name, "exec")
+
+
 def density_metrics(avg_fps=59.0, bad=0.02, p95=17.5, p99=20.0, frames=1000):
     return {
         "frames": frames,
@@ -288,6 +296,17 @@ def test_density_capture_waits_for_done_log_without_polling():
         capture = density.read_capture_after_done(session, log, 0, 0.2)
         assert capture["complete"]
         assert session.calls == 1, session.calls
+
+
+def test_log_marker_wait_uses_byte_offsets():
+    with tempfile.TemporaryDirectory() as folder:
+        log = Path(folder) / "editor.log"
+        log.write_text("启动日志\n" * 100, encoding="utf-8")
+        offset = log.stat().st_size
+        with log.open("a", encoding="utf-8") as handle:
+            handle.write("PERF_CAPTURE_DONE aborted=0 frames=1\n")
+        text = baseline.wait_for_log_marker(log, baseline.RUN_DONE_MARKER, offset, 0.2)
+        assert "PERF_CAPTURE_DONE" in text
 
 
 def test_density_invalidates_pending_enemy_spawns():

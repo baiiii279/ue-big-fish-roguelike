@@ -4,7 +4,7 @@
   "valid": true,
   "invalid_reasons": [],
   "generated_at": "2026-12-29T05:29:36.105557+00:00",
-  "command": "python Tools/perf_baseline.py --output C:\\Users\\baiiii\\AppData\\Local\\Temp\\bigfish-perf\\wip\\r6-final-perf.json",
+  "command": "python Tools/perf_baseline.py --output r6-final-perf.json",
   "git": {
     "commit": "f395bd2332dc1185e47a5a1f4fbd731a55e5875f",
     "branch": "perf/176-perf-gate",
@@ -22,7 +22,7 @@
       "NVIDIA GeForce RTX 5060 Laptop GPU",
       "AMD Radeon(TM) 860M Graphics"
     ],
-    "engine_root": "D:\\UE_5.8\\Engine",
+    "engine_root": "UE_5.8/Engine",
     "engine_version": "5.8.2",
     "engine_branch": "++UE5+Release-5.8",
     "engine_changelist": 56702186
@@ -2642,7 +2642,7 @@
       "active_marker": true,
       "done_marker": true,
       "window_lines": 60,
-      "log_path": "D:\\Projects\\BigFishRoguelike-Worktrees\\perf-r2-t176\\Saved\\Logs\\BigFishRoguelike.log"
+      "log_path": "Saved/Logs/BigFishRoguelike.log"
     }
   },
   "windows": {

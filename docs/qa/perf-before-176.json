@@ -4,7 +4,7 @@
   "valid": true,
   "invalid_reasons": [],
   "generated_at": "2026-12-29T04:05:46.078127+00:00",
-  "command": "python Tools/perf_baseline.py --output C:\\Users\\baiiii\\AppData\\Local\\Temp\\bigfish-perf\\wip\\r6-base-perf1.json",
+  "command": "python Tools/perf_baseline.py --output r6-base-perf1.json",
   "git": {
     "commit": "e1f19b7ec04b152c8c9cc16a13df08335fb6d6f4",
     "branch": "perf/176-perf-gate",
@@ -22,7 +22,7 @@
       "NVIDIA GeForce RTX 5060 Laptop GPU",
       "AMD Radeon(TM) 860M Graphics"
     ],
-    "engine_root": "D:\\UE_5.8\\Engine",
+    "engine_root": "UE_5.8/Engine",
     "engine_version": "5.8.2",
     "engine_branch": "++UE5+Release-5.8",
     "engine_changelist": 56702186

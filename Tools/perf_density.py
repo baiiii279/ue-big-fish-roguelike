@@ -28,18 +28,22 @@ les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 cfg = unreal.get_default_object(unreal.load_class(None, '/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
 cfg.set_editor_property('PlayerMaxHealth', 999999.0)
 cfg.set_editor_property('BaseXPToLevel', 999999)
-    for key in ('EnemyNormalHealth', 'EnemyFastHealth', 'EnemyHeavyHealth'):
-        try:
-            cfg.set_editor_property(key, 1000000000.0)
-        except Exception:
-            pass
-    for index in range(1, 6):
-        try:
-            cfg.set_editor_property('SpawnCap%d' % index, 151)
-        except Exception:
-            pass
-    if les.is_in_play_in_editor():
-        les.editor_request_end_play()
+gm_bp = unreal.load_asset('/Game/Game/Core/BP_GameMode')
+unreal.BlueprintEditorLibrary.set_blueprint_variable_instance_editable(gm_bp, 'Elapsed', True)
+unreal.BlueprintEditorLibrary.compile_blueprint(gm_bp)
+for key in ('EnemyNormalHealth', 'EnemyFastHealth', 'EnemyHeavyHealth'):
+    try:
+        cfg.set_editor_property(key, 1000000000.0)
+    except Exception:
+        pass
+for index in range(1, 6):
+    try:
+        cfg.set_editor_property('SpawnCap%d' % index, 151)
+    except Exception:
+        pass
+cfg.set_editor_property('SpawnBatch3', 1)
+if les.is_in_play_in_editor():
+    les.editor_request_end_play()
 les.load_level('/Game/Game/Maps/L_Arena')
 les.editor_request_begin_play()
 print('DENSITY_SETUP|ok')
@@ -415,6 +419,7 @@ def main():
                 "PlayerMaxHealth": 999999.0,
                 "BaseXPToLevel": 999999,
                 "SpawnCap1_5": 151,
+                "SpawnBatch3": 1,
                 "GameModeElapsed": -3600.0,
                 "EnemyNormalHealth": 1000000000.0,
                 "EnemyFastHealth": 1000000000.0,
