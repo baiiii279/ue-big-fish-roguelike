@@ -34,6 +34,9 @@ def test_monitor_detects_foreign_editor():
         monitor.stop()
     assert result["foreign_editor_pids"] == [222], result
     assert "other_unreal_editor_running" in result["invalid_reasons"], result
+    solo = ue_guard.PerformanceEnvironmentMonitor([111])
+    solo.max_cpu_percent = 95.0
+    assert solo.result()["invalid_reasons"] == []
 
 
 def test_lock_round_trip_and_reentry():

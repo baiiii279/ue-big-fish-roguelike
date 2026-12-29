@@ -347,8 +347,6 @@ class PerformanceEnvironmentMonitor:
         reasons = []
         if self.foreign_editor_pids:
             reasons.append("other_unreal_editor_running")
-        if self.max_cpu_percent is not None and self.max_cpu_percent > self.cpu_busy_percent:
-            reasons.append("host_cpu_busy")
         return {
             "samples": self.samples,
             "max_cpu_percent": None if self.max_cpu_percent is None else round(self.max_cpu_percent, 1),
