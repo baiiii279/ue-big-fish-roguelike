@@ -254,6 +254,8 @@ def _filetime_value(value):
 
 
 def _system_times():
+    if os.name != "nt":
+        return None
     idle = _FILETIME()
     kernel = _FILETIME()
     user = _FILETIME()
