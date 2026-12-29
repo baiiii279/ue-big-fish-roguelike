@@ -93,4 +93,4 @@
 
 合并后的无窗口全量回归 `r6-suite-final` 中，`warning_pool_verify`、`combat_prewarm_verify`、`projectile_pool_verify`、`frame_overhead_verify`、`r8_pie_verify`、`bgm_verify`、`arena_material_verify`、`perf_baseline`、`perf_density` 均退出 0。`combat_ux_verify` 在该轮因玩家先受 1 点接触伤害进入 `PlayerHurtInvuln`，测试的 20 点伤害被忽略、药水只回复到满血而失败；改为在验证的内存 CDO 中设置 `EnemyContactDamage=0` 后，断言未改动，`combat_ux_verify` 重跑通过。该测试隔离修复在 `08dc777`。
 
-CI 在 `.github/workflows/r8-verify.yml` 的 `r8-pie` 作业中追加 `python Tools/perf_baseline.py --output perf-baseline-ci.json` 与 `python Tools/perf_density.py --output perf-density-ci.json`；Ubuntu 的脚本检查作业追加通过 `perf_gate_test.py` 与脚本编译检查。
+CI 在 `.github/workflows/r8-verify.yml` 的 `r8-pie` 作业中构建后先运行 `python Tools/perf_baseline.py --output perf-baseline-ci.json` 与 `python Tools/perf_density.py --output perf-density-ci.json`，再运行既有功能回归；连续启动多次编辑器后机器会热降频，性能样本必须先测。Ubuntu 的脚本检查作业追加通过 `perf_gate_test.py` 与脚本编译检查。

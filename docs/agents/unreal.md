@@ -11,7 +11,7 @@
 - `python Tools/arena_material_verify.py` 检查 L_Arena 的 HISM 环境材质、Bailong/受击闪白 Nanite usage、旧环境网格引用，并核对一次 PIE 启动日志没有材质 usage 警告。
 - 冷启动性能门禁是 `python Tools/perf_baseline.py`。它新启带音频的 1280×720 离屏编辑器，加载 `L_Arena`，以正常时间倍率、60 FPS 上限采样约 40 秒并输出 JSON；稳态要求 p95≤18ms、p99≤22ms、无 >50ms 帧，冷启动要求无 >100ms 帧且 >33ms 帧不超过 2 帧；材质 usage 警告、run 激活后同步加载、失焦降频样本均不通过。采集期间不得轮询编辑器。
 - 高密度回归是 `python Tools/perf_density.py`。它用内存临时配置把 150 只小怪汇聚 10 秒后采样 15 秒，并与 `docs/qa/perf-density-baseline-176.json` 的 main 基线比较平均 FPS、>20ms 帧比例、p95 和 p99。
-- `r8-pie` CI 在带 `windows`、`unreal` 标签的自托管 runner 上先构建编辑器模块，再依次运行 `r8_pie_verify.py`、`combat_ux_verify.py`、`bgm_verify.py`、`arena_material_verify.py`、`perf_baseline.py` 和 `perf_density.py`。
+- `r8-pie` CI 在带 `windows`、`unreal` 标签的自托管 runner 上先构建编辑器模块，再在热机前依次运行 `perf_baseline.py`、`perf_density.py`，随后运行 `r8_pie_verify.py`、`combat_ux_verify.py`、`bgm_verify.py` 和 `arena_material_verify.py`。性能样本必须先测。
 - 对已打开的编辑器发临时 Python：把代码存文件，再运行 `python Tools/ue_remote.py script.py`。它按 `project_root` 精确匹配，避免多编辑器节点选错。需要由脚本启动编辑器的验证脚本可复用 `Tools/ue_session.py`。
 - 测试临时改的配置只留在内存里。测试结束后若改了 C++ 或蓝图，重新构建。截图或采样时提高 `GlobalTimeDilation` 后，看到的是游戏时间；测试条件写清楚。
 
