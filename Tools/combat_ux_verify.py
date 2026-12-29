@@ -138,6 +138,7 @@ les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
 cfg.set_editor_property('PlayerMaxHealth',999999.0)
 cfg.set_editor_property('BaseXPToLevel',999999)
+cfg.set_editor_property('EnemyContactDamage',0.0)
 if les.is_in_play_in_editor():
     les.editor_request_end_play()
 les.load_level('/Game/Game/Maps/L_Arena')
