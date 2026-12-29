@@ -1034,6 +1034,7 @@ namespace
 		bool bChargeHit = false;
 		bool bEnraged = false;
 		bool bInitialized = false;
+		bool bFanAwaitingWarning = false;
 		int32 FanBursts = 1;
 		int32 FanBurstIndex = 0;
 		double FanBurstInterval = 0.16;
@@ -1393,17 +1394,37 @@ namespace
 		SetEnemyRootTransform(Enemy, Enemy->GetActorLocation(), &Rotation);
 	}
 
+	bool GWarningSpawnDeferred = false;
+
 	ABigFishGptSkillWarning* SpawnGptWarning(UWorld* World, UClass* WarningClass, EGptSkillWarningShape Shape, const FVector& Origin, const FVector& Direction, double Range, double SpreadDegrees, double Duration, int32 LineCount = 0, FBigFishWarningLayout Layout = {})
 	{
+		GWarningSpawnDeferred = false;
 		if (!World || !WarningClass)
 		{
 			return nullptr;
 		}
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		ABigFishGptSkillWarning* Warning = World->SpawnActor<ABigFishGptSkillWarning>(WarningClass, Origin, FRotator::ZeroRotator, Params);
+		ABigFishGptSkillWarning* Warning = nullptr;
+		if (UBigFishActorPoolSubsystem* Pool = World->GetSubsystem<UBigFishActorPoolSubsystem>())
+		{
+			if (Pool->IsPooledClass(WarningClass))
+			{
+				Warning = Cast<ABigFishGptSkillWarning>(Pool->AcquireGptSkillWarning(WarningClass));
+				if (!Warning)
+				{
+					GWarningSpawnDeferred = true;
+					return nullptr;
+				}
+			}
+		}
+		if (!Warning)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Warning = World->SpawnActor<ABigFishGptSkillWarning>(WarningClass, Origin, FRotator::ZeroRotator, Params);
+		}
 		if (Warning)
 		{
+			Warning->SetActorHiddenInGame(false);
 			Warning->BeginGptWarning(Shape, Origin, Direction, Range, SpreadDegrees, Duration, LineCount, Layout);
 		}
 		return Warning;
@@ -1448,7 +1469,10 @@ namespace
 		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Origin, AimDirection, Cfg.FanProjectileRange, Cfg.FanSpreadDeg, Cfg.FanWindup, Cfg.FanVolley, {ContactRadius});
 		if (!Warning)
 		{
-			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			if (!GWarningSpawnDeferred)
+			{
+				LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			}
 			return false;
 		}
 		FaceGptDirection(Enemy, AimDirection);
@@ -1479,7 +1503,10 @@ namespace
 		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Charge, Origin, AimDirection, Cfg.ChargeSpeed * Cfg.ChargeDuration, 0.0, Cfg.ChargeWindup, 0, {0.0, 2.0 * ContactRadius});
 		if (!Warning)
 		{
-			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			if (!GWarningSpawnDeferred)
+			{
+				LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			}
 			return false;
 		}
 		FaceGptDirection(Enemy, AimDirection);
@@ -1503,7 +1530,10 @@ namespace
 		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Summon, Origin, FVector::ZeroVector, Cfg.SummonRadius, 0.0, Cfg.SummonWindup);
 		if (!Warning)
 		{
-			LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			if (!GWarningSpawnDeferred)
+			{
+				LogGptSkillIssue(World, TEXT("GptWarningActorClass"), TEXT("spawn failed"));
+			}
 			return false;
 		}
 		State.Phase = EGptSkillPhase::SummonWindup;
@@ -1583,11 +1613,7 @@ namespace
 			}
 			const FVector ShotDirection = UBigFishWeaponLibrary::GetOpeningShotDirection(FanDirection, static_cast<float>(Yaw));
 			const FVector SpawnLocation = Origin + ShotDirection * SpawnOffset;
-			ABigFishEnemyProjectile* Projectile = Cast<ABigFishEnemyProjectile>(UBigFishRunLibrary::AcquireEnemyProjectile(World, ProjectileClass, SpawnLocation, ShotDirection.Rotation()));
-			if (Projectile && !Projectile->Launch(ShotDirection, State.FanProjectileSpeed, State.FanProjectileRange, State.FanProjectileRadius, State.FanDamage, true))
-			{
-				UBigFishRunLibrary::ReleaseEnemyProjectile(Projectile);
-			}
+			UBigFishRunLibrary::RequestEnemyShot(World, ProjectileClass, SpawnLocation, ShotDirection, State.FanProjectileSpeed, State.FanProjectileRange, State.FanProjectileRadius, State.FanDamage, true);
 		}
 	}
 
@@ -1651,16 +1677,23 @@ namespace
 			{
 				continue;
 			}
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			AActor* Summon = World->SpawnActor<AActor>(SummonClass, Candidate, FRotator::ZeroRotator, Params);
-			if (!Summon)
+			UBigFishActorPoolSubsystem* Pool = World->GetSubsystem<UBigFishActorPoolSubsystem>();
+			const double SummonHealth = State.SummonHealth;
+			const FTransform SummonTransform(FRotator::ZeroRotator, Candidate);
+			const bool bRequested = Pool && Pool->RequestEnemySpawn(SummonClass, SummonTransform, [SummonHealth](AActor* Summon)
+			{
+				if (!IsValid(Summon))
+				{
+					return;
+				}
+				const FEnemyClassInfo* SummonInfo = GetEnemyClassInfo(Summon->GetClass());
+				SummonInfo->MaxHealth.Set(Summon, SummonHealth);
+				SummonInfo->Health.Set(Summon, SummonHealth);
+			});
+			if (!bRequested)
 			{
 				continue;
 			}
-			const FEnemyClassInfo* SummonInfo = GetEnemyClassInfo(Summon->GetClass());
-			SummonInfo->MaxHealth.Set(Summon, State.SummonHealth);
-			SummonInfo->Health.Set(Summon, State.SummonHealth);
 			Placed.Add(Candidate);
 			++Spawned;
 		}
@@ -1895,6 +1928,25 @@ namespace
 			State.SummonCooldown = FMath::Max(0.0, State.SummonCooldown - DeltaSeconds * CooldownRate);
 		}
 
+		if (State.Phase == EGptSkillPhase::FanWindup && State.bFanAwaitingWarning)
+		{
+			const FVector NextDirection = GptFanBurstDirection(State, State.FanBurstIndex);
+			if (ABigFishGptSkillWarning* NextWarning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Enemy->GetActorLocation(), NextDirection, State.FanProjectileRange, State.FanSpreadDeg, State.FanBurstInterval, State.FanVolley, {Info.ContactRadius.Get(Enemy)}))
+			{
+				State.Warning = NextWarning;
+				FaceGptDirection(Enemy, NextDirection);
+				State.bFanAwaitingWarning = false;
+			}
+			else if (!GWarningSpawnDeferred)
+			{
+				State.bFanAwaitingWarning = false;
+			}
+			if (State.bFanAwaitingWarning)
+			{
+				return State.Phase;
+			}
+		}
+
 		if (State.Phase == EGptSkillPhase::Idle)
 		{
 			TryStartGptSkill(Enemy, State, Cfg, World, Player->GetActorLocation(), Info.ContactRadius.Get(Enemy));
@@ -1919,11 +1971,17 @@ namespace
 					State.PhaseRemaining = State.FanBurstInterval;
 					State.PhaseDuration = State.FanBurstInterval;
 					EndGptWarning(State);
+					State.bFanAwaitingWarning = true;
 					const FVector NextDirection = GptFanBurstDirection(State, State.FanBurstIndex);
 					if (ABigFishGptSkillWarning* NextWarning = SpawnGptWarning(World, Cfg.WarningClass, EGptSkillWarningShape::Fan, Enemy->GetActorLocation(), NextDirection, State.FanProjectileRange, State.FanSpreadDeg, State.FanBurstInterval, State.FanVolley, {Info.ContactRadius.Get(Enemy)}))
 					{
 						State.Warning = NextWarning;
 						FaceGptDirection(Enemy, NextDirection);
+						State.bFanAwaitingWarning = false;
+					}
+					else if (!GWarningSpawnDeferred)
+					{
+						State.bFanAwaitingWarning = false;
 					}
 				}
 				else
@@ -2196,11 +2254,7 @@ namespace
 		{
 			return;
 		}
-		ABigFishEnemyProjectile* Projectile = Cast<ABigFishEnemyProjectile>(UBigFishRunLibrary::AcquireEnemyProjectile(World, ProjectileClass, Origin, Direction.Rotation()));
-		if (Projectile && !Projectile->Launch(Direction, Speed, Range, Radius, Damage, bBossShot))
-		{
-			UBigFishRunLibrary::ReleaseEnemyProjectile(Projectile);
-		}
+		UBigFishRunLibrary::RequestEnemyShot(World, ProjectileClass, Origin, Direction, Speed, Range, Radius, Damage, bBossShot);
 	}
 
 	UClass* R8ConfiguredWarningClass(AGameModeBase* GameMode)
@@ -2721,7 +2775,10 @@ namespace
 		}
 		else
 		{
-			State.Cooldown = 1.0;
+			if (!GWarningSpawnDeferred)
+			{
+				State.Cooldown = 1.0;
+			}
 		}
 	}
 
@@ -2766,23 +2823,32 @@ namespace
 		Location.Y = FMath::Clamp(Location.Y, -Limit, Limit);
 		const FVector ToPlayer(PlayerLocation.X - Location.X, PlayerLocation.Y - Location.Y, 0.0);
 		const double FaceYaw = ToPlayer.SizeSquared() > KINDA_SMALL_NUMBER ? ToPlayer.Rotation().Yaw - 90.0 : 0.0;
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AActor* Boss = World->SpawnActor<AActor>(EnemyClass, Location, FRotator(0.0, FaceYaw, 0.0), Params);
-		if (!Boss)
+		UBigFishActorPoolSubsystem* Pool = World->GetSubsystem<UBigFishActorPoolSubsystem>();
+		if (!Pool)
 		{
 			return false;
 		}
-		Boss->Tags.Add(FName(*FString::Printf(TEXT("R8MidBoss%d"), Index + 1)));
-		Boss->SetActorScale3D(FVector(R8MidBossScale[Index]));
-		R8TintEnemyBody(Boss, R8MidBossColors[Index]);
-		R8SetNumber(Boss, TEXT("MaxHealth"), R8MidBossHealth[Index]);
-		R8SetNumber(Boss, TEXT("Health"), R8MidBossHealth[Index]);
-		R8SetNumber(Boss, TEXT("MoveSpeed"), R8MidBossSpeed[Index]);
-		static const TCHAR* TierLabels[5] = {TEXT("BOSS I"), TEXT("BOSS II"), TEXT("BOSS III"), TEXT("BOSS IV"), TEXT("BOSS V")};
-		R8AttachBossLabel(Boss, TierLabels[Index], R8MidBossScale[Index]);
-		State->R8MidBossLastPositions.Add(Boss, Boss->GetActorLocation());
-		return true;
+		TWeakObjectPtr<UBigFishRunUpgradeState> WeakState(State);
+		const FTransform BossTransform(FRotator(0.0, FaceYaw, 0.0), Location);
+		return Pool->RequestEnemySpawn(EnemyClass, BossTransform, [WeakState, Index](AActor* Boss)
+		{
+			if (!IsValid(Boss))
+			{
+				return;
+			}
+			Boss->Tags.Add(FName(*FString::Printf(TEXT("R8MidBoss%d"), Index + 1)));
+			Boss->SetActorScale3D(FVector(R8MidBossScale[Index]));
+			R8TintEnemyBody(Boss, R8MidBossColors[Index]);
+			R8SetNumber(Boss, TEXT("MaxHealth"), R8MidBossHealth[Index]);
+			R8SetNumber(Boss, TEXT("Health"), R8MidBossHealth[Index]);
+			R8SetNumber(Boss, TEXT("MoveSpeed"), R8MidBossSpeed[Index]);
+			static const TCHAR* TierLabels[5] = {TEXT("BOSS I"), TEXT("BOSS II"), TEXT("BOSS III"), TEXT("BOSS IV"), TEXT("BOSS V")};
+			R8AttachBossLabel(Boss, TierLabels[Index], R8MidBossScale[Index]);
+			if (UBigFishRunUpgradeState* TrackedState = WeakState.Get())
+			{
+				TrackedState->R8MidBossLastPositions.Add(Boss, Boss->GetActorLocation());
+			}
+		});
 	}
 
 	void R8TickBossTimeline(UWorld* World, const APawn* Player, UBigFishRunUpgradeState* State, double Elapsed)
@@ -4693,6 +4759,68 @@ AActor* UBigFishRunLibrary::AcquireEnemyProjectile(UObject* WorldContextObject, 
 	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
 	{
 		return Pool->AcquireEnemyProjectile(ProjectileClass, Location, Rotation);
+	}
+	return nullptr;
+}
+
+bool UBigFishRunLibrary::RequestEnemyShot(UObject* WorldContextObject, TSubclassOf<AActor> ProjectileClass, const FVector& Origin, const FVector& Direction, double Speed, double Range, double HitRadius, double Damage, bool bBossShot)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->RequestEnemyShot(ProjectileClass, Origin, Direction, Speed, Range, HitRadius, Damage, bBossShot);
+	}
+	return false;
+}
+
+bool UBigFishRunLibrary::ReleaseGptSkillWarning(AActor* Warning)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(Warning))
+	{
+		return Pool->ReleaseGptSkillWarning(Warning);
+	}
+	return false;
+}
+
+AActor* UBigFishRunLibrary::RequestWaveEnemySpawn(UObject* WorldContextObject, TSubclassOf<AActor> EnemyClass, FTransform SpawnTransform)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->RequestWaveEnemySpawn(EnemyClass, SpawnTransform);
+	}
+	return nullptr;
+}
+
+int32 UBigFishRunLibrary::GetWaveSpawnGateCount(UObject* WorldContextObject, int32 ExistingCount)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->GetWaveSpawnGateCount(ExistingCount);
+	}
+	return ExistingCount;
+}
+
+void UBigFishRunLibrary::SetCombatActivationBudget(UObject* WorldContextObject, int32 PerFrame)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		Pool->SetActivationBudget(PerFrame);
+	}
+}
+
+int32 UBigFishRunLibrary::GetCombatActivationPendingCount(UObject* WorldContextObject)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->GetPendingActivationCount();
+	}
+	return 0;
+}
+
+AActor* UBigFishRunLibrary::RequestDamageText(UObject* WorldContextObject, AActor* Owner, FTransform SpawnTransform, float Amount)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->RequestDamageText(Owner, SpawnTransform, Amount);
 	}
 	return nullptr;
 }

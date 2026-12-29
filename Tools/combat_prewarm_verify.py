@@ -17,6 +17,7 @@ REQUIRED_ASSETS = [
     "/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C",
     "/Game/Game/Pickups/BP_XPGem.BP_XPGem_C",
     "/Game/Game/Enemies/BP_GptSkillWarning.BP_GptSkillWarning_C",
+    "/Game/Game/UI/BP_DamageText.BP_DamageText_C",
     "/Game/Game/Harbor/SM_HarborLane.SM_HarborLane",
     "/Game/Game/Harbor/SM_HarborAura.SM_HarborAura",
 ]

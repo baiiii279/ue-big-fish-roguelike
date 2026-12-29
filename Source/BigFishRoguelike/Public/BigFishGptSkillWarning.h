@@ -56,6 +56,8 @@ public:
 	void BeginGptWarning(EGptSkillWarningShape InShape, const FVector& InOrigin, const FVector& InDirection, double InRange, double InSpreadDegrees, double InDuration, int32 InLineCount, FBigFishWarningLayout Layout);
 	void UpdateGptWarning(double InElapsed, double InDuration);
 	void FinishGptWarning();
+	void PrepareForPool();
+	void ResetForPool();
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "BigFish|GptSkill")
 	void OnGptWarningStarted(EGptSkillWarningShape InShape, FVector InOrigin, FVector InDirection, double InRange, double InSpreadDegrees, double InDuration);
@@ -70,7 +72,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<class UStaticMeshComponent> ChargeOrb;
 
-	void ClearLineMeshes();
+	void EnsurePoolVisuals();
 	void BuildLineMeshes(FBigFishWarningLayout Layout);
 	void UpdateLineOpacity();
 
@@ -79,4 +81,8 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<class UMaterialInstanceDynamic>> LineMaterials;
+
+	bool bPoolVisualsReady = false;
+	bool bUsingLines = false;
+	bool bLegacyWarning = false;
 };

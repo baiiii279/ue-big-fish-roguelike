@@ -91,12 +91,37 @@ public:
 	AActor* AcquireOpeningProjectile(TSubclassOf<AActor> ProjectileClass, const FTransform& SpawnTransform, double Damage, double LaunchSpeed, bool bCanSplit);
 	AActor* AcquireXPGem(TSubclassOf<AActor> GemClass, const FTransform& SpawnTransform);
 	AActor* AcquireEnemyProjectile(TSubclassOf<AActor> ProjectileClass, const FVector& Location, const FRotator& Rotation);
+	bool RequestEnemyShot(TSubclassOf<AActor> ProjectileClass, const FVector& Origin, const FVector& Direction, double Speed, double Range, double HitRadius, double Damage, bool bBossShot);
+	AActor* AcquireGptSkillWarning(TSubclassOf<AActor> WarningClass);
+	bool ReleaseGptSkillWarning(AActor* Warning);
+	bool IsPooledClass(const UClass* ActorClass) const;
+	AActor* RequestWaveEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform);
+	bool RequestEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn, bool bAlwaysSpawn = true);
+	int32 GetWaveSpawnGateCount(int32 ExistingCount) const;
+	int32 GetPendingEnemySpawnCount() const;
+	AActor* RequestDamageText(AActor* Owner, const FTransform& SpawnTransform, float Amount);
+	void ReleaseDamageText(AActor* Actor);
+	void SetActivationBudget(int32 PerFrame);
+	int32 GetActivationBudget() const;
+	int32 GetPendingActivationCount() const;
 	bool ReleaseOpeningProjectile(AActor* Projectile);
 	bool ReleaseXPGem(AActor* Gem);
 	bool ReleaseEnemyProjectile(AActor* Projectile);
 	FString GetReport() const;
 
 private:
+	struct FPendingActivation
+	{
+		TWeakObjectPtr<AActor> ReservedActor;
+		TFunction<void()> Run;
+	};
+	struct FTimedRelease
+	{
+		TWeakObjectPtr<AActor> Actor;
+		float Remaining = 0.0f;
+		uint8 Kind = 255;
+	};
+
 	FBigFishActorPoolBucket* FindBucket(const UClass* ActorClass);
 	const FBigFishActorPoolBucket* FindBucket(const UClass* ActorClass) const;
 	FBigFishActorPoolBucket& GetOrCreateBucket(UClass* ActorClass, uint8 Kind);
@@ -108,12 +133,27 @@ private:
 	void ResetOpeningProjectile(AActor* Actor, const FTransform& SpawnTransform, double Damage, double LaunchSpeed, bool bCanSplit);
 	void ResetXPGem(AActor* Actor, const FTransform& SpawnTransform);
 	void ResetEnemyProjectile(AActor* Actor, const FVector& Location, const FRotator& Rotation);
+	void PrepareEnemyProjectile(AActor* Actor, const FVector& Location, const FRotator& Rotation);
+	void ActivateEnemyProjectile(AActor* Actor);
 	AActor* SpawnOpeningProjectile(UClass* ProjectileClass, const FTransform& SpawnTransform, double Damage, double LaunchSpeed, bool bCanSplit);
 	AActor* SpawnXPGem(UClass* GemClass, const FTransform& SpawnTransform);
 	AActor* SpawnEnemyProjectile(UClass* ProjectileClass, const FVector& Location, const FRotator& Rotation);
 	void ReleaseAllActive();
 	void ReleaseOverflow(AActor* Actor);
 	void TrackOverflow(AActor* Actor, UClass* ActorClass);
+	void EnsureBudgetFrame();
+	bool CanSpendActivation(bool bAllowReserve);
+	void SpendActivation();
+	bool TryDeferNonPriority();
+	void EnqueuePending(TWeakObjectPtr<AActor> ReservedActor, TFunction<void()> Run);
+	bool CancelPendingReserved(AActor* Actor);
+	void ProcessPending();
+	void ClearPending();
+	void EnqueueEnemySpawn(UClass* EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn, bool bAlwaysSpawn);
+	void SpawnEnemyNow(UClass* EnemyClass, const FTransform& SpawnTransform, const TFunction<void(AActor*)>& AfterSpawn, bool bAlwaysSpawn);
+	void ActivateDamageText(AActor* Actor, AActor* Owner, const FTransform& SpawnTransform, float Amount);
+	void ScheduleRelease(AActor* Actor, float Delay, uint8 Kind);
+	void UpdateTimedReleases(float DeltaTime);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> StrongActors;
@@ -130,5 +170,21 @@ private:
 	FBoolProperty* RunEndedProperty = nullptr;
 	bool bPrewarmed = false;
 	bool bWasRunActive = false;
+	bool bBudgetEnabled = false;
 	int32 ResetCount = 0;
+	int32 ActivationBudget = 24;
+	int32 PendingEnemySpawns = 0;
+	int32 BudgetDeferred = 0;
+	int32 BudgetActivated = 0;
+	int32 BudgetMaxFrameActivated = 0;
+	int32 BudgetLimitedFrames = 0;
+	int32 BudgetWarningDeferred = 0;
+	int32 BudgetReserve = 4;
+	uint64 BudgetFrame = MAX_uint64;
+	int32 FrameActivations = 0;
+	TArray<FPendingActivation> PendingActivations;
+	TArray<FTimedRelease> TimedReleases;
+	UClass* DamageTextClass = nullptr;
+	FBigFishNumberField DamageTextLife;
+	FBigFishNumberField DamageTextConfigLife;
 };
