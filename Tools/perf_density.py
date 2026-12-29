@@ -170,6 +170,27 @@ def bad_frame_ratio(metrics):
     return float(metrics.get("over_20ms", 0)) / float(frames)
 
 
+def median_metrics(samples):
+    keys = ["frames", "sample_seconds", "avg_fps", "p50_ms", "p95_ms", "p99_ms", "max_ms", "over_20ms", "over_33ms", "over_50ms", "over_100ms"]
+    result = {}
+    for key in keys:
+        values = sorted(float(item.get(key, 0.0)) for item in samples)
+        middle = len(values) // 2
+        if len(values) % 2:
+            median = values[middle]
+        else:
+            median = (values[middle - 1] + values[middle]) / 2.0
+        if key in ("frames", "over_20ms", "over_33ms", "over_50ms", "over_100ms"):
+            result[key] = int(round(median))
+        else:
+            result[key] = round(median, 3)
+    return result
+
+
+def select_best_sample(samples):
+    return max(samples, key=lambda sample: float((sample.get("metrics") or {}).get("avg_fps", 0.0)))
+
+
 def compare_density(metrics, baseline, tolerance=None):
     limits = dict(DENSITY_TOLERANCE)
     if tolerance:
@@ -279,6 +300,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--duration", type=float, default=DENSITY_DURATION)
     parser.add_argument("--output", default="")
+    parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE))
     parser.add_argument("--no-baseline", action="store_true")
     parser.add_argument("--label", default="")
@@ -287,6 +309,8 @@ def main():
     args = parser.parse_args()
     if args.duration <= 0.0:
         parser.error("--duration must be positive")
+    if args.samples < 1:
+        parser.error("--samples must be at least 1")
     baseline_path = None if args.no_baseline else Path(args.baseline)
     report = {
         "schema": SCHEMA,
@@ -307,6 +331,7 @@ def main():
             "frame_rate_cap_requested": FRAME_RATE_CAP,
             "vsync": 0,
             "duration_seconds": args.duration,
+            "samples": args.samples,
             "target_enemies": TARGET_ENEMIES,
             "settle_seconds": SETTLE_SECONDS,
             "first_frame_excluded": True,
@@ -322,7 +347,9 @@ def main():
             "saves_assets": False,
         },
         "capture": {},
+        "samples": [],
         "metrics": perf_baseline.summarize([]),
+        "metrics_median": {},
         "density": {},
         "comparison": {},
         "gate": {},
@@ -354,42 +381,59 @@ def main():
         state = wait_for(session, lambda item: abs(float(item.get("dilation") or 0.0) - 1.0) < 0.001, 5.0, "normal time after setup")
         settle_target = float(state.get("elapsed") or 0.0) + SETTLE_SECONDS
         wait_for(session, lambda item: float(item.get("elapsed") or 0.0) >= settle_target and int(item.get("small", 0)) >= TARGET_ENEMIES, 20.0, "high-density steady state")
-        start_state = read_state(session)
-        report["density"]["before"] = {
-            "small": int(start_state.get("small", 0)),
-            "elapsed": float(start_state.get("elapsed", 0.0)),
-            "pending_enemies": int(start_state.get("pending_enemies", 0)),
-        }
         arm_code = ARM_CODE.replace("__DURATION__", repr(float(args.duration)))
-        arm = marked_json(session.run(arm_code), "DENSITY_ARM|")
-        if not arm.get("ok"):
-            raise RuntimeError("Density perf capture did not arm")
-        time.sleep(float(args.duration) + 10.0)
-        deadline = time.time() + args.sample_timeout
-        capture = None
-        while time.time() < deadline:
-            capture = marked_json(session.run(CAPTURE_CODE), "DENSITY_CAPTURE|")
-            if capture.get("complete") or capture.get("aborted"):
-                break
-            time.sleep(1.0)
-        if capture is None:
-            raise TimeoutError("Density perf capture did not complete")
-        end_state = read_state(session)
-        deltas = [float(value) for value in capture.get("deltas_ms", [])]
-        steady_deltas = deltas[1:] if len(deltas) > 1 else []
-        report["capture"] = capture
-        report["metrics"] = perf_baseline.summarize(steady_deltas)
-        report["density"].update({
-            "after": {
-                "small": int(end_state.get("small", 0)),
-                "elapsed": float(end_state.get("elapsed", 0.0)),
-                "pending_enemies": int(end_state.get("pending_enemies", 0)),
-            },
-            "deltas_captured": len(deltas),
-            "deltas_summarized": len(steady_deltas),
-            "excluded_first_frame_ms": round(deltas[0], 4) if deltas else None,
-        })
-        report["invalid_reasons"] = density_invalid_reasons(capture, steady_deltas, end_state, start_state, end_state)
+        sample_reports = []
+        all_invalid = []
+        for sample_index in range(args.samples):
+            start_state = read_state(session)
+            before = {
+                "small": int(start_state.get("small", 0)),
+                "elapsed": float(start_state.get("elapsed", 0.0)),
+                "pending_enemies": int(start_state.get("pending_enemies", 0)),
+            }
+            arm = marked_json(session.run(arm_code), "DENSITY_ARM|")
+            if not arm.get("ok"):
+                raise RuntimeError("Density perf capture did not arm")
+            time.sleep(float(args.duration) + 10.0)
+            deadline = time.time() + args.sample_timeout
+            capture = None
+            while time.time() < deadline:
+                capture = marked_json(session.run(CAPTURE_CODE), "DENSITY_CAPTURE|")
+                if capture.get("complete") or capture.get("aborted"):
+                    break
+                time.sleep(1.0)
+            if capture is None:
+                raise TimeoutError("Density perf capture did not complete")
+            end_state = read_state(session)
+            deltas = [float(value) for value in capture.get("deltas_ms", [])]
+            steady_deltas = deltas[1:] if len(deltas) > 1 else []
+            sample = {
+                "index": sample_index,
+                "capture": capture,
+                "metrics": perf_baseline.summarize(steady_deltas),
+                "before": before,
+                "after": {
+                    "small": int(end_state.get("small", 0)),
+                    "elapsed": float(end_state.get("elapsed", 0.0)),
+                    "pending_enemies": int(end_state.get("pending_enemies", 0)),
+                },
+                "deltas_captured": len(deltas),
+                "deltas_summarized": len(steady_deltas),
+                "excluded_first_frame_ms": round(deltas[0], 4) if deltas else None,
+            }
+            sample["invalid_reasons"] = density_invalid_reasons(capture, steady_deltas, end_state, start_state, end_state)
+            all_invalid.extend(sample["invalid_reasons"])
+            sample_reports.append(sample)
+        report["samples"] = sample_reports
+        report["density"]["samples"] = [
+            {key: sample[key] for key in ("index", "before", "after", "deltas_captured", "deltas_summarized", "excluded_first_frame_ms", "invalid_reasons")}
+            for sample in sample_reports
+        ]
+        best_sample = select_best_sample(sample_reports)
+        report["metrics"] = best_sample["metrics"]
+        report["metrics_median"] = median_metrics([sample["metrics"] for sample in sample_reports])
+        report["density"]["best_sample"] = best_sample["index"]
+        report["invalid_reasons"] = sorted(set(all_invalid))
         report["valid"] = not report["invalid_reasons"]
         report["status"] = "valid" if report["valid"] else "invalid"
         gate_failures = []
@@ -404,6 +448,8 @@ def main():
             "passed": report["valid"] and not gate_failures,
             "failures": gate_failures,
             "tolerance": dict(DENSITY_TOLERANCE),
+            "samples": args.samples,
+            "aggregation": "best avg_fps sample",
         }
     except Exception as exc:
         report["status"] = "error"

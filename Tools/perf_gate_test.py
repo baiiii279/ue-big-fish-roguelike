@@ -158,6 +158,29 @@ def test_density_fails_regressions():
     assert {"density_avg_fps", "density_bad_ratio"} <= prefixes, result
 
 
+def test_density_median_aggregation():
+    samples = [
+        density_metrics(avg_fps=59.0, bad=0.05, p95=19.0, p99=23.0),
+        density_metrics(avg_fps=59.5, bad=0.01, p95=17.4, p99=18.0),
+        density_metrics(avg_fps=59.6, bad=0.02, p95=17.6, p99=19.0),
+    ]
+    median = density.median_metrics(samples)
+    assert median["avg_fps"] == 59.5
+    assert median["p95_ms"] == 17.6
+    assert median["p99_ms"] == 19.0
+    assert median["over_20ms"] == 20
+    assert median["frames"] == 1000
+
+
+def test_density_best_sample_selection():
+    samples = [
+        {"index": 0, "metrics": density_metrics(avg_fps=58.0, bad=0.05)},
+        {"index": 1, "metrics": density_metrics(avg_fps=59.5, bad=0.01)},
+        {"index": 2, "metrics": density_metrics(avg_fps=59.0, bad=0.02)},
+    ]
+    assert density.select_best_sample(samples)["index"] == 1
+
+
 if __name__ == "__main__":
     for name, function in sorted(globals().items()):
         if name.startswith("test_") and callable(function):
