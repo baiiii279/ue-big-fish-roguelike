@@ -114,6 +114,7 @@ namespace
 		FNumValue MoveSpeed;
 		FNumValue Health;
 		FNumValue MaxHealth;
+		FIntProperty* EnemyKind = nullptr;
 		FBoolProperty* FinalBossProperty = nullptr;
 		UFunction* MoveSpeedFunction = nullptr;
 		FNumericProperty* MoveSpeedReturn = nullptr;
@@ -147,6 +148,7 @@ namespace
 		Info.MoveSpeed.Resolve(Class, TEXT("MoveSpeed"));
 		Info.Health.Resolve(Class, TEXT("Health"));
 		Info.MaxHealth.Resolve(Class, TEXT("MaxHealth"));
+		Info.EnemyKind = FindFProperty<FIntProperty>(Class, TEXT("EnemyKind"));
 		Info.FinalBossProperty = FindFProperty<FBoolProperty>(Class, TEXT("bFinalBoss"));
 		Info.MoveSpeedFunction = Class->FindFunctionByName(TEXT("GetCurrentMoveSpeed"));
 		Info.MoveSpeedReturn = nullptr;
@@ -600,14 +602,27 @@ namespace
 
 	void CallApplyPlayerDamage(UObject* GameMode, double Damage)
 	{
-		UFunction* Func = GameMode ? GameMode->FindFunction(TEXT("ApplyPlayerDamage")) : nullptr;
-		if (!Func)
+		if (!GameMode)
+		{
+			return;
+		}
+		static TWeakObjectPtr<UClass> CachedClass;
+		static UFunction* DamageFunction = nullptr;
+		static FNumValue HealthField;
+		UClass* Class = GameMode->GetClass();
+		if (CachedClass.Get() != Class)
+		{
+			CachedClass = Class;
+			DamageFunction = Class->FindFunctionByName(TEXT("ApplyPlayerDamage"));
+			HealthField.Resolve(Class, TEXT("Health"));
+		}
+		if (!DamageFunction)
 		{
 			return;
 		}
 
-		FStructOnScope Parms(Func);
-		for (TFieldIterator<FProperty> It(Func); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
+		FStructOnScope Parms(DamageFunction);
+		for (TFieldIterator<FProperty> It(DamageFunction); It && It->HasAnyPropertyFlags(CPF_Parm); ++It)
 		{
 			FNumericProperty* Num = CastField<FNumericProperty>(*It);
 			if (Num && Num->IsFloatingPoint() && !It->HasAnyPropertyFlags(CPF_ReturnParm))
@@ -615,11 +630,10 @@ namespace
 				Num->SetFloatingPointPropertyValue(It->ContainerPtrToValuePtr<void>(Parms.GetStructMemory()), Damage);
 			}
 		}
-		double Before = 0.0;
-		const bool bHasHealth = ReadActorDouble(GameMode, TEXT("Health"), Before);
-		GameMode->ProcessEvent(Func, Parms.GetStructMemory());
-		double After = 0.0;
-		if (bHasHealth && IsValid(GameMode) && ReadActorDouble(GameMode, TEXT("Health"), After) && After < Before)
+		const bool bHasHealth = HealthField.IsValid();
+		const double Before = bHasHealth ? HealthField.Get(GameMode) : 0.0;
+		GameMode->ProcessEvent(DamageFunction, Parms.GetStructMemory());
+		if (bHasHealth && IsValid(GameMode) && HealthField.Get(GameMode) < Before)
 		{
 			ShowHarborImpact(UGameplayStatics::GetPlayerPawn(GameMode, 0));
 		}
@@ -4413,8 +4427,8 @@ void UBigFishRunLibrary::PlayEnemyHitSound(AActor* Enemy)
 		TEXT("/Game/Game/Audio/SFX/S_SFX_HitC.S_SFX_HitC")
 	};
 
-	int32 Kind = 0;
-	ReadActorInt(Enemy, TEXT("EnemyKind"), Kind);
+	const FIntProperty* KindProperty = GetEnemyClassInfo(Enemy->GetClass())->EnemyKind;
+	const int32 Kind = KindProperty ? KindProperty->GetPropertyValue_InContainer(Enemy) : 0;
 	if (Kind >= 4)
 	{
 		USoundBase* Sound = CachedEnemyHitSound(3, TEXT("/Game/Game/Audio/SFX/S_SFX_BossHit.S_SFX_BossHit"));
