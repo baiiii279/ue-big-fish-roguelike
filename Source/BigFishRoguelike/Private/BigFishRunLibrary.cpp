@@ -3311,8 +3311,11 @@ int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, d
 		{
 			ReleaseOpeningProjectile(Actor);
 			++DestroyedCount;
-			Registry.Actors.RemoveAtSwap(Index);
 			ExitTimes.Remove(Actor);
+			if (!IsValid(Actor))
+			{
+				Registry.Actors.RemoveAtSwap(Index);
+			}
 		}
 	}
 
@@ -4749,4 +4752,18 @@ FString UBigFishRunLibrary::GetCombatPoolReport(UObject* WorldContextObject)
 		return Pool->GetReport();
 	}
 	return FString();
+}
+
+bool UBigFishRunLibrary::IsCombatActorActive(AActor* Actor)
+{
+	if (!IsValid(Actor))
+	{
+		return false;
+	}
+	UBigFishActorPoolSubsystem* Pool = ActorPoolOf(Actor);
+	if (Pool && Pool->IsPooledActor(Actor))
+	{
+		return Pool->IsActiveActor(Actor);
+	}
+	return true;
 }

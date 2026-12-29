@@ -126,6 +126,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
 	static FString GetCombatPoolReport(UObject* WorldContextObject);
 
+	UFUNCTION(BlueprintPure, Category = "BigFish|Pool")
+	static bool IsCombatActorActive(AActor* Actor);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Feedback", meta = (DefaultToSelf = "Enemy"))
 	static void BeginEnemyHitFlash(AActor* Enemy);
 

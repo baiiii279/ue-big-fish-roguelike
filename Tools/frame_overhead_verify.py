@@ -53,14 +53,14 @@ print('HUDSTATE|'+json.dumps(collect_hud_state(), ensure_ascii=False))
 PROJECTILES = PRE + r'''
 import json
 cls=unreal.load_class(None,'/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C')
-actors=[a for a in unreal.GameplayStatics.get_all_actors_of_class(w,cls) if unreal.SystemLibrary.is_valid(a)] if cls and w else []
+actors=[a for a in unreal.GameplayStatics.get_all_actors_of_class(w,cls) if unreal.SystemLibrary.is_valid(a) and bool(unreal.BigFishRunLibrary.is_combat_actor_active(a))] if cls and w else []
 print('PROJECTILES|'+json.dumps({'count':len(actors),'names':[str(a.get_path_name()) for a in actors[:8]]}))
 '''
 
 BOUNDARY_PREP = PRE + r'''
 import json
 cls=unreal.load_class(None,'/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C')
-actors=[a for a in unreal.GameplayStatics.get_all_actors_of_class(w,cls) if unreal.SystemLibrary.is_valid(a)] if cls and w else []
+actors=[a for a in unreal.GameplayStatics.get_all_actors_of_class(w,cls) if unreal.SystemLibrary.is_valid(a) and bool(unreal.BigFishRunLibrary.is_combat_actor_active(a))] if cls and w else []
 if len(actors) < 2:
     print('BOUNDARY_PREP|'+json.dumps({'ok':False,'count':len(actors)}))
 else:
@@ -107,7 +107,7 @@ if cls and w:
     for a in unreal.GameplayStatics.get_all_actors_of_class(w,cls):
         p=str(a.get_path_name())
         if p in paths:
-            found[p]=bool(unreal.SystemLibrary.is_valid(a))
+            found[p]=bool(unreal.SystemLibrary.is_valid(a)) and bool(unreal.BigFishRunLibrary.is_combat_actor_active(a))
 print('BOUNDARY_STATE|'+json.dumps({'time':float(unreal.GameplayStatics.get_time_seconds(w)),'found':found}))
 '''
 
@@ -119,9 +119,12 @@ if cls and w:
     for a in unreal.GameplayStatics.get_all_actors_of_class(w,cls):
         if str(a.get_path_name()) in paths and unreal.SystemLibrary.is_valid(a):
             try:
-                a.destroy_actor()
+                unreal.BigFishRunLibrary.release_opening_projectile(a)
             except Exception:
-                pass
+                try:
+                    a.destroy_actor()
+                except Exception:
+                    pass
 print('BOUNDARY_CLEAN|done')
 '''
 
