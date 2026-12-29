@@ -61,6 +61,12 @@ BOUNDARY_PREP = PRE + r'''
 import json
 cls=unreal.load_class(None,'/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C')
 actors=[a for a in unreal.GameplayStatics.get_all_actors_of_class(w,cls) if unreal.SystemLibrary.is_valid(a) and bool(unreal.BigFishRunLibrary.is_combat_actor_active(a))] if cls and w else []
+if cls and w:
+    for index in range(2 - len(actors)):
+        tf=unreal.Transform(location=unreal.Vector(0.0,0.0,0.0),rotation=unreal.Rotator(0.0,0.0,0.0),scale=unreal.Vector(1.0,1.0,1.0))
+        extra=unreal.BigFishRunLibrary.acquire_opening_projectile(w,cls,tf,1.0,1800.0)
+        if extra:
+            actors.append(extra)
 if len(actors) < 2:
     print('BOUNDARY_PREP|'+json.dumps({'ok':False,'count':len(actors)}))
 else:
