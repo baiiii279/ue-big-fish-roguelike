@@ -96,11 +96,6 @@ else:
     print('PERF_START|' + json.dumps({'ok': ok}))
 '''
 
-COMPLETE_CODE = r'''
-import unreal
-print('PERF_COMPLETE|' + ('1' if unreal.BigFishRunLibrary.is_perf_capture_complete() else '0'))
-'''
-
 CAPTURE_CODE = r'''
 import json
 import unreal

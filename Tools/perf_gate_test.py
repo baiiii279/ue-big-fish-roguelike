@@ -59,6 +59,9 @@ def test_summary_and_windows():
     throttled = baseline.throttle_stats([16.0, 333.0, 333.0, 333.0, 16.0])
     assert throttled["longest_run"] == 3
     assert baseline.throttle_stats([16.0, 333.0, 16.0])["longest_run"] == 1
+    capture = {"complete": True, "started": True, "frame_rate_cap": 60.0, "vsync": 0, "hit_sounds": {"events": 1, "loaded": 1}}
+    reasons = baseline.invalid_reasons(capture, [16.0, 333.0, 333.0], {"bgm_audible": True, "dilation": 1.0}, {"cold": {"frames": 1}, "steady": {"frames": 1}})
+    assert "editor_background_throttle" in reasons
 
 
 def test_material_warning_lines():
