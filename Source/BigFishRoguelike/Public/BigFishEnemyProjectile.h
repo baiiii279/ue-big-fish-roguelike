@@ -33,6 +33,8 @@ public:
 	FVector Direction = FVector::ZeroVector;
 
 	bool Launch(const FVector& InDirection, double InSpeed, double InRange, double InHitRadius, double InDamage, bool bBossShot = false);
+	void DeactivateForPool();
+	void ResetForPool();
 
 private:
 	bool bLaunched = false;

@@ -1,5 +1,6 @@
 #include "BigFishRunLibrary.h"
 #include "EnemyAttackPose.h"
+#include "BigFishActorPool.h"
 #include "BigFishEnemyProjectile.h"
 #include "BigFishBodyMotionComponent.h"
 #include "Engine/StaticMesh.h"
@@ -1502,12 +1503,10 @@ namespace
 			}
 			const FVector ShotDirection = UBigFishWeaponLibrary::GetOpeningShotDirection(FanDirection, static_cast<float>(Yaw));
 			const FVector SpawnLocation = Origin + ShotDirection * SpawnOffset;
-			FActorSpawnParameters Params;
-			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			ABigFishEnemyProjectile* Projectile = World->SpawnActor<ABigFishEnemyProjectile>(ProjectileClass, SpawnLocation, ShotDirection.Rotation(), Params);
+			ABigFishEnemyProjectile* Projectile = Cast<ABigFishEnemyProjectile>(UBigFishRunLibrary::AcquireEnemyProjectile(World, ProjectileClass, SpawnLocation, ShotDirection.Rotation()));
 			if (Projectile && !Projectile->Launch(ShotDirection, State.FanProjectileSpeed, State.FanProjectileRange, State.FanProjectileRadius, State.FanDamage, true))
 			{
-				Projectile->Destroy();
+				UBigFishRunLibrary::ReleaseEnemyProjectile(Projectile);
 			}
 		}
 	}
@@ -2124,12 +2123,10 @@ namespace
 		{
 			return;
 		}
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		ABigFishEnemyProjectile* Projectile = World->SpawnActor<ABigFishEnemyProjectile>(ProjectileClass, Origin, Direction.Rotation(), Params);
+		ABigFishEnemyProjectile* Projectile = Cast<ABigFishEnemyProjectile>(UBigFishRunLibrary::AcquireEnemyProjectile(World, ProjectileClass, Origin, Direction.Rotation()));
 		if (Projectile && !Projectile->Launch(Direction, Speed, Range, Radius, Damage, bBossShot))
 		{
-			Projectile->Destroy();
+			UBigFishRunLibrary::ReleaseEnemyProjectile(Projectile);
 		}
 	}
 
@@ -2673,14 +2670,12 @@ namespace
 		{
 			return;
 		}
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			const double Angle = 2.0 * UE_PI * static_cast<double>(Index) / static_cast<double>(Count);
 			const double Radius = 55.0 + 35.0 * static_cast<double>(Index % 3);
 			const FVector GemLocation(Location.X + FMath::Cos(Angle) * Radius, Location.Y + FMath::Sin(Angle) * Radius, Location.Z);
-			World->SpawnActor<AActor>(GemClass, GemLocation, FRotator::ZeroRotator, Params);
+			UBigFishRunLibrary::AcquireXPGem(World, GemClass, FTransform(FRotator::ZeroRotator, GemLocation));
 		}
 	}
 
@@ -4440,4 +4435,97 @@ void UBigFishRunLibrary::CaptureHudToastLayout(UWorld* World, FString& OutReport
 		Lines.Add(FString::Printf(TEXT("kind=%s|ax=%.2f|ay=%.2f|aw=%.2f|ah=%.2f|dw=%.2f|dh=%.2f|vis=%s|text=%s"), Name, Position.X, Position.Y, Size.X, Size.Y, Desired.X, Desired.Y, *Visibility, *Label));
 	}
 	OutReport = FString::Join(Lines, TEXT("\n"));
+}
+
+namespace
+{
+	UBigFishActorPoolSubsystem* ActorPoolOf(UObject* Context)
+	{
+		UWorld* World = Context ? Context->GetWorld() : nullptr;
+		return World ? World->GetSubsystem<UBigFishActorPoolSubsystem>() : nullptr;
+	}
+}
+
+AActor* UBigFishRunLibrary::AcquireOpeningProjectile(UObject* WorldContextObject, TSubclassOf<AActor> ProjectileClass, FTransform SpawnTransform, double Damage, double LaunchSpeed)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->AcquireOpeningProjectile(ProjectileClass, SpawnTransform, Damage, LaunchSpeed, true);
+	}
+	return nullptr;
+}
+
+AActor* UBigFishRunLibrary::AcquireXPGem(UObject* WorldContextObject, TSubclassOf<AActor> GemClass, FTransform SpawnTransform)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->AcquireXPGem(GemClass, SpawnTransform);
+	}
+	return nullptr;
+}
+
+AActor* UBigFishRunLibrary::AcquireEnemyProjectile(UObject* WorldContextObject, TSubclassOf<AActor> ProjectileClass, FVector Location, FRotator Rotation)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->AcquireEnemyProjectile(ProjectileClass, Location, Rotation);
+	}
+	return nullptr;
+}
+
+void UBigFishRunLibrary::ReleaseOpeningProjectile(AActor* Projectile)
+{
+	if (!IsValid(Projectile))
+	{
+		return;
+	}
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(Projectile))
+	{
+		if (Pool->ReleaseOpeningProjectile(Projectile))
+		{
+			return;
+		}
+	}
+	Projectile->Destroy();
+}
+
+void UBigFishRunLibrary::ReleaseXPGem(AActor* Gem)
+{
+	if (!IsValid(Gem))
+	{
+		return;
+	}
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(Gem))
+	{
+		if (Pool->ReleaseXPGem(Gem))
+		{
+			return;
+		}
+	}
+	Gem->Destroy();
+}
+
+void UBigFishRunLibrary::ReleaseEnemyProjectile(AActor* Projectile)
+{
+	if (!IsValid(Projectile))
+	{
+		return;
+	}
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(Projectile))
+	{
+		if (Pool->ReleaseEnemyProjectile(Projectile))
+		{
+			return;
+		}
+	}
+	Projectile->Destroy();
+}
+
+FString UBigFishRunLibrary::GetCombatPoolReport(UObject* WorldContextObject)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->GetReport();
+	}
+	return FString();
 }
