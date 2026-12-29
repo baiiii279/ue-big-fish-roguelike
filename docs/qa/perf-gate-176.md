@@ -93,4 +93,6 @@
 
 合并后的无窗口全量回归 `r6-suite-final` 中，`warning_pool_verify`、`combat_prewarm_verify`、`projectile_pool_verify`、`frame_overhead_verify`、`r8_pie_verify`、`bgm_verify`、`arena_material_verify`、`perf_baseline`、`perf_density` 均退出 0。`combat_ux_verify` 在该轮因玩家先受 1 点接触伤害进入 `PlayerHurtInvuln`，测试的 20 点伤害被忽略、药水只回复到满血而失败；改为在验证的内存 CDO 中设置 `EnemyContactDamage=0` 后，断言未改动，`combat_ux_verify` 重跑通过。该测试隔离修复在 `08dc777`。
 
+在 `12aa1cb` 上按性能先测的顺序重跑全量套件 `r6-suite-final3`，10 个脚本全部退出 0。复测的 40 秒门禁为 2385 帧：稳态 p95 17.736ms、p99 21.588ms、>50ms 0 帧；冷启动最大 42.362ms、>33ms 1 帧、>100ms 0 帧。高密度最优样本 59.845 FPS、p95 17.576ms、p99 18.728ms、>20ms 2/897 帧；相对 main 基线平均 FPS +0.003、>20ms 比例 -0.223 个百分点、p95 +0.225ms、p99 +0.044ms。连续先跑 8 项功能回归后再测性能会因机器热降频超过预算，因此 CI 把性能门禁放在构建后的第一步。
+
 CI 在 `.github/workflows/r8-verify.yml` 的 `r8-pie` 作业中构建后先运行 `python Tools/perf_baseline.py --output perf-baseline-ci.json` 与 `python Tools/perf_density.py --output perf-density-ci.json`，再运行既有功能回归；连续启动多次编辑器后机器会热降频，性能样本必须先测。Ubuntu 的脚本检查作业追加通过 `perf_gate_test.py` 与脚本编译检查。
