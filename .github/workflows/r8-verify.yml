@@ -16,7 +16,9 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile verification scripts
-        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/arena_material_verify.py Tools/ue_session.py Tools/ue_remote.py
+        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/arena_material_verify.py Tools/ue_session.py Tools/ue_remote.py Tools/perf_baseline.py Tools/perf_density.py Tools/perf_gate_test.py
+      - name: Run perf gate arithmetic tests
+        run: python Tools/perf_gate_test.py
 
   r8-pie:
     if: ${{ vars.R8_PIE_RUNNER_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -29,6 +31,12 @@ jobs:
       - name: Build editor module
         shell: powershell
         run: "& \"$env:UE_ROOT\\Engine\\Build\\BatchFiles\\Build.bat\" BigFishRoguelikeEditor Win64 Development -Project=\"$PWD\\BigFishRoguelike.uproject\" -WaitMutex -FromMsBuild"
+      - name: Run cold-start performance gate
+        shell: powershell
+        run: python Tools/perf_baseline.py --output perf-baseline-ci.json
+      - name: Run high-density performance regression
+        shell: powershell
+        run: python Tools/perf_density.py --output perf-density-ci.json
       - name: Run R8 PIE verification
         shell: powershell
         run: python Tools/r8_pie_verify.py

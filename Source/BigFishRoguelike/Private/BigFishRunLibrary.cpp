@@ -29,6 +29,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "RenderTimer.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UObject/StructOnScope.h"
@@ -3397,6 +3398,18 @@ int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, d
 
 namespace
 {
+	struct FPerfSlowFrame
+	{
+		int32 Index = 0;
+		float DeltaMs = 0.0f;
+		float GameMs = 0.0f;
+		float RenderMs = 0.0f;
+		float GameWaitMs = 0.0f;
+		float RenderWaitMs = 0.0f;
+		float RhiMs = 0.0f;
+		float SwapMs = 0.0f;
+	};
+
 	struct FPerfCapture
 	{
 		TWeakObjectPtr<UWorld> World;
@@ -3418,8 +3431,10 @@ namespace
 		int32 HitSoundEvents = 0;
 		int32 HitSoundLoaded = 0;
 		uint32 HitSoundVariants = 0;
+		TArray<FPerfSlowFrame> SlowFrames;
 		bool bArmed = false;
 		bool bStarted = false;
+		bool bActiveLogged = false;
 		bool bComplete = false;
 		bool bAborted = false;
 		bool bNeedAnchor = true;
@@ -3486,6 +3501,7 @@ namespace
 		{
 			Capture.bArmed = false;
 			Capture.bAborted = true;
+			UE_LOG(LogTemp, Display, TEXT("PERF_CAPTURE_DONE aborted=1 frames=%d sample_seconds=%.4f"), Capture.Deltas.Num(), Capture.CapturedSeconds);
 			return;
 		}
 		if (!bRunActive || bManualPaused || bLevelUpOpen || GateMode != 0)
@@ -3511,11 +3527,22 @@ namespace
 		}
 
 		const double Now = FPlatformTime::Seconds();
-		if (!Capture.bStarted || Capture.bNeedAnchor)
+		if (!Capture.bStarted)
 		{
 			Capture.bStarted = true;
+			Capture.bNeedAnchor = true;
+			Capture.LastTime = Now;
+			return;
+		}
+		if (Capture.bNeedAnchor)
+		{
 			Capture.bNeedAnchor = false;
 			Capture.LastTime = Now;
+			if (!Capture.bActiveLogged)
+			{
+				Capture.bActiveLogged = true;
+				UE_LOG(LogTemp, Display, TEXT("PERF_CAPTURE_ACTIVE"));
+			}
 			return;
 		}
 		const double Delta = Now - Capture.LastTime;
@@ -3525,11 +3552,25 @@ namespace
 			return;
 		}
 		Capture.Deltas.Add(static_cast<float>(Delta));
+		const double DeltaMs = Delta * 1000.0;
+		if (DeltaMs > 20.0)
+		{
+			FPerfSlowFrame& Slow = Capture.SlowFrames.AddDefaulted_GetRef();
+			Slow.Index = Capture.Deltas.Num() - 1;
+			Slow.DeltaMs = static_cast<float>(DeltaMs);
+			Slow.GameMs = static_cast<float>(FPlatformTime::ToMilliseconds(GGameThreadTime));
+			Slow.RenderMs = static_cast<float>(FPlatformTime::ToMilliseconds(GRenderThreadTime));
+			Slow.GameWaitMs = static_cast<float>(FPlatformTime::ToMilliseconds(GGameThreadWaitTime));
+			Slow.RenderWaitMs = static_cast<float>(FPlatformTime::ToMilliseconds(GRenderThreadWaitTime));
+			Slow.RhiMs = static_cast<float>(FPlatformTime::ToMilliseconds(GRHIThreadTime));
+			Slow.SwapMs = static_cast<float>(FPlatformTime::ToMilliseconds(GSwapBufferTime));
+		}
 		Capture.CapturedSeconds += Delta;
 		if (Capture.CapturedSeconds >= Capture.TargetSeconds)
 		{
 			Capture.bComplete = true;
 			Capture.bArmed = false;
+			UE_LOG(LogTemp, Display, TEXT("PERF_CAPTURE_DONE aborted=0 frames=%d sample_seconds=%.4f"), Capture.Deltas.Num(), Capture.CapturedSeconds);
 		}
 	}
 
@@ -3589,16 +3630,27 @@ FString UBigFishRunLibrary::GetPerfCaptureReport()
 		}
 		Variants += FString::FromInt(Variant);
 	}
+	FString SlowFrames;
+	for (int32 Index = 0; Index < Capture.SlowFrames.Num(); ++Index)
+	{
+		const FPerfSlowFrame& Slow = Capture.SlowFrames[Index];
+		if (Index > 0)
+		{
+			SlowFrames += TEXT(",");
+		}
+		SlowFrames += FString::Printf(TEXT("{\"i\":%d,\"delta_ms\":%.4f,\"game_ms\":%.4f,\"render_ms\":%.4f,\"game_wait_ms\":%.4f,\"render_wait_ms\":%.4f,\"rhi_ms\":%.4f,\"swap_ms\":%.4f}"),
+			Slow.Index, Slow.DeltaMs, Slow.GameMs, Slow.RenderMs, Slow.GameWaitMs, Slow.RenderWaitMs, Slow.RhiMs, Slow.SwapMs);
+	}
 	const double FrameRateCap = GEngine ? static_cast<double>(GEngine->GetMaxFPS()) : -1.0;
 	const FString Armed = Capture.bArmed ? TEXT("true") : TEXT("false");
 	const FString Started = Capture.bStarted ? TEXT("true") : TEXT("false");
 	const FString Complete = Capture.bComplete ? TEXT("true") : TEXT("false");
 	const FString Aborted = Capture.bAborted ? TEXT("true") : TEXT("false");
 	return FString::Printf(
-		TEXT("{\"armed\":%s,\"started\":%s,\"complete\":%s,\"aborted\":%s,\"target_seconds\":%.3f,\"cold_seconds\":%.3f,\"sample_seconds\":%.4f,\"excluded_inactive\":%d,\"excluded_levelup\":%d,\"excluded_pause\":%d,\"excluded_gate\":%d,\"frame_rate_cap\":%.3f,\"vsync\":%d,\"hit_sounds\":{\"events\":%d,\"loaded\":%d,\"variants\":[%s]},\"deltas_ms\":[%s]}"),
+		TEXT("{\"armed\":%s,\"started\":%s,\"complete\":%s,\"aborted\":%s,\"target_seconds\":%.3f,\"cold_seconds\":%.3f,\"sample_seconds\":%.4f,\"excluded_inactive\":%d,\"excluded_levelup\":%d,\"excluded_pause\":%d,\"excluded_gate\":%d,\"frame_rate_cap\":%.3f,\"vsync\":%d,\"hit_sounds\":{\"events\":%d,\"loaded\":%d,\"variants\":[%s]},\"slow_frames\":[%s],\"deltas_ms\":[%s]}"),
 		*Armed, *Started, *Complete, *Aborted, Capture.TargetSeconds, Capture.ColdSeconds, Capture.CapturedSeconds,
 		Capture.ExcludedInactive, Capture.ExcludedLevelUp, Capture.ExcludedPause, Capture.ExcludedGate,
-		FrameRateCap, PerfVsync(), Capture.HitSoundEvents, Capture.HitSoundLoaded, *Variants, *Deltas);
+		FrameRateCap, PerfVsync(), Capture.HitSoundEvents, Capture.HitSoundLoaded, *Variants, *SlowFrames, *Deltas);
 }
 
 UObject* UBigFishRunLibrary::GetPrewarmedCombatAsset(UObject* WorldContextObject, const TCHAR* Path)

@@ -12,6 +12,7 @@ public class BigFishRoguelike : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
+			"RenderCore",
 			"UMG",
 			"Slate",
 			"SlateCore"

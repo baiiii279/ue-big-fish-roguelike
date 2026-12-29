@@ -38,7 +38,7 @@ class UESession:
             if time.time() >= deadline:
                 raise RuntimeError("Close UnrealEditor before starting a verification editor.")
             time.sleep(0.5)
-        args = [str(self.editor), str(PROJECT), "-unattended", "-nosplash", "-windowed", "-ResX=1280", "-ResY=720", "-log"]
+        args = [str(self.editor), str(PROJECT), "-unattended", "-nosplash", "-windowed", "-ResX=1280", "-ResY=720"]
         if not sound:
             args.insert(4, "-nosound")
         args.insert(4, "-RenderOffscreen")
