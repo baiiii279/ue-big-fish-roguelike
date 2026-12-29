@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from ue_guard import EnvironmentBusyError
+from ue_guard import EnvironmentBusyError, PerformanceEnvironmentMonitor
 from ue_session import ROOT, UESession
 
 SCHEMA = "bigfish.perf.baseline.v1"
@@ -417,8 +417,8 @@ def write_report(report, output_path):
     else:
         print("PERF_BASELINE_ERROR|" + report.get("error", "unknown"), flush=True)
     gate = report.get("gate")
-    if gate:
-        if report.get("status") == "valid" and gate.get("passed"):
+    if gate and report.get("status") == "valid":
+        if gate.get("passed"):
             print("PERF_BASELINE_PASS", flush=True)
         else:
             print("PERF_BASELINE_FAIL|" + "; ".join(gate.get("failures", [])), flush=True)
@@ -482,9 +482,12 @@ def main():
         "gate": {},
     }
     log_path = Path(args.log) if args.log else ROOT / "Saved" / "Logs" / "BigFishRoguelike.log"
+    monitor = None
     try:
         session.start(sound=True, wait_seconds=args.editor_timeout, environment_gate=True)
         report["environment_health"] = session.start_environment
+        monitor = PerformanceEnvironmentMonitor([session.proc.pid])
+        monitor.start()
         session.run(SETUP_CODE)
         deadline = time.time() + args.sample_timeout
         state = {}
@@ -503,6 +506,9 @@ def main():
         wait_for_log_marker(log_path, RUN_DONE_MARKER, log_offset, args.sample_timeout)
         capture = marked_json(session.run(CAPTURE_CODE), "PERF_CAPTURE|")
         state = read_state(session)
+        during = monitor.stop()
+        monitor = None
+        report["environment_health"]["during"] = during
         log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         deltas = [float(value) for value in capture.get("deltas_ms", [])]
         cold, steady = split_windows(deltas, args.cold)
@@ -525,7 +531,7 @@ def main():
         report["config"]["vsync_actual"] = capture.get("vsync")
         report["config"]["time_dilation_actual"] = state.get("dilation")
         report["config"]["sample_seconds_actual"] = windows["all"]["sample_seconds"]
-        report["invalid_reasons"] = invalid_reasons(capture, deltas, state, windows)
+        report["invalid_reasons"] = sorted(set(invalid_reasons(capture, deltas, state, windows) + during.get("invalid_reasons", [])))
         report["valid"] = not report["invalid_reasons"]
         report["status"] = "valid" if report["valid"] else "invalid"
         report["gate"] = evaluate_gate(report, log_text)
@@ -542,6 +548,8 @@ def main():
         report["error"] = str(exc)
         report["invalid_reasons"] = ["error"]
     finally:
+        if monitor is not None:
+            report["environment_health"]["during"] = monitor.stop()
         session.stop()
     write_report(report, args.output)
     if report["status"] == "valid":

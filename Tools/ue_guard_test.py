@@ -17,6 +17,23 @@ def test_environment_invalid_reasons():
     editor = {"cpu_percent": 10.0, "unreal_editors": [{"pid": 1, "command": "UnrealEditor.exe project"}]}
     assert ue_guard.environment_invalid_reasons(editor) == ["other_unreal_editor_running"]
     assert ue_guard.environment_invalid_reasons({"cpu_percent": None, "unreal_editors": []}) == []
+    assert abs(ue_guard._cpu_percent_between((10, 10, 10), (20, 20, 20)) - 50.0) < 0.001
+    assert ue_guard._cpu_percent_between(None, (20, 20, 20)) is None
+
+
+def test_monitor_detects_foreign_editor():
+    original = ue_guard._fast_unreal_editor_pids
+    ue_guard._fast_unreal_editor_pids = lambda: [111, 222]
+    monitor = ue_guard.PerformanceEnvironmentMonitor([111], interval=0.02)
+    try:
+        monitor.start()
+        time.sleep(0.08)
+        result = monitor.stop()
+    finally:
+        ue_guard._fast_unreal_editor_pids = original
+        monitor.stop()
+    assert result["foreign_editor_pids"] == [222], result
+    assert "other_unreal_editor_running" in result["invalid_reasons"], result
 
 
 def test_lock_round_trip_and_reentry():

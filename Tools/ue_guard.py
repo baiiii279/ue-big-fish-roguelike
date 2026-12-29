@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -188,6 +189,51 @@ def list_unreal_editors():
     return sorted(editors, key=lambda item: item["pid"])
 
 
+def _fast_unreal_editor_pids():
+    if os.name != "nt":
+        return []
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_void_p),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel32.Process32FirstW.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32FirstW.restype = wintypes.BOOL
+    kernel32.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32NextW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.CreateToolhelp32Snapshot(0x2, 0)
+    invalid = ctypes.c_void_p(-1).value
+    if not handle or handle == invalid:
+        return []
+    entry = PROCESSENTRY32W()
+    entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+    pids = []
+    try:
+        found = kernel32.Process32FirstW(handle, ctypes.byref(entry))
+        while found:
+            if entry.szExeFile.lower() in ("unrealeditor.exe", "unrealeditor-cmd.exe"):
+                pids.append(int(entry.th32ProcessID))
+            found = kernel32.Process32NextW(handle, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(handle)
+    return sorted(set(pids))
+
+
 def wait_for_no_unreal_editors(timeout=30.0, poll=1.0):
     deadline = time.time() + max(0.0, float(timeout))
     while True:
@@ -217,6 +263,18 @@ def _system_times():
     return _filetime_value(idle), _filetime_value(kernel), _filetime_value(user)
 
 
+def _cpu_percent_between(first, second):
+    if first is None or second is None:
+        return None
+    idle = second[0] - first[0]
+    kernel = second[1] - first[1]
+    user = second[2] - first[2]
+    total = kernel + user
+    if total <= 0:
+        return None
+    return max(0.0, min(100.0, (total - idle) * 100.0 / total))
+
+
 def sample_cpu_percent(seconds=1.0):
     if os.name != "nt":
         return None
@@ -227,13 +285,8 @@ def sample_cpu_percent(seconds=1.0):
     second = _system_times()
     if second is None:
         return None
-    idle = second[0] - first[0]
-    kernel = second[1] - first[1]
-    user = second[2] - first[2]
-    total = kernel + user
-    if total <= 0:
-        return None
-    return round(max(0.0, min(100.0, (total - idle) * 100.0 / total)), 1)
+    value = _cpu_percent_between(first, second)
+    return None if value is None else round(value, 1)
 
 
 def environment_snapshot(seconds=1.0):
@@ -249,3 +302,55 @@ def environment_invalid_reasons(snapshot, cpu_busy_percent=CPU_BUSY_PERCENT):
     if cpu is not None and float(cpu) > float(cpu_busy_percent):
         reasons.append("host_cpu_busy")
     return reasons
+
+
+class PerformanceEnvironmentMonitor:
+    def __init__(self, allowed_pids=(), interval=0.5, cpu_busy_percent=CPU_BUSY_PERCENT):
+        self.allowed_pids = {int(item) for item in allowed_pids}
+        self.interval = max(0.05, float(interval))
+        self.cpu_busy_percent = float(cpu_busy_percent)
+        self._stop = threading.Event()
+        self._thread = None
+        self.samples = 0
+        self.max_cpu_percent = None
+        self.foreign_editor_pids = set()
+
+    def _run(self):
+        previous = _system_times()
+        while not self._stop.wait(self.interval):
+            current = _system_times()
+            value = _cpu_percent_between(previous, current)
+            previous = current
+            if value is not None:
+                self.max_cpu_percent = value if self.max_cpu_percent is None else max(self.max_cpu_percent, value)
+            for pid in _fast_unreal_editor_pids():
+                if pid not in self.allowed_pids:
+                    self.foreign_editor_pids.add(pid)
+            self.samples += 1
+
+    def start(self):
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=max(2.0, self.interval * 4.0))
+            self._thread = None
+        return self.result()
+
+    def result(self):
+        reasons = []
+        if self.foreign_editor_pids:
+            reasons.append("other_unreal_editor_running")
+        if self.max_cpu_percent is not None and self.max_cpu_percent > self.cpu_busy_percent:
+            reasons.append("host_cpu_busy")
+        return {
+            "samples": self.samples,
+            "max_cpu_percent": None if self.max_cpu_percent is None else round(self.max_cpu_percent, 1),
+            "cpu_busy_percent": self.cpu_busy_percent,
+            "foreign_editor_pids": sorted(self.foreign_editor_pids),
+            "invalid_reasons": reasons,
+        }

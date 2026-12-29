@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from ue_guard import EnvironmentBusyError
+from ue_guard import EnvironmentBusyError, PerformanceEnvironmentMonitor
 from ue_session import ROOT, UESession
 import perf_baseline
 
@@ -365,8 +365,8 @@ def write_report(report, output_path):
         print("PERF_DENSITY_INVALID|" + ",".join(report.get("invalid_reasons", [])), flush=True)
     else:
         print("PERF_DENSITY_ERROR|" + report.get("error", "unknown"), flush=True)
-    if report.get("gate"):
-        if report.get("status") == "valid" and report["gate"].get("passed"):
+    if report.get("gate") and report.get("status") == "valid":
+        if report["gate"].get("passed"):
             print("PERF_DENSITY_PASS", flush=True)
         else:
             print("PERF_DENSITY_FAIL|" + "; ".join(report["gate"].get("failures", [])), flush=True)
@@ -440,11 +440,14 @@ def main():
         "gate": {},
     }
     session = UESession()
+    monitor = None
     try:
         if baseline_path is not None and not baseline_path.exists():
             raise RuntimeError(f"Density baseline not found: {perf_baseline.report_path(baseline_path)}")
         session.start(sound=True, wait_seconds=args.editor_timeout, environment_gate=True)
         report["environment_health"] = session.start_environment
+        monitor = PerformanceEnvironmentMonitor([session.proc.pid])
+        monitor.start()
         session.run(SETUP_CODE)
         state = wait_for(session, lambda item: bool(item.get("active")) and int(item.get("gate", -1)) == 0, 90.0, "run active")
         session.run(TIMELINE_ISOLATION_CODE)
@@ -519,7 +522,10 @@ def main():
         report["metrics_worst"] = worst
         report["metrics_best"] = best_sample["metrics"]
         report["density"]["best_sample"] = best_sample["index"]
-        report["invalid_reasons"] = sorted(set(all_invalid))
+        during = monitor.stop()
+        monitor = None
+        report["environment_health"]["during"] = during
+        report["invalid_reasons"] = sorted(set(all_invalid + during.get("invalid_reasons", [])))
         report["valid"] = not report["invalid_reasons"]
         report["status"] = "valid" if report["valid"] else "invalid"
         gate_failures = []
@@ -549,6 +555,8 @@ def main():
         report["error"] = str(exc)
         report["invalid_reasons"] = ["error"]
     finally:
+        if monitor is not None:
+            report["environment_health"]["during"] = monitor.stop()
         session.stop()
     write_report(report, args.output)
     if report["status"] == "valid":
