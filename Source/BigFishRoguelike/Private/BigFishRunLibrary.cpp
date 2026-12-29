@@ -3182,7 +3182,7 @@ int32 UBigFishRunLibrary::EnforceProjectileBounds(UObject* WorldContextObject, d
 		}
 		if (Now - ExitTime >= 0.25)
 		{
-			Actor->Destroy();
+			ReleaseOpeningProjectile(Actor);
 			++DestroyedCount;
 		}
 	}
