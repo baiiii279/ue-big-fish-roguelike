@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Templates/SubclassOf.h"
 #include "BigFishRunLibrary.generated.h"
 
 UCLASS()
@@ -103,6 +104,30 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static int32 EnforceProjectileBounds(UObject* WorldContextObject, double DeltaSeconds);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static AActor* AcquireOpeningProjectile(UObject* WorldContextObject, TSubclassOf<AActor> ProjectileClass, FTransform SpawnTransform, double Damage, double LaunchSpeed);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static AActor* AcquireXPGem(UObject* WorldContextObject, TSubclassOf<AActor> GemClass, FTransform SpawnTransform);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static AActor* AcquireEnemyProjectile(UObject* WorldContextObject, TSubclassOf<AActor> ProjectileClass, FVector Location, FRotator Rotation);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool")
+	static void ReleaseOpeningProjectile(AActor* Projectile);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool")
+	static void ReleaseXPGem(AActor* Gem);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool")
+	static void ReleaseEnemyProjectile(AActor* Projectile);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static FString GetCombatPoolReport(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Pool")
+	static bool IsCombatActorActive(AActor* Actor);
 
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Feedback", meta = (DefaultToSelf = "Enemy"))
 	static void BeginEnemyHitFlash(AActor* Enemy);

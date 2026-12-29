@@ -123,6 +123,8 @@ public:
 	bool AreCombatPrewarmAssetsReady();
 	UObject* FindPrewarmedCombatAsset(const FString& Path) const;
 	FString GetCombatPrewarmReport() const;
+	void ForgetTrackedXPOrb(AActor* Orb);
+	void ClearTrackedXPOrbs();
 
 	int32 CombatPrewarmGateBlocks = 0;
 

@@ -2,6 +2,7 @@
 
 #include "BigFishBossBarsWidget.h"
 #include "BigFishJellyMenuWidget.h"
+#include "BigFishActorPool.h"
 #include "BigFishRunLibrary.h"
 #include "BigFishWeaponLibrary.h"
 #include "Engine/AssetManager.h"
@@ -65,6 +66,7 @@ void UBigFishRunUpgradeState::Deinitialize()
 	bCombatPrewarmComplete = false;
 	bCombatPrewarmFailed = false;
 	CombatPrewarmGateBlocks = 0;
+	TrackedXPOrbs.Reset();
 	Super::Deinitialize();
 }
 
@@ -152,6 +154,16 @@ void UBigFishRunUpgradeState::OnCombatPrewarmComplete()
 	}
 	bCombatPrewarmFailed = MissingCount > 0;
 	bCombatPrewarmComplete = !bCombatPrewarmFailed && PrewarmedCombatAssets.Num() == PrewarmRequestedPaths.Num();
+	if (bCombatPrewarmComplete)
+	{
+		UWorld* World = GetWorld();
+		UBigFishActorPoolSubsystem* Pool = World ? World->GetSubsystem<UBigFishActorPoolSubsystem>() : nullptr;
+		if (!Pool || !Pool->EnsurePrewarmed())
+		{
+			bCombatPrewarmComplete = false;
+			bCombatPrewarmFailed = true;
+		}
+	}
 	UE_LOG(LogTemp, Display, TEXT("COMBAT_PREWARM complete=%d loaded=%d requested=%d missing=%d"),
 		bCombatPrewarmComplete ? 1 : 0, PrewarmedCombatAssets.Num(), PrewarmRequestedPaths.Num(), MissingCount);
 }
@@ -173,6 +185,19 @@ UObject* UBigFishRunUpgradeState::FindPrewarmedCombatAsset(const FString& Path) 
 {
 	const TObjectPtr<UObject>* Found = PrewarmedCombatAssets.Find(Path);
 	return Found ? Found->Get() : nullptr;
+}
+
+void UBigFishRunUpgradeState::ForgetTrackedXPOrb(AActor* Orb)
+{
+	if (Orb)
+	{
+		TrackedXPOrbs.Remove(TWeakObjectPtr<AActor>(Orb));
+	}
+}
+
+void UBigFishRunUpgradeState::ClearTrackedXPOrbs()
+{
+	TrackedXPOrbs.Reset();
 }
 
 FString UBigFishRunUpgradeState::GetCombatPrewarmReport() const

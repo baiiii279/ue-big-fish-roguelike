@@ -44,6 +44,25 @@ bool ABigFishEnemyProjectile::Launch(const FVector& InDirection, double InSpeed,
 	return true;
 }
 
+void ABigFishEnemyProjectile::DeactivateForPool()
+{
+	bLaunched = false;
+	SetActorHiddenInGame(true);
+	SetActorTickEnabled(false);
+	SetLifeSpan(0.0f);
+}
+
+void ABigFishEnemyProjectile::ResetForPool()
+{
+	bLaunched = false;
+	Damage = 0.0;
+	Speed = 0.0;
+	MaxRange = 0.0;
+	HitRadius = 0.0;
+	Traveled = 0.0;
+	Direction = FVector::ZeroVector;
+}
+
 void ABigFishEnemyProjectile::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -71,7 +90,7 @@ void ABigFishEnemyProjectile::Tick(float DeltaSeconds)
 		{
 			UBigFishRunLibrary::ApplyPlayerDamageFromWorld(this, Damage);
 			bLaunched = false;
-			Destroy();
+			UBigFishRunLibrary::ReleaseEnemyProjectile(this);
 			return;
 		}
 	}
@@ -80,7 +99,7 @@ void ABigFishEnemyProjectile::Tick(float DeltaSeconds)
 	if (FMath::Abs(Next.X) > Limit || FMath::Abs(Next.Y) > Limit)
 	{
 		bLaunched = false;
-		Destroy();
+		UBigFishRunLibrary::ReleaseEnemyProjectile(this);
 		return;
 	}
 
@@ -89,6 +108,6 @@ void ABigFishEnemyProjectile::Tick(float DeltaSeconds)
 	if (Traveled >= MaxRange)
 	{
 		bLaunched = false;
-		Destroy();
+		UBigFishRunLibrary::ReleaseEnemyProjectile(this);
 	}
 }
