@@ -95,7 +95,7 @@ else:
     outside, inside = actors[0], actors[1]
     neutralize(outside, unreal.Vector(3970.0,0.0,100.0))
     neutralize(inside, unreal.Vector(2500.0,0.0,100.0))
-    print('BOUNDARY_PREP|'+json.dumps({'ok':True,'t0':float(w.get_time_seconds()),'outside':str(outside.get_path_name()),'inside':str(inside.get_path_name())}))
+    print('BOUNDARY_PREP|'+json.dumps({'ok':True,'t0':float(unreal.GameplayStatics.get_time_seconds(w)),'outside':str(outside.get_path_name()),'inside':str(inside.get_path_name())}))
 '''
 
 BOUNDARY_POLL = PRE + r'''
@@ -108,7 +108,7 @@ if cls and w:
         p=str(a.get_path_name())
         if p in paths:
             found[p]=bool(unreal.SystemLibrary.is_valid(a))
-print('BOUNDARY_STATE|'+json.dumps({'time':float(w.get_time_seconds()),'found':found}))
+print('BOUNDARY_STATE|'+json.dumps({'time':float(unreal.GameplayStatics.get_time_seconds(w)),'found':found}))
 '''
 
 BOUNDARY_CLEAN = PRE + r'''
@@ -118,7 +118,10 @@ paths=set(__PATHS__)
 if cls and w:
     for a in unreal.GameplayStatics.get_all_actors_of_class(w,cls):
         if str(a.get_path_name()) in paths and unreal.SystemLibrary.is_valid(a):
-            a.destroy()
+            try:
+                a.destroy_actor()
+            except Exception:
+                pass
 print('BOUNDARY_CLEAN|done')
 '''
 
