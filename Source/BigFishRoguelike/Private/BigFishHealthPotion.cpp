@@ -165,7 +165,7 @@ bool ABigFishHealthPotion::TryPickup(const APawn* Player)
 		State->HealthPotionHealed += Healed;
 	}
 	SpawnHealPopup(PlayerLocation + FVector(0.0, 0.0, 125.0), Healed);
-	if (USoundBase* PickupSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_XPPickup.S_SFX_XPPickup")))
+	if (USoundBase* PickupSound = Cast<USoundBase>(UBigFishRunLibrary::GetPrewarmedCombatAsset(this, TEXT("/Game/Game/Audio/SFX/S_SFX_XPPickup.S_SFX_XPPickup"))))
 	{
 		UGameplayStatics::PlaySound2D(this, PickupSound, 1.0f, 0.85f);
 	}
