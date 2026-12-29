@@ -11,6 +11,7 @@ import perf_baseline
 SCHEMA = "bigfish.perf.density.v1"
 TARGET_ENEMIES = 150
 DENSITY_DURATION = 15.0
+SETTLE_SECONDS = 10.0
 FRAME_RATE_CAP = 60.0
 DEFAULT_BASELINE = ROOT / "docs" / "qa" / "perf-density-baseline-176.json"
 DENSITY_TOLERANCE = {
@@ -27,9 +28,18 @@ les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 cfg = unreal.get_default_object(unreal.load_class(None, '/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
 cfg.set_editor_property('PlayerMaxHealth', 999999.0)
 cfg.set_editor_property('BaseXPToLevel', 999999)
+for key in ('EnemyNormalHealth', 'EnemyFastHealth', 'EnemyHeavyHealth'):
+    try:
+        cfg.set_editor_property(key, 1000000000.0)
+    except Exception:
+        pass
 for index in range(1, 6):
     try:
         cfg.set_editor_property('SpawnInterval%d' % index, 100000.0)
+    except Exception:
+        pass
+    try:
+        cfg.set_editor_property('SpawnCap%d' % index, 151)
     except Exception:
         pass
 spawner_cls = unreal.load_class(None, '/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C')
@@ -107,7 +117,6 @@ import json
 import unreal
 ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 w = ues.get_game_world()
-changed = 0
 total = 0
 for actor in unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor):
     if actor.get_class().get_name() not in ('BP_Enemy_Normal_C', 'BP_Enemy_Fast_C', 'BP_Enemy_Heavy_C'):
@@ -119,12 +128,6 @@ for actor in unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor):
     except Exception:
         pass
     total += 1
-    try:
-        actor.set_editor_property('MaxHealth', 1000000000.0)
-        actor.set_editor_property('Health', 1000000000.0)
-        changed += 1
-    except Exception:
-        pass
 spawner_cls = unreal.load_class(None, '/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C')
 spawners = [a for a in unreal.GameplayStatics.get_all_actors_of_class(w, spawner_cls) if a and unreal.SystemLibrary.is_valid(a)]
 for spawner in spawners:
@@ -132,7 +135,7 @@ for spawner in spawners:
         spawner.set_editor_property('SpawnTimer', -1000000.0)
     except Exception:
         pass
-print('DENSITY_HARDEN|' + json.dumps({'changed': changed, 'total': total}))
+print('DENSITY_HARDEN|' + json.dumps({'total': total}))
 '''
 
 DILATION_CODE = r'''
@@ -222,10 +225,10 @@ def density_invalid_reasons(capture, deltas, state, start_state, end_state):
         reasons.append("vsync_enabled")
     if abs(float(state.get("dilation") or 0.0) - 1.0) > 0.001:
         reasons.append("time_dilation_not_normal")
-    if int(start_state.get("small", 0)) < TARGET_ENEMIES:
-        reasons.append("density_below_150_before_capture")
-    if int(end_state.get("small", 0)) < TARGET_ENEMIES:
-        reasons.append("density_below_150_after_capture")
+    if int(start_state.get("small", 0)) != TARGET_ENEMIES:
+        reasons.append("density_not_150_before_capture")
+    if int(end_state.get("small", 0)) != TARGET_ENEMIES:
+        reasons.append("density_not_150_after_capture")
     return sorted(set(reasons))
 
 
@@ -245,7 +248,7 @@ def wait_for(session, predicate, timeout, description):
     last = None
     while time.time() < deadline:
         last = read_state(session)
-        if "no_game" not in last and predicate(last):
+        if not last.get("no_game") and predicate(last):
             return last
         time.sleep(0.1)
     raise RuntimeError(f"Timed out waiting for {description}: {last}")
@@ -277,13 +280,14 @@ def main():
     parser.add_argument("--duration", type=float, default=DENSITY_DURATION)
     parser.add_argument("--output", default="")
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE))
+    parser.add_argument("--no-baseline", action="store_true")
     parser.add_argument("--label", default="")
     parser.add_argument("--editor-timeout", type=float, default=180.0)
     parser.add_argument("--sample-timeout", type=float, default=60.0)
     args = parser.parse_args()
     if args.duration <= 0.0:
         parser.error("--duration must be positive")
-    baseline_path = Path(args.baseline) if args.baseline else None
+    baseline_path = None if args.no_baseline else Path(args.baseline)
     report = {
         "schema": SCHEMA,
         "status": "error",
@@ -304,12 +308,16 @@ def main():
             "vsync": 0,
             "duration_seconds": args.duration,
             "target_enemies": TARGET_ENEMIES,
+            "settle_seconds": SETTLE_SECONDS,
             "first_frame_excluded": True,
             "temporary_memory_overrides": {
                 "PlayerMaxHealth": 999999.0,
                 "BaseXPToLevel": 999999,
                 "SpawnInterval1_5": 100000.0,
-                "small_enemy_Health_MaxHealth": 1000000000.0,
+                "SpawnCap1_5": 151,
+                "EnemyNormalHealth": 1000000000.0,
+                "EnemyFastHealth": 1000000000.0,
+                "EnemyHeavyHealth": 1000000000.0,
             },
             "saves_assets": False,
         },
@@ -343,7 +351,9 @@ def main():
         report["density"]["harden"] = harden
         state = wait_for(session, lambda item: item.get("active") and int(item.get("small", 0)) >= TARGET_ENEMIES, 10.0, "150 small enemies alive")
         session.run(DILATION_CODE.replace("__VALUE__", "1.0"))
-        wait_for(session, lambda item: abs(float(item.get("dilation") or 0.0) - 1.0) < 0.001 and float(item.get("elapsed") or 0.0) > float(state.get("elapsed") or 0.0) + 0.5, 10.0, "normal time after setup")
+        state = wait_for(session, lambda item: abs(float(item.get("dilation") or 0.0) - 1.0) < 0.001, 5.0, "normal time after setup")
+        settle_target = float(state.get("elapsed") or 0.0) + SETTLE_SECONDS
+        wait_for(session, lambda item: float(item.get("elapsed") or 0.0) >= settle_target and int(item.get("small", 0)) >= TARGET_ENEMIES, 20.0, "high-density steady state")
         start_state = read_state(session)
         report["density"]["before"] = {
             "small": int(start_state.get("small", 0)),

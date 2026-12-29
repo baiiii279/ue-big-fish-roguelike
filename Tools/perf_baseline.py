@@ -407,6 +407,7 @@ def main():
             "temporary_memory_overrides": {"PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999},
             "saves_assets": False,
             "gate_gameplay_thresholds": True,
+            "first_active_frame_excluded": True,
         },
         "audio": {},
         "capture": {},
@@ -449,7 +450,7 @@ def main():
         report["windows"] = {
             "cold": f"first {args.cold} s of captured gameplay by cumulative frame end time",
             "steady": f"remaining {round(args.duration - args.cold, 3)} s after cold window",
-            "excluded": "pre-run, map load, first anchor frame, gates, level-up, manual pause and run end",
+            "excluded": "pre-run, map load, prewarm/activation warmup frame, gates, level-up, manual pause and run end",
         }
         report["diagnostics"] = {"throttle": throttle_stats(deltas), "final_state": state}
         report["config"]["frame_rate_cap_actual"] = capture.get("frame_rate_cap")
