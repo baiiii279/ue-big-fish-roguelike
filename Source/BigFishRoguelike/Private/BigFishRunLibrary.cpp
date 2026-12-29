@@ -551,7 +551,7 @@ namespace
 		{
 			return;
 		}
-		UStaticMesh* Burst = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Harbor/SM_HarborHit.SM_HarborHit"));
+		UStaticMesh* Burst = Cast<UStaticMesh>(UBigFishRunLibrary::GetPrewarmedCombatAsset(Pawn, TEXT("/Game/Game/Harbor/SM_HarborHit.SM_HarborHit")));
 		if (!Burst)
 		{
 			return;
@@ -628,14 +628,9 @@ namespace
 		return States;
 	}
 
-	UMaterialInterface* CachedHitFlashMaterial()
+	UMaterialInterface* CachedHitFlashMaterial(UWorld* World)
 	{
-		static TWeakObjectPtr<UMaterialInterface> Cached;
-		if (!Cached.IsValid())
-		{
-			Cached = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Art/M_HitFlash.M_HitFlash"));
-		}
-		return Cached.Get();
+		return Cast<UMaterialInterface>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, TEXT("/Game/Game/Art/M_HitFlash.M_HitFlash")));
 	}
 
 	struct FHitSparkRecord
@@ -843,14 +838,9 @@ namespace
 		}
 	}
 
-	USoundBase* CachedEnemyHitSound(int32 Slot, const TCHAR* Path)
+	USoundBase* CachedEnemyHitSound(UWorld* World, const TCHAR* Path)
 	{
-		static TWeakObjectPtr<USoundBase> Cache[8];
-		if (!Cache[Slot].IsValid())
-		{
-			Cache[Slot] = LoadObject<USoundBase>(nullptr, Path);
-		}
-		return Cache[Slot].Get();
+		return Cast<USoundBase>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, Path));
 	}
 
 	void TickEnemyAnim(AActor* Enemy, const FEnemyClassInfo& Info, double DeltaSeconds)
@@ -2046,7 +2036,7 @@ namespace
 		{
 			return;
 		}
-		if (UStaticMesh* Asset = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Game/Harbor/SM_HarborCrest.SM_HarborCrest")))
+		if (UStaticMesh* Asset = Cast<UStaticMesh>(UBigFishRunLibrary::GetPrewarmedCombatAsset(Boss, TEXT("/Game/Game/Harbor/SM_HarborCrest.SM_HarborCrest"))))
 		{
 			UStaticMeshComponent* Crown = NewObject<UStaticMeshComponent>(Boss, TEXT("HarborCrown"));
 			Crown->SetupAttachment(Body, Socket);
@@ -2076,7 +2066,7 @@ namespace
 		UMaterialInterface* BaseMaterial = bFlashing ? FlashState->OriginalMaterial.Get() : Body->GetMaterial(0);
 		if (Enemy->FindComponentByClass<UBigFishBodyMotionComponent>())
 		{
-			if (UMaterialInterface* Regalia = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Harbor/M_HarborRegalia.M_HarborRegalia")))
+			if (UMaterialInterface* Regalia = Cast<UMaterialInterface>(UBigFishRunLibrary::GetPrewarmedCombatAsset(Enemy, TEXT("/Game/Game/Harbor/M_HarborRegalia.M_HarborRegalia"))))
 			{
 				BaseMaterial = Regalia;
 			}
@@ -2666,29 +2656,19 @@ namespace
 		}
 	}
 
-	UClass* R8EnemyClass()
+	UClass* R8EnemyClass(UWorld* World)
 	{
-		static TWeakObjectPtr<UClass> Cached;
-		if (!Cached.IsValid())
-		{
-			Cached = LoadObject<UClass>(nullptr, TEXT("/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C"));
-		}
-		return Cached.Get();
+		return Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, TEXT("/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C")));
 	}
 
-	UClass* R8XPGemClass()
+	UClass* R8XPGemClass(UWorld* World)
 	{
-		static TWeakObjectPtr<UClass> Cached;
-		if (!Cached.IsValid())
-		{
-			Cached = LoadObject<UClass>(nullptr, TEXT("/Game/Game/Pickups/BP_XPGem.BP_XPGem_C"));
-		}
-		return Cached.Get();
+		return Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, TEXT("/Game/Game/Pickups/BP_XPGem.BP_XPGem_C")));
 	}
 
 	void R8SpawnExtraXP(UWorld* World, const FVector& Location, int32 Count)
 	{
-		UClass* GemClass = R8XPGemClass();
+		UClass* GemClass = R8XPGemClass(World);
 		if (!World || !GemClass || Count <= 0)
 		{
 			return;
@@ -2706,7 +2686,7 @@ namespace
 
 	bool R8SpawnMidBoss(UWorld* World, const APawn* Player, UBigFishRunUpgradeState* State, int32 Index)
 	{
-		UClass* EnemyClass = R8EnemyClass();
+		UClass* EnemyClass = R8EnemyClass(World);
 		if (!EnemyClass || !Player || !State || Index < 0 || Index >= 5)
 		{
 			return false;
@@ -3428,6 +3408,36 @@ FString UBigFishRunLibrary::GetPerfCaptureReport()
 		FrameRateCap, PerfVsync(), Capture.HitSoundEvents, Capture.HitSoundLoaded, *Variants, *Deltas);
 }
 
+UObject* UBigFishRunLibrary::GetPrewarmedCombatAsset(UObject* WorldContextObject, const TCHAR* Path)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	return State && Path ? State->FindPrewarmedCombatAsset(Path) : nullptr;
+}
+
+bool UBigFishRunLibrary::IsCombatPrewarmReady(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	if (!State || !State->EnsureCombatPrewarm())
+	{
+		return false;
+	}
+	if (State->AreCombatPrewarmAssetsReady())
+	{
+		return true;
+	}
+	++State->CombatPrewarmGateBlocks;
+	return false;
+}
+
+FString UBigFishRunLibrary::GetCombatPrewarmReport(UObject* WorldContextObject)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
+	return State ? State->GetCombatPrewarmReport() : FString();
+}
+
 void UBigFishRunLibrary::RecordPerfFrame(UObject* WorldContextObject, double DeltaSeconds)
 {
 	static_cast<void>(DeltaSeconds);
@@ -4100,7 +4110,7 @@ void UBigFishRunLibrary::BeginEnemyHitFlash(AActor* Enemy)
 		return;
 	}
 	UMaterialInterface* Original = Body->GetMaterial(0);
-	UMaterialInterface* Flash = CachedHitFlashMaterial();
+	UMaterialInterface* Flash = CachedHitFlashMaterial(World);
 	if (!Original || !Flash)
 	{
 		return;
@@ -4210,7 +4220,7 @@ void UBigFishRunLibrary::PlayEnemyHitSound(AActor* Enemy)
 	ReadActorInt(Enemy, TEXT("EnemyKind"), Kind);
 	if (Kind >= 4)
 	{
-		USoundBase* Sound = CachedEnemyHitSound(3, TEXT("/Game/Game/Audio/SFX/S_SFX_BossHit.S_SFX_BossHit"));
+		USoundBase* Sound = CachedEnemyHitSound(World, TEXT("/Game/Game/Audio/SFX/S_SFX_BossHit.S_SFX_BossHit"));
 		RecordPerfHitSound(World, 3, Sound != nullptr);
 		if (Sound)
 		{
@@ -4222,7 +4232,7 @@ void UBigFishRunLibrary::PlayEnemyHitSound(AActor* Enemy)
 
 	const int32 Variant = NextVariant % 3;
 	NextVariant = Variant + 1;
-	USoundBase* Sound = CachedEnemyHitSound(Variant, VariantPaths[Variant]);
+	USoundBase* Sound = CachedEnemyHitSound(World, VariantPaths[Variant]);
 	RecordPerfHitSound(World, Variant, Sound != nullptr);
 	if (Sound)
 	{

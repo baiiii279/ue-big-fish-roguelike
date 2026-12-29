@@ -90,6 +90,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Perf")
 	static FString GetPerfCaptureReport();
 
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static bool IsCombatPrewarmReady(UObject* WorldContextObject);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
+	static FString GetCombatPrewarmReport(UObject* WorldContextObject);
+
+	static UObject* GetPrewarmedCombatAsset(UObject* WorldContextObject, const TCHAR* Path);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (DefaultToSelf = "Enemy"))
 	static void TickEnemy(AActor* Enemy, double DeltaSeconds);
 
