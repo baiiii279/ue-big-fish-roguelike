@@ -16,6 +16,22 @@ FRAME_RATE_CAP = 60.0
 THROTTLE_LOW_MS = 250.0
 THROTTLE_HIGH_MS = 500.0
 THROTTLE_MIN_RUN = 2
+RUN_ACTIVE_MARKER = "PERF_CAPTURE_ACTIVE"
+RUN_DONE_MARKER = "PERF_CAPTURE_DONE"
+GATE_THRESHOLDS = {
+    "steady_p95_ms_max": 18.0,
+    "steady_p99_ms_max": 22.0,
+    "steady_over_50ms_max": 0,
+    "cold_over_100ms_max": 0,
+    "cold_over_33ms_max": 2,
+}
+MATERIAL_WARNING_PATTERNS = (
+    "missing usage flag",
+    "needed to set usage flag",
+    "recompile every editor launch",
+    "default material will be used in game",
+    "缺失使用标记",
+)
 
 SETUP_CODE = r'''
 import unreal
@@ -193,6 +209,78 @@ def invalid_reasons(capture, deltas_ms, state, windows):
     return sorted(set(reasons))
 
 
+def gate_failures(metrics):
+    failures = []
+    steady = metrics.get("steady") or {}
+    cold = metrics.get("cold") or {}
+    if float(steady.get("p95_ms", 0.0)) > GATE_THRESHOLDS["steady_p95_ms_max"]:
+        failures.append(f"steady_p95_ms {steady.get('p95_ms')} > {GATE_THRESHOLDS['steady_p95_ms_max']}")
+    if float(steady.get("p99_ms", 0.0)) > GATE_THRESHOLDS["steady_p99_ms_max"]:
+        failures.append(f"steady_p99_ms {steady.get('p99_ms')} > {GATE_THRESHOLDS['steady_p99_ms_max']}")
+    if int(steady.get("over_50ms", 0)) > GATE_THRESHOLDS["steady_over_50ms_max"]:
+        failures.append(f"steady_over_50ms {steady.get('over_50ms')} > {GATE_THRESHOLDS['steady_over_50ms_max']}")
+    if int(cold.get("over_100ms", 0)) > GATE_THRESHOLDS["cold_over_100ms_max"]:
+        failures.append(f"cold_over_100ms {cold.get('over_100ms')} > {GATE_THRESHOLDS['cold_over_100ms_max']}")
+    if int(cold.get("over_33ms", 0)) > GATE_THRESHOLDS["cold_over_33ms_max"]:
+        failures.append(f"cold_over_33ms {cold.get('over_33ms')} > {GATE_THRESHOLDS['cold_over_33ms_max']}")
+    return failures
+
+
+def material_warning_lines(text):
+    lines = []
+    for line in text.splitlines():
+        lowered = line.lower()
+        if "/Game/" in line and any(pattern in lowered for pattern in MATERIAL_WARNING_PATTERNS):
+            lines.append(line.strip())
+    return lines
+
+
+def evaluate_log(text):
+    lines = text.splitlines()
+    warnings = material_warning_lines(text)
+    start = next((index for index, line in enumerate(lines) if RUN_ACTIVE_MARKER in line), None)
+    end = None
+    if start is not None:
+        end = next((index for index in range(start + 1, len(lines)) if RUN_DONE_MARKER in lines[index]), None)
+    window = lines[start:end + 1] if start is not None and end is not None else []
+    sync = [line.strip() for line in window if "FlushAsyncLoading" in line]
+    hit_index = next((index for index, line in enumerate(window) if "HITFX sound variant=" in line or "HITFX sound kind=" in line), None)
+    first_hit = window[hit_index].strip() if hit_index is not None else ""
+    first_hit_flush = [window[index].strip() for index in range(hit_index)] if hit_index is not None else []
+    failures = []
+    if warnings:
+        failures.append("material_usage_warning")
+    if start is None:
+        failures.append("run_active_log_marker_missing")
+    if end is None:
+        failures.append("run_done_log_marker_missing")
+    if sync:
+        failures.append("sync_flush_after_run_active")
+    return {
+        "passed": not failures,
+        "failures": failures,
+        "material_warning_lines": warnings,
+        "sync_flush_lines": sync,
+        "first_hit_line": first_hit,
+        "first_hit_flush_lines": first_hit_flush,
+        "active_marker": start is not None,
+        "done_marker": end is not None,
+        "window_lines": len(window),
+    }
+
+
+def evaluate_gate(report, log_text):
+    failures = gate_failures(report.get("metrics") or {})
+    log = evaluate_log(log_text)
+    failures = failures + log["failures"]
+    return {
+        "passed": not failures,
+        "failures": failures,
+        "thresholds": dict(GATE_THRESHOLDS),
+        "log": log,
+    }
+
+
 def command_text(arguments):
     try:
         result = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
@@ -263,6 +351,25 @@ def write_report(report, output_path):
         print("PERF_BASELINE_INVALID|" + ",".join(report.get("invalid_reasons", [])), flush=True)
     else:
         print("PERF_BASELINE_ERROR|" + report.get("error", "unknown"), flush=True)
+    gate = report.get("gate")
+    if gate:
+        if report.get("status") == "valid" and gate.get("passed"):
+            print("PERF_BASELINE_PASS", flush=True)
+        else:
+            print("PERF_BASELINE_FAIL|" + "; ".join(gate.get("failures", [])), flush=True)
+
+
+def wait_for_log_marker(log_path, marker, offset, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            text = Path(log_path).read_text(encoding="utf-8", errors="replace")[offset:]
+        except OSError:
+            text = ""
+        if marker in text:
+            return text
+        time.sleep(0.25)
+    raise TimeoutError(f"Timed out waiting for log marker {marker}")
 
 
 def main():
@@ -270,6 +377,7 @@ def main():
     parser.add_argument("--duration", type=float, default=40.0)
     parser.add_argument("--cold", type=float, default=10.0)
     parser.add_argument("--output", default="")
+    parser.add_argument("--log", default="")
     parser.add_argument("--editor-timeout", type=float, default=180.0)
     parser.add_argument("--sample-timeout", type=float, default=180.0)
     args = parser.parse_args()
@@ -298,12 +406,14 @@ def main():
             "steady_seconds": round(args.duration - args.cold, 3),
             "temporary_memory_overrides": {"PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999},
             "saves_assets": False,
-            "gate_gameplay_thresholds": False,
+            "gate_gameplay_thresholds": True,
         },
         "audio": {},
         "capture": {},
         "metrics": {"all": summarize([]), "cold": summarize([]), "steady": summarize([])},
+        "gate": {},
     }
+    log_path = Path(args.log) if args.log else ROOT / "Saved" / "Logs" / "BigFishRoguelike.log"
     try:
         session.start(sound=True, wait_seconds=args.editor_timeout)
         session.run(SETUP_CODE)
@@ -317,18 +427,14 @@ def main():
         else:
             raise RuntimeError("Arena PIE did not start")
         start_code = START_CODE.replace("__DURATION__", repr(float(args.duration))).replace("__COLD__", repr(float(args.cold)))
+        log_offset = log_path.stat().st_size if log_path.exists() else 0
         start_result = marked_json(session.run(start_code), "PERF_START|")
         if not start_result.get("ok"):
             raise RuntimeError("Perf capture did not arm: " + json.dumps(start_result))
-        deadline = time.time() + args.sample_timeout
-        while time.time() < deadline:
-            if "PERF_COMPLETE|1" in session.run(COMPLETE_CODE):
-                break
-            time.sleep(0.25)
-        else:
-            raise TimeoutError("Perf capture did not complete")
+        wait_for_log_marker(log_path, RUN_DONE_MARKER, log_offset, args.sample_timeout)
         capture = marked_json(session.run(CAPTURE_CODE), "PERF_CAPTURE|")
         state = read_state(session)
+        log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         deltas = [float(value) for value in capture.get("deltas_ms", [])]
         cold, steady = split_windows(deltas, args.cold)
         windows = {"all": summarize(deltas), "cold": summarize(cold), "steady": summarize(steady)}
@@ -353,6 +459,8 @@ def main():
         report["invalid_reasons"] = invalid_reasons(capture, deltas, state, windows)
         report["valid"] = not report["invalid_reasons"]
         report["status"] = "valid" if report["valid"] else "invalid"
+        report["gate"] = evaluate_gate(report, log_text)
+        report["gate"]["log"]["log_path"] = str(log_path)
     except Exception as exc:
         report["status"] = "error"
         report["valid"] = False
@@ -362,7 +470,9 @@ def main():
         session.stop()
     write_report(report, args.output)
     if report["status"] == "valid":
-        return 0
+        if (report.get("gate") or {}).get("passed"):
+            return 0
+        return 3
     if report["status"] == "invalid":
         return 2
     return 1
