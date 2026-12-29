@@ -5,6 +5,7 @@ import sys
 import time
 from pathlib import Path
 
+from ue_guard import EnvironmentBusyError
 from ue_session import ROOT, UESession
 import perf_baseline
 
@@ -400,6 +401,7 @@ def main():
         "command": perf_baseline.command_text_for_report("Tools/perf_density.py", sys.argv[1:]),
         "git": perf_baseline.git_info(),
         "environment": perf_baseline.environment_info(UESession().editor),
+        "environment_health": {},
         "config": {
             "map": "/Game/Game/Maps/L_Arena",
             "resolution": [1280, 720],
@@ -441,7 +443,8 @@ def main():
     try:
         if baseline_path is not None and not baseline_path.exists():
             raise RuntimeError(f"Density baseline not found: {perf_baseline.report_path(baseline_path)}")
-        session.start(sound=True, wait_seconds=args.editor_timeout)
+        session.start(sound=True, wait_seconds=args.editor_timeout, environment_gate=True)
+        report["environment_health"] = session.start_environment
         session.run(SETUP_CODE)
         state = wait_for(session, lambda item: bool(item.get("active")) and int(item.get("gate", -1)) == 0, 90.0, "run active")
         session.run(TIMELINE_ISOLATION_CODE)
@@ -534,6 +537,12 @@ def main():
             "samples": args.samples,
             "aggregation": "median vs baseline median and per-metric worst sample vs baseline worst",
         }
+    except EnvironmentBusyError as exc:
+        report["status"] = "invalid"
+        report["valid"] = False
+        report["error"] = "environment_busy: " + str(exc)
+        report["invalid_reasons"] = list(exc.reasons)
+        report["environment_health"] = exc.snapshot
     except Exception as exc:
         report["status"] = "error"
         report["valid"] = False

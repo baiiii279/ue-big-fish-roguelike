@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from ue_guard import EnvironmentBusyError
 from ue_session import ROOT, UESession
 
 SCHEMA = "bigfish.perf.baseline.v1"
@@ -458,6 +459,7 @@ def main():
         "command": command_text_for_report("Tools/perf_baseline.py", sys.argv[1:]),
         "git": git_info(),
         "environment": environment_info(session.editor),
+        "environment_health": {},
         "config": {
             "map": "/Game/Game/Maps/L_Arena",
             "resolution": [1280, 720],
@@ -481,7 +483,8 @@ def main():
     }
     log_path = Path(args.log) if args.log else ROOT / "Saved" / "Logs" / "BigFishRoguelike.log"
     try:
-        session.start(sound=True, wait_seconds=args.editor_timeout)
+        session.start(sound=True, wait_seconds=args.editor_timeout, environment_gate=True)
+        report["environment_health"] = session.start_environment
         session.run(SETUP_CODE)
         deadline = time.time() + args.sample_timeout
         state = {}
@@ -527,6 +530,12 @@ def main():
         report["status"] = "valid" if report["valid"] else "invalid"
         report["gate"] = evaluate_gate(report, log_text)
         report["gate"]["log"]["log_path"] = report_path(log_path)
+    except EnvironmentBusyError as exc:
+        report["status"] = "invalid"
+        report["valid"] = False
+        report["error"] = "environment_busy: " + str(exc)
+        report["invalid_reasons"] = list(exc.reasons)
+        report["environment_health"] = exc.snapshot
     except Exception as exc:
         report["status"] = "error"
         report["valid"] = False

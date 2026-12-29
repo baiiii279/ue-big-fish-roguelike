@@ -16,9 +16,11 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile verification scripts
-        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/arena_material_verify.py Tools/ue_session.py Tools/ue_remote.py Tools/perf_baseline.py Tools/perf_density.py Tools/perf_gate_test.py Tools/pool_probe_common.py Tools/warning_pool_verify.py Tools/projectile_pool_verify.py Tools/combat_prewarm_verify.py Tools/frame_overhead_verify.py
+        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/arena_material_verify.py Tools/ue_session.py Tools/ue_remote.py Tools/ue_guard.py Tools/build_editor.py Tools/ue_guard_test.py Tools/perf_baseline.py Tools/perf_density.py Tools/perf_gate_test.py Tools/pool_probe_common.py Tools/warning_pool_verify.py Tools/projectile_pool_verify.py Tools/combat_prewarm_verify.py Tools/frame_overhead_verify.py
       - name: Run perf gate arithmetic tests
         run: python Tools/perf_gate_test.py
+      - name: Run Unreal guard tests
+        run: python Tools/ue_guard_test.py
 
   r8-pie:
     if: ${{ vars.R8_PIE_RUNNER_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -30,13 +32,35 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build editor module
         shell: powershell
-        run: "& \"$env:UE_ROOT\\Engine\\Build\\BatchFiles\\Build.bat\" BigFishRoguelikeEditor Win64 Development -Project=\"$PWD\\BigFishRoguelike.uproject\" -WaitMutex -FromMsBuild"
+        run: python Tools/build_editor.py --target BigFishRoguelikeEditor --config Development
       - name: Run cold-start performance gate
         shell: powershell
-        run: python Tools/perf_baseline.py --output perf-baseline-ci.json
+        run: |
+          $ok = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            python Tools/perf_baseline.py --output perf-baseline-ci.json
+            $code = $LASTEXITCODE
+            if ($code -eq 0) { $ok = $true; break }
+            if ($code -ne 2) { exit $code }
+            Write-Host "Environment gate invalid; retrying in 30 seconds ($attempt/3)"
+            Start-Sleep -Seconds 30
+          }
+          if (-not $ok) { exit 2 }
+          exit 0
       - name: Run high-density performance regression
         shell: powershell
-        run: python Tools/perf_density.py --output perf-density-ci.json
+        run: |
+          $ok = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            python Tools/perf_density.py --output perf-density-ci.json
+            $code = $LASTEXITCODE
+            if ($code -eq 0) { $ok = $true; break }
+            if ($code -ne 2) { exit $code }
+            Write-Host "Environment gate invalid; retrying in 30 seconds ($attempt/3)"
+            Start-Sleep -Seconds 30
+          }
+          if (-not $ok) { exit 2 }
+          exit 0
       - name: Run R8 PIE verification
         shell: powershell
         run: python Tools/r8_pie_verify.py
