@@ -197,7 +197,7 @@ import unreal
 ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 w = ues.get_game_world()
 builtins.__prewarm_old_world = w
-builtins.__prewarm_old_report = str(unreal.BigFishRunLibrary.get_combat_prewarm_report(w))
+builtins.__prewarm_old_game_mode = unreal.GameplayStatics.get_game_mode(w)
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 les.editor_request_end_play()
 print('PREWARM_VERIFY_END_PLAY')
@@ -228,18 +228,32 @@ import unreal
 ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 w = ues.get_game_world()
 old = getattr(builtins, '__prewarm_old_world', None)
-old_report = getattr(builtins, '__prewarm_old_report', '')
-item = {'old_valid': bool(old and unreal.SystemLibrary.is_valid(old)), 'world_changed': old is not None and w is not None and old != w, 'old_path': old.get_path_name() if old else '', 'new_path': w.get_path_name() if w else ''}
+old_gm = getattr(builtins, '__prewarm_old_game_mode', None)
+def gone(obj):
+    if obj is None:
+        return True
+    try:
+        return not bool(unreal.SystemLibrary.is_valid(obj))
+    except Exception:
+        pass
+    try:
+        obj.get_name()
+        return False
+    except Exception:
+        return True
+item = {'old_world_gone': gone(old), 'old_game_mode_gone': gone(old_gm), 'world_changed': old is not None and w is not None and old != w}
 print('PREWARM_RESTART_STATE|' + json.dumps(item))
 """)
         validity_line = next(line for line in validity.splitlines() if line.startswith("PREWARM_RESTART_STATE|"))
         validity_data = json.loads(validity_line.split("|", 1)[1])
         report["restart_validity"] = validity_data
-        if validity_data.get("old_valid"):
+        if not validity_data.get("old_world_gone"):
             failures.append("old PIE world was still valid after restart")
+        if not validity_data.get("old_game_mode_gone"):
+            failures.append("old PIE game mode was still valid after restart")
         if not validity_data.get("world_changed"):
             failures.append("PIE restart did not create a new world")
-        if first_report.get("world") == restart_report.get("world"):
+        if first_report.get("world_id") == restart_report.get("world_id"):
             failures.append("restart report kept the old world identity")
 
         stable = session.run("""

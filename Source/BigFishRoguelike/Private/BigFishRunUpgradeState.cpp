@@ -202,9 +202,10 @@ FString UBigFishRunUpgradeState::GetCombatPrewarmReport() const
 		++MissingCount;
 	}
 	const FString WorldPath = GetWorld() ? GetWorld()->GetPathName() : FString();
+	const uint32 WorldId = GetWorld() ? GetWorld()->GetUniqueID() : 0;
 	return FString::Printf(
-		TEXT("{\"world\":\"%s\",\"started\":%s,\"complete\":%s,\"failed\":%s,\"loaded\":%d,\"requested\":%d,\"gate_blocks\":%d,\"missing_count\":%d,\"assets\":[%s],\"missing\":[%s]}"),
-		*WorldPath,
+		TEXT("{\"world\":\"%s\",\"world_id\":%u,\"started\":%s,\"complete\":%s,\"failed\":%s,\"loaded\":%d,\"requested\":%d,\"gate_blocks\":%d,\"missing_count\":%d,\"assets\":[%s],\"missing\":[%s]}"),
+		*WorldPath, WorldId,
 		bCombatPrewarmStarted ? TEXT("true") : TEXT("false"),
 		bCombatPrewarmComplete ? TEXT("true") : TEXT("false"),
 		bCombatPrewarmFailed ? TEXT("true") : TEXT("false"),
