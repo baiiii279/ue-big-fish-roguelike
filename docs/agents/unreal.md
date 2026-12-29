@@ -5,6 +5,7 @@
 ## 编辑器与构建
 
 - 构建、切分支或加载配置资产前先关掉 `UnrealEditor.exe`。编辑器和 `UnrealEditor-Cmd.exe` 会锁 DLL 与 `.uasset`。
+- 自动化启动编辑器时用 `-RenderOffscreen -unattended -nosplash`，不要加 `-log`；`-log` 会创建可见控制台窗口。日志仍写入 `Saved/Logs/BigFishRoguelike.log`。
 - 构建：`D:\UE_5.8\Engine\Build\BatchFiles\Build.bat BigFishRoguelikeEditor Win64 Development -Project=<repo>\BigFishRoguelike.uproject -WaitMutex -FromMsBuild`。
 - 可重复的离屏 PIE 基线是 [r8_pie_verify.py](../../Tools/r8_pie_verify.py)。它启动独占的未在播放的编辑器，加载 `L_Arena`，用内存中的高生命、高经验与时间倍率采样，不改磁盘资源。
 - `python Tools/arena_material_verify.py` 检查 L_Arena 的 HISM 环境材质、Bailong/受击闪白 Nanite usage、旧环境网格引用，并核对一次 PIE 启动日志没有材质 usage 警告。
