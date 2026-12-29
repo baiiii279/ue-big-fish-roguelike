@@ -1,23 +1,11 @@
 import json
 import time
 
+from pool_probe_common import GONE_CODE, POOL_KEYS, budget_of, parse_mark, pool_of, read_marked_state
+from pool_probe_common import wait_for as wait_for_state
 from ue_session import ROOT, UESession
 
 MARK = "WARNING_POOL_STATE|"
-POOL_KEYS = {
-    "opening": "BP_OpeningProjectile_C",
-    "enemy": "BP_EnemyProjectile_C",
-    "xp": "BP_XPGem_C",
-    "warning": "BP_GptSkillWarning_C",
-    "damage_text": "BP_DamageText_C",
-}
-CLASS_PATHS = {
-    "opening": "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C",
-    "enemy": "/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C",
-    "xp": "/Game/Game/Pickups/BP_XPGem.BP_XPGem_C",
-    "warning": "/Game/Game/Enemies/BP_GptSkillWarning.BP_GptSkillWarning_C",
-    "damage_text": "/Game/Game/UI/BP_DamageText.BP_DamageText_C",
-}
 DEFAULT_BUDGET = 24
 
 SETUP = r'''
@@ -113,13 +101,7 @@ ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 w = ues.get_game_world()
 old = getattr(builtins, '__warning_pool_old_world', None)
 old_actor = getattr(builtins, '__warning_pool_old_actor', None)
-def gone(obj):
-    if obj is None:
-        return True
-    try:
-        return not bool(unreal.SystemLibrary.is_valid(obj))
-    except Exception:
-        return True
+''' + GONE_CODE + r'''
 item = {
     'old_world_gone': gone(old),
     'old_warning_gone': gone(old_actor),
@@ -143,37 +125,11 @@ print('WARNING_POOL_HIT|' + json.dumps({'targets': len(targets), 'damage': damag
 
 
 def read_state(session):
-    output = session.run(STATE)
-    for line in output.splitlines():
-        if line.startswith(MARK):
-            return json.loads(line[len(MARK):])
-    raise RuntimeError("No warning pool state output: " + output[-500:])
-
-
-def parse_mark(output, prefix):
-    for line in output.splitlines():
-        if line.startswith(prefix):
-            return json.loads(line[len(prefix):])
-    raise RuntimeError("Missing " + prefix + " in " + output[-600:])
+    return read_marked_state(session, STATE, MARK)
 
 
 def wait_for(session, predicate, timeout, description):
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        last = read_state(session)
-        if predicate(last):
-            return last
-        time.sleep(0.05)
-    raise RuntimeError(f"Timed out waiting for {description}: {str(last)[:700]}")
-
-
-def pool_of(state, key):
-    return ((state.get("pool") or {}).get("pools") or {}).get(POOL_KEYS[key]) or {}
-
-
-def budget_of(state):
-    return (state.get("pool") or {}).get("budget") or {}
+    return wait_for_state(lambda: read_state(session), predicate, timeout, description)
 
 
 def main():

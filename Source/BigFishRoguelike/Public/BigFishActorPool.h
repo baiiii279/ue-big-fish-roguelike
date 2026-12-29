@@ -39,9 +39,18 @@ struct FBigFishIntField
 	void Set(UObject* Object, int32 Value) const;
 };
 
+enum class EBigFishPoolKind : uint8
+{
+	Opening,
+	Enemy,
+	Gem,
+	Warning,
+	DamageText
+};
+
 struct FBigFishActorPoolBucket
 {
-	uint8 Kind = 0;
+	EBigFishPoolKind Kind = EBigFishPoolKind::Opening;
 	int32 Capacity = 0;
 	int32 Created = 0;
 	int32 Acquires = 0;
@@ -119,17 +128,24 @@ private:
 	{
 		TWeakObjectPtr<AActor> Actor;
 		float Remaining = 0.0f;
-		uint8 Kind = 255;
+		EBigFishPoolKind Kind = EBigFishPoolKind::DamageText;
+	};
+	struct FPoolAcquire
+	{
+		FBigFishActorPoolBucket* Bucket = nullptr;
+		AActor* Actor = nullptr;
+		bool bDeferred = false;
 	};
 
 	FBigFishActorPoolBucket* FindBucket(const UClass* ActorClass);
 	const FBigFishActorPoolBucket* FindBucket(const UClass* ActorClass) const;
-	FBigFishActorPoolBucket& GetOrCreateBucket(UClass* ActorClass, uint8 Kind);
-	void CreateBucket(UClass* ActorClass, uint8 Kind, int32 Capacity);
-	uint8 KindOf(const UClass* ActorClass) const;
+	FBigFishActorPoolBucket& GetOrCreateBucket(UClass* ActorClass, EBigFishPoolKind Kind);
+	void CreateBucket(UClass* ActorClass, EBigFishPoolKind Kind, int32 Capacity);
+	FPoolAcquire BeginPooledAcquire(UClass* Class);
+	AActor* AcquireOverflow(bool bDeferred, TFunction<AActor*()> Spawn, TFunction<void(AActor*)> OnSpawned);
 	void ResolveFields(UClass* OpeningClass, UClass* EnemyClass, UClass* GemClass);
 	void RefreshConfig();
-	void DeactivatePooledActor(AActor* Actor, uint8 Kind);
+	void DeactivatePooledActor(AActor* Actor, EBigFishPoolKind Kind);
 	void ResetOpeningProjectile(AActor* Actor, const FTransform& SpawnTransform, double Damage, double LaunchSpeed, bool bCanSplit);
 	void ResetXPGem(AActor* Actor, const FTransform& SpawnTransform);
 	void ResetEnemyProjectile(AActor* Actor, const FVector& Location, const FRotator& Rotation);
@@ -152,14 +168,14 @@ private:
 	void EnqueueEnemySpawn(UClass* EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn, bool bAlwaysSpawn);
 	void SpawnEnemyNow(UClass* EnemyClass, const FTransform& SpawnTransform, const TFunction<void(AActor*)>& AfterSpawn, bool bAlwaysSpawn);
 	void ActivateDamageText(AActor* Actor, AActor* Owner, const FTransform& SpawnTransform, float Amount);
-	void ScheduleRelease(AActor* Actor, float Delay, uint8 Kind);
+	void ScheduleRelease(AActor* Actor, float Delay, EBigFishPoolKind Kind);
 	void UpdateTimedReleases(float DeltaTime);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> StrongActors;
 
 	TMap<UClass*, FBigFishActorPoolBucket> Buckets;
-	TMap<AActor*, uint8> ActorKinds;
+	TMap<AActor*, EBigFishPoolKind> ActorKinds;
 	TMap<AActor*, UClass*> OverflowActors;
 	FBigFishPoolFields Fields;
 	TWeakObjectPtr<UObject> ConfigCDO;

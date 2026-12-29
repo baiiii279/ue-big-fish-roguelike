@@ -29,6 +29,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "PipelineStateCache.h"
 #include "RenderTimer.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
@@ -3432,6 +3433,9 @@ namespace
 		int32 HitSoundLoaded = 0;
 		uint32 HitSoundVariants = 0;
 		TArray<FPerfSlowFrame> SlowFrames;
+		FPSORuntimeCreationStats PsoAtStart;
+		FPSORuntimeCreationStats PsoAtEnd;
+		bool bPsoCaptured = false;
 		bool bArmed = false;
 		bool bStarted = false;
 		bool bActiveLogged = false;
@@ -3444,6 +3448,30 @@ namespace
 	{
 		static FPerfCapture Capture;
 		return Capture;
+	}
+
+	FString PerfPsoReportJson(const FPerfCapture& Capture)
+	{
+		auto Delta = [](uint32 End, uint32 Start)
+		{
+			return End >= Start ? End - Start : 0u;
+		};
+		const bool bCaptured = Capture.bPsoCaptured;
+		const uint32 TotalCreations = bCaptured ? Delta(Capture.PsoAtEnd.TotalPSOCreations, Capture.PsoAtStart.TotalPSOCreations) : 0u;
+		const uint32 GraphicsHitches = bCaptured ? Delta(Capture.PsoAtEnd.GraphicsPSOHitches, Capture.PsoAtStart.GraphicsPSOHitches) : 0u;
+		const uint32 ComputeHitches = bCaptured ? Delta(Capture.PsoAtEnd.ComputePSOHitches, Capture.PsoAtStart.ComputePSOHitches) : 0u;
+		const uint32 PrecachedHitches = bCaptured ? Delta(Capture.PsoAtEnd.PreviouslyPrecachedPSOHitches, Capture.PsoAtStart.PreviouslyPrecachedPSOHitches) : 0u;
+		const uint32 UnhealthyCacheHitches = bCaptured ? Delta(Capture.PsoAtEnd.SuspectedUnhealthyDriverCachePSOHitches, Capture.PsoAtStart.SuspectedUnhealthyDriverCachePSOHitches) : 0u;
+		const bool bDriverCacheUnhealthy = bCaptured && Capture.PsoAtEnd.bDriverCacheSuspectedUnhealthy;
+		return FString::Printf(
+			TEXT("{\"captured\":%s,\"total_creations\":%u,\"graphics_hitches\":%u,\"compute_hitches\":%u,\"previously_precached_hitches\":%u,\"suspected_unhealthy_driver_cache_hitches\":%u,\"driver_cache_suspected_unhealthy\":%s}"),
+			bCaptured ? TEXT("true") : TEXT("false"), TotalCreations, GraphicsHitches, ComputeHitches, PrecachedHitches, UnhealthyCacheHitches,
+			bDriverCacheUnhealthy ? TEXT("true") : TEXT("false"));
+	}
+
+	void LogPerfPsoDone(const FPerfCapture& Capture)
+	{
+		UE_LOG(LogTemp, Display, TEXT("PERF_PSO_DONE %s"), *PerfPsoReportJson(Capture));
 	}
 
 	void RecordPerfHitSound(UWorld* World, int32 Variant, bool bLoaded)
@@ -3499,8 +3527,14 @@ namespace
 
 		if (bRunEnded && !Capture.bComplete)
 		{
+			if (Capture.bActiveLogged)
+			{
+				Capture.PsoAtEnd = PipelineStateCache::GetPSORuntimeCreationStats();
+				Capture.bPsoCaptured = true;
+			}
 			Capture.bArmed = false;
 			Capture.bAborted = true;
+			LogPerfPsoDone(Capture);
 			UE_LOG(LogTemp, Display, TEXT("PERF_CAPTURE_DONE aborted=1 frames=%d sample_seconds=%.4f"), Capture.Deltas.Num(), Capture.CapturedSeconds);
 			return;
 		}
@@ -3541,6 +3575,7 @@ namespace
 			if (!Capture.bActiveLogged)
 			{
 				Capture.bActiveLogged = true;
+				Capture.PsoAtStart = PipelineStateCache::GetPSORuntimeCreationStats();
 				UE_LOG(LogTemp, Display, TEXT("PERF_CAPTURE_ACTIVE"));
 			}
 			return;
@@ -3568,8 +3603,11 @@ namespace
 		Capture.CapturedSeconds += Delta;
 		if (Capture.CapturedSeconds >= Capture.TargetSeconds)
 		{
+			Capture.PsoAtEnd = PipelineStateCache::GetPSORuntimeCreationStats();
+			Capture.bPsoCaptured = true;
 			Capture.bComplete = true;
 			Capture.bArmed = false;
+			LogPerfPsoDone(Capture);
 			UE_LOG(LogTemp, Display, TEXT("PERF_CAPTURE_DONE aborted=0 frames=%d sample_seconds=%.4f"), Capture.Deltas.Num(), Capture.CapturedSeconds);
 		}
 	}
@@ -3647,10 +3685,10 @@ FString UBigFishRunLibrary::GetPerfCaptureReport()
 	const FString Complete = Capture.bComplete ? TEXT("true") : TEXT("false");
 	const FString Aborted = Capture.bAborted ? TEXT("true") : TEXT("false");
 	return FString::Printf(
-		TEXT("{\"armed\":%s,\"started\":%s,\"complete\":%s,\"aborted\":%s,\"target_seconds\":%.3f,\"cold_seconds\":%.3f,\"sample_seconds\":%.4f,\"excluded_inactive\":%d,\"excluded_levelup\":%d,\"excluded_pause\":%d,\"excluded_gate\":%d,\"frame_rate_cap\":%.3f,\"vsync\":%d,\"hit_sounds\":{\"events\":%d,\"loaded\":%d,\"variants\":[%s]},\"slow_frames\":[%s],\"deltas_ms\":[%s]}"),
+		TEXT("{\"armed\":%s,\"started\":%s,\"complete\":%s,\"aborted\":%s,\"target_seconds\":%.3f,\"cold_seconds\":%.3f,\"sample_seconds\":%.4f,\"excluded_inactive\":%d,\"excluded_levelup\":%d,\"excluded_pause\":%d,\"excluded_gate\":%d,\"frame_rate_cap\":%.3f,\"vsync\":%d,\"hit_sounds\":{\"events\":%d,\"loaded\":%d,\"variants\":[%s]},\"slow_frames\":[%s],\"pso\":%s,\"deltas_ms\":[%s]}"),
 		*Armed, *Started, *Complete, *Aborted, Capture.TargetSeconds, Capture.ColdSeconds, Capture.CapturedSeconds,
 		Capture.ExcludedInactive, Capture.ExcludedLevelUp, Capture.ExcludedPause, Capture.ExcludedGate,
-		FrameRateCap, PerfVsync(), Capture.HitSoundEvents, Capture.HitSoundLoaded, *Variants, *SlowFrames, *Deltas);
+		FrameRateCap, PerfVsync(), Capture.HitSoundEvents, Capture.HitSoundLoaded, *Variants, *SlowFrames, *PerfPsoReportJson(Capture), *Deltas);
 }
 
 UObject* UBigFishRunLibrary::GetPrewarmedCombatAsset(UObject* WorldContextObject, const TCHAR* Path)

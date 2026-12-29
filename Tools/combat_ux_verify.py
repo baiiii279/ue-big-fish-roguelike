@@ -18,7 +18,24 @@ try:
     pots=[a for a in actors if a.get_class().get_name()=='BigFishHealthPotion']
     gpts=sum(1 for a in actors if a.get_class().get_name()=='BP_Enemy_GPT_C')
     pl=p.get_actor_location()
-    print('PSTATE|'+json.dumps({'elapsed':round(float(gm.get_editor_property('Elapsed')),3),'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth')),'potions':[[round(a.get_actor_location().x,2),round(a.get_actor_location().y,2),round(a.get_actor_location().z,2)] for a in pots],'player':[round(pl.x,2),round(pl.y,2),round(pl.z,2)],'gpts':gpts,'active':bool(gm.get_editor_property('bRunActive')),'possessed':bool(gm.get_editor_property('bPawnPossessed')),'ref':bool(gm.get_editor_property('PlayerCharacterRef'))}))
+    cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+    contact_damage=float(cfg.get_editor_property('EnemyContactDamage'))
+    contact_enemies=0
+    small=0
+    for a in actors:
+        if a.get_class().get_name() not in ('BP_Enemy_Normal_C','BP_Enemy_Fast_C','BP_Enemy_Heavy_C'):
+            continue
+        small+=1
+        try:
+            al=a.get_actor_location()
+            dx=float(al.x)-float(pl.x)
+            dy=float(al.y)-float(pl.y)
+            radius=float(a.get_editor_property('ContactRadius'))+5.0
+            if dx*dx+dy*dy<=radius*radius:
+                contact_enemies+=1
+        except Exception:
+            pass
+    print('PSTATE|'+json.dumps({'elapsed':round(float(gm.get_editor_property('Elapsed')),3),'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth')),'potions':[[round(a.get_actor_location().x,2),round(a.get_actor_location().y,2),round(a.get_actor_location().z,2)] for a in pots],'player':[round(pl.x,2),round(pl.y,2),round(pl.z,2)],'gpts':gpts,'small':small,'active':bool(gm.get_editor_property('bRunActive')),'possessed':bool(gm.get_editor_property('bPawnPossessed')),'ref':bool(gm.get_editor_property('PlayerCharacterRef')),'contact_damage':contact_damage,'contact_enemies':contact_enemies}))
 except Exception as e:
     print('PSTATE|'+json.dumps({'error':str(e)[:200]}))
 '''
@@ -120,6 +137,44 @@ def wait_until(session, predicate, timeout):
     raise RuntimeError("Timed out waiting for game state")
 
 
+def isolate_contact_damage(session):
+    session.run(PRE + r'''
+import unreal
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+cfg.set_editor_property('EnemyContactDamage',0.0)
+for a in unreal.GameplayStatics.get_all_actors_of_class(w,unreal.Actor):
+    if a.get_class().get_name() not in ('BP_Enemy_Normal_C','BP_Enemy_Fast_C','BP_Enemy_Heavy_C'):
+        continue
+    try:
+        a.set_editor_property('ContactDamage',0.0)
+    except Exception:
+        pass
+print('CONTACT_ISOLATED')
+''')
+
+
+def bring_contact_enemy(session):
+    return session.run(PRE + r'''
+import json
+import unreal
+actors=unreal.GameplayStatics.get_all_actors_of_class(w,unreal.Actor)
+candidates=[a for a in actors if a.get_class().get_name() in ('BP_Enemy_Normal_C','BP_Enemy_Fast_C','BP_Enemy_Heavy_C')]
+candidates.sort(key=lambda a: 0 if a.get_class().get_name()=='BP_Enemy_Heavy_C' else 1)
+pl=p.get_actor_location()
+if candidates:
+    target=candidates[0]
+    try:
+        target.set_editor_property('MaxHealth',1000000.0)
+        target.set_editor_property('Health',1000000.0)
+    except Exception:
+        pass
+    target.set_actor_location(unreal.Vector(pl.x+20.0,pl.y,pl.z),False,True)
+    print('CONTACT_BRING|'+json.dumps({'name':str(target.get_name()),'class':target.get_class().get_name(),'candidates':len(candidates)}))
+else:
+    print('CONTACT_BRING|'+json.dumps({'candidates':0}))
+''')
+
+
 def main():
     failures = []
     session = UESession()
@@ -138,7 +193,6 @@ les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
 cfg.set_editor_property('PlayerMaxHealth',999999.0)
 cfg.set_editor_property('BaseXPToLevel',999999)
-cfg.set_editor_property('EnemyContactDamage',0.0)
 if les.is_in_play_in_editor():
     les.editor_request_end_play()
 les.load_level('/Game/Game/Maps/L_Arena')
@@ -147,6 +201,39 @@ print('COMBAT_STARTED')
 ''')
         wait_until(session, lambda x: x["elapsed"] > 0.2, 40)
         initial = state(session)
+        contact_report = {}
+        wait_until(session, lambda x: int(x.get("small", 0)) >= 1, 20)
+        bring_contact_enemy(session)
+        contact_before = state(session)
+        contact = None
+        deadline = time.time() + 15.0
+        while time.time() < deadline:
+            current = state(session)
+            if "error" not in current and current["health"] <= contact_before["health"] - 0.01:
+                contact = current
+                break
+            time.sleep(0.05)
+        expected_contact = float(contact_before.get("contact_damage") or 0.0)
+        if expected_contact <= 0.0:
+            failures.append(f"contact damage config must be positive: {contact_before.get('contact_damage')}")
+        if contact is None:
+            failures.append("contact damage was not observed while standing still")
+        else:
+            drop = float(contact_before["health"]) - float(contact["health"])
+            contact_report = {
+                "before_health": contact_before["health"],
+                "after_health": contact["health"],
+                "damage": drop,
+                "expected_damage": expected_contact,
+                "nearby_enemies": contact.get("contact_enemies"),
+                "elapsed": contact.get("elapsed"),
+            }
+            print("CONTACT_DAMAGE", json.dumps(contact_report), flush=True)
+            if abs(drop - expected_contact) > 0.01:
+                failures.append(f"contact damage {drop} != configured {expected_contact}")
+            if int(contact.get("contact_enemies") or 0) <= 0:
+                failures.append("contact damage occurred without a small enemy inside contact radius")
+        isolate_contact_damage(session)
         origin_z = initial["player"][2]
         set_dilation(session, 10.0)
 
@@ -270,7 +357,7 @@ print('RUN_START_BROKEN')
         except RuntimeError:
             failures.append("run did not recover after a missed possession notification")
 
-        print("COMBAT_UX_REPORT", json.dumps({"failures": failures}, ensure_ascii=False))
+        print("COMBAT_UX_REPORT", json.dumps({"failures": failures, "contact_damage": contact_report}, ensure_ascii=False))
         if failures:
             print("COMBAT_UX_VERIFY_FAIL", len(failures))
             return 1

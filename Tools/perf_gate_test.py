@@ -1,4 +1,6 @@
+import json
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -10,6 +12,25 @@ def passed_metrics():
     return {
         "steady": {"p95_ms": 18.0, "p99_ms": 22.0, "over_50ms": 0, "frames": 100},
         "cold": {"over_100ms": 0, "over_33ms": 2, "frames": 100},
+    }
+
+
+def pso_signal(hitches=0):
+    return {
+        "captured": True,
+        "total_creations": 0,
+        "graphics_hitches": int(hitches),
+        "compute_hitches": 0,
+        "previously_precached_hitches": 0,
+        "suspected_unhealthy_driver_cache_hitches": 0,
+        "driver_cache_suspected_unhealthy": False,
+    }
+
+
+def gate_report(metrics=None, pso=None):
+    return {
+        "metrics": metrics or passed_metrics(),
+        "capture": {"pso": pso_signal() if pso is None else pso},
     }
 
 
@@ -76,7 +97,7 @@ def test_material_warning_lines():
     assert all("/Game/" in line for line in lines)
 
 
-def log_text(active=True, done=True, flush_before=False, flush_after=False, warning=False):
+def log_text(active=True, done=True, flush_before=False, flush_after=False, warning=False, pso_hitches=0, pso_line=True):
     lines = ["editor startup"]
     if warning:
         lines.append("LogMaterial: Warning: /Game/Game/Art/Env/M_Kenney_grass missing usage flag MATUSAGE_INSTANCED_STATIC_MESHES")
@@ -87,6 +108,9 @@ def log_text(active=True, done=True, flush_before=False, flush_after=False, warn
     if flush_after:
         lines.append("[x][ 12]LogStreaming: Display: FlushAsyncLoading(399): 1 QueuedPackages, 0 AsyncPackages")
     lines.append("[x][ 13]LogTemp: Display: HITFX sound variant=0")
+    if pso_line:
+        signal = pso_signal(pso_hitches)
+        lines.append("[x][ 399]LogTemp: Display: PERF_PSO_DONE " + json.dumps(signal, separators=(",", ":")))
     if done:
         lines.append("[x][ 400]LogTemp: Display: PERF_CAPTURE_DONE aborted=0 frames=100 sample_seconds=40.0000")
     return "\n".join(lines)
@@ -116,14 +140,48 @@ def test_log_fails_missing_markers_and_usage_warning():
     assert len(result["material_warning_lines"]) == 1
 
 
+def test_log_requires_and_gates_pso_signal():
+    missing = baseline.evaluate_log(log_text(pso_line=False))
+    assert not missing["passed"]
+    assert "pso_log_signal_missing" in missing["failures"]
+    hitch = baseline.evaluate_log(log_text(pso_hitches=1))
+    assert not hitch["passed"]
+    assert "runtime_pso_creation_hitch" in hitch["failures"]
+    healthy = baseline.evaluate_log(log_text())
+    assert healthy["passed"], healthy
+    assert healthy["pso"]["graphics_hitches"] == 0
+
+
 def test_evaluate_gate_combines_frame_and_log_failures():
-    report = {"metrics": passed_metrics()}
+    report = gate_report()
     assert baseline.evaluate_gate(report, log_text())["passed"]
     report["metrics"]["steady"]["p95_ms"] = 18.5
     result = baseline.evaluate_gate(report, log_text(flush_after=True))
     assert not result["passed"]
     assert any("steady_p95_ms" in item for item in result["failures"])
     assert "sync_flush_after_run_active" in result["failures"]
+
+
+def test_gate_requires_and_gates_pso_report():
+    missing = baseline.evaluate_gate(gate_report(pso={}), log_text())
+    assert not missing["passed"]
+    assert "pso_report_signal_missing" in missing["failures"]
+    hitch = baseline.evaluate_gate(gate_report(pso=pso_signal(1)), log_text())
+    assert not hitch["passed"]
+    assert "runtime_pso_creation_hitch" in hitch["failures"]
+    assert baseline.evaluate_gate(gate_report(), log_text())["passed"]
+
+
+def test_portable_paths_and_command_text():
+    inside = baseline.ROOT / "docs" / "qa" / "sample.json"
+    outside = baseline.ROOT.parent / "sample.log"
+    assert baseline.portable_argument(str(inside)) == "docs/qa/sample.json"
+    assert baseline.portable_argument(str(outside)) == "sample.log"
+    assert baseline.report_path(inside) == "docs/qa/sample.json"
+    assert baseline.report_path(baseline.ROOT / "Saved" / "Logs" / "run.log") == "Saved/Logs/run.log"
+    command = baseline.command_text_for_report("Tools/perf_baseline.py", ["--output", str(inside), "--log", str(outside)])
+    assert command == "python Tools/perf_baseline.py --output docs/qa/sample.json --log sample.log", command
+    assert baseline.engine_root_label(Path("D:/UE_5.8/Engine")) == "UE_5.8/Engine"
 
 
 def density_metrics(avg_fps=59.0, bad=0.02, p95=17.5, p99=20.0, frames=1000):
@@ -173,6 +231,71 @@ def test_density_median_aggregation():
     assert median["p99_ms"] == 19.0
     assert median["over_20ms"] == 20
     assert median["frames"] == 1000
+
+
+def density_samples(metrics):
+    return [{"index": index, "metrics": item} for index, item in enumerate(metrics)]
+
+
+def test_density_gate_rejects_worst_outlier_despite_best_sample():
+    base = density_baseline()
+    base["samples"] = density_samples([density_metrics(avg_fps=59.0, bad=0.02, p95=17.5, p99=20.0) for _ in range(3)])
+    after = density_samples([
+        density_metrics(avg_fps=59.0, bad=0.02, p95=17.5, p99=20.0),
+        density_metrics(avg_fps=59.0, bad=0.10, p95=17.5, p99=20.0),
+        density_metrics(avg_fps=60.0, bad=0.0, p95=17.0, p99=18.0),
+    ])
+    result = density.compare_density_samples(after, base)
+    assert not result["passed"]
+    assert any(item.startswith("density_worst_bad_ratio") for item in result["failures"]), result
+    assert not any(item.startswith("density_median_bad_ratio") for item in result["failures"]), result
+
+
+def test_density_gate_rejects_median_regression_despite_good_best_sample():
+    base = density_baseline()
+    base["samples"] = density_samples([density_metrics(avg_fps=59.0, bad=0.02, p95=17.5, p99=20.0) for _ in range(3)])
+    after = density_samples([
+        density_metrics(avg_fps=59.0, bad=0.10, p95=17.5, p99=20.0),
+        density_metrics(avg_fps=59.0, bad=0.12, p95=17.5, p99=20.0),
+        density_metrics(avg_fps=60.0, bad=0.0, p95=17.0, p99=18.0),
+    ])
+    result = density.compare_density_samples(after, base)
+    assert not result["passed"]
+    assert any(item.startswith("density_median_bad_ratio") for item in result["failures"]), result
+
+
+def test_density_capture_waits_for_done_log_without_polling():
+    class FakeSession:
+        def __init__(self):
+            self.calls = 0
+
+        def run(self, code):
+            self.calls += 1
+            return 'DENSITY_CAPTURE|{"complete":true,"aborted":false,"deltas_ms":[]}'
+
+    with tempfile.TemporaryDirectory() as folder:
+        log = Path(folder) / "editor.log"
+        session = FakeSession()
+        log.write_text("startup\n", encoding="utf-8")
+        try:
+            density.read_capture_after_done(session, log, 0, 0.05)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("missing completion marker did not time out")
+        assert session.calls == 0, session.calls
+        log.write_text("startup\nPERF_CAPTURE_DONE aborted=0 frames=1\n", encoding="utf-8")
+        capture = density.read_capture_after_done(session, log, 0, 0.2)
+        assert capture["complete"]
+        assert session.calls == 1, session.calls
+
+
+def test_density_invalidates_pending_enemy_spawns():
+    capture = {"complete": True, "started": True, "frame_rate_cap": 60.0, "vsync": 0}
+    state = {"dilation": 1.0, "small": 150, "pending_enemies": 1}
+    start = state | {"pending_enemies": 0}
+    reasons = density.density_invalid_reasons(capture, [16.0], state, start, state)
+    assert "pending_enemy_spawns" in reasons
 
 
 def test_density_best_sample_selection():
