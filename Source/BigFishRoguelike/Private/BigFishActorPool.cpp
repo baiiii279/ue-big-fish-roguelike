@@ -1,6 +1,7 @@
 #include "BigFishActorPool.h"
 
 #include "BigFishEnemyProjectile.h"
+#include "BigFishGptSkillWarning.h"
 #include "BigFishRunLibrary.h"
 #include "BigFishRunUpgradeState.h"
 #include "BigFishWeaponLibrary.h"
@@ -17,13 +18,16 @@ namespace
 	constexpr uint8 OpeningKind = 0;
 	constexpr uint8 EnemyKind = 1;
 	constexpr uint8 GemKind = 2;
+	constexpr uint8 WarningKind = 3;
 	constexpr int32 OpeningCapacity = 48;
 	constexpr int32 EnemyCapacity = 128;
 	constexpr int32 GemCapacity = 160;
+	constexpr int32 WarningCapacity = 64;
 
 	const TCHAR* OpeningClassPath = TEXT("/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C");
 	const TCHAR* EnemyClassPath = TEXT("/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C");
 	const TCHAR* GemClassPath = TEXT("/Game/Game/Pickups/BP_XPGem.BP_XPGem_C");
+	const TCHAR* WarningClassPath = TEXT("/Game/Game/Enemies/BP_GptSkillWarning.BP_GptSkillWarning_C");
 
 	const UObject* FindGameConfigCDO(UWorld* World)
 	{
@@ -196,10 +200,199 @@ void UBigFishActorPoolSubsystem::Tick(float DeltaTime)
 	const bool bEnded = RunEndedProperty && RunEndedProperty->GetPropertyValue_InContainer(GameMode);
 	if (bWasRunActive && (!bActive || bEnded))
 	{
+		ClearPending();
 		ReleaseAllActive();
 		++ResetCount;
 	}
 	bWasRunActive = bActive && !bEnded;
+	bBudgetEnabled = bWasRunActive;
+	if (bBudgetEnabled)
+	{
+		ProcessPending();
+	}
+}
+
+void UBigFishActorPoolSubsystem::EnsureBudgetFrame()
+{
+	if (BudgetFrame != GFrameCounter)
+	{
+		BudgetFrame = GFrameCounter;
+		FrameActivations = 0;
+	}
+}
+
+bool UBigFishActorPoolSubsystem::CanSpendActivation(bool bAllowReserve)
+{
+	if (!bBudgetEnabled)
+	{
+		return true;
+	}
+	EnsureBudgetFrame();
+	int32 Limit = ActivationBudget;
+	if (!bAllowReserve && ActivationBudget > BudgetReserve)
+	{
+		Limit = ActivationBudget - BudgetReserve;
+	}
+	return FrameActivations < Limit;
+}
+
+void UBigFishActorPoolSubsystem::SpendActivation()
+{
+	EnsureBudgetFrame();
+	++FrameActivations;
+	++BudgetActivated;
+	BudgetMaxFrameActivated = FMath::Max(BudgetMaxFrameActivated, FrameActivations);
+}
+
+void UBigFishActorPoolSubsystem::EnqueuePending(TWeakObjectPtr<AActor> ReservedActor, TFunction<void()> Run)
+{
+	FPendingActivation& Entry = PendingActivations.AddDefaulted_GetRef();
+	Entry.ReservedActor = ReservedActor;
+	Entry.Run = MoveTemp(Run);
+}
+
+bool UBigFishActorPoolSubsystem::CancelPendingReserved(AActor* Actor)
+{
+	for (int32 Index = 0; Index < PendingActivations.Num(); ++Index)
+	{
+		if (PendingActivations[Index].ReservedActor.Get() == Actor)
+		{
+			PendingActivations.RemoveAt(Index);
+			return true;
+		}
+	}
+	return false;
+}
+
+void UBigFishActorPoolSubsystem::ProcessPending()
+{
+	EnsureBudgetFrame();
+	while (!PendingActivations.IsEmpty() && CanSpendActivation(false))
+	{
+		FPendingActivation Entry = MoveTemp(PendingActivations[0]);
+		PendingActivations.RemoveAt(0);
+		SpendActivation();
+		if (Entry.Run)
+		{
+			Entry.Run();
+		}
+	}
+}
+
+void UBigFishActorPoolSubsystem::ClearPending()
+{
+	for (FPendingActivation& Entry : PendingActivations)
+	{
+		AActor* Actor = Entry.ReservedActor.Get();
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		uint8* Kind = ActorKinds.Find(Actor);
+		if (!Kind)
+		{
+			continue;
+		}
+		FBigFishActorPoolBucket* Bucket = FindBucket(Actor->GetClass());
+		DeactivatePooledActor(Actor, *Kind);
+		if (Bucket && !Bucket->Idle.Contains(Actor) && !Bucket->Active.Contains(Actor))
+		{
+			Bucket->Idle.Add(Actor);
+		}
+	}
+	PendingActivations.Reset();
+	PendingEnemySpawns = 0;
+}
+
+void UBigFishActorPoolSubsystem::SpawnEnemyNow(UClass* EnemyClass, const FTransform& SpawnTransform, const TFunction<void(AActor*)>& AfterSpawn)
+{
+	UWorld* World = GetWorld();
+	if (!World || !EnemyClass)
+	{
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Actor = World->SpawnActor<AActor>(EnemyClass, SpawnTransform, Params);
+	if (Actor && AfterSpawn)
+	{
+		AfterSpawn(Actor);
+	}
+}
+
+void UBigFishActorPoolSubsystem::EnqueueEnemySpawn(UClass* EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn)
+{
+	++PendingEnemySpawns;
+	EnqueuePending(nullptr, [this, EnemyClass, SpawnTransform, AfterSpawn]()
+	{
+		--PendingEnemySpawns;
+		SpawnEnemyNow(EnemyClass, SpawnTransform, AfterSpawn);
+	});
+}
+
+bool UBigFishActorPoolSubsystem::RequestEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn)
+{
+	UClass* Class = EnemyClass.Get();
+	if (!Class || !GetWorld())
+	{
+		return false;
+	}
+	if (bBudgetEnabled && (PendingActivations.Num() > 0 || !CanSpendActivation(false)))
+	{
+		++BudgetDeferred;
+		++BudgetLimitedFrames;
+		EnqueueEnemySpawn(Class, SpawnTransform, MoveTemp(AfterSpawn));
+		return true;
+	}
+	if (bBudgetEnabled)
+	{
+		SpendActivation();
+	}
+	SpawnEnemyNow(Class, SpawnTransform, AfterSpawn);
+	return true;
+}
+
+AActor* UBigFishActorPoolSubsystem::RequestWaveEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform)
+{
+	RequestEnemySpawn(EnemyClass, SpawnTransform, nullptr);
+	return nullptr;
+}
+
+int32 UBigFishActorPoolSubsystem::GetWaveSpawnGateCount(int32 ExistingCount) const
+{
+	return ExistingCount + PendingEnemySpawns;
+}
+
+int32 UBigFishActorPoolSubsystem::GetPendingEnemySpawnCount() const
+{
+	return PendingEnemySpawns;
+}
+
+void UBigFishActorPoolSubsystem::SetActivationBudget(int32 PerFrame)
+{
+	ActivationBudget = FMath::Clamp(PerFrame, 0, 512);
+	BudgetDeferred = 0;
+	BudgetActivated = 0;
+	BudgetMaxFrameActivated = 0;
+	BudgetLimitedFrames = 0;
+	BudgetWarningDeferred = 0;
+	FrameActivations = 0;
+	BudgetFrame = MAX_uint64;
+}
+
+int32 UBigFishActorPoolSubsystem::GetActivationBudget() const
+{
+	return ActivationBudget;
+}
+
+int32 UBigFishActorPoolSubsystem::GetPendingActivationCount() const
+{
+	return PendingActivations.Num();
+}
+
+bool UBigFishActorPoolSubsystem::IsPooledClass(const UClass* ActorClass) const
+{
+	return FindBucket(ActorClass) != nullptr;
 }
 
 FBigFishActorPoolBucket* UBigFishActorPoolSubsystem::FindBucket(const UClass* ActorClass)
@@ -301,7 +494,8 @@ bool UBigFishActorPoolSubsystem::EnsurePrewarmed()
 	UClass* OpeningClass = Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, OpeningClassPath));
 	UClass* EnemyClass = Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, EnemyClassPath));
 	UClass* GemClass = Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, GemClassPath));
-	if (!OpeningClass || !EnemyClass || !GemClass)
+	UClass* WarningClass = Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, WarningClassPath));
+	if (!OpeningClass || !EnemyClass || !GemClass || !WarningClass)
 	{
 		return false;
 	}
@@ -314,23 +508,35 @@ bool UBigFishActorPoolSubsystem::EnsurePrewarmed()
 	CreateBucket(OpeningClass, OpeningKind, OpeningCapacity);
 	CreateBucket(EnemyClass, EnemyKind, EnemyCapacity);
 	CreateBucket(GemClass, GemKind, GemCapacity);
+	CreateBucket(WarningClass, WarningKind, WarningCapacity);
 	bPrewarmed = true;
 	UBigFishRunLibrary::EnforceProjectileBounds(World, 0.0);
-	UE_LOG(LogTemp, Display, TEXT("COMBAT_POOL prewarmed opening=%d enemy=%d xp=%d"),
+	UE_LOG(LogTemp, Display, TEXT("COMBAT_POOL prewarmed opening=%d enemy=%d xp=%d warning=%d"),
 		FindBucket(OpeningClass) ? FindBucket(OpeningClass)->Created : 0,
 		FindBucket(EnemyClass) ? FindBucket(EnemyClass)->Created : 0,
-		FindBucket(GemClass) ? FindBucket(GemClass)->Created : 0);
+		FindBucket(GemClass) ? FindBucket(GemClass)->Created : 0,
+		FindBucket(WarningClass) ? FindBucket(WarningClass)->Created : 0);
 	return true;
 }
 
 void UBigFishActorPoolSubsystem::ResetPools()
 {
+	PendingActivations.Reset();
+	PendingEnemySpawns = 0;
 	StrongActors.Reset();
 	Buckets.Reset();
 	ActorKinds.Reset();
 	OverflowActors.Reset();
 	bPrewarmed = false;
 	bWasRunActive = false;
+	bBudgetEnabled = false;
+	BudgetFrame = MAX_uint64;
+	FrameActivations = 0;
+	BudgetDeferred = 0;
+	BudgetActivated = 0;
+	BudgetMaxFrameActivated = 0;
+	BudgetLimitedFrames = 0;
+	BudgetWarningDeferred = 0;
 }
 
 void UBigFishActorPoolSubsystem::CreateBucket(UClass* ActorClass, uint8 Kind, int32 Capacity)
@@ -356,6 +562,13 @@ void UBigFishActorPoolSubsystem::CreateBucket(UClass* ActorClass, uint8 Kind, in
 		}
 		StrongActors.Add(Actor);
 		ActorKinds.Add(Actor, Kind);
+		if (Kind == WarningKind)
+		{
+			if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(Actor))
+			{
+				Warning->PrepareForPool();
+			}
+		}
 		DeactivatePooledActor(Actor, Kind);
 		Actor->SetActorLocation(FVector::ZeroVector, false, nullptr, ETeleportType::TeleportPhysics);
 		Bucket.Idle.Add(Actor);
@@ -412,6 +625,13 @@ void UBigFishActorPoolSubsystem::DeactivatePooledActor(AActor* Actor, uint8 Kind
 		{
 			Mesh->SetRelativeScale3D(ReadVectorField(Fields.StartScale, Actor, FVector::OneVector));
 			Mesh->SetCustomPrimitiveDataFloat(0, 1.0f);
+		}
+	}
+	else if (Kind == WarningKind)
+	{
+		if (ABigFishGptSkillWarning* Warning = Cast<ABigFishGptSkillWarning>(Actor))
+		{
+			Warning->ResetForPool();
 		}
 	}
 	Actor->SetLifeSpan(0.0f);
@@ -483,15 +703,27 @@ void UBigFishActorPoolSubsystem::ResetXPGem(AActor* Actor, const FTransform& Spa
 	}
 }
 
-void UBigFishActorPoolSubsystem::ResetEnemyProjectile(AActor* Actor, const FVector& Location, const FRotator& Rotation)
+void UBigFishActorPoolSubsystem::PrepareEnemyProjectile(AActor* Actor, const FVector& Location, const FRotator& Rotation)
 {
-	Actor->SetActorHiddenInGame(false);
-	Actor->SetActorTickEnabled(true);
+	Actor->SetActorHiddenInGame(true);
+	Actor->SetActorTickEnabled(false);
 	Actor->SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
 	if (ABigFishEnemyProjectile* Projectile = Cast<ABigFishEnemyProjectile>(Actor))
 	{
 		Projectile->ResetForPool();
 	}
+}
+
+void UBigFishActorPoolSubsystem::ActivateEnemyProjectile(AActor* Actor)
+{
+	Actor->SetActorHiddenInGame(false);
+	Actor->SetActorTickEnabled(true);
+}
+
+void UBigFishActorPoolSubsystem::ResetEnemyProjectile(AActor* Actor, const FVector& Location, const FRotator& Rotation)
+{
+	PrepareEnemyProjectile(Actor, Location, Rotation);
+	ActivateEnemyProjectile(Actor);
 }
 
 AActor* UBigFishActorPoolSubsystem::SpawnOpeningProjectile(UClass* ProjectileClass, const FTransform& SpawnTransform, double Damage, double LaunchSpeed, bool bCanSplit)
@@ -577,32 +809,78 @@ AActor* UBigFishActorPoolSubsystem::AcquireOpeningProjectile(TSubclassOf<AActor>
 	{
 		return nullptr;
 	}
-	if (FBigFishActorPoolBucket* Bucket = FindBucket(Class))
+	FBigFishActorPoolBucket* Bucket = FindBucket(Class);
+	if (!Bucket)
 	{
-		++Bucket->Acquires;
-		for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+		return SpawnOpeningProjectile(Class, SpawnTransform, Damage, LaunchSpeed, bCanSplit);
+	}
+	++Bucket->Acquires;
+	const bool bDefer = bBudgetEnabled && (PendingActivations.Num() > 0 || !CanSpendActivation(false));
+	if (bDefer)
+	{
+		++BudgetDeferred;
+		++BudgetLimitedFrames;
+	}
+	for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = Bucket->Idle[Index];
+		Bucket->Idle.RemoveAtSwap(Index);
+		if (!IsValid(Actor))
 		{
-			AActor* Actor = Bucket->Idle[Index];
-			Bucket->Idle.RemoveAtSwap(Index);
-			if (!IsValid(Actor))
+			continue;
+		}
+		++Bucket->Reuses;
+		if (!bDefer)
+		{
+			SpendActivation();
+			Bucket = FindBucket(Class);
+			if (!Bucket)
 			{
-				continue;
+				return nullptr;
 			}
 			Bucket->Active.Add(Actor);
-			++Bucket->Reuses;
 			ResetOpeningProjectile(Actor, SpawnTransform, Damage, LaunchSpeed, bCanSplit);
 			return Actor;
 		}
-		++Bucket->Exhausted;
-		AActor* Actor = SpawnOpeningProjectile(Class, SpawnTransform, Damage, LaunchSpeed, bCanSplit);
-		if (Actor)
+		EnqueuePending(Actor, [this, Actor, SpawnTransform, Damage, LaunchSpeed, bCanSplit]()
 		{
-			++Bucket->OverflowCreated;
-			TrackOverflow(Actor, Class);
-		}
+			if (!IsValid(Actor))
+			{
+				return;
+			}
+			FBigFishActorPoolBucket* ActiveBucket = FindBucket(Actor->GetClass());
+			if (!ActiveBucket || ActiveBucket->Active.Contains(Actor))
+			{
+				return;
+			}
+			ActiveBucket->Active.Add(Actor);
+			ResetOpeningProjectile(Actor, SpawnTransform, Damage, LaunchSpeed, bCanSplit);
+		});
 		return Actor;
 	}
-	return SpawnOpeningProjectile(Class, SpawnTransform, Damage, LaunchSpeed, bCanSplit);
+	++Bucket->Exhausted;
+	if (bDefer)
+	{
+		EnqueuePending(nullptr, [this, Class, SpawnTransform, Damage, LaunchSpeed, bCanSplit]()
+		{
+			AActor* Actor = SpawnOpeningProjectile(Class, SpawnTransform, Damage, LaunchSpeed, bCanSplit);
+			FBigFishActorPoolBucket* SpawnBucket = FindBucket(Class);
+			if (Actor && SpawnBucket)
+			{
+				++SpawnBucket->OverflowCreated;
+				TrackOverflow(Actor, Class);
+			}
+		});
+		return nullptr;
+	}
+	SpendActivation();
+	AActor* Actor = SpawnOpeningProjectile(Class, SpawnTransform, Damage, LaunchSpeed, bCanSplit);
+	if (Actor)
+	{
+		++Bucket->OverflowCreated;
+		TrackOverflow(Actor, Class);
+	}
+	return Actor;
 }
 
 AActor* UBigFishActorPoolSubsystem::AcquireXPGem(TSubclassOf<AActor> GemClass, const FTransform& SpawnTransform)
@@ -612,32 +890,78 @@ AActor* UBigFishActorPoolSubsystem::AcquireXPGem(TSubclassOf<AActor> GemClass, c
 	{
 		return nullptr;
 	}
-	if (FBigFishActorPoolBucket* Bucket = FindBucket(Class))
+	FBigFishActorPoolBucket* Bucket = FindBucket(Class);
+	if (!Bucket)
 	{
-		++Bucket->Acquires;
-		for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+		return SpawnXPGem(Class, SpawnTransform);
+	}
+	++Bucket->Acquires;
+	const bool bDefer = bBudgetEnabled && (PendingActivations.Num() > 0 || !CanSpendActivation(false));
+	if (bDefer)
+	{
+		++BudgetDeferred;
+		++BudgetLimitedFrames;
+	}
+	for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = Bucket->Idle[Index];
+		Bucket->Idle.RemoveAtSwap(Index);
+		if (!IsValid(Actor))
 		{
-			AActor* Actor = Bucket->Idle[Index];
-			Bucket->Idle.RemoveAtSwap(Index);
-			if (!IsValid(Actor))
+			continue;
+		}
+		++Bucket->Reuses;
+		if (!bDefer)
+		{
+			SpendActivation();
+			Bucket = FindBucket(Class);
+			if (!Bucket)
 			{
-				continue;
+				return nullptr;
 			}
 			Bucket->Active.Add(Actor);
-			++Bucket->Reuses;
 			ResetXPGem(Actor, SpawnTransform);
 			return Actor;
 		}
-		++Bucket->Exhausted;
-		AActor* Actor = SpawnXPGem(Class, SpawnTransform);
-		if (Actor)
+		EnqueuePending(Actor, [this, Actor, SpawnTransform]()
 		{
-			++Bucket->OverflowCreated;
-			TrackOverflow(Actor, Class);
-		}
+			if (!IsValid(Actor))
+			{
+				return;
+			}
+			FBigFishActorPoolBucket* ActiveBucket = FindBucket(Actor->GetClass());
+			if (!ActiveBucket || ActiveBucket->Active.Contains(Actor))
+			{
+				return;
+			}
+			ActiveBucket->Active.Add(Actor);
+			ResetXPGem(Actor, SpawnTransform);
+		});
 		return Actor;
 	}
-	return SpawnXPGem(Class, SpawnTransform);
+	++Bucket->Exhausted;
+	if (bDefer)
+	{
+		EnqueuePending(nullptr, [this, Class, SpawnTransform]()
+		{
+			AActor* Actor = SpawnXPGem(Class, SpawnTransform);
+			FBigFishActorPoolBucket* SpawnBucket = FindBucket(Class);
+			if (Actor && SpawnBucket)
+			{
+				++SpawnBucket->OverflowCreated;
+				TrackOverflow(Actor, Class);
+			}
+		});
+		return nullptr;
+	}
+	SpendActivation();
+	AActor* Actor = SpawnXPGem(Class, SpawnTransform);
+	if (Actor)
+	{
+		++Bucket->OverflowCreated;
+		TrackOverflow(Actor, Class);
+	}
+	return Actor;
 }
 
 AActor* UBigFishActorPoolSubsystem::AcquireEnemyProjectile(TSubclassOf<AActor> ProjectileClass, const FVector& Location, const FRotator& Rotation)
@@ -647,32 +971,294 @@ AActor* UBigFishActorPoolSubsystem::AcquireEnemyProjectile(TSubclassOf<AActor> P
 	{
 		return nullptr;
 	}
-	if (FBigFishActorPoolBucket* Bucket = FindBucket(Class))
+	FBigFishActorPoolBucket* Bucket = FindBucket(Class);
+	if (!Bucket)
 	{
-		++Bucket->Acquires;
-		for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+		return SpawnEnemyProjectile(Class, Location, Rotation);
+	}
+	++Bucket->Acquires;
+	const bool bDefer = bBudgetEnabled && (PendingActivations.Num() > 0 || !CanSpendActivation(false));
+	if (bDefer)
+	{
+		++BudgetDeferred;
+		++BudgetLimitedFrames;
+	}
+	for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = Bucket->Idle[Index];
+		Bucket->Idle.RemoveAtSwap(Index);
+		if (!IsValid(Actor))
 		{
-			AActor* Actor = Bucket->Idle[Index];
-			Bucket->Idle.RemoveAtSwap(Index);
-			if (!IsValid(Actor))
+			continue;
+		}
+		++Bucket->Reuses;
+		if (!bDefer)
+		{
+			SpendActivation();
+			Bucket = FindBucket(Class);
+			if (!Bucket)
 			{
-				continue;
+				return nullptr;
 			}
 			Bucket->Active.Add(Actor);
-			++Bucket->Reuses;
 			ResetEnemyProjectile(Actor, Location, Rotation);
 			return Actor;
 		}
-		++Bucket->Exhausted;
-		AActor* Actor = SpawnEnemyProjectile(Class, Location, Rotation);
-		if (Actor)
+		PrepareEnemyProjectile(Actor, Location, Rotation);
+		EnqueuePending(Actor, [this, Actor]()
 		{
-			++Bucket->OverflowCreated;
-			TrackOverflow(Actor, Class);
-		}
+			if (!IsValid(Actor))
+			{
+				return;
+			}
+			FBigFishActorPoolBucket* ActiveBucket = FindBucket(Actor->GetClass());
+			if (!ActiveBucket || ActiveBucket->Active.Contains(Actor))
+			{
+				return;
+			}
+			ActiveBucket->Active.Add(Actor);
+			ActivateEnemyProjectile(Actor);
+		});
 		return Actor;
 	}
-	return SpawnEnemyProjectile(Class, Location, Rotation);
+	++Bucket->Exhausted;
+	if (bDefer)
+	{
+		EnqueuePending(nullptr, [this, Class, Location, Rotation]()
+		{
+			AActor* Actor = SpawnEnemyProjectile(Class, Location, Rotation);
+			FBigFishActorPoolBucket* SpawnBucket = FindBucket(Class);
+			if (Actor && SpawnBucket)
+			{
+				++SpawnBucket->OverflowCreated;
+				TrackOverflow(Actor, Class);
+			}
+		});
+		return nullptr;
+	}
+	SpendActivation();
+	AActor* Actor = SpawnEnemyProjectile(Class, Location, Rotation);
+	if (Actor)
+	{
+		++Bucket->OverflowCreated;
+		TrackOverflow(Actor, Class);
+	}
+	return Actor;
+}
+
+bool UBigFishActorPoolSubsystem::RequestEnemyShot(TSubclassOf<AActor> ProjectileClass, const FVector& Origin, const FVector& Direction, double Speed, double Range, double HitRadius, double Damage, bool bBossShot)
+{
+	UClass* Class = ProjectileClass.Get();
+	if (!Class || !GetWorld() || Direction.IsNearlyZero() || Speed <= 0.0 || Range <= 0.0 || HitRadius <= 0.0 || Damage <= 0.0)
+	{
+		return false;
+	}
+	const auto LaunchActor = [Direction, Speed, Range, HitRadius, Damage, bBossShot](AActor* Actor)
+	{
+		ABigFishEnemyProjectile* Projectile = Cast<ABigFishEnemyProjectile>(Actor);
+		return Projectile && Projectile->Launch(Direction, Speed, Range, HitRadius, Damage, bBossShot);
+	};
+	FBigFishActorPoolBucket* Bucket = FindBucket(Class);
+	if (!Bucket)
+	{
+		AActor* Actor = SpawnEnemyProjectile(Class, Origin, Direction.Rotation());
+		if (!Actor)
+		{
+			return false;
+		}
+		if (!LaunchActor(Actor))
+		{
+			Actor->Destroy();
+			return false;
+		}
+		return true;
+	}
+	++Bucket->Acquires;
+	const bool bDefer = bBudgetEnabled && (PendingActivations.Num() > 0 || !CanSpendActivation(false));
+	if (bDefer)
+	{
+		++BudgetDeferred;
+		++BudgetLimitedFrames;
+	}
+	for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = Bucket->Idle[Index];
+		Bucket->Idle.RemoveAtSwap(Index);
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		++Bucket->Reuses;
+		if (!bDefer)
+		{
+			SpendActivation();
+			Bucket = FindBucket(Class);
+			if (!Bucket)
+			{
+				return false;
+			}
+			Bucket->Active.Add(Actor);
+			PrepareEnemyProjectile(Actor, Origin, Direction.Rotation());
+			if (!LaunchActor(Actor))
+			{
+				ReleaseEnemyProjectile(Actor);
+				return false;
+			}
+			ActivateEnemyProjectile(Actor);
+			return true;
+		}
+		PrepareEnemyProjectile(Actor, Origin, Direction.Rotation());
+		EnqueuePending(Actor, [this, Actor]()
+		{
+			if (!IsValid(Actor))
+			{
+				return;
+			}
+			FBigFishActorPoolBucket* ActiveBucket = FindBucket(Actor->GetClass());
+			if (!ActiveBucket || ActiveBucket->Active.Contains(Actor))
+			{
+				return;
+			}
+			ActiveBucket->Active.Add(Actor);
+			ActivateEnemyProjectile(Actor);
+		});
+		if (!LaunchActor(Actor))
+		{
+			ReleaseEnemyProjectile(Actor);
+			return false;
+		}
+		return true;
+	}
+	++Bucket->Exhausted;
+	if (bDefer)
+	{
+		EnqueuePending(nullptr, [this, Class, Origin, Direction, Speed, Range, HitRadius, Damage, bBossShot]()
+		{
+			AActor* Actor = SpawnEnemyProjectile(Class, Origin, Direction.Rotation());
+			if (!Actor)
+			{
+				return;
+			}
+			ABigFishEnemyProjectile* Projectile = Cast<ABigFishEnemyProjectile>(Actor);
+			if (!Projectile || !Projectile->Launch(Direction, Speed, Range, HitRadius, Damage, bBossShot))
+			{
+				if (IsValid(Actor))
+				{
+					Actor->Destroy();
+				}
+				return;
+			}
+			FBigFishActorPoolBucket* SpawnBucket = FindBucket(Class);
+			if (SpawnBucket)
+			{
+				++SpawnBucket->OverflowCreated;
+				TrackOverflow(Actor, Class);
+			}
+		});
+		return true;
+	}
+	SpendActivation();
+	AActor* Actor = SpawnEnemyProjectile(Class, Origin, Direction.Rotation());
+	if (!Actor)
+	{
+		return false;
+	}
+	if (!LaunchActor(Actor))
+	{
+		Actor->Destroy();
+		return false;
+	}
+	++Bucket->OverflowCreated;
+	TrackOverflow(Actor, Class);
+	return true;
+}
+
+AActor* UBigFishActorPoolSubsystem::AcquireGptSkillWarning(TSubclassOf<AActor> WarningClass)
+{
+	UClass* Class = WarningClass.Get();
+	UWorld* World = GetWorld();
+	FBigFishActorPoolBucket* Bucket = FindBucket(Class);
+	if (!Class || !World || !Bucket)
+	{
+		return nullptr;
+	}
+	if (bBudgetEnabled && !CanSpendActivation(true))
+	{
+		++BudgetDeferred;
+		++BudgetWarningDeferred;
+		++BudgetLimitedFrames;
+		return nullptr;
+	}
+	++Bucket->Acquires;
+	for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = Bucket->Idle[Index];
+		Bucket->Idle.RemoveAtSwap(Index);
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		++Bucket->Reuses;
+		if (bBudgetEnabled)
+		{
+			SpendActivation();
+		}
+		Bucket->Active.Add(Actor);
+		Actor->SetActorHiddenInGame(false);
+		Actor->SetActorTickEnabled(false);
+		return Actor;
+	}
+	++Bucket->Exhausted;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Actor = World->SpawnActor<AActor>(Class, FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (Actor)
+	{
+		++Bucket->OverflowCreated;
+		if (bBudgetEnabled)
+		{
+			SpendActivation();
+		}
+		TrackOverflow(Actor, Class);
+	}
+	return Actor;
+}
+
+bool UBigFishActorPoolSubsystem::ReleaseGptSkillWarning(AActor* Warning)
+{
+	if (!IsValid(Warning))
+	{
+		return false;
+	}
+	uint8* Kind = ActorKinds.Find(Warning);
+	if (!Kind)
+	{
+		if (OverflowActors.Contains(Warning))
+		{
+			ReleaseOverflow(Warning);
+			return true;
+		}
+		return false;
+	}
+	if (*Kind != WarningKind)
+	{
+		return false;
+	}
+	FBigFishActorPoolBucket* Bucket = FindBucket(Warning->GetClass());
+	if (!Bucket)
+	{
+		return false;
+	}
+	const bool bWasPending = CancelPendingReserved(Warning);
+	if (!bWasPending && !Bucket->Active.Remove(Warning))
+	{
+		return true;
+	}
+	++Bucket->Released;
+	DeactivatePooledActor(Warning, WarningKind);
+	Warning->SetActorLocation(FVector::ZeroVector, false, nullptr, ETeleportType::TeleportPhysics);
+	Bucket->Idle.Add(Warning);
+	return true;
 }
 
 bool UBigFishActorPoolSubsystem::ReleaseOpeningProjectile(AActor* Projectile)
@@ -700,7 +1286,8 @@ bool UBigFishActorPoolSubsystem::ReleaseOpeningProjectile(AActor* Projectile)
 	{
 		return false;
 	}
-	if (!Bucket->Active.Remove(Projectile))
+	const bool bWasPending = CancelPendingReserved(Projectile);
+	if (!bWasPending && !Bucket->Active.Remove(Projectile))
 	{
 		return true;
 	}
@@ -736,7 +1323,8 @@ bool UBigFishActorPoolSubsystem::ReleaseXPGem(AActor* Gem)
 	{
 		return false;
 	}
-	if (!Bucket->Active.Remove(Gem))
+	const bool bWasPending = CancelPendingReserved(Gem);
+	if (!bWasPending && !Bucket->Active.Remove(Gem))
 	{
 		return true;
 	}
@@ -772,7 +1360,8 @@ bool UBigFishActorPoolSubsystem::ReleaseEnemyProjectile(AActor* Projectile)
 	{
 		return false;
 	}
-	if (!Bucket->Active.Remove(Projectile))
+	const bool bWasPending = CancelPendingReserved(Projectile);
+	if (!bWasPending && !Bucket->Active.Remove(Projectile))
 	{
 		return true;
 	}
@@ -823,6 +1412,10 @@ void UBigFishActorPoolSubsystem::ReleaseAllActive()
 		{
 			ReleaseXPGem(Actor);
 		}
+		else if (*Kind == WarningKind)
+		{
+			ReleaseGptSkillWarning(Actor);
+		}
 	}
 	for (auto& Entry : Buckets)
 	{
@@ -857,6 +1450,8 @@ FString UBigFishActorPoolSubsystem::GetReport() const
 	const FString WorldPath = World ? World->GetPathName() : FString();
 	const uint32 WorldId = World ? World->GetUniqueID() : 0;
 	return FString::Printf(
-		TEXT("{\"world\":\"%s\",\"world_id\":%u,\"prewarmed\":%s,\"reset_count\":%d,\"pools\":{%s}}"),
-		*WorldPath, WorldId, bPrewarmed ? TEXT("true") : TEXT("false"), ResetCount, *Pools);
+		TEXT("{\"world\":\"%s\",\"world_id\":%u,\"prewarmed\":%s,\"reset_count\":%d,\"pools\":{%s},\"budget\":{\"per_frame\":%d,\"reserve\":%d,\"frame_used\":%d,\"frame\":%llu,\"pending\":%d,\"pending_enemies\":%d,\"deferred\":%d,\"activated\":%d,\"max_frame_activated\":%d,\"limited_frames\":%d,\"warning_deferred\":%d}}"),
+		*WorldPath, WorldId, bPrewarmed ? TEXT("true") : TEXT("false"), ResetCount, *Pools,
+		ActivationBudget, BudgetReserve, FrameActivations, static_cast<unsigned long long>(BudgetFrame), PendingActivations.Num(), PendingEnemySpawns,
+		BudgetDeferred, BudgetActivated, BudgetMaxFrameActivated, BudgetLimitedFrames, BudgetWarningDeferred);
 }

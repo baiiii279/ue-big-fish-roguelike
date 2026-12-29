@@ -40,6 +40,13 @@ try:
                 name=c.get_name()
                 if not name.startswith('WarningLine'):
                     continue
+                visible=False
+                try:
+                    visible=bool(c.is_visible())
+                except Exception:
+                    visible=bool(c.get_editor_property('visible'))
+                if not visible:
+                    continue
                 r=c.get_editor_property('relative_rotation')
                 s=c.get_editor_property('relative_scale3d')
                 lines.append({'name':name,'yaw':float(r.yaw),'sx':float(s.x),'sy':float(s.y)})

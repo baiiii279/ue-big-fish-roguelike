@@ -114,6 +114,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
 	static AActor* AcquireEnemyProjectile(UObject* WorldContextObject, TSubclassOf<AActor> ProjectileClass, FVector Location, FRotator Rotation);
 
+	static bool RequestEnemyShot(UObject* WorldContextObject, TSubclassOf<AActor> ProjectileClass, const FVector& Origin, const FVector& Direction, double Speed, double Range, double HitRadius, double Damage, bool bBossShot);
+
+	static bool ReleaseGptSkillWarning(AActor* Warning);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static AActor* RequestWaveEnemySpawn(UObject* WorldContextObject, TSubclassOf<AActor> EnemyClass, FTransform SpawnTransform);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetWaveSpawnGateCount(UObject* WorldContextObject, int32 ExistingCount);
+
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static void SetCombatActivationBudget(UObject* WorldContextObject, int32 PerFrame);
+
+	UFUNCTION(BlueprintPure, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static int32 GetCombatActivationPendingCount(UObject* WorldContextObject);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool")
 	static void ReleaseOpeningProjectile(AActor* Projectile);
 
