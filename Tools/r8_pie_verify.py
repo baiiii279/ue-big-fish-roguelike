@@ -1,3 +1,4 @@
+import atexit
 import argparse
 import json
 import os
@@ -6,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+from ue_guard import acquire_automation_lock, release_automation_lock, wait_for_no_unreal_editors
 from ue_session import project_editor_running
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,6 +176,11 @@ def main():
         raise SystemExit(f"UE project not found: {project}")
     if project_editor_running(project):
         raise SystemExit("Close UnrealEditor before running this check.")
+    acquire_automation_lock("r8_pie_verify")
+    atexit.register(release_automation_lock)
+    remaining = wait_for_no_unreal_editors(30.0)
+    if remaining:
+        raise SystemExit("Close every UnrealEditor before running this check.")
     remote_python = editor.parents[2] / "Plugins" / "Experimental" / "PythonScriptPlugin" / "Content" / "Python"
     sys.path.insert(0, str(remote_python))
     global remote_execution
