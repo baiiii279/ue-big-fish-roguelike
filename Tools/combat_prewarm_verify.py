@@ -2,6 +2,7 @@ import json
 import sys
 import time
 
+from pool_probe_common import GONE_CODE
 from ue_session import ROOT, UESession
 
 MARK = "PREWARM_STATE|"
@@ -20,6 +21,7 @@ REQUIRED_ASSETS = [
     "/Game/Game/UI/BP_DamageText.BP_DamageText_C",
     "/Game/Game/Harbor/SM_HarborLane.SM_HarborLane",
     "/Game/Game/Harbor/SM_HarborAura.SM_HarborAura",
+    "/Game/Game/Harbor/SM_HarborTower.SM_HarborTower",
 ]
 
 SETUP = r'''
@@ -222,7 +224,7 @@ print('PREWARM_VERIFY_RESTARTED')
         restart_report = state["report"]
         report["restart"] = restart_report
         check_required_assets(restart_report, failures, "restart")
-        validity = session.run("""
+        validity = session.run(r"""
 import builtins
 import json
 import unreal
@@ -230,18 +232,7 @@ ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 w = ues.get_game_world()
 old = getattr(builtins, '__prewarm_old_world', None)
 old_gm = getattr(builtins, '__prewarm_old_game_mode', None)
-def gone(obj):
-    if obj is None:
-        return True
-    try:
-        return not bool(unreal.SystemLibrary.is_valid(obj))
-    except Exception:
-        pass
-    try:
-        obj.get_name()
-        return False
-    except Exception:
-        return True
+""" + GONE_CODE + r"""
 item = {'old_world_gone': gone(old), 'old_game_mode_gone': gone(old_gm), 'world_changed': old is not None and w is not None and old != w}
 print('PREWARM_RESTART_STATE|' + json.dumps(item))
 """)

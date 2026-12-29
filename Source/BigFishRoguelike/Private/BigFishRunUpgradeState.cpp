@@ -99,6 +99,7 @@ bool UBigFishRunUpgradeState::EnsureCombatPrewarm()
 		TEXT("/Game/Game/Enemies/BP_GptSkillWarning.BP_GptSkillWarning_C"),
 		TEXT("/Game/Game/UI/BP_DamageText.BP_DamageText_C"),
 		TEXT("/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C"),
+		TEXT("/Game/Game/Harbor/SM_HarborTower.SM_HarborTower"),
 		TEXT("/Game/Game/Harbor/SM_HarborLane.SM_HarborLane"),
 		TEXT("/Game/Game/Harbor/SM_HarborFocus.SM_HarborFocus"),
 		TEXT("/Game/Game/Harbor/SM_HarborRush.SM_HarborRush"),

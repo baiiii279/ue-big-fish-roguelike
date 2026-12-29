@@ -18,6 +18,7 @@ THROTTLE_HIGH_MS = 500.0
 THROTTLE_MIN_RUN = 2
 RUN_ACTIVE_MARKER = "PERF_CAPTURE_ACTIVE"
 RUN_DONE_MARKER = "PERF_CAPTURE_DONE"
+PSO_LOG_MARKER = "PERF_PSO_DONE "
 GATE_THRESHOLDS = {
     "steady_p95_ms_max": 18.0,
     "steady_p99_ms_max": 22.0,
@@ -230,6 +231,17 @@ def material_warning_lines(text):
     return lines
 
 
+def pso_gate_failures(signal, prefix=""):
+    if not isinstance(signal, dict) or not signal.get("captured"):
+        return [prefix + "signal_missing"]
+    failures = []
+    if int(signal.get("graphics_hitches", 0)) > 0 or int(signal.get("compute_hitches", 0)) > 0:
+        failures.append("runtime_pso_creation_hitch")
+    if bool(signal.get("driver_cache_suspected_unhealthy")):
+        failures.append("pso_driver_cache_suspected_unhealthy")
+    return failures
+
+
 def evaluate_log(text):
     lines = text.splitlines()
     warnings = material_warning_lines(text)
@@ -242,6 +254,18 @@ def evaluate_log(text):
     hit_index = next((index for index, line in enumerate(window) if "HITFX sound variant=" in line or "HITFX sound kind=" in line), None)
     first_hit = window[hit_index].strip() if hit_index is not None else ""
     first_hit_flush = [window[index].strip() for index in range(hit_index)] if hit_index is not None else []
+    pso_line = next((line for line in reversed(window) if PSO_LOG_MARKER in line), None)
+    pso = None
+    pso_failures = []
+    if pso_line is None:
+        pso_failures.append("pso_log_signal_missing")
+    else:
+        try:
+            pso = json.loads(pso_line.split(PSO_LOG_MARKER, 1)[1].strip())
+        except (TypeError, ValueError):
+            pso_failures.append("pso_log_signal_invalid")
+        else:
+            pso_failures.extend(pso_gate_failures(pso, "pso_log_"))
     failures = []
     if warnings:
         failures.append("material_usage_warning")
@@ -251,6 +275,7 @@ def evaluate_log(text):
         failures.append("run_done_log_marker_missing")
     if sync:
         failures.append("sync_flush_after_run_active")
+    failures.extend(pso_failures)
     return {
         "passed": not failures,
         "failures": failures,
@@ -261,18 +286,22 @@ def evaluate_log(text):
         "active_marker": start is not None,
         "done_marker": end is not None,
         "window_lines": len(window),
+        "pso": pso,
     }
 
 
 def evaluate_gate(report, log_text):
     failures = gate_failures(report.get("metrics") or {})
     log = evaluate_log(log_text)
-    failures = failures + log["failures"]
+    pso = (report.get("capture") or {}).get("pso")
+    failures = failures + pso_gate_failures(pso, "pso_report_") + log["failures"]
+    failures = list(dict.fromkeys(failures))
     return {
         "passed": not failures,
         "failures": failures,
         "thresholds": dict(GATE_THRESHOLDS),
         "log": log,
+        "pso": pso,
     }
 
 
@@ -284,6 +313,46 @@ def command_text(arguments):
     if result.returncode != 0:
         return ""
     return result.stdout.strip()
+
+
+def portable_argument(value, root=ROOT):
+    raw = str(value)
+    path = Path(raw)
+    if not path.is_absolute():
+        return raw.replace("\\", "/")
+    try:
+        return path.resolve().relative_to(Path(root).resolve()).as_posix()
+    except (OSError, ValueError):
+        return path.name
+
+
+def report_path(path, root=ROOT):
+    return portable_argument(path, root)
+
+
+def command_text_for_report(script, arguments, root=ROOT):
+    path_options = {"--output", "--log", "--baseline"}
+    normalized = []
+    expects_path = False
+    for argument in arguments:
+        if expects_path:
+            normalized.append(portable_argument(argument, root))
+            expects_path = False
+            continue
+        option, separated, value = argument.partition("=")
+        if separated and option in path_options:
+            normalized.append(option + "=" + portable_argument(value, root))
+        elif argument in path_options:
+            normalized.append(argument)
+            expects_path = True
+        else:
+            normalized.append(argument)
+    return ("python " + script + " " + " ".join(normalized)).rstrip()
+
+
+def engine_root_label(engine_root):
+    path = Path(engine_root)
+    return path.parent.name + "/" + path.name
 
 
 def powershell_lines(command):
@@ -306,7 +375,7 @@ def environment_info(editor):
         "hostname": socket.gethostname(),
         "cpu": cpu[0] if cpu else platform.processor(),
         "gpu": gpu,
-        "engine_root": str(engine_root),
+        "engine_root": engine_root_label(engine_root),
         "engine_version": f"{version.get('MajorVersion', 0)}.{version.get('MinorVersion', 0)}.{version.get('PatchVersion', 0)}",
         "engine_branch": version.get("BranchName", ""),
         "engine_changelist": version.get("Changelist", 0),
@@ -356,13 +425,14 @@ def write_report(report, output_path):
 
 def wait_for_log_marker(log_path, marker, offset, timeout):
     deadline = time.time() + timeout
+    marker_bytes = marker.encode("utf-8")
     while time.time() < deadline:
         try:
-            text = Path(log_path).read_text(encoding="utf-8", errors="replace")[offset:]
+            data = Path(log_path).read_bytes()
         except OSError:
-            text = ""
-        if marker in text:
-            return text
+            data = b""
+        if marker_bytes in data[offset:]:
+            return data[offset:].decode("utf-8", errors="replace")
         time.sleep(0.25)
     raise TimeoutError(f"Timed out waiting for log marker {marker}")
 
@@ -385,7 +455,7 @@ def main():
         "valid": False,
         "invalid_reasons": [],
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "command": "python Tools/perf_baseline.py " + " ".join(sys.argv[1:]),
+        "command": command_text_for_report("Tools/perf_baseline.py", sys.argv[1:]),
         "git": git_info(),
         "environment": environment_info(session.editor),
         "config": {
@@ -456,7 +526,7 @@ def main():
         report["valid"] = not report["invalid_reasons"]
         report["status"] = "valid" if report["valid"] else "invalid"
         report["gate"] = evaluate_gate(report, log_text)
-        report["gate"]["log"]["log_path"] = str(log_path)
+        report["gate"]["log"]["log_path"] = report_path(log_path)
     except Exception as exc:
         report["status"] = "error"
         report["valid"] = False

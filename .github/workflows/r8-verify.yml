@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile verification scripts
-        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/arena_material_verify.py Tools/ue_session.py Tools/ue_remote.py Tools/perf_baseline.py Tools/perf_density.py Tools/perf_gate_test.py
+        run: python -m py_compile Tools/r8_pie_verify.py Tools/combat_ux_verify.py Tools/bgm_verify.py Tools/arena_material_verify.py Tools/ue_session.py Tools/ue_remote.py Tools/perf_baseline.py Tools/perf_density.py Tools/perf_gate_test.py Tools/pool_probe_common.py Tools/warning_pool_verify.py Tools/projectile_pool_verify.py Tools/combat_prewarm_verify.py Tools/frame_overhead_verify.py
       - name: Run perf gate arithmetic tests
         run: python Tools/perf_gate_test.py
 

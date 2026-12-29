@@ -28,6 +28,9 @@ les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 cfg = unreal.get_default_object(unreal.load_class(None, '/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
 cfg.set_editor_property('PlayerMaxHealth', 999999.0)
 cfg.set_editor_property('BaseXPToLevel', 999999)
+gm_bp = unreal.load_asset('/Game/Game/Core/BP_GameMode')
+unreal.BlueprintEditorLibrary.set_blueprint_variable_instance_editable(gm_bp, 'Elapsed', True)
+unreal.BlueprintEditorLibrary.compile_blueprint(gm_bp)
 for key in ('EnemyNormalHealth', 'EnemyFastHealth', 'EnemyHeavyHealth'):
     try:
         cfg.set_editor_property(key, 1000000000.0)
@@ -35,23 +38,10 @@ for key in ('EnemyNormalHealth', 'EnemyFastHealth', 'EnemyHeavyHealth'):
         pass
 for index in range(1, 6):
     try:
-        cfg.set_editor_property('SpawnInterval%d' % index, 100000.0)
-    except Exception:
-        pass
-    try:
         cfg.set_editor_property('SpawnCap%d' % index, 151)
     except Exception:
         pass
-spawner_cls = unreal.load_class(None, '/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C')
-try:
-    spawner_cdo = unreal.get_default_object(spawner_cls)
-    for index in range(1, 6):
-        try:
-            spawner_cdo.set_editor_property('SpawnInterval%d' % index, 100000.0)
-        except Exception:
-            pass
-except Exception:
-    pass
+cfg.set_editor_property('SpawnBatch3', 1)
 if les.is_in_play_in_editor():
     les.editor_request_end_play()
 les.load_level('/Game/Game/Maps/L_Arena')
@@ -95,47 +85,26 @@ else:
         item['pending_enemies'] = int((pool.get('budget') or {}).get('pending_enemies', 0))
     except Exception:
         item['pending_enemies'] = 0
+    spawner_cls = unreal.load_class(None, '/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C')
+    spawners = [a for a in unreal.GameplayStatics.get_all_actors_of_class(w, spawner_cls) if a and unreal.SystemLibrary.is_valid(a)]
+    if spawners:
+        spawner = spawners[0]
+        try:
+            item['spawner_elapsed'] = float(spawner.get_editor_property('Elapsed'))
+            item['spawner_total'] = int(spawner.get_editor_property('TotalSpawned'))
+            item['spawner_timer'] = float(spawner.get_editor_property('SpawnTimer'))
+        except Exception:
+            pass
     print('DENSITY_STATE|' + json.dumps(item))
 '''
 
-SPAWN_CODE = r'''
+TIMELINE_ISOLATION_CODE = r'''
 import unreal
 ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 w = ues.get_game_world()
-spawner_cls = unreal.load_class(None, '/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C')
-spawners = [a for a in unreal.GameplayStatics.get_all_actors_of_class(w, spawner_cls) if a and unreal.SystemLibrary.is_valid(a)]
-count = int(__COUNT__)
-if spawners:
-    spawner = spawners[0]
-    for _ in range(count):
-        spawner.call_method('SpawnBatch')
-print('DENSITY_SPAWN|' + str(count if spawners else 0))
-'''
-
-HARDEN_CODE = r'''
-import json
-import unreal
-ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
-w = ues.get_game_world()
-total = 0
-for actor in unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor):
-    if actor.get_class().get_name() not in ('BP_Enemy_Normal_C', 'BP_Enemy_Fast_C', 'BP_Enemy_Heavy_C'):
-        continue
-    try:
-        tags = [str(tag) for tag in actor.tags]
-        if any(tag.startswith('R8MidBoss') for tag in tags):
-            continue
-    except Exception:
-        pass
-    total += 1
-spawner_cls = unreal.load_class(None, '/Game/Game/Waves/BP_WaveSpawner.BP_WaveSpawner_C')
-spawners = [a for a in unreal.GameplayStatics.get_all_actors_of_class(w, spawner_cls) if a and unreal.SystemLibrary.is_valid(a)]
-for spawner in spawners:
-    try:
-        spawner.set_editor_property('SpawnTimer', -1000000.0)
-    except Exception:
-        pass
-print('DENSITY_HARDEN|' + json.dumps({'total': total}))
+gm = unreal.GameplayStatics.get_game_mode(w)
+gm.set_editor_property('Elapsed', -3600.0)
+print('DENSITY_TIMELINE|-3600.0')
 '''
 
 DILATION_CODE = r'''
@@ -187,6 +156,30 @@ def median_metrics(samples):
     return result
 
 
+def density_view(metrics):
+    metrics = metrics or {}
+    return {
+        "frames": int(metrics.get("frames", 0)),
+        "avg_fps": float(metrics.get("avg_fps", 0.0)),
+        "bad_ratio": bad_frame_ratio(metrics),
+        "p95_ms": float(metrics.get("p95_ms", 0.0)),
+        "p99_ms": float(metrics.get("p99_ms", 0.0)),
+    }
+
+
+def worst_density_metrics(samples):
+    views = [density_view(sample.get("metrics") or {}) for sample in samples]
+    if not views:
+        return density_view({})
+    return {
+        "frames": min(item["frames"] for item in views),
+        "avg_fps": min(item["avg_fps"] for item in views),
+        "bad_ratio": max(item["bad_ratio"] for item in views),
+        "p95_ms": max(item["p95_ms"] for item in views),
+        "p99_ms": max(item["p99_ms"] for item in views),
+    }
+
+
 def select_best_sample(samples):
     return max(samples, key=lambda sample: float((sample.get("metrics") or {}).get("avg_fps", 0.0)))
 
@@ -232,6 +225,81 @@ def compare_density(metrics, baseline, tolerance=None):
     }
 
 
+def compare_density_views(after, base, tolerance, label):
+    limits = dict(DENSITY_TOLERANCE)
+    if tolerance:
+        limits.update(tolerance)
+    failures = []
+    if int(after.get("frames", 0)) <= 0:
+        failures.append(f"density_{label}_no_frames")
+    if int(base.get("frames", 0)) <= 0:
+        failures.append(f"density_{label}_baseline_has_no_frames")
+    after_avg = float(after.get("avg_fps", 0.0))
+    base_avg = float(base.get("avg_fps", 0.0))
+    if after_avg < base_avg - float(limits["avg_fps_drop"]):
+        failures.append(f"density_{label}_avg_fps {after_avg} < baseline {base_avg} - {limits['avg_fps_drop']}")
+    after_bad = float(after.get("bad_ratio", 0.0))
+    base_bad = float(base.get("bad_ratio", 0.0))
+    if after_bad > base_bad + float(limits["bad_ratio_increase"]):
+        failures.append(f"density_{label}_bad_ratio {after_bad:.4f} > baseline {base_bad:.4f} + {limits['bad_ratio_increase']:.4f}")
+    after_p95 = float(after.get("p95_ms", 0.0))
+    base_p95 = float(base.get("p95_ms", 0.0))
+    if after_p95 > base_p95 + float(limits["p95_increase_ms"]):
+        failures.append(f"density_{label}_p95_ms {after_p95} > baseline {base_p95} + {limits['p95_increase_ms']}")
+    after_p99 = float(after.get("p99_ms", 0.0))
+    base_p99 = float(base.get("p99_ms", 0.0))
+    if after_p99 > base_p99 + float(limits["p99_increase_ms"]):
+        failures.append(f"density_{label}_p99_ms {after_p99} > baseline {base_p99} + {limits['p99_increase_ms']}")
+    return failures
+
+
+def compare_density_samples(samples, baseline, tolerance=None):
+    limits = dict(DENSITY_TOLERANCE)
+    if tolerance:
+        limits.update(tolerance)
+    after_median = density_view(median_metrics([sample.get("metrics") or {} for sample in samples]))
+    after_worst = worst_density_metrics(samples)
+    baseline_samples = baseline.get("samples") or []
+    if baseline_samples:
+        baseline_median = density_view(median_metrics([sample.get("metrics") or {} for sample in baseline_samples]))
+        baseline_worst = worst_density_metrics(baseline_samples)
+    else:
+        baseline_median = density_view(baseline.get("metrics") or {})
+        baseline_worst = baseline_median
+    failures = []
+    failures.extend(compare_density_views(after_median, baseline_median, limits, "median"))
+    failures.extend(compare_density_views(after_worst, baseline_worst, limits, "worst"))
+    return {
+        "passed": not failures,
+        "failures": failures,
+        "tolerance": limits,
+        "metrics": after_median,
+        "baseline_metrics": baseline_median,
+        "median": after_median,
+        "worst": after_worst,
+        "baseline_median": baseline_median,
+        "baseline_worst": baseline_worst,
+        "median_delta": {
+            "avg_fps": round(after_median["avg_fps"] - baseline_median["avg_fps"], 3),
+            "bad_ratio": round(after_median["bad_ratio"] - baseline_median["bad_ratio"], 5),
+            "p95_ms": round(after_median["p95_ms"] - baseline_median["p95_ms"], 3),
+            "p99_ms": round(after_median["p99_ms"] - baseline_median["p99_ms"], 3),
+        },
+        "worst_delta": {
+            "avg_fps": round(after_worst["avg_fps"] - baseline_worst["avg_fps"], 3),
+            "bad_ratio": round(after_worst["bad_ratio"] - baseline_worst["bad_ratio"], 5),
+            "p95_ms": round(after_worst["p95_ms"] - baseline_worst["p95_ms"], 3),
+            "p99_ms": round(after_worst["p99_ms"] - baseline_worst["p99_ms"], 3),
+        },
+        "delta": {
+            "avg_fps": round(after_median["avg_fps"] - baseline_median["avg_fps"], 3),
+            "bad_ratio": round(after_median["bad_ratio"] - baseline_median["bad_ratio"], 5),
+            "p95_ms": round(after_median["p95_ms"] - baseline_median["p95_ms"], 3),
+            "p99_ms": round(after_median["p99_ms"] - baseline_median["p99_ms"], 3),
+        },
+    }
+
+
 def density_invalid_reasons(capture, deltas, state, start_state, end_state):
     reasons = []
     if not capture.get("complete"):
@@ -250,6 +318,8 @@ def density_invalid_reasons(capture, deltas, state, start_state, end_state):
         reasons.append("density_not_150_before_capture")
     if int(end_state.get("small", 0)) != TARGET_ENEMIES:
         reasons.append("density_not_150_after_capture")
+    if int(start_state.get("pending_enemies", 0)) != 0 or int(end_state.get("pending_enemies", 0)) != 0:
+        reasons.append("pending_enemy_spawns")
     return sorted(set(reasons))
 
 
@@ -262,6 +332,11 @@ def marked_json(output, marker):
 
 def read_state(session):
     return marked_json(session.run(STATE_CODE), "DENSITY_STATE|")
+
+
+def read_capture_after_done(session, log_path, offset, timeout):
+    perf_baseline.wait_for_log_marker(log_path, perf_baseline.RUN_DONE_MARKER, offset, timeout)
+    return marked_json(session.run(CAPTURE_CODE), "DENSITY_CAPTURE|")
 
 
 def wait_for(session, predicate, timeout, description):
@@ -300,11 +375,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--duration", type=float, default=DENSITY_DURATION)
     parser.add_argument("--output", default="")
+    parser.add_argument("--log", default="")
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE))
     parser.add_argument("--no-baseline", action="store_true")
     parser.add_argument("--label", default="")
     parser.add_argument("--editor-timeout", type=float, default=180.0)
+    parser.add_argument("--build-timeout", type=float, default=180.0)
     parser.add_argument("--sample-timeout", type=float, default=60.0)
     args = parser.parse_args()
     if args.duration <= 0.0:
@@ -312,6 +389,7 @@ def main():
     if args.samples < 1:
         parser.error("--samples must be at least 1")
     baseline_path = None if args.no_baseline else Path(args.baseline)
+    log_path = Path(args.log) if args.log else ROOT / "Saved" / "Logs" / "BigFishRoguelike.log"
     report = {
         "schema": SCHEMA,
         "status": "error",
@@ -319,7 +397,7 @@ def main():
         "invalid_reasons": [],
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "label": args.label,
-        "command": "python Tools/perf_density.py " + " ".join(sys.argv[1:]),
+        "command": perf_baseline.command_text_for_report("Tools/perf_density.py", sys.argv[1:]),
         "git": perf_baseline.git_info(),
         "environment": perf_baseline.environment_info(UESession().editor),
         "config": {
@@ -335,11 +413,14 @@ def main():
             "target_enemies": TARGET_ENEMIES,
             "settle_seconds": SETTLE_SECONDS,
             "first_frame_excluded": True,
+            "spawn_timing": "automatic",
+            "manual_spawn_calls": 0,
             "temporary_memory_overrides": {
                 "PlayerMaxHealth": 999999.0,
                 "BaseXPToLevel": 999999,
-                "SpawnInterval1_5": 100000.0,
                 "SpawnCap1_5": 151,
+                "SpawnBatch3": 1,
+                "GameModeElapsed": -3600.0,
                 "EnemyNormalHealth": 1000000000.0,
                 "EnemyFastHealth": 1000000000.0,
                 "EnemyHeavyHealth": 1000000000.0,
@@ -350,6 +431,8 @@ def main():
         "samples": [],
         "metrics": perf_baseline.summarize([]),
         "metrics_median": {},
+        "metrics_worst": {},
+        "metrics_best": {},
         "density": {},
         "comparison": {},
         "gate": {},
@@ -357,30 +440,30 @@ def main():
     session = UESession()
     try:
         if baseline_path is not None and not baseline_path.exists():
-            raise RuntimeError(f"Density baseline not found: {baseline_path}")
+            raise RuntimeError(f"Density baseline not found: {perf_baseline.report_path(baseline_path)}")
         session.start(sound=True, wait_seconds=args.editor_timeout)
         session.run(SETUP_CODE)
         state = wait_for(session, lambda item: bool(item.get("active")) and int(item.get("gate", -1)) == 0, 90.0, "run active")
-        session.run(DILATION_CODE.replace("__VALUE__", "0.0"))
-        state = wait_for(session, lambda item: bool(item.get("active")), 5.0, "active while frozen")
-        small = int(state.get("small", 0))
-        deadline = time.time() + 90.0
-        while small < TARGET_ENEMIES and time.time() < deadline:
-            missing = TARGET_ENEMIES - small
-            batch = min(25, missing)
-            session.run(SPAWN_CODE.replace("__COUNT__", str(batch)))
-            time.sleep(0.15)
-            state = read_state(session)
-            small = int(state.get("small", 0))
-        if small < TARGET_ENEMIES:
-            raise RuntimeError(f"Could not spawn {TARGET_ENEMIES} small enemies, have {small}")
-        harden = marked_json(session.run(HARDEN_CODE), "DENSITY_HARDEN|")
-        report["density"]["harden"] = harden
-        state = wait_for(session, lambda item: item.get("active") and int(item.get("small", 0)) >= TARGET_ENEMIES, 10.0, "150 small enemies alive")
-        session.run(DILATION_CODE.replace("__VALUE__", "1.0"))
-        state = wait_for(session, lambda item: abs(float(item.get("dilation") or 0.0) - 1.0) < 0.001, 5.0, "normal time after setup")
-        settle_target = float(state.get("elapsed") or 0.0) + SETTLE_SECONDS
-        wait_for(session, lambda item: float(item.get("elapsed") or 0.0) >= settle_target and int(item.get("small", 0)) >= TARGET_ENEMIES, 20.0, "high-density steady state")
+        session.run(TIMELINE_ISOLATION_CODE)
+        state = wait_for(session, lambda item: bool(item.get("active")) and float(item.get("elapsed") or 0.0) < 0.0, 5.0, "isolated run timeline")
+        build_started = time.time()
+        state = wait_for(session, lambda item: int(item.get("small", 0)) >= TARGET_ENEMIES, args.build_timeout, "150 automatically spawned small enemies")
+        if int(state.get("small", 0)) != TARGET_ENEMIES:
+            raise RuntimeError(f"Automatic spawner produced {state.get('small')} small enemies, expected {TARGET_ENEMIES}")
+        report["density"]["auto_spawn"] = {
+            "wall_seconds": round(time.time() - build_started, 3),
+            "game_elapsed": float(state.get("elapsed", 0.0)),
+            "spawner_elapsed": float(state.get("spawner_elapsed", 0.0)),
+            "spawner_total": int(state.get("spawner_total", 0)),
+            "small": int(state.get("small", 0)),
+        }
+        settle_target = float(state.get("spawner_elapsed", state.get("elapsed", 0.0))) + SETTLE_SECONDS
+        state = wait_for(
+            session,
+            lambda item: float(item.get("spawner_elapsed", item.get("elapsed", 0.0))) >= settle_target and int(item.get("small", 0)) == TARGET_ENEMIES,
+            30.0,
+            "high-density steady state",
+        )
         arm_code = ARM_CODE.replace("__DURATION__", repr(float(args.duration)))
         sample_reports = []
         all_invalid = []
@@ -389,21 +472,15 @@ def main():
             before = {
                 "small": int(start_state.get("small", 0)),
                 "elapsed": float(start_state.get("elapsed", 0.0)),
+                "spawner_elapsed": float(start_state.get("spawner_elapsed", 0.0)),
+                "spawner_total": int(start_state.get("spawner_total", 0)),
                 "pending_enemies": int(start_state.get("pending_enemies", 0)),
             }
+            log_offset = log_path.stat().st_size if log_path.exists() else 0
             arm = marked_json(session.run(arm_code), "DENSITY_ARM|")
             if not arm.get("ok"):
                 raise RuntimeError("Density perf capture did not arm")
-            time.sleep(float(args.duration) + 10.0)
-            deadline = time.time() + args.sample_timeout
-            capture = None
-            while time.time() < deadline:
-                capture = marked_json(session.run(CAPTURE_CODE), "DENSITY_CAPTURE|")
-                if capture.get("complete") or capture.get("aborted"):
-                    break
-                time.sleep(1.0)
-            if capture is None:
-                raise TimeoutError("Density perf capture did not complete")
+            capture = read_capture_after_done(session, log_path, log_offset, args.sample_timeout)
             end_state = read_state(session)
             deltas = [float(value) for value in capture.get("deltas_ms", [])]
             steady_deltas = deltas[1:] if len(deltas) > 1 else []
@@ -415,6 +492,8 @@ def main():
                 "after": {
                     "small": int(end_state.get("small", 0)),
                     "elapsed": float(end_state.get("elapsed", 0.0)),
+                    "spawner_elapsed": float(end_state.get("spawner_elapsed", 0.0)),
+                    "spawner_total": int(end_state.get("spawner_total", 0)),
                     "pending_enemies": int(end_state.get("pending_enemies", 0)),
                 },
                 "deltas_captured": len(deltas),
@@ -430,8 +509,12 @@ def main():
             for sample in sample_reports
         ]
         best_sample = select_best_sample(sample_reports)
-        report["metrics"] = best_sample["metrics"]
-        report["metrics_median"] = median_metrics([sample["metrics"] for sample in sample_reports])
+        median = median_metrics([sample["metrics"] for sample in sample_reports])
+        worst = worst_density_metrics(sample_reports)
+        report["metrics"] = median
+        report["metrics_median"] = median
+        report["metrics_worst"] = worst
+        report["metrics_best"] = best_sample["metrics"]
         report["density"]["best_sample"] = best_sample["index"]
         report["invalid_reasons"] = sorted(set(all_invalid))
         report["valid"] = not report["invalid_reasons"]
@@ -439,8 +522,8 @@ def main():
         gate_failures = []
         if baseline_path is not None:
             baseline_report = json.loads(baseline_path.read_text(encoding="utf-8"))
-            comparison = compare_density(report["metrics"], baseline_report)
-            comparison["baseline_path"] = str(baseline_path)
+            comparison = compare_density_samples(sample_reports, baseline_report)
+            comparison["baseline_path"] = perf_baseline.report_path(baseline_path)
             comparison["baseline_label"] = baseline_report.get("label") or (baseline_report.get("git") or {}).get("commit")
             report["comparison"] = comparison
             gate_failures.extend(comparison.get("failures", []))
@@ -449,7 +532,7 @@ def main():
             "failures": gate_failures,
             "tolerance": dict(DENSITY_TOLERANCE),
             "samples": args.samples,
-            "aggregation": "best avg_fps sample",
+            "aggregation": "median vs baseline median and per-metric worst sample vs baseline worst",
         }
     except Exception as exc:
         report["status"] = "error"

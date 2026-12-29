@@ -5,7 +5,7 @@
   "invalid_reasons": [],
   "generated_at": "2026-12-29T05:05:52.476460+00:00",
   "label": "origin/main 8289fcc source, best avg_fps sample of 3 consecutive 15s windows",
-  "command": "python Tools/perf_density.py --no-baseline --samples 3 --label origin/main 8289fcc 3-sample median --output C:\\Users\\baiiii\\AppData\\Local\\Temp\\bigfish-perf\\wip\\r6-density-main6.json",
+  "command": "python Tools/perf_density.py --no-baseline --samples 3 --label origin/main 8289fcc 3-sample median --output r6-density-main6.json",
   "git": {
     "commit": "8289fcc746ecc9446704a0d2e1473ad62b2de9af",
     "branch": "HEAD",
@@ -23,7 +23,7 @@
       "NVIDIA GeForce RTX 5060 Laptop GPU",
       "AMD Radeon(TM) 860M Graphics"
     ],
-    "engine_root": "D:\\UE_5.8\\Engine",
+    "engine_root": "UE_5.8/Engine",
     "engine_version": "5.8.2",
     "engine_branch": "++UE5+Release-5.8",
     "engine_changelist": 56702186

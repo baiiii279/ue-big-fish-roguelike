@@ -1,19 +1,16 @@
 import json
 import time
 
+from pool_probe_common import CLASS_PATHS as ALL_CLASS_PATHS
+from pool_probe_common import GONE_CODE
+from pool_probe_common import POOL_KEYS as ALL_POOL_KEYS
+from pool_probe_common import parse_mark, pool_of, read_marked_state
+from pool_probe_common import wait_for as wait_for_state
 from ue_session import ROOT, UESession
 
 MARK = "POOL_STATE|"
-POOL_KEYS = {
-    "opening": "BP_OpeningProjectile_C",
-    "enemy": "BP_EnemyProjectile_C",
-    "xp": "BP_XPGem_C",
-}
-CLASS_PATHS = {
-    "opening": "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C",
-    "enemy": "/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C",
-    "xp": "/Game/Game/Pickups/BP_XPGem.BP_XPGem_C",
-}
+POOL_KEYS = {key: ALL_POOL_KEYS[key] for key in ("opening", "enemy", "xp")}
+CLASS_PATHS = {key: ALL_CLASS_PATHS[key] for key in POOL_KEYS}
 
 SETUP = r'''
 import unreal
@@ -151,24 +148,107 @@ ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 w = ues.get_game_world()
 old = getattr(builtins, '__pool_old_world', None)
 old_actor = getattr(builtins, '__pool_old_actor', None)
-def gone(obj):
-    if obj is None:
-        return True
-    try:
-        return not bool(unreal.SystemLibrary.is_valid(obj))
-    except Exception:
-        pass
-    try:
-        obj.get_name()
-        return False
-    except Exception:
-        return True
+''' + GONE_CODE + r'''
 item = {
     'old_world_gone': gone(old),
     'old_actor_gone': gone(old_actor),
     'world_changed': old is not None and w is not None and old != w,
 }
 print('POOL_RESTART_STATE|' + json.dumps(item))
+'''
+
+IDLE_TICK_CODE = r'''
+import json
+import unreal
+ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+w = ues.get_game_world()
+cls = unreal.load_class(None, '/Game/Game/Pickups/BP_XPGem.BP_XPGem_C')
+enabled = []
+if w and cls:
+    for actor in unreal.GameplayStatics.get_all_actors_of_class(w, cls):
+        try:
+            if actor and unreal.SystemLibrary.is_valid(actor) and actor.is_actor_tick_enabled():
+                enabled.append(str(actor.get_name()))
+        except Exception:
+            pass
+print('POOL_IDLE_TICK|' + json.dumps({'count': len(enabled), 'enabled': enabled[:20]}))
+'''
+
+SPLIT_OVERFLOW_CODE = r'''
+import json
+import unreal
+ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+w = ues.get_game_world()
+cfg = unreal.get_default_object(unreal.load_class(None, '/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+cls = unreal.load_class(None, __OPENING_CLASS_PATH__)
+result = {'ok': False}
+held = []
+spawned = []
+try:
+    report = json.loads(str(unreal.BigFishRunLibrary.get_combat_pool_report(w)))
+    capacity = int(((report.get('pools') or {}).get('BP_OpeningProjectile_C') or {}).get('capacity') or 0)
+    unreal.BigFishRunLibrary.set_combat_activation_budget(w, 128)
+    for actor in list(unreal.GameplayStatics.get_all_actors_of_class(w, cls)):
+        if actor and unreal.SystemLibrary.is_valid(actor) and bool(unreal.BigFishRunLibrary.is_combat_actor_active(actor)):
+            unreal.BigFishRunLibrary.release_opening_projectile(actor)
+    result['speed_upgrades'] = [bool(unreal.BigFishWeaponLibrary.apply_upgrade_option(w, 11)) for _ in range(3)]
+    result['split_upgrade'] = bool(unreal.BigFishWeaponLibrary.apply_upgrade_option(w, 7))
+    expected = float(cfg.get_editor_property('OpeningProjectileSpeed')) + float(cfg.get_editor_property('UpgradeProjectileSpeedAdd')) * 3.0
+    result['expected_speed'] = expected
+    result['capacity'] = capacity
+    for index in range(capacity):
+        tf = unreal.Transform(location=unreal.Vector(0.0, 0.0, 100.0 + index), rotation=unreal.Rotator(0.0, 0.0, 0.0), scale=unreal.Vector(1.0, 1.0, 1.0))
+        actor = unreal.BigFishRunLibrary.acquire_opening_projectile(w, cls, tf, 1.0, 1800.0)
+        if not actor:
+            break
+        held.append(actor)
+        try:
+            actor.set_actor_tick_enabled(False)
+            pmc = actor.get_component_by_class(unreal.ProjectileMovementComponent)
+            if pmc:
+                pmc.set_component_tick_enabled(False)
+                pmc.set_editor_property('velocity', unreal.Vector(0.0, 0.0, 0.0))
+            actor.set_actor_enable_collision(False)
+            actor.set_actor_location(unreal.Vector(0.0, 0.0, 100.0), False, True)
+        except Exception:
+            pass
+    result['held'] = len(held)
+    held_names = set(str(actor.get_name()) for actor in held)
+    before_names = set(str(actor.get_name()) for actor in unreal.GameplayStatics.get_all_actors_of_class(w, cls) if actor and unreal.SystemLibrary.is_valid(actor))
+    if len(held) == capacity and held:
+        result['spawned'] = int(unreal.BigFishWeaponLibrary.spawn_split_missiles(w, held[0], cls))
+        for actor in unreal.GameplayStatics.get_all_actors_of_class(w, cls):
+            if not actor or not unreal.SystemLibrary.is_valid(actor):
+                continue
+            name = str(actor.get_name())
+            if name not in held_names and name not in before_names:
+                spawned.append(actor)
+        details = []
+        for actor in spawned:
+            pmc = actor.get_component_by_class(unreal.ProjectileMovementComponent)
+            item = {'name': str(actor.get_name()), 'launch_speed': float(actor.get_editor_property('LaunchSpeed'))}
+            if pmc:
+                item['initial_speed'] = float(pmc.get_editor_property('initial_speed'))
+                item['max_speed'] = float(pmc.get_editor_property('max_speed'))
+                velocity = pmc.get_editor_property('velocity')
+                item['velocity_speed'] = float(velocity.length())
+            details.append(item)
+        result['actors'] = details
+        result['new_count'] = len(spawned)
+        result['ok'] = result['spawned'] > 0 and len(spawned) == result['spawned']
+except Exception as exc:
+    result['error'] = str(exc)[:500]
+finally:
+    for actor in list(held) + list(spawned):
+        try:
+            unreal.BigFishRunLibrary.release_opening_projectile(actor)
+        except Exception:
+            pass
+    try:
+        unreal.BigFishRunLibrary.set_combat_activation_budget(w, 24)
+    except Exception:
+        pass
+print('POOL_SPLIT_OVERFLOW|' + json.dumps(result))
 '''
 
 
@@ -180,33 +260,11 @@ def replace_tokens(code):
 
 
 def read_state(session):
-    output = session.run(replace_tokens(STATE))
-    for line in output.splitlines():
-        if line.startswith(MARK):
-            return json.loads(line[len(MARK):])
-    raise RuntimeError("No pool state output: " + output[-400:])
+    return read_marked_state(session, replace_tokens(STATE), MARK)
 
 
 def wait_for(session, predicate, timeout, description):
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        last = read_state(session)
-        if predicate(last):
-            return last
-        time.sleep(0.05)
-    raise RuntimeError(f"Timed out waiting for {description}: {str(last)[:600]}")
-
-
-def pool_of(state, key):
-    return ((state.get("pool") or {}).get("pools") or {}).get(POOL_KEYS[key]) or {}
-
-
-def parse_mark(output, prefix):
-    for line in output.splitlines():
-        if line.startswith(prefix):
-            return json.loads(line[len(prefix):])
-    raise RuntimeError("Missing " + prefix + " in " + output[-500:])
+    return wait_for_state(lambda: read_state(session), predicate, timeout, description)
 
 
 def main():
@@ -307,6 +365,11 @@ print('POOL_VERIFY_ACCEL')
             if int(info.get("idle", -1)) != int(info.get("created", -2)):
                 failures.append(f"{key} idle {info.get('idle')} != created {info.get('created')} after run end")
 
+        idle_tick = parse_mark(session.run(IDLE_TICK_CODE), "POOL_IDLE_TICK|")
+        report["idle_tick"] = idle_tick
+        if int(idle_tick.get("count", 1)) != 0:
+            failures.append(f"idle XP gems still have tick enabled: {idle_tick}")
+
         session.run("""
 import unreal
 ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
@@ -375,6 +438,22 @@ print('POOL_VERIFY_RESTART')
                 failures.append(f"{key} restarted world created {info.get('created')} != capacity {info.get('capacity')}")
             if int(info.get("acquires", -1)) != 0 or int(info.get("reuses", -1)) != 0:
                 failures.append(f"{key} restarted world counters not reset")
+
+        split_overflow = parse_mark(
+            session.run(SPLIT_OVERFLOW_CODE.replace("__OPENING_CLASS_PATH__", repr(CLASS_PATHS["opening"]))),
+            "POOL_SPLIT_OVERFLOW|",
+        )
+        report["split_overflow"] = split_overflow
+        if not split_overflow.get("ok"):
+            failures.append(f"split missile overflow probe failed: {split_overflow}")
+        expected_speed = float(split_overflow.get("expected_speed") or 0.0)
+        if expected_speed <= 0.0:
+            failures.append(f"split missile speed expectation missing: {split_overflow}")
+        for actor in split_overflow.get("actors") or []:
+            for field in ("launch_speed", "initial_speed", "max_speed", "velocity_speed"):
+                value = actor.get(field)
+                if value is not None and abs(float(value) - expected_speed) > 0.5:
+                    failures.append(f"split overflow {field} {value} != upgraded speed {expected_speed}")
 
         report["failures"] = failures
         print("PROJECTILE_POOL_VERIFY_REPORT|" + json.dumps(report, ensure_ascii=False))
