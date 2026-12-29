@@ -130,6 +130,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
 	static int32 GetCombatActivationPendingCount(UObject* WorldContextObject);
 
+	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool", meta = (WorldContext = "WorldContextObject"))
+	static AActor* RequestDamageText(UObject* WorldContextObject, AActor* Owner, FTransform SpawnTransform, float Amount);
+
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Pool")
 	static void ReleaseOpeningProjectile(AActor* Projectile);
 

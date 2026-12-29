@@ -11,6 +11,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -19,15 +20,18 @@ namespace
 	constexpr uint8 EnemyKind = 1;
 	constexpr uint8 GemKind = 2;
 	constexpr uint8 WarningKind = 3;
+	constexpr uint8 DamageTextKind = 4;
 	constexpr int32 OpeningCapacity = 48;
 	constexpr int32 EnemyCapacity = 128;
 	constexpr int32 GemCapacity = 160;
 	constexpr int32 WarningCapacity = 64;
+	constexpr int32 DamageTextCapacity = 64;
 
 	const TCHAR* OpeningClassPath = TEXT("/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C");
 	const TCHAR* EnemyClassPath = TEXT("/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C");
 	const TCHAR* GemClassPath = TEXT("/Game/Game/Pickups/BP_XPGem.BP_XPGem_C");
 	const TCHAR* WarningClassPath = TEXT("/Game/Game/Enemies/BP_GptSkillWarning.BP_GptSkillWarning_C");
+	const TCHAR* DamageTextClassPath = TEXT("/Game/Game/UI/BP_DamageText.BP_DamageText_C");
 
 	const UObject* FindGameConfigCDO(UWorld* World)
 	{
@@ -160,6 +164,9 @@ void UBigFishActorPoolSubsystem::Deinitialize()
 	ConfigCDO.Reset();
 	OpeningProjectileRange = FBigFishNumberField();
 	EnemyXP = FBigFishIntField();
+	DamageTextLife = FBigFishNumberField();
+	DamageTextConfigLife = FBigFishNumberField();
+	DamageTextClass = nullptr;
 	Fields = FBigFishPoolFields();
 	ResetCount = 0;
 	Super::Deinitialize();
@@ -201,6 +208,7 @@ void UBigFishActorPoolSubsystem::Tick(float DeltaTime)
 	if (bWasRunActive && (!bActive || bEnded))
 	{
 		ClearPending();
+		TimedReleases.Reset();
 		ReleaseAllActive();
 		++ResetCount;
 	}
@@ -209,6 +217,7 @@ void UBigFishActorPoolSubsystem::Tick(float DeltaTime)
 	if (bBudgetEnabled)
 	{
 		ProcessPending();
+		UpdateTimedReleases(DeltaTime);
 	}
 }
 
@@ -304,7 +313,7 @@ void UBigFishActorPoolSubsystem::ClearPending()
 	PendingEnemySpawns = 0;
 }
 
-void UBigFishActorPoolSubsystem::SpawnEnemyNow(UClass* EnemyClass, const FTransform& SpawnTransform, const TFunction<void(AActor*)>& AfterSpawn)
+void UBigFishActorPoolSubsystem::SpawnEnemyNow(UClass* EnemyClass, const FTransform& SpawnTransform, const TFunction<void(AActor*)>& AfterSpawn, bool bAlwaysSpawn)
 {
 	UWorld* World = GetWorld();
 	if (!World || !EnemyClass)
@@ -312,7 +321,7 @@ void UBigFishActorPoolSubsystem::SpawnEnemyNow(UClass* EnemyClass, const FTransf
 		return;
 	}
 	FActorSpawnParameters Params;
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Params.SpawnCollisionHandlingOverride = bAlwaysSpawn ? ESpawnActorCollisionHandlingMethod::AlwaysSpawn : ESpawnActorCollisionHandlingMethod::Undefined;
 	AActor* Actor = World->SpawnActor<AActor>(EnemyClass, SpawnTransform, Params);
 	if (Actor && AfterSpawn)
 	{
@@ -320,17 +329,17 @@ void UBigFishActorPoolSubsystem::SpawnEnemyNow(UClass* EnemyClass, const FTransf
 	}
 }
 
-void UBigFishActorPoolSubsystem::EnqueueEnemySpawn(UClass* EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn)
+void UBigFishActorPoolSubsystem::EnqueueEnemySpawn(UClass* EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn, bool bAlwaysSpawn)
 {
 	++PendingEnemySpawns;
-	EnqueuePending(nullptr, [this, EnemyClass, SpawnTransform, AfterSpawn]()
+	EnqueuePending(nullptr, [this, EnemyClass, SpawnTransform, AfterSpawn, bAlwaysSpawn]()
 	{
 		--PendingEnemySpawns;
-		SpawnEnemyNow(EnemyClass, SpawnTransform, AfterSpawn);
+		SpawnEnemyNow(EnemyClass, SpawnTransform, AfterSpawn, bAlwaysSpawn);
 	});
 }
 
-bool UBigFishActorPoolSubsystem::RequestEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn)
+bool UBigFishActorPoolSubsystem::RequestEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn, bool bAlwaysSpawn)
 {
 	UClass* Class = EnemyClass.Get();
 	if (!Class || !GetWorld())
@@ -341,20 +350,20 @@ bool UBigFishActorPoolSubsystem::RequestEnemySpawn(TSubclassOf<AActor> EnemyClas
 	{
 		++BudgetDeferred;
 		++BudgetLimitedFrames;
-		EnqueueEnemySpawn(Class, SpawnTransform, MoveTemp(AfterSpawn));
+		EnqueueEnemySpawn(Class, SpawnTransform, MoveTemp(AfterSpawn), bAlwaysSpawn);
 		return true;
 	}
 	if (bBudgetEnabled)
 	{
 		SpendActivation();
 	}
-	SpawnEnemyNow(Class, SpawnTransform, AfterSpawn);
+	SpawnEnemyNow(Class, SpawnTransform, AfterSpawn, bAlwaysSpawn);
 	return true;
 }
 
 AActor* UBigFishActorPoolSubsystem::RequestWaveEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform)
 {
-	RequestEnemySpawn(EnemyClass, SpawnTransform, nullptr);
+	RequestEnemySpawn(EnemyClass, SpawnTransform, nullptr, false);
 	return nullptr;
 }
 
@@ -473,10 +482,12 @@ void UBigFishActorPoolSubsystem::RefreshConfig()
 	ConfigCDO = const_cast<UObject*>(CDO);
 	OpeningProjectileRange = FBigFishNumberField();
 	EnemyXP = FBigFishIntField();
+	DamageTextConfigLife = FBigFishNumberField();
 	if (CDO)
 	{
 		OpeningProjectileRange.Resolve(CDO->GetClass(), TEXT("OpeningProjectileRange"));
 		EnemyXP.Resolve(CDO->GetClass(), TEXT("EnemyXP"));
+		DamageTextConfigLife.Resolve(CDO->GetClass(), TEXT("DamageTextLife"));
 	}
 }
 
@@ -495,12 +506,16 @@ bool UBigFishActorPoolSubsystem::EnsurePrewarmed()
 	UClass* EnemyClass = Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, EnemyClassPath));
 	UClass* GemClass = Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, GemClassPath));
 	UClass* WarningClass = Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, WarningClassPath));
-	if (!OpeningClass || !EnemyClass || !GemClass || !WarningClass)
+	UClass* TextClass = Cast<UClass>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, DamageTextClassPath));
+	if (!OpeningClass || !EnemyClass || !GemClass || !WarningClass || !TextClass)
 	{
 		return false;
 	}
 	ResolveFields(OpeningClass, EnemyClass, GemClass);
 	RefreshConfig();
+	DamageTextClass = TextClass;
+	DamageTextLife = FBigFishNumberField();
+	DamageTextLife.Resolve(TextClass, TEXT("DamageTextLife"));
 	Buckets.Reset();
 	ActorKinds.Reset();
 	OverflowActors.Reset();
@@ -509,19 +524,24 @@ bool UBigFishActorPoolSubsystem::EnsurePrewarmed()
 	CreateBucket(EnemyClass, EnemyKind, EnemyCapacity);
 	CreateBucket(GemClass, GemKind, GemCapacity);
 	CreateBucket(WarningClass, WarningKind, WarningCapacity);
+	CreateBucket(TextClass, DamageTextKind, DamageTextCapacity);
 	bPrewarmed = true;
 	UBigFishRunLibrary::EnforceProjectileBounds(World, 0.0);
-	UE_LOG(LogTemp, Display, TEXT("COMBAT_POOL prewarmed opening=%d enemy=%d xp=%d warning=%d"),
+	UE_LOG(LogTemp, Display, TEXT("COMBAT_POOL prewarmed opening=%d enemy=%d xp=%d warning=%d damagetext=%d"),
 		FindBucket(OpeningClass) ? FindBucket(OpeningClass)->Created : 0,
 		FindBucket(EnemyClass) ? FindBucket(EnemyClass)->Created : 0,
 		FindBucket(GemClass) ? FindBucket(GemClass)->Created : 0,
-		FindBucket(WarningClass) ? FindBucket(WarningClass)->Created : 0);
+		FindBucket(WarningClass) ? FindBucket(WarningClass)->Created : 0,
+		FindBucket(TextClass) ? FindBucket(TextClass)->Created : 0);
 	return true;
 }
 
 void UBigFishActorPoolSubsystem::ResetPools()
 {
 	PendingActivations.Reset();
+	TimedReleases.Reset();
+	DamageTextClass = nullptr;
+	DamageTextLife = FBigFishNumberField();
 	PendingEnemySpawns = 0;
 	StrongActors.Reset();
 	Buckets.Reset();
@@ -633,6 +653,11 @@ void UBigFishActorPoolSubsystem::DeactivatePooledActor(AActor* Actor, uint8 Kind
 		{
 			Warning->ResetForPool();
 		}
+	}
+	else if (Kind == DamageTextKind)
+	{
+		Actor->SetOwner(nullptr);
+		Actor->SetLifeSpan(0.0f);
 	}
 	Actor->SetLifeSpan(0.0f);
 	Actor->SetActorHiddenInGame(true);
@@ -1261,6 +1286,205 @@ bool UBigFishActorPoolSubsystem::ReleaseGptSkillWarning(AActor* Warning)
 	return true;
 }
 
+void UBigFishActorPoolSubsystem::ScheduleRelease(AActor* Actor, float Delay, uint8 Kind)
+{
+	FTimedRelease& Entry = TimedReleases.AddDefaulted_GetRef();
+	Entry.Actor = Actor;
+	Entry.Remaining = FMath::Max(Delay, 0.01f);
+	Entry.Kind = Kind;
+}
+
+void UBigFishActorPoolSubsystem::UpdateTimedReleases(float DeltaTime)
+{
+	for (int32 Index = TimedReleases.Num() - 1; Index >= 0; --Index)
+	{
+		FTimedRelease& Entry = TimedReleases[Index];
+		AActor* Actor = Entry.Actor.Get();
+		if (!Actor)
+		{
+			TimedReleases.RemoveAtSwap(Index);
+			continue;
+		}
+		Entry.Remaining -= DeltaTime;
+		if (Entry.Remaining > 0.0f)
+		{
+			continue;
+		}
+		const uint8 Kind = Entry.Kind;
+		TimedReleases.RemoveAtSwap(Index);
+		if (Kind == DamageTextKind)
+		{
+			ReleaseDamageText(Actor);
+		}
+	}
+}
+
+void UBigFishActorPoolSubsystem::ActivateDamageText(AActor* Actor, AActor* Owner, const FTransform& SpawnTransform, float Amount)
+{
+	if (!IsValid(Actor))
+	{
+		return;
+	}
+	Actor->SetActorHiddenInGame(false);
+	Actor->SetActorTickEnabled(true);
+	Actor->SetLifeSpan(0.0f);
+	Actor->SetOwner(IsValid(Owner) ? Owner : nullptr);
+	Actor->SetActorTransform(SpawnTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	if (UFunction* Show = Actor->FindFunction(TEXT("Show")))
+	{
+		FStructOnScope Params(Show);
+		if (FFloatProperty* FloatAmount = FindFProperty<FFloatProperty>(Show, TEXT("Amount")))
+		{
+			FloatAmount->SetPropertyValue_InContainer(Params.GetStructMemory(), Amount);
+		}
+		else if (FDoubleProperty* DoubleAmount = FindFProperty<FDoubleProperty>(Show, TEXT("Amount")))
+		{
+			DoubleAmount->SetPropertyValue_InContainer(Params.GetStructMemory(), static_cast<double>(Amount));
+		}
+		Actor->ProcessEvent(Show, Params.GetStructMemory());
+	}
+	float Life = static_cast<float>(DamageTextLife.Get(Actor));
+	if (Life <= 0.0f)
+	{
+		Life = static_cast<float>(DamageTextConfigLife.Get(FindGameConfigCDO(GetWorld())));
+	}
+	if (Life <= 0.0f)
+	{
+		Life = 0.6f;
+	}
+	ScheduleRelease(Actor, Life, DamageTextKind);
+}
+
+AActor* UBigFishActorPoolSubsystem::RequestDamageText(AActor* Owner, const FTransform& SpawnTransform, float Amount)
+{
+	UClass* Class = DamageTextClass;
+	UWorld* World = GetWorld();
+	FBigFishActorPoolBucket* Bucket = FindBucket(Class);
+	if (!Class || !World || !Bucket)
+	{
+		return nullptr;
+	}
+	++Bucket->Acquires;
+	const bool bDefer = bBudgetEnabled && (PendingActivations.Num() > 0 || !CanSpendActivation(false));
+	if (bDefer)
+	{
+		++BudgetDeferred;
+		++BudgetLimitedFrames;
+	}
+	for (int32 Index = Bucket->Idle.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = Bucket->Idle[Index];
+		Bucket->Idle.RemoveAtSwap(Index);
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		++Bucket->Reuses;
+		if (!bDefer)
+		{
+			SpendActivation();
+			Bucket = FindBucket(Class);
+			if (!Bucket)
+			{
+				return nullptr;
+			}
+			Bucket->Active.Add(Actor);
+			ActivateDamageText(Actor, Owner, SpawnTransform, Amount);
+			return Actor;
+		}
+		Actor->SetOwner(Owner);
+		Actor->SetActorTransform(SpawnTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		Actor->SetActorHiddenInGame(true);
+		Actor->SetActorTickEnabled(false);
+		const TWeakObjectPtr<AActor> WeakOwner(Owner);
+		EnqueuePending(Actor, [this, Actor, WeakOwner, SpawnTransform, Amount]()
+		{
+			if (!IsValid(Actor))
+			{
+				return;
+			}
+			FBigFishActorPoolBucket* ActiveBucket = FindBucket(Actor->GetClass());
+			if (!ActiveBucket || ActiveBucket->Active.Contains(Actor))
+			{
+				return;
+			}
+			ActiveBucket->Active.Add(Actor);
+			ActivateDamageText(Actor, WeakOwner.Get(), SpawnTransform, Amount);
+		});
+		return Actor;
+	}
+	++Bucket->Exhausted;
+	if (bDefer)
+	{
+		const TWeakObjectPtr<AActor> WeakOwner(Owner);
+		EnqueuePending(nullptr, [this, Class, WeakOwner, SpawnTransform, Amount]()
+		{
+			UWorld* SpawnWorld = GetWorld();
+			if (!SpawnWorld)
+			{
+				return;
+			}
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AActor* Actor = SpawnWorld->SpawnActor<AActor>(Class, SpawnTransform, Params);
+			FBigFishActorPoolBucket* SpawnBucket = FindBucket(Class);
+			if (Actor && SpawnBucket)
+			{
+				++SpawnBucket->OverflowCreated;
+				TrackOverflow(Actor, Class);
+				ActivateDamageText(Actor, WeakOwner.Get(), SpawnTransform, Amount);
+			}
+		});
+		return nullptr;
+	}
+	SpendActivation();
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Actor = World->SpawnActor<AActor>(Class, SpawnTransform, Params);
+	if (Actor)
+	{
+		++Bucket->OverflowCreated;
+		TrackOverflow(Actor, Class);
+		ActivateDamageText(Actor, Owner, SpawnTransform, Amount);
+	}
+	return Actor;
+}
+
+void UBigFishActorPoolSubsystem::ReleaseDamageText(AActor* Actor)
+{
+	if (!IsValid(Actor))
+	{
+		return;
+	}
+	uint8* Kind = ActorKinds.Find(Actor);
+	if (!Kind)
+	{
+		if (OverflowActors.Contains(Actor))
+		{
+			ReleaseOverflow(Actor);
+		}
+		return;
+	}
+	if (*Kind != DamageTextKind)
+	{
+		return;
+	}
+	FBigFishActorPoolBucket* Bucket = FindBucket(Actor->GetClass());
+	if (!Bucket)
+	{
+		return;
+	}
+	const bool bWasPending = CancelPendingReserved(Actor);
+	if (!bWasPending && !Bucket->Active.Remove(Actor))
+	{
+		return;
+	}
+	++Bucket->Released;
+	DeactivatePooledActor(Actor, DamageTextKind);
+	Actor->SetActorLocation(FVector::ZeroVector, false, nullptr, ETeleportType::TeleportPhysics);
+	Bucket->Idle.Add(Actor);
+}
+
 bool UBigFishActorPoolSubsystem::ReleaseOpeningProjectile(AActor* Projectile)
 {
 	if (!Projectile)
@@ -1415,6 +1639,10 @@ void UBigFishActorPoolSubsystem::ReleaseAllActive()
 		else if (*Kind == WarningKind)
 		{
 			ReleaseGptSkillWarning(Actor);
+		}
+		else if (*Kind == DamageTextKind)
+		{
+			ReleaseDamageText(Actor);
 		}
 	}
 	for (auto& Entry : Buckets)

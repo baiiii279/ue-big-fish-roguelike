@@ -9,12 +9,14 @@ POOL_KEYS = {
     "enemy": "BP_EnemyProjectile_C",
     "xp": "BP_XPGem_C",
     "warning": "BP_GptSkillWarning_C",
+    "damage_text": "BP_DamageText_C",
 }
 CLASS_PATHS = {
     "opening": "/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C",
     "enemy": "/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C",
     "xp": "/Game/Game/Pickups/BP_XPGem.BP_XPGem_C",
     "warning": "/Game/Game/Enemies/BP_GptSkillWarning.BP_GptSkillWarning_C",
+    "damage_text": "/Game/Game/UI/BP_DamageText.BP_DamageText_C",
 }
 DEFAULT_BUDGET = 24
 
@@ -124,6 +126,19 @@ item = {
     'world_changed': old is not None and w is not None and old != w,
 }
 print('WARNING_POOL_RESTART_STATE|' + json.dumps(item))
+'''
+
+HIT_FINAL = r'''
+import json
+import unreal
+ues = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+w = ues.get_game_world()
+cls = unreal.load_class(None, '/Game/Game/Enemies/BP_Enemy_GPT.BP_Enemy_GPT_C')
+targets = list(unreal.GameplayStatics.get_all_actors_of_class(w, cls)) if (w and cls) else []
+damage = []
+if targets:
+    damage.append(float(unreal.BigFishWeaponLibrary.deal_player_damage(w, targets[0], 1.0)))
+print('WARNING_POOL_HIT|' + json.dumps({'targets': len(targets), 'damage': damage}))
 '''
 
 
@@ -263,11 +278,15 @@ print('WARNING_POOL_ACCEL')
         start = time.time()
         last = None
         saw_warning_active = 0
+        hit_final = False
         while time.time() - start < 180.0:
             last = read_state(session)
             saw_warning_active = max(saw_warning_active, int(pool_of(last, "warning").get("active", 0)))
             if last.get("ended"):
                 break
+            if not hit_final and float(last.get("elapsed") or 0.0) >= 288.0 and int(pool_of(last, "damage_text").get("acquires", 0)) == 0:
+                hit_final = True
+                session.run(HIT_FINAL)
             time.sleep(0.08)
         report["end_probe"] = {"ended": last.get("ended"), "elapsed": last.get("elapsed"), "warning": pool_of(last, "warning"), "budget": budget_of(last), "max_warning_active": saw_warning_active}
         if not last.get("ended"):
@@ -279,6 +298,11 @@ print('WARNING_POOL_ACCEL')
             failures.append(f"warning acquires < reuses: {warning}")
         if int(warning.get("exhausted", 0)) != 0 or int(warning.get("overflow_created", 0)) != 0:
             failures.append(f"warning pool exhausted in normal combat: {warning}")
+        damage_text = pool_of(last, "damage_text")
+        if int(damage_text.get("acquires", 0)) <= 0 or int(damage_text.get("reuses", 0)) <= 0:
+            failures.append(f"damage text pool was not reused during combat: {damage_text}")
+        if int(damage_text.get("exhausted", 0)) != 0 or int(damage_text.get("overflow_created", 0)) != 0:
+            failures.append(f"damage text pool exhausted in normal combat: {damage_text}")
         if int(warning.get("idle", -1)) + int(warning.get("active", 0)) != int(warning.get("created", -2)):
             failures.append(f"warning pool could not account for all actors at run end: {warning}")
         if int(warning.get("active", -1)) != 0:

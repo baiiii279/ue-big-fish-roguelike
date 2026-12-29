@@ -4816,6 +4816,15 @@ int32 UBigFishRunLibrary::GetCombatActivationPendingCount(UObject* WorldContextO
 	return 0;
 }
 
+AActor* UBigFishRunLibrary::RequestDamageText(UObject* WorldContextObject, AActor* Owner, FTransform SpawnTransform, float Amount)
+{
+	if (UBigFishActorPoolSubsystem* Pool = ActorPoolOf(WorldContextObject))
+	{
+		return Pool->RequestDamageText(Owner, SpawnTransform, Amount);
+	}
+	return nullptr;
+}
+
 void UBigFishRunLibrary::ReleaseOpeningProjectile(AActor* Projectile)
 {
 	if (!IsValid(Projectile))

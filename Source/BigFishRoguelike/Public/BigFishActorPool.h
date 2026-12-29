@@ -96,9 +96,11 @@ public:
 	bool ReleaseGptSkillWarning(AActor* Warning);
 	bool IsPooledClass(const UClass* ActorClass) const;
 	AActor* RequestWaveEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform);
-	bool RequestEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn);
+	bool RequestEnemySpawn(TSubclassOf<AActor> EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn, bool bAlwaysSpawn = true);
 	int32 GetWaveSpawnGateCount(int32 ExistingCount) const;
 	int32 GetPendingEnemySpawnCount() const;
+	AActor* RequestDamageText(AActor* Owner, const FTransform& SpawnTransform, float Amount);
+	void ReleaseDamageText(AActor* Actor);
 	void SetActivationBudget(int32 PerFrame);
 	int32 GetActivationBudget() const;
 	int32 GetPendingActivationCount() const;
@@ -112,6 +114,12 @@ private:
 	{
 		TWeakObjectPtr<AActor> ReservedActor;
 		TFunction<void()> Run;
+	};
+	struct FTimedRelease
+	{
+		TWeakObjectPtr<AActor> Actor;
+		float Remaining = 0.0f;
+		uint8 Kind = 255;
 	};
 
 	FBigFishActorPoolBucket* FindBucket(const UClass* ActorClass);
@@ -141,9 +149,11 @@ private:
 	bool CancelPendingReserved(AActor* Actor);
 	void ProcessPending();
 	void ClearPending();
-	bool SpawnDeferredEnemy(UClass* EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn);
-	void EnqueueEnemySpawn(UClass* EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn);
-	void SpawnEnemyNow(UClass* EnemyClass, const FTransform& SpawnTransform, const TFunction<void(AActor*)>& AfterSpawn);
+	void EnqueueEnemySpawn(UClass* EnemyClass, const FTransform& SpawnTransform, TFunction<void(AActor*)> AfterSpawn, bool bAlwaysSpawn);
+	void SpawnEnemyNow(UClass* EnemyClass, const FTransform& SpawnTransform, const TFunction<void(AActor*)>& AfterSpawn, bool bAlwaysSpawn);
+	void ActivateDamageText(AActor* Actor, AActor* Owner, const FTransform& SpawnTransform, float Amount);
+	void ScheduleRelease(AActor* Actor, float Delay, uint8 Kind);
+	void UpdateTimedReleases(float DeltaTime);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> StrongActors;
@@ -173,4 +183,8 @@ private:
 	uint64 BudgetFrame = MAX_uint64;
 	int32 FrameActivations = 0;
 	TArray<FPendingActivation> PendingActivations;
+	TArray<FTimedRelease> TimedReleases;
+	UClass* DamageTextClass = nullptr;
+	FBigFishNumberField DamageTextLife;
+	FBigFishNumberField DamageTextConfigLife;
 };
