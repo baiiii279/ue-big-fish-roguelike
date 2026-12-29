@@ -2,6 +2,7 @@
 
 #include "BigFishRunLibrary.h"
 #include "BigFishRunUpgradeState.h"
+#include "BigFishActorPool.h"
 #include "BigFishWeaponBase.h"
 #include "PlayerFeedbackActor.h"
 #include "Components/SceneComponent.h"
@@ -2082,7 +2083,7 @@ bool UBigFishWeaponLibrary::TryFireShockwave(UObject* WorldContextObject)
 		UE_LOG(LogTemp, Error, TEXT("TryFireShockwave: game mode has no field RunShockwaveReadyTime"));
 		return false;
 	}
-	if (USoundBase* ShockwaveSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_Shockwave.S_SFX_Shockwave")))
+	if (USoundBase* ShockwaveSound = Cast<USoundBase>(UBigFishRunLibrary::GetPrewarmedCombatAsset(World, TEXT("/Game/Game/Audio/SFX/S_SFX_Shockwave.S_SFX_Shockwave"))))
 	{
 		UGameplayStatics::PlaySound2D(World, ShockwaveSound);
 	}
@@ -2173,6 +2174,11 @@ int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AAc
 
 	double ParentDamage = 0.0;
 	ReadDoubleField(Source, TEXT("Damage"), ParentDamage);
+	double DefaultLaunchSpeed = 0.0;
+	if (const UObject* Defaults = MissileClass->GetDefaultObject())
+	{
+		ReadDoubleField(Defaults, TEXT("LaunchSpeed"), DefaultLaunchSpeed);
+	}
 
 	const FRotator BaseRotation = Source->GetActorRotation();
 	int32 Spawned = 0;
@@ -2182,17 +2188,16 @@ int32 UBigFishWeaponLibrary::SpawnSplitMissiles(UObject* WorldContextObject, AAc
 		const FRotator Rotation = BaseRotation + FRotator(0.0, AngleStep * Ratio, 0.0);
 		const FTransform Transform(Rotation, Source->GetActorLocation());
 
-		AActor* Missile = World->SpawnActorDeferred<AActor>(MissileClass, Transform, Source->GetOwner(), Cast<APawn>(Source->GetOwner()), ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		AActor* Missile = nullptr;
+		if (UBigFishActorPoolSubsystem* Pool = World->GetSubsystem<UBigFishActorPoolSubsystem>())
+		{
+			Missile = Pool->AcquireOpeningProjectile(MissileClass, Transform, ParentDamage * DamageScale, DefaultLaunchSpeed, false);
+		}
 		if (!Missile)
 		{
 			UE_LOG(LogTemp, Error, TEXT("SpawnSplitMissiles: spawn %d failed"), Index);
 			continue;
 		}
-
-		WriteDoubleField(Missile, TEXT("Damage"), ParentDamage * DamageScale);
-		WriteBoolField(Missile, TEXT("bCanSplit"), false);
-		UGameplayStatics::FinishSpawningActor(Missile, Transform);
-		ApplyRunProjectileSpeed(WorldContextObject, Missile);
 		++Spawned;
 	}
 

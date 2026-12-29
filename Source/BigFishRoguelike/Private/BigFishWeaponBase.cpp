@@ -133,7 +133,7 @@ void AWeaponBase::ApplyContact()
 		return;
 	}
 
-	if (USoundBase* BladeSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit")))
+	if (USoundBase* BladeSound = Cast<USoundBase>(UBigFishRunLibrary::GetPrewarmedCombatAsset(this, TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit"))))
 	{
 		UGameplayStatics::PlaySound2D(this, BladeSound, 1.0f, FMath::FRandRange(0.96f, 1.04f));
 	}

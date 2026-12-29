@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/StreamableManager.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "BigFishRunUpgradeState.generated.h"
 
@@ -118,13 +119,34 @@ public:
 	bool IncrementTowerBuffStacks(int32 BuffId);
 	int32 GetTowerRewardOptionId(int32 Slot) const;
 
+	bool EnsureCombatPrewarm();
+	bool AreCombatPrewarmAssetsReady();
+	UObject* FindPrewarmedCombatAsset(const FString& Path) const;
+	FString GetCombatPrewarmReport() const;
+	void ForgetTrackedXPOrb(AActor* Orb);
+	void ClearTrackedXPOrbs();
+
+	int32 CombatPrewarmGateBlocks = 0;
+
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 	virtual bool IsTickable() const override;
 
 private:
 	void TickExperienceOrbs(float DeltaSeconds);
+	void OnCombatPrewarmComplete();
 
 	TSet<TWeakObjectPtr<AActor>> TrackedXPOrbs;
 	float XPOrbScanAccumulator = 1.0f;
+
+	UPROPERTY()
+	TMap<FString, TObjectPtr<UObject>> PrewarmedCombatAssets;
+
+	TArray<FString> PrewarmRequestedPaths;
+	TSharedPtr<FStreamableHandle> PrewarmHandle;
+	bool bCombatPrewarmStarted = false;
+	bool bCombatPrewarmComplete = false;
+	bool bCombatPrewarmFailed = false;
 };

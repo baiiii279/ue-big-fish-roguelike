@@ -180,7 +180,7 @@ def main():
     import remote_execution
 
     proc = subprocess.Popen(
-        [str(editor), str(project), "-unattended", "-nosplash", "-nosound", "-RenderOffscreen", "-windowed", "-ResX=1280", "-ResY=720", "-log"],
+        [str(editor), str(project), "-unattended", "-nosplash", "-nosound", "-RenderOffscreen", "-windowed", "-ResX=1280", "-ResY=720"],
         cwd=str(project.parent),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

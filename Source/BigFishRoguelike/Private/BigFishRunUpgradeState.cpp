@@ -2,8 +2,10 @@
 
 #include "BigFishBossBarsWidget.h"
 #include "BigFishJellyMenuWidget.h"
+#include "BigFishActorPool.h"
 #include "BigFishRunLibrary.h"
 #include "BigFishWeaponLibrary.h"
+#include "Engine/AssetManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
@@ -43,6 +45,203 @@ namespace
 		}
 		return Fallback;
 	}
+}
+
+void UBigFishRunUpgradeState::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	EnsureCombatPrewarm();
+}
+
+void UBigFishRunUpgradeState::Deinitialize()
+{
+	if (PrewarmHandle.IsValid())
+	{
+		PrewarmHandle->CancelHandle();
+		PrewarmHandle.Reset();
+	}
+	PrewarmedCombatAssets.Reset();
+	PrewarmRequestedPaths.Reset();
+	bCombatPrewarmStarted = false;
+	bCombatPrewarmComplete = false;
+	bCombatPrewarmFailed = false;
+	CombatPrewarmGateBlocks = 0;
+	TrackedXPOrbs.Reset();
+	Super::Deinitialize();
+}
+
+bool UBigFishRunUpgradeState::EnsureCombatPrewarm()
+{
+	if (bCombatPrewarmStarted)
+	{
+		return true;
+	}
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld())
+	{
+		return false;
+	}
+	const AGameModeBase* GameMode = UGameplayStatics::GetGameMode(World);
+	if (!GameMode || GameMode->GetClass()->GetName() != TEXT("BP_GameMode_C"))
+	{
+		return false;
+	}
+	static const TCHAR* Paths[] = {
+		TEXT("/Game/Game/Audio/SFX/S_SFX_Hit.S_SFX_Hit"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_HitB.S_SFX_HitB"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_HitC.S_SFX_HitC"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_BossHit.S_SFX_BossHit"),
+		TEXT("/Game/Game/Art/M_HitFlash.M_HitFlash"),
+		TEXT("/Game/Game/Weapons/BP_OpeningProjectile.BP_OpeningProjectile_C"),
+		TEXT("/Game/Game/Weapons/BP_EnemyProjectile.BP_EnemyProjectile_C"),
+		TEXT("/Game/Game/Weapons/BP_Projectile.BP_Projectile_C"),
+		TEXT("/Game/Game/Pickups/BP_XPGem.BP_XPGem_C"),
+		TEXT("/Game/Game/Enemies/BP_GptSkillWarning.BP_GptSkillWarning_C"),
+		TEXT("/Game/Game/UI/BP_DamageText.BP_DamageText_C"),
+		TEXT("/Game/Game/Enemies/BP_Enemy_Normal.BP_Enemy_Normal_C"),
+		TEXT("/Game/Game/Harbor/SM_HarborTower.SM_HarborTower"),
+		TEXT("/Game/Game/Harbor/SM_HarborLane.SM_HarborLane"),
+		TEXT("/Game/Game/Harbor/SM_HarborFocus.SM_HarborFocus"),
+		TEXT("/Game/Game/Harbor/SM_HarborRush.SM_HarborRush"),
+		TEXT("/Game/Game/Harbor/SM_HarborCall.SM_HarborCall"),
+		TEXT("/Game/Game/Harbor/SM_HarborAura.SM_HarborAura"),
+		TEXT("/Game/Game/Harbor/SM_HarborRipple.SM_HarborRipple"),
+		TEXT("/Game/Game/Harbor/SM_HarborScale.SM_HarborScale"),
+		TEXT("/Game/Game/Harbor/SM_HarborHit.SM_HarborHit"),
+		TEXT("/Game/Game/Harbor/SM_HarborCrest.SM_HarborCrest"),
+		TEXT("/Game/Game/Harbor/M_HarborRegalia.M_HarborRegalia"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_XPPickup.S_SFX_XPPickup"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_BladeHit.S_SFX_BladeHit"),
+		TEXT("/Game/Game/Audio/SFX/S_SFX_Shockwave.S_SFX_Shockwave"),
+		TEXT("/Game/Game/Art/Env/SM_DustRing.SM_DustRing"),
+		TEXT("/Game/Game/Art/Env/M_DustRing.M_DustRing")
+	};
+	bCombatPrewarmStarted = true;
+	TArray<FSoftObjectPath> Targets;
+	Targets.Reserve(UE_ARRAY_COUNT(Paths));
+	for (const TCHAR* Path : Paths)
+	{
+		PrewarmRequestedPaths.Add(Path);
+		Targets.Emplace(Path);
+	}
+	PrewarmHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		MoveTemp(Targets),
+		FStreamableDelegate::CreateUObject(this, &UBigFishRunUpgradeState::OnCombatPrewarmComplete),
+		0,
+		false);
+	if (!PrewarmHandle.IsValid())
+	{
+		bCombatPrewarmFailed = true;
+		return false;
+	}
+	return true;
+}
+
+void UBigFishRunUpgradeState::OnCombatPrewarmComplete()
+{
+	if (bCombatPrewarmComplete || bCombatPrewarmFailed)
+	{
+		return;
+	}
+	int32 MissingCount = 0;
+	for (const FString& Path : PrewarmRequestedPaths)
+	{
+		UObject* Asset = FSoftObjectPath(Path).ResolveObject();
+		if (!Asset)
+		{
+			++MissingCount;
+			continue;
+		}
+		PrewarmedCombatAssets.Add(Path, Asset);
+	}
+	bCombatPrewarmFailed = MissingCount > 0;
+	bCombatPrewarmComplete = !bCombatPrewarmFailed && PrewarmedCombatAssets.Num() == PrewarmRequestedPaths.Num();
+	if (bCombatPrewarmComplete)
+	{
+		UWorld* World = GetWorld();
+		UBigFishActorPoolSubsystem* Pool = World ? World->GetSubsystem<UBigFishActorPoolSubsystem>() : nullptr;
+		if (!Pool || !Pool->EnsurePrewarmed())
+		{
+			bCombatPrewarmComplete = false;
+			bCombatPrewarmFailed = true;
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("COMBAT_PREWARM complete=%d loaded=%d requested=%d missing=%d"),
+		bCombatPrewarmComplete ? 1 : 0, PrewarmedCombatAssets.Num(), PrewarmRequestedPaths.Num(), MissingCount);
+}
+
+bool UBigFishRunUpgradeState::AreCombatPrewarmAssetsReady()
+{
+	if (!EnsureCombatPrewarm())
+	{
+		return false;
+	}
+	if (!bCombatPrewarmComplete && !bCombatPrewarmFailed && PrewarmHandle.IsValid() && PrewarmHandle->HasLoadCompleted())
+	{
+		OnCombatPrewarmComplete();
+	}
+	return bCombatPrewarmComplete && !bCombatPrewarmFailed;
+}
+
+UObject* UBigFishRunUpgradeState::FindPrewarmedCombatAsset(const FString& Path) const
+{
+	const TObjectPtr<UObject>* Found = PrewarmedCombatAssets.Find(Path);
+	return Found ? Found->Get() : nullptr;
+}
+
+void UBigFishRunUpgradeState::ForgetTrackedXPOrb(AActor* Orb)
+{
+	if (Orb)
+	{
+		TrackedXPOrbs.Remove(TWeakObjectPtr<AActor>(Orb));
+	}
+}
+
+void UBigFishRunUpgradeState::ClearTrackedXPOrbs()
+{
+	TrackedXPOrbs.Reset();
+}
+
+FString UBigFishRunUpgradeState::GetCombatPrewarmReport() const
+{
+	FString Assets;
+	for (const auto& Entry : PrewarmedCombatAssets)
+	{
+		if (!Assets.IsEmpty())
+		{
+			Assets += TEXT(",");
+		}
+		Assets += FString::Printf(TEXT("\"%s\""), *Entry.Key);
+	}
+	FString Missing;
+	int32 MissingCount = 0;
+	for (const FString& Path : PrewarmRequestedPaths)
+	{
+		if (PrewarmedCombatAssets.Contains(Path))
+		{
+			continue;
+		}
+		if (!Missing.IsEmpty())
+		{
+			Missing += TEXT(",");
+		}
+		Missing += FString::Printf(TEXT("\"%s\""), *Path);
+		++MissingCount;
+	}
+	const FString WorldPath = GetWorld() ? GetWorld()->GetPathName() : FString();
+	const uint32 WorldId = GetWorld() ? GetWorld()->GetUniqueID() : 0;
+	return FString::Printf(
+		TEXT("{\"world\":\"%s\",\"world_id\":%u,\"started\":%s,\"complete\":%s,\"failed\":%s,\"loaded\":%d,\"requested\":%d,\"gate_blocks\":%d,\"missing_count\":%d,\"assets\":[%s],\"missing\":[%s]}"),
+		*WorldPath, WorldId,
+		bCombatPrewarmStarted ? TEXT("true") : TEXT("false"),
+		bCombatPrewarmComplete ? TEXT("true") : TEXT("false"),
+		bCombatPrewarmFailed ? TEXT("true") : TEXT("false"),
+		PrewarmedCombatAssets.Num(),
+		PrewarmRequestedPaths.Num(),
+		CombatPrewarmGateBlocks,
+		MissingCount,
+		*Assets,
+		*Missing);
 }
 
 int32 UBigFishRunUpgradeState::GetCardLevel(int32 CardId) const

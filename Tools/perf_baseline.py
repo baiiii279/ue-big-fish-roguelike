@@ -16,6 +16,23 @@ FRAME_RATE_CAP = 60.0
 THROTTLE_LOW_MS = 250.0
 THROTTLE_HIGH_MS = 500.0
 THROTTLE_MIN_RUN = 2
+RUN_ACTIVE_MARKER = "PERF_CAPTURE_ACTIVE"
+RUN_DONE_MARKER = "PERF_CAPTURE_DONE"
+PSO_LOG_MARKER = "PERF_PSO_DONE "
+GATE_THRESHOLDS = {
+    "steady_p95_ms_max": 18.0,
+    "steady_p99_ms_max": 22.0,
+    "steady_over_50ms_max": 0,
+    "cold_over_100ms_max": 0,
+    "cold_over_33ms_max": 2,
+}
+MATERIAL_WARNING_PATTERNS = (
+    "missing usage flag",
+    "needed to set usage flag",
+    "recompile every editor launch",
+    "default material will be used in game",
+    "缺失使用标记",
+)
 
 SETUP_CODE = r'''
 import unreal
@@ -78,11 +95,6 @@ else:
     unreal.SystemLibrary.execute_console_command(w, 'r.VSync 0')
     ok = bool(unreal.BigFishRunLibrary.start_perf_capture(w, __DURATION__, __COLD__))
     print('PERF_START|' + json.dumps({'ok': ok}))
-'''
-
-COMPLETE_CODE = r'''
-import unreal
-print('PERF_COMPLETE|' + ('1' if unreal.BigFishRunLibrary.is_perf_capture_complete() else '0'))
 '''
 
 CAPTURE_CODE = r'''
@@ -193,6 +205,106 @@ def invalid_reasons(capture, deltas_ms, state, windows):
     return sorted(set(reasons))
 
 
+def gate_failures(metrics):
+    failures = []
+    steady = metrics.get("steady") or {}
+    cold = metrics.get("cold") or {}
+    if float(steady.get("p95_ms", 0.0)) > GATE_THRESHOLDS["steady_p95_ms_max"]:
+        failures.append(f"steady_p95_ms {steady.get('p95_ms')} > {GATE_THRESHOLDS['steady_p95_ms_max']}")
+    if float(steady.get("p99_ms", 0.0)) > GATE_THRESHOLDS["steady_p99_ms_max"]:
+        failures.append(f"steady_p99_ms {steady.get('p99_ms')} > {GATE_THRESHOLDS['steady_p99_ms_max']}")
+    if int(steady.get("over_50ms", 0)) > GATE_THRESHOLDS["steady_over_50ms_max"]:
+        failures.append(f"steady_over_50ms {steady.get('over_50ms')} > {GATE_THRESHOLDS['steady_over_50ms_max']}")
+    if int(cold.get("over_100ms", 0)) > GATE_THRESHOLDS["cold_over_100ms_max"]:
+        failures.append(f"cold_over_100ms {cold.get('over_100ms')} > {GATE_THRESHOLDS['cold_over_100ms_max']}")
+    if int(cold.get("over_33ms", 0)) > GATE_THRESHOLDS["cold_over_33ms_max"]:
+        failures.append(f"cold_over_33ms {cold.get('over_33ms')} > {GATE_THRESHOLDS['cold_over_33ms_max']}")
+    return failures
+
+
+def material_warning_lines(text):
+    lines = []
+    for line in text.splitlines():
+        lowered = line.lower()
+        if "/Game/" in line and any(pattern in lowered for pattern in MATERIAL_WARNING_PATTERNS):
+            lines.append(line.strip())
+    return lines
+
+
+def pso_gate_failures(signal, prefix=""):
+    if not isinstance(signal, dict) or not signal.get("captured"):
+        return [prefix + "signal_missing"]
+    failures = []
+    if int(signal.get("graphics_hitches", 0)) > 0 or int(signal.get("compute_hitches", 0)) > 0:
+        failures.append("runtime_pso_creation_hitch")
+    if bool(signal.get("driver_cache_suspected_unhealthy")):
+        failures.append("pso_driver_cache_suspected_unhealthy")
+    return failures
+
+
+def evaluate_log(text):
+    lines = text.splitlines()
+    warnings = material_warning_lines(text)
+    start = next((index for index, line in enumerate(lines) if RUN_ACTIVE_MARKER in line), None)
+    end = None
+    if start is not None:
+        end = next((index for index in range(start + 1, len(lines)) if RUN_DONE_MARKER in lines[index]), None)
+    window = lines[start:end + 1] if start is not None and end is not None else []
+    sync = [line.strip() for line in window if "FlushAsyncLoading" in line]
+    hit_index = next((index for index, line in enumerate(window) if "HITFX sound variant=" in line or "HITFX sound kind=" in line), None)
+    first_hit = window[hit_index].strip() if hit_index is not None else ""
+    first_hit_flush = [window[index].strip() for index in range(hit_index)] if hit_index is not None else []
+    pso_line = next((line for line in reversed(window) if PSO_LOG_MARKER in line), None)
+    pso = None
+    pso_failures = []
+    if pso_line is None:
+        pso_failures.append("pso_log_signal_missing")
+    else:
+        try:
+            pso = json.loads(pso_line.split(PSO_LOG_MARKER, 1)[1].strip())
+        except (TypeError, ValueError):
+            pso_failures.append("pso_log_signal_invalid")
+        else:
+            pso_failures.extend(pso_gate_failures(pso, "pso_log_"))
+    failures = []
+    if warnings:
+        failures.append("material_usage_warning")
+    if start is None:
+        failures.append("run_active_log_marker_missing")
+    if end is None:
+        failures.append("run_done_log_marker_missing")
+    if sync:
+        failures.append("sync_flush_after_run_active")
+    failures.extend(pso_failures)
+    return {
+        "passed": not failures,
+        "failures": failures,
+        "material_warning_lines": warnings,
+        "sync_flush_lines": sync,
+        "first_hit_line": first_hit,
+        "first_hit_flush_lines": first_hit_flush,
+        "active_marker": start is not None,
+        "done_marker": end is not None,
+        "window_lines": len(window),
+        "pso": pso,
+    }
+
+
+def evaluate_gate(report, log_text):
+    failures = gate_failures(report.get("metrics") or {})
+    log = evaluate_log(log_text)
+    pso = (report.get("capture") or {}).get("pso")
+    failures = failures + pso_gate_failures(pso, "pso_report_") + log["failures"]
+    failures = list(dict.fromkeys(failures))
+    return {
+        "passed": not failures,
+        "failures": failures,
+        "thresholds": dict(GATE_THRESHOLDS),
+        "log": log,
+        "pso": pso,
+    }
+
+
 def command_text(arguments):
     try:
         result = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
@@ -201,6 +313,46 @@ def command_text(arguments):
     if result.returncode != 0:
         return ""
     return result.stdout.strip()
+
+
+def portable_argument(value, root=ROOT):
+    raw = str(value)
+    path = Path(raw)
+    if not path.is_absolute():
+        return raw.replace("\\", "/")
+    try:
+        return path.resolve().relative_to(Path(root).resolve()).as_posix()
+    except (OSError, ValueError):
+        return path.name
+
+
+def report_path(path, root=ROOT):
+    return portable_argument(path, root)
+
+
+def command_text_for_report(script, arguments, root=ROOT):
+    path_options = {"--output", "--log", "--baseline"}
+    normalized = []
+    expects_path = False
+    for argument in arguments:
+        if expects_path:
+            normalized.append(portable_argument(argument, root))
+            expects_path = False
+            continue
+        option, separated, value = argument.partition("=")
+        if separated and option in path_options:
+            normalized.append(option + "=" + portable_argument(value, root))
+        elif argument in path_options:
+            normalized.append(argument)
+            expects_path = True
+        else:
+            normalized.append(argument)
+    return ("python " + script + " " + " ".join(normalized)).rstrip()
+
+
+def engine_root_label(engine_root):
+    path = Path(engine_root)
+    return path.parent.name + "/" + path.name
 
 
 def powershell_lines(command):
@@ -223,7 +375,7 @@ def environment_info(editor):
         "hostname": socket.gethostname(),
         "cpu": cpu[0] if cpu else platform.processor(),
         "gpu": gpu,
-        "engine_root": str(engine_root),
+        "engine_root": engine_root_label(engine_root),
         "engine_version": f"{version.get('MajorVersion', 0)}.{version.get('MinorVersion', 0)}.{version.get('PatchVersion', 0)}",
         "engine_branch": version.get("BranchName", ""),
         "engine_changelist": version.get("Changelist", 0),
@@ -263,6 +415,26 @@ def write_report(report, output_path):
         print("PERF_BASELINE_INVALID|" + ",".join(report.get("invalid_reasons", [])), flush=True)
     else:
         print("PERF_BASELINE_ERROR|" + report.get("error", "unknown"), flush=True)
+    gate = report.get("gate")
+    if gate:
+        if report.get("status") == "valid" and gate.get("passed"):
+            print("PERF_BASELINE_PASS", flush=True)
+        else:
+            print("PERF_BASELINE_FAIL|" + "; ".join(gate.get("failures", [])), flush=True)
+
+
+def wait_for_log_marker(log_path, marker, offset, timeout):
+    deadline = time.time() + timeout
+    marker_bytes = marker.encode("utf-8")
+    while time.time() < deadline:
+        try:
+            data = Path(log_path).read_bytes()
+        except OSError:
+            data = b""
+        if marker_bytes in data[offset:]:
+            return data[offset:].decode("utf-8", errors="replace")
+        time.sleep(0.25)
+    raise TimeoutError(f"Timed out waiting for log marker {marker}")
 
 
 def main():
@@ -270,6 +442,7 @@ def main():
     parser.add_argument("--duration", type=float, default=40.0)
     parser.add_argument("--cold", type=float, default=10.0)
     parser.add_argument("--output", default="")
+    parser.add_argument("--log", default="")
     parser.add_argument("--editor-timeout", type=float, default=180.0)
     parser.add_argument("--sample-timeout", type=float, default=180.0)
     args = parser.parse_args()
@@ -282,7 +455,7 @@ def main():
         "valid": False,
         "invalid_reasons": [],
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "command": "python Tools/perf_baseline.py " + " ".join(sys.argv[1:]),
+        "command": command_text_for_report("Tools/perf_baseline.py", sys.argv[1:]),
         "git": git_info(),
         "environment": environment_info(session.editor),
         "config": {
@@ -298,12 +471,15 @@ def main():
             "steady_seconds": round(args.duration - args.cold, 3),
             "temporary_memory_overrides": {"PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999},
             "saves_assets": False,
-            "gate_gameplay_thresholds": False,
+            "gate_gameplay_thresholds": True,
+            "first_active_frame_excluded": True,
         },
         "audio": {},
         "capture": {},
         "metrics": {"all": summarize([]), "cold": summarize([]), "steady": summarize([])},
+        "gate": {},
     }
+    log_path = Path(args.log) if args.log else ROOT / "Saved" / "Logs" / "BigFishRoguelike.log"
     try:
         session.start(sound=True, wait_seconds=args.editor_timeout)
         session.run(SETUP_CODE)
@@ -317,18 +493,14 @@ def main():
         else:
             raise RuntimeError("Arena PIE did not start")
         start_code = START_CODE.replace("__DURATION__", repr(float(args.duration))).replace("__COLD__", repr(float(args.cold)))
+        log_offset = log_path.stat().st_size if log_path.exists() else 0
         start_result = marked_json(session.run(start_code), "PERF_START|")
         if not start_result.get("ok"):
             raise RuntimeError("Perf capture did not arm: " + json.dumps(start_result))
-        deadline = time.time() + args.sample_timeout
-        while time.time() < deadline:
-            if "PERF_COMPLETE|1" in session.run(COMPLETE_CODE):
-                break
-            time.sleep(0.25)
-        else:
-            raise TimeoutError("Perf capture did not complete")
+        wait_for_log_marker(log_path, RUN_DONE_MARKER, log_offset, args.sample_timeout)
         capture = marked_json(session.run(CAPTURE_CODE), "PERF_CAPTURE|")
         state = read_state(session)
+        log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else ""
         deltas = [float(value) for value in capture.get("deltas_ms", [])]
         cold, steady = split_windows(deltas, args.cold)
         windows = {"all": summarize(deltas), "cold": summarize(cold), "steady": summarize(steady)}
@@ -343,7 +515,7 @@ def main():
         report["windows"] = {
             "cold": f"first {args.cold} s of captured gameplay by cumulative frame end time",
             "steady": f"remaining {round(args.duration - args.cold, 3)} s after cold window",
-            "excluded": "pre-run, map load, first anchor frame, gates, level-up, manual pause and run end",
+            "excluded": "pre-run, map load, prewarm/activation warmup frame, gates, level-up, manual pause and run end",
         }
         report["diagnostics"] = {"throttle": throttle_stats(deltas), "final_state": state}
         report["config"]["frame_rate_cap_actual"] = capture.get("frame_rate_cap")
@@ -353,6 +525,8 @@ def main():
         report["invalid_reasons"] = invalid_reasons(capture, deltas, state, windows)
         report["valid"] = not report["invalid_reasons"]
         report["status"] = "valid" if report["valid"] else "invalid"
+        report["gate"] = evaluate_gate(report, log_text)
+        report["gate"]["log"]["log_path"] = report_path(log_path)
     except Exception as exc:
         report["status"] = "error"
         report["valid"] = False
@@ -362,7 +536,9 @@ def main():
         session.stop()
     write_report(report, args.output)
     if report["status"] == "valid":
-        return 0
+        if (report.get("gate") or {}).get("passed"):
+            return 0
+        return 3
     if report["status"] == "invalid":
         return 2
     return 1
