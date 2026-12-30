@@ -6,6 +6,7 @@
 #include "BigFishRunLibrary.h"
 #include "BigFishWeaponLibrary.h"
 #include "Engine/AssetManager.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
@@ -50,6 +51,10 @@ namespace
 void UBigFishRunUpgradeState::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+	if (GEngine)
+	{
+		GEngine->SetMaxFPS(120.0f);
+	}
 	EnsureCombatPrewarm();
 }
 
