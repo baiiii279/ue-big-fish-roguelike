@@ -1026,6 +1026,649 @@ print('LIFE_CONFIG_RESTORED')
     return failures, report
 
 
+TOWER_REGEN_ID = 6
+TOWER_REGEN_DESCRIPTION = "每 5 秒回复 1 点生命，仅限一次"
+TOWER_REGEN_MUTABLE_KEYS = (
+    "TowerBuffWeightRegen",
+    "TowerBuffRegenInterval",
+    "TowerBuffRegenAmount",
+    "TowerBuffRegenMaxStacks",
+    "UpgradeLifeReplyInterval",
+    "EnemyContactDamage",
+    "PlayerMaxHealth",
+    "BaseXPToLevel",
+)
+TOWER_REGEN_READ_KEYS = TOWER_REGEN_MUTABLE_KEYS + (
+    "UpgradeWeightLifeReply",
+    "UpgradeLifeReplyAmount",
+    "UpgradeLifeReplyMaxStacks",
+    "UpgradeMaxHealthAdd",
+    "TowerBuffHealthAdd",
+    "FinalBossSpawnTime",
+    "BossCountdownSeconds",
+    "UpgradeWeightLifesteal",
+    "TowerBuffWeightLifesteal",
+    "UpgradeLifestealAdd",
+    "TowerBuffLifestealPct",
+)
+
+REGEN_STATE_CODE = PRE + r'''
+import json
+try:
+    lib=unreal.BigFishWeaponLibrary
+    print('REGEN_STATE|'+json.dumps({
+        'elapsed': float(gm.get_editor_property('Elapsed')),
+        'health': float(gm.get_editor_property('Health')),
+        'max': float(gm.get_editor_property('MaxHealth')),
+        'level': int(lib.get_run_upgrade_level(w, 13)),
+        'tower_stacks': int(lib.get_tower_buff_stacks(w, 6)),
+        'tower_lifesteal_stacks': int(lib.get_tower_buff_stacks(w, 2)),
+        'lifesteal': float(lib.get_run_lifesteal_fraction(w)),
+        'active': bool(gm.get_editor_property('bRunActive')),
+        'ended': bool(gm.get_editor_property('bRunEnded')),
+        'paused': bool(gm.get_editor_property('bManualPaused')),
+        'levelup': bool(gm.get_editor_property('bLevelUpOpen')),
+        'gate': int(gm.get_editor_property('GateMode')),
+        'tower_open': bool(lib.is_tower_reward_open(w)),
+    }))
+except Exception as exc:
+    print('REGEN_STATE|'+json.dumps({'error': str(exc)[:400]}))
+'''
+
+
+def regen_state(session):
+    report = life_mark(session.run(REGEN_STATE_CODE), "REGEN_STATE|")
+    if report.get("error"):
+        raise RuntimeError("tower regen state failed: " + report["error"])
+    return report
+
+
+def regen_wait(session, predicate, timeout):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = regen_state(session)
+        if predicate(last):
+            return last
+        time.sleep(0.02)
+    raise RuntimeError("Timed out waiting for tower regen state: " + json.dumps(last))
+
+
+def collect_regen_samples(session, target, timeout):
+    samples = []
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        current = regen_state(session)
+        samples.append(current)
+        if float(current["health"]) >= target - 1e-6:
+            return samples
+        time.sleep(0.02)
+    raise RuntimeError("Timed out waiting for tower regen health target " + str(target))
+
+
+def check_health_milestones(samples, e0, milestones, tolerance, label, failures):
+    evidence = []
+    for due_offset, expected_health, prior_health in milestones:
+        due = e0 + due_offset
+        hit_index = None
+        for index, sample in enumerate(samples):
+            if float(sample["health"]) >= expected_health - 1e-6:
+                hit_index = index
+                break
+        if hit_index is None:
+            failures.append(f"{label} {due_offset}s did not reach {expected_health}: {samples[-1] if samples else None}")
+            continue
+        hit = samples[hit_index]
+        if abs(float(hit["health"]) - expected_health) > 1e-6:
+            failures.append(f"{label} {due_offset}s health: expected {expected_health}, got {hit['health']}")
+        if float(hit["elapsed"]) < due - 1e-4:
+            failures.append(f"{label} {due_offset}s fired early at {hit['elapsed']} (due {due})")
+        if float(hit["elapsed"]) > due + tolerance:
+            failures.append(f"{label} {due_offset}s fired late at {hit['elapsed']} (due {due})")
+        if hit_index > 0:
+            prior = samples[hit_index - 1]
+            if float(prior["elapsed"]) >= due - 1e-4:
+                failures.append(f"{label} {due_offset}s not applied while elapsed {prior['elapsed']} was past due {due}")
+            if abs(float(prior["health"]) - prior_health) > 1e-6:
+                failures.append(f"{label} {due_offset}s prior health: expected {prior_health}, got {prior['health']}")
+        evidence.append({"due": round(due, 4), "elapsed": round(float(hit["elapsed"]), 4), "health": float(hit["health"])})
+    return evidence
+
+
+def read_config_values(session, keys):
+    output = session.run(PRE + r'''
+import json
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+values={}
+missing=[]
+for key in json.loads(__KEYS__):
+    try:
+        values[key]=cfg.get_editor_property(key)
+    except Exception:
+        missing.append(key)
+print('REGEN_CONFIG|'+json.dumps({'values': values, 'missing': missing}))
+'''.replace("__KEYS__", repr(json.dumps(list(keys)))))
+    return life_mark(output, "REGEN_CONFIG|")
+
+
+def run_tower_regen_checks(session):
+    failures = []
+    report = {}
+    defaults_info = read_config_values(session, TOWER_REGEN_READ_KEYS)
+    defaults = defaults_info.get("values") or {}
+    missing = defaults_info.get("missing") or []
+    report["config"] = defaults
+    if missing:
+        failures.append("missing tower regen config fields: " + ", ".join(missing))
+        return failures, report
+    for key, expected in {
+        "TowerBuffWeightRegen": 1.0,
+        "TowerBuffRegenInterval": 5.0,
+        "TowerBuffRegenAmount": 1.0,
+        "TowerBuffRegenMaxStacks": 1,
+    }.items():
+        actual = defaults.get(key)
+        if actual is None or abs(float(actual) - float(expected)) > 1e-9:
+            failures.append(f"config {key}: expected {expected}, got {actual}")
+    for key, expected in {
+        "UpgradeWeightLifeReply": 1.0,
+        "UpgradeLifeReplyInterval": 10.0,
+        "UpgradeLifeReplyAmount": 1.0,
+        "UpgradeLifeReplyMaxStacks": 1,
+        "UpgradeMaxHealthAdd": 8.0,
+        "TowerBuffHealthAdd": 12.0,
+        "FinalBossSpawnTime": 360.0,
+        "BossCountdownSeconds": 120.0,
+    }.items():
+        actual = defaults.get(key)
+        if actual is None or abs(float(actual) - float(expected)) > 1e-9:
+            failures.append(f"preserved config {key}: expected {expected}, got {actual}")
+    for key in ("UpgradeWeightLifesteal", "TowerBuffWeightLifesteal", "UpgradeLifestealAdd", "TowerBuffLifestealPct"):
+        if abs(float(defaults.get(key) or 0.0)) > 1e-9:
+            failures.append(f"lifesteal config {key} must stay disabled: {defaults.get(key)}")
+    restore_values = {key: defaults[key] for key in TOWER_REGEN_MUTABLE_KEYS}
+    started = False
+    try:
+        phase_values = {key: defaults[key] for key in TOWER_REGEN_MUTABLE_KEYS if key not in ("EnemyContactDamage", "PlayerMaxHealth", "BaseXPToLevel")}
+        phase_values.update({"EnemyContactDamage": 0.0, "PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999})
+        started = True
+        begin_life_pie(session, phase_values)
+        pool = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gi=unreal.GameplayStatics.get_game_instance(w)
+gm.set_editor_property('Elapsed', -1000.0)
+gm.set_editor_property('Health', 50.0)
+gm.set_editor_property('MaxHealth', 100.0)
+unreal.GameplayStatics.set_global_time_dilation(w, 0.02)
+def options():
+    result=[]
+    for name in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        component=gm.get_editor_property(name)
+        if component:
+            result.append({'id':int(component.get_editor_property('optionId')),'title':str(component.get_editor_property('title')),'description':str(component.get_editor_property('description')),'maxLv':int(component.get_editor_property('maxLv')),'currentLv':int(component.get_editor_property('currentLv'))})
+    return result
+result={'routes':{},'lifesteal':{}}
+original_weapon=int(gi.get_editor_property('StartWeaponId'))
+cfg.set_editor_property('TowerBuffWeightRegen', 1000.0)
+for choice in (0,1):
+    gi.set_editor_property('StartWeaponId', choice)
+    step=float(lib.get_weapon_damage_upgrade_step(w))
+    level=int(lib.get_weapon_damage_upgrade_level(w))
+    seen=set()
+    titles={}
+    found=0
+    fill_failed=False
+    for _ in range(15):
+        if not bool(lib.fill_upgrade_options(w, step, level)):
+            fill_failed=True
+            break
+        for item in options():
+            seen.add(item['id'])
+            titles[item['id']]=item['title']
+            if item['id']==6:
+                found+=1
+    result['routes'][str(choice)]={'seen':sorted(seen),'titles':titles,'regen_found':found,'fill_failed':fill_failed}
+gi.set_editor_property('StartWeaponId', original_weapon)
+tower_ids=set()
+regen_found=0
+regen_info=None
+fills=0
+fill_failed=0
+distinct_ok=True
+for _ in range(80):
+    if not bool(lib.fill_tower_buff_options(w)):
+        fill_failed+=1
+        continue
+    fills+=1
+    items=options()
+    if len(items)!=3 or len({item['id'] for item in items})!=3:
+        distinct_ok=False
+    for item in items:
+        tower_ids.add(item['id'])
+        if item['id']==6:
+            regen_found+=1
+            if regen_info is None:
+                regen_info=item
+result['tower_pool']={'ids':sorted(tower_ids),'regen_found':regen_found,'regen_info':regen_info,'fills':fills,'fill_failed':fill_failed,'distinct_ok':distinct_ok}
+lifesteal_health_before=float(gm.get_editor_property('Health'))
+lifesteal_heal=float(lib.apply_lifesteal_from_actual_damage(w, 1000.0))
+lifesteal_health_after=float(gm.get_editor_property('Health'))
+result['lifesteal']={'fraction':float(lib.get_run_lifesteal_fraction(w)),'level':int(lib.get_run_upgrade_level(w,12)),'tower_stacks':int(lib.get_tower_buff_stacks(w,2)),'tower_apply':bool(lib.apply_tower_buff_option(w,2)),'weights':[float(cfg.get_editor_property('UpgradeWeightLifesteal')),float(cfg.get_editor_property('TowerBuffWeightLifesteal'))],'damage_heal':lifesteal_heal,'health_before':lifesteal_health_before,'health_after':lifesteal_health_after}
+print('REGEN_POOL|'+json.dumps(result,ensure_ascii=False))
+'''), "REGEN_POOL|")
+        report["pool"] = pool
+        for choice in ("0", "1"):
+            route = (pool.get("routes") or {}).get(choice) or {}
+            if route.get("fill_failed"):
+                failures.append(f"upgrade option fill failed in weapon route {choice}: {route}")
+            if "回春" in (route.get("titles") or {}).values():
+                failures.append(f"回春 appeared in weapon route {choice} upgrade pool: {route}")
+            if any(int(card_id) > 13 for card_id in (route.get("titles") or {})):
+                failures.append(f"tower reward id leaked into weapon route {choice} upgrade pool: {route}")
+            if 12 in (route.get("seen") or []):
+                failures.append(f"lifesteal appeared in weapon route {choice} upgrade pool: {route}")
+        tower_pool = pool.get("tower_pool") or {}
+        info = tower_pool.get("regen_info")
+        if not info:
+            failures.append(f"回春 did not appear in tower reward choices: {tower_pool}")
+        else:
+            if info.get("title") != "回春":
+                failures.append(f"回春 title: {info.get('title')!r}")
+            if info.get("description") != TOWER_REGEN_DESCRIPTION:
+                failures.append(f"回春 description: {info.get('description')!r}")
+            if int(info.get("currentLv", -1)) != 0:
+                failures.append(f"回春 currentLv before acquisition: {info.get('currentLv')}")
+        if int(tower_pool.get("regen_found", 0)) < 2:
+            failures.append(f"回春 lost eligibility without being selected: {tower_pool}")
+        if int(tower_pool.get("fill_failed", 1)) != 0 or int(tower_pool.get("fills", 0)) != 80 or not tower_pool.get("distinct_ok"):
+            failures.append(f"tower reward triple fill failed: {tower_pool}")
+        tower_ids = tower_pool.get("ids") or []
+        if 2 in tower_ids:
+            failures.append(f"lifesteal tower reward appeared: {tower_ids}")
+        if 13 in tower_ids:
+            failures.append(f"生命回复 appeared in tower reward pool: {tower_ids}")
+        life = pool.get("lifesteal") or {}
+        if life.get("tower_apply"):
+            failures.append(f"lifesteal tower entry still applies: {life}")
+        if abs(float(life.get("fraction", 1.0))) > 1e-9 or int(life.get("level", -1)) != 0 or int(life.get("tower_stacks", -1)) != 0:
+            failures.append(f"lifesteal must stay disabled: {life}")
+        if any(abs(float(value)) > 1e-9 for value in (life.get("weights") or [1.0])):
+            failures.append(f"lifesteal weights must stay disabled: {life}")
+        if abs(float(life.get("damage_heal", 1.0))) > 1e-9 or abs(float(life.get("health_after", 0.0)) - float(life.get("health_before", 1.0))) > 1e-9:
+            failures.append(f"damage must not heal through lifesteal: {life}")
+
+        acquired = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gm.set_editor_property('Elapsed', -1000.0)
+gm.set_editor_property('Health', 50.0)
+gm.set_editor_property('MaxHealth', 100.0)
+unreal.GameplayStatics.set_global_time_dilation(w, 0.02)
+cfg.set_editor_property('TowerBuffWeightRegen', 1000.0)
+def options():
+    result=[]
+    for name in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        component=gm.get_editor_property(name)
+        if component:
+            result.append({'id':int(component.get_editor_property('optionId')),'title':str(component.get_editor_property('title')),'description':str(component.get_editor_property('description'))})
+    return result
+picked=None
+for attempt in range(1,31):
+    if not bool(lib.try_begin_tower_reward(w)):
+        continue
+    items=options()
+    slot=next((index for index,item in enumerate(items) if item['id']==6), None)
+    if slot is None:
+        lib.clear_tower_reward(w)
+        continue
+    t0=float(gm.get_editor_property('Elapsed'))
+    h0=float(gm.get_editor_property('Health'))
+    m0=float(gm.get_editor_property('MaxHealth'))
+    ok=bool(lib.pick_tower_reward_option(w, slot))
+    t1=float(gm.get_editor_property('Elapsed'))
+    picked={'ok':ok,'slot':slot,'options':items,'t0':t0,'t1':t1,'health_before':h0,'health_after':float(gm.get_editor_property('Health')),'max_before':m0,'max_after':float(gm.get_editor_property('MaxHealth')),'attempts':attempt}
+    break
+result={'picked':picked}
+result['stacks_after']=int(lib.get_tower_buff_stacks(w,6))
+result['second_apply']=bool(lib.apply_tower_buff_option(w,6))
+result['stacks_after_second']=int(lib.get_tower_buff_stacks(w,6))
+result['tower_open']=bool(lib.is_tower_reward_open(w))
+cfg.set_editor_property('TowerBuffWeightRegen', __DEFAULT_WEIGHT__)
+post_fills=0
+post_failed=0
+post_distinct=True
+post_seen=set()
+post_regen=0
+for _ in range(40):
+    if not bool(lib.fill_tower_buff_options(w)):
+        post_failed+=1
+        continue
+    post_fills+=1
+    items=options()
+    if len(items)!=3 or len({item['id'] for item in items})!=3:
+        post_distinct=False
+    for item in items:
+        post_seen.add(item['id'])
+        if item['id']==6:
+            post_regen+=1
+result['post_acquire']={'fills':post_fills,'failed':post_failed,'distinct_ok':post_distinct,'seen':sorted(post_seen),'regen_found':post_regen}
+result['life_ok']=bool(lib.apply_upgrade_option(w, 13))
+result['life_level']=int(lib.get_run_upgrade_level(w,13))
+result['life_elapsed']=float(gm.get_editor_property('Elapsed'))
+print('REGEN_ACQUIRE|'+json.dumps(result,ensure_ascii=False))
+'''.replace("__DEFAULT_WEIGHT__", repr(float(defaults["TowerBuffWeightRegen"])))), "REGEN_ACQUIRE|")
+        report["acquired"] = acquired
+        picked = acquired.get("picked")
+        if not picked or not picked.get("ok") or int(acquired.get("stacks_after", 0)) != 1:
+            failures.append(f"回春 tower reward selection failed: {acquired}")
+        else:
+            if abs(picked["health_after"] - picked["health_before"]) > 1e-9 or abs(picked["max_after"] - picked["max_before"]) > 1e-9:
+                failures.append(f"回春 acquisition changed health or max health: {picked}")
+            if abs(picked["t0"] - picked["t1"]) > 1e-9 or abs(picked["t0"] + 1000.0) > 1e-6:
+                failures.append(f"回春 acquisition time changed during selection: {picked}")
+        if acquired.get("second_apply") or int(acquired.get("stacks_after_second", 0)) != 1:
+            failures.append(f"回春 was applied more than once: {acquired}")
+        post = acquired.get("post_acquire") or {}
+        if int(post.get("failed", 1)) != 0 or int(post.get("fills", 0)) != 40 or not post.get("distinct_ok"):
+            failures.append(f"tower reward pool did not keep filling three choices after 回春: {post}")
+        if int(post.get("regen_found", 1)) != 0 or 6 in (post.get("seen") or []):
+            failures.append(f"回春 remained in tower rewards after acquisition: {post}")
+        if 2 in (post.get("seen") or []) or 13 in (post.get("seen") or []):
+            failures.append(f"disabled or ordinary-only reward entered tower pool: {post}")
+        if not acquired.get("life_ok") or int(acquired.get("life_level", 0)) != 1:
+            failures.append(f"生命回复 acquisition alongside 回春 failed: {acquired}")
+        if picked and picked.get("ok"):
+            e0 = float(picked["t0"])
+            session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, 2.0)\nprint('REGEN_FAST')\n")
+            samples = collect_regen_samples(session, 53.0, 40.0)
+            report["default_timing"] = check_health_milestones(
+                samples, e0, [(5.0, 51.0, 50.0), (10.0, 53.0, 51.0)], 2.5, "回春默认 5 秒", failures
+            )
+        if not stop_life_pie(session):
+            failures.append("PIE did not end after tower regen default phase")
+        started = False
+
+        phase2_values = {key: defaults[key] for key in TOWER_REGEN_MUTABLE_KEYS}
+        phase2_values.update({
+            "TowerBuffWeightRegen": 1000.0,
+            "TowerBuffRegenInterval": 3.0,
+            "TowerBuffRegenAmount": 1.0,
+            "TowerBuffRegenMaxStacks": 1,
+            "UpgradeLifeReplyInterval": 6.0,
+            "EnemyContactDamage": 0.0,
+            "PlayerMaxHealth": 999999.0,
+            "BaseXPToLevel": 999999,
+        })
+        started = True
+        begin_life_pie(session, phase2_values)
+        short = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gm.set_editor_property('Elapsed', -1000.0)
+gm.set_editor_property('Health', 50.0)
+gm.set_editor_property('MaxHealth', 100.0)
+unreal.GameplayStatics.set_global_time_dilation(w, 0.02)
+cfg.set_editor_property('TowerBuffWeightRegen', 1000.0)
+def options():
+    result=[]
+    for name in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        component=gm.get_editor_property(name)
+        if component:
+            result.append({'id':int(component.get_editor_property('optionId'))})
+    return result
+picked=None
+for attempt in range(1,31):
+    if not bool(lib.try_begin_tower_reward(w)):
+        continue
+    items=options()
+    slot=next((index for index,item in enumerate(items) if item['id']==6), None)
+    if slot is None:
+        lib.clear_tower_reward(w)
+        continue
+    t0=float(gm.get_editor_property('Elapsed'))
+    ok=bool(lib.pick_tower_reward_option(w, slot))
+    t1=float(gm.get_editor_property('Elapsed'))
+    picked={'ok':ok,'t0':t0,'t1':t1,'attempt':attempt}
+    break
+life_t0=float(gm.get_editor_property('Elapsed'))
+life_ok=bool(lib.apply_upgrade_option(w, 13))
+life_t1=float(gm.get_editor_property('Elapsed'))
+out={'picked':picked,'life_ok':life_ok,'life_t0':life_t0,'life_t1':life_t1,'stacks':int(lib.get_tower_buff_stacks(w,6)),'level':int(lib.get_run_upgrade_level(w,13)),'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth'))}
+cfg.set_editor_property('TowerBuffWeightRegen', __DEFAULT_WEIGHT__)
+print('REGEN_SHORT_ACQUIRE|'+json.dumps(out,ensure_ascii=False))
+'''.replace("__DEFAULT_WEIGHT__", repr(float(defaults["TowerBuffWeightRegen"])))), "REGEN_SHORT_ACQUIRE|")
+        report["short_acquire"] = short
+        sp = short.get("picked")
+        if not sp or not sp.get("ok") or int(short.get("stacks", 0)) != 1 or int(short.get("level", 0)) != 1 or not short.get("life_ok"):
+            failures.append(f"short phase 回春+生命回复 acquisition failed: {short}")
+        else:
+            e0 = float(sp["t0"])
+            if abs(float(sp["t0"]) - float(sp["t1"])) > 1e-9 or abs(float(sp["t0"]) + 1000.0) > 1e-6:
+                failures.append(f"回春 acquisition time changed during selection: {sp}")
+            if abs(float(short["life_t0"]) - e0) > 1e-9 or abs(float(short["life_t1"]) - e0) > 1e-9:
+                failures.append(f"生命回复 acquisition not aligned with 回春 for shared-tick check: {short}")
+            if abs(float(short.get("health", 0.0)) - 50.0) > 1e-6:
+                failures.append(f"acquisition changed health in short phase: {short}")
+            session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, 1.5)\nprint('REGEN_SHORT_FAST')\n")
+            samples = collect_regen_samples(session, 54.0, 45.0)
+            report["short_timing"] = check_health_milestones(
+                samples, e0, [(3.0, 51.0, 50.0), (6.0, 53.0, 51.0), (9.0, 54.0, 53.0)], 1.5, "回春与生命回复独立计时", failures
+            )
+
+            session.run(PRE + "gm.set_editor_property('Health', 100.0)\nprint('REGEN_FULL')\n")
+            full = regen_wait(session, lambda x: x["elapsed"] >= e0 + 15.1, 25.0)
+            report["full_health_wait"] = full
+            if abs(full["health"] - 100.0) > 1e-6:
+                failures.append(f"回春 overhealed or changed health at full health: {full}")
+            session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, 0.1)\ngm.set_editor_property('Health', 97.0)\nprint('REGEN_WASTED')\n")
+            time.sleep(0.4)
+            wasted = regen_state(session)
+            report["wastage_probe"] = wasted
+            if abs(wasted["health"] - 97.0) > 1e-6:
+                failures.append(f"full-health 回春 ticks were stored and healed immediately: {wasted}")
+            session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, 1.5)\nprint('REGEN_RESUME')\n")
+            samples = collect_regen_samples(session, 100.0, 25.0)
+            report["waste_and_cap_timing"] = check_health_milestones(
+                samples, e0, [(18.0, 99.0, 97.0), (21.0, 100.0, 99.0)], 1.5, "回春满血作废与上限", failures
+            )
+            full_due = regen_wait(session, lambda x: x["elapsed"] >= e0 + 24.1, 15.0)
+            if abs(full_due["health"] - 100.0) > 1e-6:
+                failures.append(f"回春 exceeded max health at full-health ticks: {full_due}")
+            session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, 0.05)\ngm.set_editor_property('Health', 99.5)\nprint('REGEN_CAP_PREP')\n")
+            cap_held = regen_state(session)
+            if abs(cap_held["health"] - 99.5) > 1e-6 or cap_held["elapsed"] >= e0 + 27.0:
+                failures.append(f"cap probe setup failed: {cap_held}")
+            session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, 1.5)\nprint('REGEN_CAP_GO')\n")
+            capped = regen_wait(session, lambda x: x["elapsed"] >= e0 + 27.1, 10.0)
+            report["cap_probe"] = capped
+            if abs(capped["health"] - 100.0) > 1e-6 or capped["health"] > capped["max"] + 1e-6:
+                failures.append(f"回春 was not capped at max health: {capped}")
+
+            pause = life_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 90.0)
+gm.set_editor_property('bManualPaused', True)
+gm.set_editor_property('GateMode', 1)
+print('REGEN_PAUSED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'paused':bool(gm.get_editor_property('bManualPaused')),'gate':int(gm.get_editor_property('GateMode'))}))
+'''), "REGEN_PAUSED|")
+            time.sleep(1.5)
+            held = regen_state(session)
+            report["pause_gate"] = {"before": pause, "held": held}
+            if abs(held["elapsed"] - pause["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["paused"] or held["gate"] != 1:
+                failures.append(f"manual pause did not freeze 回春: before={pause} held={held}")
+            session.run(PRE + "gm.set_editor_property('bManualPaused', False)\ngm.set_editor_property('GateMode', 0)\nprint('REGEN_UNPAUSED')\n")
+            samples = collect_regen_samples(session, 92.0, 12.0)
+            report["pause_resume_timing"] = check_health_milestones(
+                samples, e0, [(30.0, 92.0, 90.0)], 1.5, "回春暂停恢复", failures
+            )
+
+            level_gate = life_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 90.0)
+gm.set_editor_property('bLevelUpOpen', True)
+gm.set_editor_property('GateMode', 2)
+print('REGEN_LEVEL_GATE|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode'))}))
+'''), "REGEN_LEVEL_GATE|")
+            time.sleep(1.5)
+            held = regen_state(session)
+            report["selection_gate"] = {"before": level_gate, "held": held}
+            if abs(held["elapsed"] - level_gate["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["levelup"] or held["gate"] != 2:
+                failures.append(f"level-up selection did not freeze 回春: before={level_gate} held={held}")
+            session.run(PRE + "gm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint('REGEN_LEVEL_GATE_CLOSED')\n")
+            samples = collect_regen_samples(session, 93.0, 12.0)
+            report["selection_resume_timing"] = check_health_milestones(
+                samples, e0, [(33.0, 91.0, 90.0), (36.0, 93.0, 91.0)], 1.5, "回春选卡恢复", failures
+            )
+
+            tower_gate = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+gm.set_editor_property('Health', 90.0)
+opened=bool(lib.try_begin_tower_reward(w))
+gm.set_editor_property('bLevelUpOpen', True)
+gm.set_editor_property('GateMode', 2)
+print('REGEN_TOWER_GATE|'+json.dumps({'opened':opened,'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode')),'tower_open':bool(lib.is_tower_reward_open(w))}))
+'''), "REGEN_TOWER_GATE|")
+            time.sleep(1.5)
+            held = regen_state(session)
+            report["tower_gate"] = {"before": tower_gate, "held": held}
+            if not tower_gate.get("opened") or abs(held["elapsed"] - tower_gate["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["levelup"] or held["gate"] != 2 or not held["tower_open"]:
+                failures.append(f"tower reward selection did not freeze 回春: before={tower_gate} held={held}")
+            session.run(PRE + "import unreal\nlib=unreal.BigFishWeaponLibrary\nlib.clear_tower_reward(w)\ngm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint('REGEN_TOWER_GATE_CLOSED')\n")
+            samples = collect_regen_samples(session, 91.0, 12.0)
+            report["tower_resume_timing"] = check_health_milestones(
+                samples, e0, [(39.0, 91.0, 90.0)], 1.5, "回春塔奖励恢复", failures
+            )
+
+            ended = life_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 40.0)
+gm.set_editor_property('bRunEnded', True)
+gm.set_editor_property('GateMode', 3)
+gm.set_editor_property('bRunActive', False)
+gm.set_editor_property('bLevelUpOpen', False)
+gm.set_editor_property('bManualPaused', False)
+print('REGEN_ENDED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'gate':int(gm.get_editor_property('GateMode')),'ended':bool(gm.get_editor_property('bRunEnded'))}))
+'''), "REGEN_ENDED|")
+            report["ended"] = ended
+            if not ended.get("ended") or ended.get("gate") != 3:
+                failures.append(f"run end state was not applied: {ended}")
+            time.sleep(0.5)
+            ended_held = regen_state(session)
+            if abs(ended_held["elapsed"] - ended["elapsed"]) > 1e-6 or ended_held["health"] != 40.0:
+                failures.append(f"ended run changed elapsed or healed 回春: {ended_held}")
+            later = e0 + 200.0
+            session.run(PRE + "import json\ngm.set_editor_property('Elapsed', " + repr(later) + ")\nprint('REGEN_END_ADVANCE|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health'))}))\n")
+            time.sleep(0.3)
+            ended_later = regen_state(session)
+            if ended_later["health"] != 40.0:
+                failures.append(f"回春 healed after run end: {ended_later}")
+            session.run(PRE + "gm.set_editor_property('bRunEnded', False)\ngm.set_editor_property('GateMode', 0)\ngm.set_editor_property('bRunActive', True)\nprint('REGEN_END_RESUMED')\n")
+            time.sleep(0.5)
+            ended_resumed = regen_state(session)
+            report["ended_resumed"] = ended_resumed
+            if ended_resumed["health"] != 40.0:
+                failures.append(f"回春 caught up after run end: {ended_resumed}")
+        if not stop_life_pie(session):
+            failures.append("PIE did not end after tower regen short phase")
+        started = False
+
+        phase3_values = {key: defaults[key] for key in TOWER_REGEN_MUTABLE_KEYS}
+        phase3_values.update({
+            "TowerBuffWeightRegen": 1000.0,
+            "TowerBuffRegenInterval": 3.0,
+            "TowerBuffRegenAmount": 1.0,
+            "TowerBuffRegenMaxStacks": 1,
+            "EnemyContactDamage": 0.0,
+            "PlayerMaxHealth": 999999.0,
+            "BaseXPToLevel": 999999,
+        })
+        started = True
+        begin_life_pie(session, phase3_values)
+        death_acquired = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gm.set_editor_property('Elapsed', -1000.0)
+gm.set_editor_property('Health', 50.0)
+gm.set_editor_property('MaxHealth', 100.0)
+unreal.GameplayStatics.set_global_time_dilation(w, 0.02)
+cfg.set_editor_property('TowerBuffWeightRegen', 1000.0)
+def options():
+    result=[]
+    for name in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        component=gm.get_editor_property(name)
+        if component:
+            result.append({'id':int(component.get_editor_property('optionId'))})
+    return result
+picked=None
+for attempt in range(1,31):
+    if not bool(lib.try_begin_tower_reward(w)):
+        continue
+    items=options()
+    slot=next((index for index,item in enumerate(items) if item['id']==6), None)
+    if slot is None:
+        lib.clear_tower_reward(w)
+        continue
+    t0=float(gm.get_editor_property('Elapsed'))
+    ok=bool(lib.pick_tower_reward_option(w, slot))
+    t1=float(gm.get_editor_property('Elapsed'))
+    picked={'ok':ok,'t0':t0,'t1':t1,'attempt':attempt}
+    break
+out={'picked':picked,'stacks':int(lib.get_tower_buff_stacks(w,6))}
+cfg.set_editor_property('TowerBuffWeightRegen', __DEFAULT_WEIGHT__)
+print('REGEN_DEATH_ACQUIRE|'+json.dumps(out,ensure_ascii=False))
+'''.replace("__DEFAULT_WEIGHT__", repr(float(defaults["TowerBuffWeightRegen"])))), "REGEN_DEATH_ACQUIRE|")
+        report["death_acquire"] = death_acquired
+        dp = death_acquired.get("picked")
+        if not dp or not dp.get("ok") or int(death_acquired.get("stacks", 0)) != 1:
+            failures.append(f"death phase 回春 acquisition failed: {death_acquired}")
+        else:
+            e0 = float(dp["t0"])
+            if abs(float(dp["t0"]) - float(dp["t1"])) > 1e-9 or abs(float(dp["t0"]) + 1000.0) > 1e-6:
+                failures.append(f"回春 acquisition time changed during selection in death phase: {dp}")
+            session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, 2.0)\nprint('REGEN_DEATH_FAST')\n")
+            samples = collect_regen_samples(session, 51.0, 25.0)
+            report["death_timing"] = check_health_milestones(
+                samples, e0, [(3.0, 51.0, 50.0)], 2.0, "回春死亡前", failures
+            )
+            session.run(PRE + "gm.set_editor_property('Health', 0.0)\nprint('REGEN_DEAD')\n")
+            dead = regen_wait(session, lambda x: x["elapsed"] >= e0 + 9.1, 20.0)
+            report["death"] = dead
+            if dead["health"] != 0.0:
+                failures.append(f"回春 healed a dead player: {dead}")
+            session.run(PRE + "gm.set_editor_property('Health', 50.0)\nprint('REGEN_REVIVED')\n")
+            revived = regen_wait(session, lambda x: x["elapsed"] >= e0 + 12.5, 15.0)
+            report["after_death"] = revived
+            if abs(revived["health"] - 50.0) > 1e-6:
+                failures.append(f"回春 caught up after death: {revived}")
+        if not stop_life_pie(session):
+            failures.append("PIE did not end after tower regen death phase")
+        started = False
+    except Exception as exc:
+        failures.append(f"tower regen probe failed: {exc}")
+        if started:
+            stop_life_pie(session)
+            started = False
+    finally:
+        if started:
+            stop_life_pie(session)
+        try:
+            session.run(PRE + r'''
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+for key, value in json.loads(__RESTORE__).items():
+    cfg.set_editor_property(key, value)
+print('REGEN_CONFIG_RESTORED')
+'''.replace("__RESTORE__", repr(json.dumps(restore_values))))
+        except Exception as exc:
+            failures.append(f"tower regen config restore failed: {exc}")
+    return failures, report
+
+
 MIDBOSS_BOUNDARIES = (60.0, 120.0, 180.0, 240.0, 300.0)
 MIDBOSS_TIERS = ("R8MidBoss1", "R8MidBoss2", "R8MidBoss3", "R8MidBoss4", "R8MidBoss5")
 FINAL_BOSS_BOUNDARY = 360.0
@@ -1501,6 +2144,9 @@ print('RUN_START_META|'+str(unreal.BlueprintEditorLibrary.compile_blueprint(bp))
         life_failures, life_report = run_life_reply_checks(session)
         failures.extend(life_failures)
         print("LIFE_REPLY_REPORT", json.dumps(life_report, ensure_ascii=False))
+        regen_failures, regen_report = run_tower_regen_checks(session)
+        failures.extend(regen_failures)
+        print("TOWER_REGEN_REPORT", json.dumps(regen_report, ensure_ascii=False), flush=True)
         session.run(PRE + r'''
 import unreal
 les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)

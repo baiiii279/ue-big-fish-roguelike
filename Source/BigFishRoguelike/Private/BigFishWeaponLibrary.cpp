@@ -797,6 +797,8 @@ namespace
 			return TEXT("TowerBuffWeightHealth");
 		case 5:
 			return TEXT("TowerBuffWeightEvolution");
+		case 6:
+			return TEXT("TowerBuffWeightRegen");
 		default:
 			return nullptr;
 		}
@@ -818,7 +820,13 @@ namespace
 		return FMath::Pow(1.0 + Pct, static_cast<double>(State->TowerBuffDamageStacks));
 	}
 
-	bool IsTowerBuffAvailable(const UObject* ConfigCDO, int32 BuffId, int32 Choice)
+	int32 ReadTowerRegenMaxStacks(const UObject* ConfigCDO)
+	{
+		int32 MaxStacks = 0;
+		return ReadIntField(ConfigCDO, TEXT("TowerBuffRegenMaxStacks"), MaxStacks) && MaxStacks > 0 ? MaxStacks : 0;
+	}
+
+	bool IsTowerBuffAvailable(const UObject* ConfigCDO, const UBigFishRunUpgradeState* State, int32 BuffId, int32 Choice)
 	{
 		const TCHAR* WeightField = TowerBuffWeightField(BuffId);
 		if (!ConfigCDO || !WeightField)
@@ -861,6 +869,18 @@ namespace
 				? ReadIntFieldLoose(ConfigCDO, TEXT("TowerBuffExtraBlades"), Extra) && Extra > 0
 				: ReadIntFieldLoose(ConfigCDO, TEXT("TowerBuffExtraProjectiles"), Extra) && Extra > 0;
 		}
+		case 6:
+		{
+			double Interval = 0.0;
+			double Amount = 0.0;
+			const int32 MaxStacks = ReadTowerRegenMaxStacks(ConfigCDO);
+			if (MaxStacks <= 0 || !State || State->GetTowerBuffStacks(6) >= MaxStacks)
+			{
+				return false;
+			}
+			return ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenInterval"), Interval) && Interval > 0.0
+				&& ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenAmount"), Amount) && Amount > 0.0;
+		}
 		default:
 			return false;
 		}
@@ -882,6 +902,8 @@ namespace
 			return FText::FromString(TEXT("健体"));
 		case 5:
 			return FText::FromString(TEXT("武器进化"));
+		case 6:
+			return FText::FromString(TEXT("回春"));
 		default:
 			return FText::FromString(TEXT("未知塔奖励"));
 		}
@@ -916,6 +938,14 @@ namespace
 			}
 			ReadIntFieldLoose(ConfigCDO, TEXT("TowerBuffExtraProjectiles"), Count);
 			return FText::FromString(FString::Printf(TEXT("导弹每层额外 +%d 发"), Count));
+		case 6:
+		{
+			double Interval = 0.0;
+			double Amount = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenInterval"), Interval);
+			ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenAmount"), Amount);
+			return FText::FromString(FString::Printf(TEXT("每 %s 秒回复 %s 点生命，仅限一次"), *FormatStep(Interval), *FormatStep(Amount)));
+		}
 		default:
 			return FText::FromString(TEXT("未知塔奖励"));
 		}
@@ -2321,9 +2351,9 @@ bool UBigFishWeaponLibrary::FillTowerBuffOptions(UObject* WorldContextObject)
 
 	const int32 Choice = ReadWeaponChoice(World);
 	TArray<int32> Remaining;
-	for (int32 BuffId = 0; BuffId < 6; ++BuffId)
+	for (int32 BuffId = 0; BuffId < 7; ++BuffId)
 	{
-		if (IsTowerBuffAvailable(ConfigCDO, BuffId, Choice))
+		if (IsTowerBuffAvailable(ConfigCDO, State, BuffId, Choice))
 		{
 			Remaining.Add(BuffId);
 		}
@@ -2399,7 +2429,7 @@ bool UBigFishWeaponLibrary::ApplyTowerBuffOption(UObject* WorldContextObject, in
 	UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
 	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
 	const int32 Choice = ReadWeaponChoice(World);
-	if (!World || !GameMode || !State || !ConfigCDO || !IsTowerBuffAvailable(ConfigCDO, BuffId, Choice))
+	if (!World || !GameMode || !State || !ConfigCDO || !IsTowerBuffAvailable(ConfigCDO, State, BuffId, Choice))
 	{
 		return false;
 	}
@@ -2486,6 +2516,18 @@ bool UBigFishWeaponLibrary::ApplyTowerBuffOption(UObject* WorldContextObject, in
 			return false;
 		}
 		return State->IncrementTowerBuffStacks(5);
+	}
+	case 6:
+	{
+		double Interval = 0.0;
+		double Amount = 0.0;
+		if (!ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenInterval"), Interval) || Interval <= 0.0
+			|| !ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenAmount"), Amount) || Amount <= 0.0
+			|| !UBigFishRunLibrary::BeginPeriodicHeal(WorldContextObject, State->TowerRegenHeal, Interval, Amount))
+		{
+			return false;
+		}
+		return State->IncrementTowerBuffStacks(6);
 	}
 	default:
 		return false;

@@ -83,6 +83,12 @@ public:
 	int32 TowerBuffEvolutionStacks = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	int32 TowerBuffRegenStacks = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
+	FBigFishPeriodicHealState TowerRegenHeal;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
 	int32 TowerSpawned = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Tower")
