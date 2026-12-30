@@ -336,6 +336,116 @@ print('HUD_PIE_END_REQUESTED')
     return failures
 
 
+HEALTH_GROWTH_CODE = PRE + r'''
+import json
+import unreal
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+result={'config':{'UpgradeMaxHealthAdd':float(cfg.get_editor_property('UpgradeMaxHealthAdd')),'TowerBuffHealthAdd':float(cfg.get_editor_property('TowerBuffHealthAdd'))}}
+def health_snapshot():
+    return {'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth'))}
+def find_option(card_id):
+    for slot in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        comp=gm.get_editor_property(slot)
+        if comp and int(comp.get_editor_property('optionId'))==card_id:
+            return {'title':str(comp.get_editor_property('title')),'description':str(comp.get_editor_property('description')),'maxLv':int(comp.get_editor_property('maxLv'))}
+    return None
+try:
+    step=float(lib.get_weapon_damage_upgrade_step(w))
+    level=int(lib.get_weapon_damage_upgrade_level(w))
+    result['health_option']=None
+    for _ in range(200):
+        if not lib.fill_upgrade_options(w,step,level):
+            result['fill_upgrade_error']=True
+            break
+        found=find_option(1)
+        if found:
+            result['health_option']=found
+            break
+    result['health_steps']=[]
+    for _ in range(2):
+        before=health_snapshot()
+        ok=bool(lib.apply_upgrade_option(w,1))
+        after=health_snapshot()
+        result['health_steps'].append({'ok':ok,'before':before,'after':after,'level':int(lib.get_run_upgrade_level(w,1))})
+    result['tower_option']=None
+    for _ in range(200):
+        if not lib.fill_tower_buff_options(w):
+            result['fill_tower_error']=True
+            break
+        found=find_option(4)
+        if found:
+            result['tower_option']=found
+            break
+    result['tower_steps']=[]
+    for _ in range(2):
+        before=health_snapshot()
+        ok=bool(lib.apply_tower_buff_option(w,4))
+        after=health_snapshot()
+        result['tower_steps'].append({'ok':ok,'before':before,'after':after,'stacks':int(lib.get_tower_buff_stacks(w,4))})
+    result['lifesteal_fraction']=float(lib.get_run_lifesteal_fraction(w))
+except Exception as exc:
+    result['error']=str(exc)[:400]
+print('HEALTH_GROWTH|'+json.dumps(result,ensure_ascii=False))
+'''
+
+
+def check_health_growth(session):
+    failures = []
+    output = session.run(HEALTH_GROWTH_CODE)
+    report = None
+    for line in output.splitlines():
+        if line.startswith("HEALTH_GROWTH|"):
+            report = json.loads(line[len("HEALTH_GROWTH|"):])
+    if report is None:
+        return ["health growth probe produced no result: " + output[-400:]], None
+    if report.get("error"):
+        return ["health growth probe failed: " + report["error"]], report
+    option = report.get("health_option")
+    if not option:
+        failures.append(f"生命强化 did not appear in the upgrade choices: {report}")
+    else:
+        if option.get("title") != "生命强化":
+            failures.append(f"生命强化 title: {option.get('title')!r}")
+        if option.get("description") != "生命上限 +8／级":
+            failures.append(f"生命强化 description: {option.get('description')!r}")
+    steps = report.get("health_steps") or []
+    if len(steps) != 2:
+        failures.append(f"生命强化 was not applied twice: {report}")
+    for index, item in enumerate(steps):
+        if not item.get("ok"):
+            failures.append(f"生命强化 apply {index + 1} failed")
+        if item.get("level") != index + 1:
+            failures.append(f"生命强化 level after apply {index + 1}: {item.get('level')}")
+        for field in ("health", "max"):
+            delta = float(item["after"][field]) - float(item["before"][field])
+            if abs(delta - 8.0) > 1e-6:
+                failures.append(f"生命强化 {field} delta after apply {index + 1}: expected 8, got {delta}")
+    option = report.get("tower_option")
+    if not option:
+        failures.append(f"健体 did not appear in the tower rewards: {report}")
+    else:
+        if option.get("title") != "健体":
+            failures.append(f"健体 title: {option.get('title')!r}")
+        if option.get("description") != "生命上限与当前生命 +12／层":
+            failures.append(f"健体 description: {option.get('description')!r}")
+    steps = report.get("tower_steps") or []
+    if len(steps) != 2:
+        failures.append(f"健体 was not applied twice: {report}")
+    for index, item in enumerate(steps):
+        if not item.get("ok"):
+            failures.append(f"健体 apply {index + 1} failed")
+        if item.get("stacks") != index + 1:
+            failures.append(f"健体 stacks after apply {index + 1}: {item.get('stacks')}")
+        for field in ("health", "max"):
+            delta = float(item["after"][field]) - float(item["before"][field])
+            if abs(delta - 12.0) > 1e-6:
+                failures.append(f"健体 {field} delta after apply {index + 1}: expected 12, got {delta}")
+    if abs(float(report.get("lifesteal_fraction", -1.0))) > 1e-9:
+        failures.append(f"lifesteal must stay disabled, got {report.get('lifesteal_fraction')}")
+    return failures, report
+
+
 def main():
     failures = []
     session = UESession()
@@ -363,6 +473,10 @@ print('COMBAT_STARTED')
 ''')
         wait_until(session, lambda x: x["elapsed"] > 0.2, 40)
         initial = state(session)
+        wait_until(session, lambda x: x["active"] and x["possessed"] and x["ref"] and x["health"] > 0.0, 20)
+        growth_failures, growth_report = check_health_growth(session)
+        failures.extend(growth_failures)
+        print("HEALTH_GROWTH_REPORT", json.dumps(growth_report, ensure_ascii=False))
         contact_report = {}
         wait_until(session, lambda x: int(x.get("small", 0)) >= 1, 20)
         bring_contact_enemy(session)
