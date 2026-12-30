@@ -239,6 +239,22 @@ void ABigFishGptSkillWarning::UpdateGptWarning(double InElapsed, double InDurati
 	OnGptWarningUpdated(Elapsed, Duration);
 }
 
+void ABigFishGptSkillWarning::HideWarningVisuals()
+{
+	for (UStaticMeshComponent* Line : LineMeshes)
+	{
+		if (IsValid(Line))
+		{
+			Line->SetVisibility(false);
+		}
+	}
+	if (IsValid(ChargeOrb))
+	{
+		ChargeOrb->SetVisibility(false);
+	}
+	SetActorHiddenInGame(true);
+}
+
 void ABigFishGptSkillWarning::FinishGptWarning()
 {
 	if (IsActorBeingDestroyed())
