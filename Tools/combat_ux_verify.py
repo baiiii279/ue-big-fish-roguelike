@@ -446,6 +446,584 @@ def check_health_growth(session):
     return failures, report
 
 
+LIFE_REPLY_ID = 13
+LIFE_REPLY_DESCRIPTION = "每 10 秒回复 1 点生命，仅限一次"
+LIFE_CONFIG_KEYS = (
+    "UpgradeWeightLifeReply",
+    "UpgradeLifeReplyInterval",
+    "UpgradeLifeReplyAmount",
+    "UpgradeLifeReplyMaxStacks",
+    "MaxUpgradeLevel",
+    "UpgradeMaxHealthAdd",
+    "TowerBuffHealthAdd",
+    "UpgradeWeightLifesteal",
+    "TowerBuffWeightLifesteal",
+    "UpgradeLifestealAdd",
+    "TowerBuffLifestealPct",
+    "EnemyContactDamage",
+)
+
+LIFE_STATE_CODE = PRE + r'''
+import json
+try:
+    print('LIFE_STATE|'+json.dumps({
+        'elapsed': float(gm.get_editor_property('Elapsed')),
+        'health': float(gm.get_editor_property('Health')),
+        'max': float(gm.get_editor_property('MaxHealth')),
+        'level': int(unreal.BigFishWeaponLibrary.get_run_upgrade_level(w, 13)),
+        'lifesteal_level': int(unreal.BigFishWeaponLibrary.get_run_upgrade_level(w, 12)),
+        'lifesteal': float(unreal.BigFishWeaponLibrary.get_run_lifesteal_fraction(w)),
+        'active': bool(gm.get_editor_property('bRunActive')),
+        'ended': bool(gm.get_editor_property('bRunEnded')),
+        'paused': bool(gm.get_editor_property('bManualPaused')),
+        'levelup': bool(gm.get_editor_property('bLevelUpOpen')),
+        'gate': int(gm.get_editor_property('GateMode')),
+        'tower_open': bool(unreal.BigFishWeaponLibrary.is_tower_reward_open(w)),
+    }))
+except Exception as exc:
+    print('LIFE_STATE|'+json.dumps({'error': str(exc)[:400]}))
+'''
+
+
+def life_mark(output, marker):
+    for line in output.splitlines():
+        if line.startswith(marker):
+            return json.loads(line[len(marker):])
+    raise RuntimeError("missing " + marker + " in: " + output[-600:])
+
+
+def life_state(session):
+    report = life_mark(session.run(LIFE_STATE_CODE), "LIFE_STATE|")
+    if report.get("error"):
+        raise RuntimeError("life state failed: " + report["error"])
+    return report
+
+
+def life_wait(session, predicate, timeout):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = life_state(session)
+        if predicate(last):
+            return last
+        time.sleep(0.02)
+    raise RuntimeError("Timed out waiting for life reply state: " + json.dumps(last))
+
+
+def stop_life_pie(session):
+    session.run(PRE + "unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_request_end_play()\nprint('LIFE_PIE_END')\n")
+    deadline = time.time() + 30.0
+    while time.time() < deadline:
+        output = session.run(PRE + "ues=unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)\nprint('LIFE_WORLD|'+('1' if ues.get_game_world() else '0'))\n")
+        if any(line.strip() == "LIFE_WORLD|0" for line in output.splitlines()):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def begin_life_pie(session, values):
+    payload = json.dumps(values)
+    session.run(PRE + r'''
+import json
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+for key, value in json.loads(__VALUES__).items():
+    cfg.set_editor_property(key, value)
+les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+les.load_level('/Game/Game/Maps/L_Arena')
+les.editor_request_begin_play()
+print('LIFE_PIE_BEGIN')
+'''.replace("__VALUES__", repr(payload)))
+    wait_until(session, lambda x: x["elapsed"] > 0.2, 60)
+    wait_until(session, lambda x: x["active"] and x["possessed"] and x["ref"] and x["health"] > 0.0, 25)
+
+
+def collect_life_samples(session, target, timeout):
+    samples = []
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        current = life_state(session)
+        samples.append(current)
+        if float(current["health"]) >= target - 1e-6:
+            return samples
+        time.sleep(0.02)
+    raise RuntimeError("Timed out waiting for life reply health target " + str(target))
+
+
+def check_life_timing(samples, start, first_index, count, e0, interval, tolerance, label, failures, cap=None):
+    evidence = []
+    for offset in range(count):
+        tick_index = first_index + offset
+        expected = start + offset + 1.0
+        if cap is not None and expected > cap:
+            expected = cap
+        due = e0 + interval * tick_index
+        hit = None
+        prior = None
+        for index, sample in enumerate(samples):
+            if float(sample["health"]) >= expected - 1e-6:
+                hit = sample
+                prior = samples[index - 1] if index > 0 else None
+                break
+        if hit is None:
+            failures.append(f"{label} tick {tick_index} did not reach {expected}: {samples[-1] if samples else None}")
+            continue
+        if abs(float(hit["health"]) - expected) > 1e-6:
+            failures.append(f"{label} tick {tick_index} health: expected {expected}, got {hit['health']}")
+        if float(hit["elapsed"]) < due - 1e-4:
+            failures.append(f"{label} tick {tick_index} fired early at {hit['elapsed']} (due {due})")
+        if float(hit["elapsed"]) > due + tolerance:
+            failures.append(f"{label} tick {tick_index} fired late at {hit['elapsed']} (due {due})")
+        if prior is not None:
+            if float(prior["elapsed"]) >= due - 1e-4:
+                failures.append(f"{label} tick {tick_index} not applied while elapsed {prior['elapsed']} was past due {due}")
+            prior_expected = start + offset
+            if cap is not None and prior_expected > cap:
+                prior_expected = cap
+            if abs(float(prior["health"]) - prior_expected) > 1e-6:
+                failures.append(f"{label} tick {tick_index} prior health: expected {prior_expected}, got {prior['health']}")
+        evidence.append({"tick": tick_index, "due": round(due, 4), "elapsed": round(float(hit["elapsed"]), 4), "health": float(hit["health"])})
+    return evidence
+
+
+def read_life_defaults(session):
+    output = session.run(PRE + r'''
+import json
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+values={}
+missing=[]
+for key in json.loads(__KEYS__):
+    try:
+        values[key]=cfg.get_editor_property(key)
+    except Exception:
+        missing.append(key)
+print('LIFE_DEFAULTS|'+json.dumps({'values': values, 'missing': missing}))
+'''.replace("__KEYS__", repr(json.dumps(list(LIFE_CONFIG_KEYS)))))
+    return life_mark(output, "LIFE_DEFAULTS|")
+
+
+def run_life_reply_checks(session):
+    failures = []
+    report = {}
+    defaults_info = read_life_defaults(session)
+    defaults = defaults_info.get("values") or {}
+    missing = defaults_info.get("missing") or []
+    report["config"] = defaults
+    if missing:
+        failures.append("missing life reply config fields: " + ", ".join(missing))
+        return failures, report
+    expected_defaults = {
+        "UpgradeWeightLifeReply": 1.0,
+        "UpgradeLifeReplyInterval": 10.0,
+        "UpgradeLifeReplyAmount": 1.0,
+        "UpgradeLifeReplyMaxStacks": 1,
+    }
+    for key, expected in expected_defaults.items():
+        actual = defaults.get(key)
+        if actual is None or abs(float(actual) - float(expected)) > 1e-9:
+            failures.append(f"config {key}: expected {expected}, got {actual}")
+    for key in ("UpgradeWeightLifesteal", "TowerBuffWeightLifesteal", "UpgradeLifestealAdd", "TowerBuffLifestealPct"):
+        if abs(float(defaults.get(key) or 0.0)) > 1e-9:
+            failures.append(f"lifesteal config {key} must stay disabled: {defaults.get(key)}")
+    original_contact = float(defaults.get("EnemyContactDamage") or 0.0)
+    report["original_contact_damage"] = original_contact
+    restore_values = {key: defaults[key] for key in LIFE_CONFIG_KEYS if key != "EnemyContactDamage"}
+    restore_values["EnemyContactDamage"] = original_contact
+    started = False
+    try:
+        phase_values = {key: defaults[key] for key in LIFE_CONFIG_KEYS if key not in ("EnemyContactDamage", "PlayerMaxHealth", "BaseXPToLevel")}
+        phase_values.update({"EnemyContactDamage": 0.0, "PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999})
+        started = True
+        begin_life_pie(session, phase_values)
+        pool = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gi=unreal.GameplayStatics.get_game_instance(w)
+gm.set_editor_property('Elapsed', -1000.0)
+gm.set_editor_property('Health', 50.0)
+gm.set_editor_property('MaxHealth', 100.0)
+unreal.GameplayStatics.set_global_time_dilation(w, 0.02)
+def options():
+    result=[]
+    for name in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        component=gm.get_editor_property(name)
+        if component:
+            result.append({'id':int(component.get_editor_property('optionId')),'title':str(component.get_editor_property('title')),'description':str(component.get_editor_property('description')),'maxLv':int(component.get_editor_property('maxLv')),'currentLv':int(component.get_editor_property('currentLv'))})
+    return result
+original_weapon=int(gi.get_editor_property('StartWeaponId'))
+cfg.set_editor_property('UpgradeWeightLifeReply', 1000.0)
+result={'routes':{}}
+for choice in (0,1):
+    gi.set_editor_property('StartWeaponId', choice)
+    step=float(lib.get_weapon_damage_upgrade_step(w))
+    level=int(lib.get_weapon_damage_upgrade_level(w))
+    seen=set()
+    info=None
+    found=0
+    nonbase=[]
+    for _ in range(12):
+        if not bool(lib.fill_upgrade_options(w, step, level)):
+            break
+        for item in options():
+            seen.add(item['id'])
+            if item['id']==13:
+                found+=1
+                if info is None:
+                    info=item
+            if item['id'] in (3,4,5,6,7,8,9):
+                nonbase.append(item['maxLv'])
+    result['routes'][str(choice)]={'found':found,'seen':sorted(seen),'info':info,'nonbase':sorted(set(nonbase))}
+gi.set_editor_property('StartWeaponId', 0)
+tower=set()
+tower_titles={}
+tower_error=None
+for _ in range(60):
+    if not bool(lib.fill_tower_buff_options(w)):
+        tower_error='fill_failed'
+        break
+    for item in options():
+        tower.add(item['id'])
+        tower_titles[item['id']]=item['title']
+result['tower_ids']=sorted(tower)
+result['tower_titles']=tower_titles
+result['tower_error']=tower_error
+result['level']=int(lib.get_run_upgrade_level(w, 13))
+result['lifesteal_level']=int(lib.get_run_upgrade_level(w, 12))
+result['lifesteal']=float(lib.get_run_lifesteal_fraction(w))
+result['lifesteal_weight']=float(cfg.get_editor_property('UpgradeWeightLifesteal'))
+result['tower_lifesteal_weight']=float(cfg.get_editor_property('TowerBuffWeightLifesteal'))
+cfg.set_editor_property('UpgradeWeightLifeReply', defaults_weight)
+gi.set_editor_property('StartWeaponId', original_weapon)
+print('LIFE_POOL|'+json.dumps(result,ensure_ascii=False))
+'''.replace("defaults_weight", repr(float(defaults["UpgradeWeightLifeReply"])))), "LIFE_POOL|")
+        report["pool"] = pool
+        for choice in ("0", "1"):
+            route = (pool.get("routes") or {}).get(choice) or {}
+            info = route.get("info")
+            if not info:
+                failures.append(f"生命回复 did not appear in weapon route {choice} upgrade choices: {route}")
+            else:
+                if info.get("title") != "生命回复":
+                    failures.append(f"生命回复 title in route {choice}: {info.get('title')!r}")
+                if info.get("description") != LIFE_REPLY_DESCRIPTION:
+                    failures.append(f"生命回复 description in route {choice}: {info.get('description')!r}")
+                if int(info.get("maxLv", -1)) != 1:
+                    failures.append(f"生命回复 maxLv in route {choice}: {info.get('maxLv')}")
+                if int(info.get("currentLv", -1)) != 0:
+                    failures.append(f"生命回复 currentLv in route {choice}: {info.get('currentLv')}")
+            if int(route.get("found", 0)) < 2:
+                failures.append(f"生命回复 lost eligibility without being selected in route {choice}: {route}")
+            if 12 in (route.get("seen") or []):
+                failures.append(f"lifesteal appeared in weapon route {choice} upgrade pool")
+            nonbase = route.get("nonbase") or []
+            if not nonbase or any(int(value) != 3 for value in nonbase):
+                failures.append(f"non-base upgrade maxLv changed in route {choice}: {nonbase}")
+        tower_ids = pool.get("tower_ids") or []
+        if 13 in tower_ids:
+            failures.append(f"生命回复 appeared in tower reward pool: {tower_ids}")
+        if 2 in tower_ids:
+            failures.append(f"lifesteal tower reward appeared: {tower_ids}")
+        if pool.get("tower_error"):
+            failures.append(f"tower reward fill failed: {pool.get('tower_error')}")
+        if int(pool.get("level", -1)) != 0:
+            failures.append(f"life reply level before selection: {pool.get('level')}")
+        if abs(float(pool.get("lifesteal", 1.0))) > 1e-9 or int(pool.get("lifesteal_level", -1)) != 0:
+            failures.append(f"lifesteal must stay disabled: level={pool.get('lifesteal_level')} fraction={pool.get('lifesteal')}")
+
+        opened = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gm.set_editor_property('Elapsed', -1000.0)
+gm.set_editor_property('Health', 50.0)
+gm.set_editor_property('MaxHealth', 100.0)
+cfg.set_editor_property('UpgradeWeightLifeReply', 1000.0)
+def options():
+    result=[]
+    for name in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        component=gm.get_editor_property(name)
+        if component:
+            result.append({'id':int(component.get_editor_property('optionId')),'title':str(component.get_editor_property('title')),'description':str(component.get_editor_property('description')),'maxLv':int(component.get_editor_property('maxLv'))})
+    return result
+step=float(lib.get_weapon_damage_upgrade_step(w))
+level=int(lib.get_weapon_damage_upgrade_level(w))
+found=None
+for _ in range(10):
+    if not bool(lib.fill_upgrade_options(w, step, level)):
+        break
+    matches=[item for item in options() if item['id']==13]
+    if matches:
+        found=matches[0]
+        break
+gm.set_editor_property('bLevelUpOpen', True)
+gm.set_editor_property('GateMode', 2)
+print('LIFE_LEVEL_OPEN|'+json.dumps({'found':found,'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'level':int(lib.get_run_upgrade_level(w,13))},ensure_ascii=False))
+'''), "LIFE_LEVEL_OPEN|")
+        if not opened.get("found"):
+            failures.append(f"life reply option was not present for the selection gate: {opened}")
+        if abs(float(opened.get("elapsed", 1.0)) - (-1000.0)) > 1e-6:
+            failures.append(f"level-up gate did not hold elapsed: {opened}")
+        time.sleep(0.6)
+        held = life_state(session)
+        report["levelup_gate"] = held
+        if abs(held["elapsed"] - (-1000.0)) > 1e-6 or not held["levelup"] or held["gate"] != 2:
+            failures.append(f"level-up gate did not freeze elapsed: {held}")
+        if held["health"] != 50.0 or held["level"] != 0:
+            failures.append(f"level-up gate changed health or consumed eligibility: {held}")
+
+        applied = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gm.set_editor_property('bLevelUpOpen', False)
+gm.set_editor_property('GateMode', 0)
+unreal.GameplayStatics.set_global_time_dilation(w, 2.0)
+t0=float(gm.get_editor_property('Elapsed'))
+ok=bool(lib.apply_upgrade_option(w, 13))
+t1=float(gm.get_editor_property('Elapsed'))
+cfg.set_editor_property('UpgradeWeightLifeReply', __DEFAULT_WEIGHT__)
+second=bool(lib.apply_upgrade_option(w, 13))
+level=int(lib.get_run_upgrade_level(w, 13))
+cfg.set_editor_property('UpgradeWeightLifeReply', 1000.0)
+step=float(lib.get_weapon_damage_upgrade_step(w))
+lv=int(lib.get_weapon_damage_upgrade_level(w))
+post_found=0
+post_seen=set()
+for _ in range(20):
+    if not bool(lib.fill_upgrade_options(w, step, lv)):
+        break
+    for name in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        component=gm.get_editor_property(name)
+        if component:
+            value=int(component.get_editor_property('optionId'))
+            post_seen.add(value)
+            if value==13:
+                post_found+=1
+cfg.set_editor_property('UpgradeWeightLifeReply', __DEFAULT_WEIGHT__)
+print('LIFE_APPLIED|'+json.dumps({'ok':ok,'second':second,'level':level,'t0':t0,'t1':t1,'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth')),'post_found':post_found,'post_seen':sorted(post_seen),'lifesteal':float(lib.get_run_lifesteal_fraction(w)),'lifesteal_level':int(lib.get_run_upgrade_level(w,12))},ensure_ascii=False))
+'''.replace("__DEFAULT_WEIGHT__", repr(float(defaults["UpgradeWeightLifeReply"])))), "LIFE_APPLIED|")
+        report["applied"] = applied
+        if not applied.get("ok") or int(applied.get("level", 0)) != 1:
+            failures.append(f"life reply apply failed: {applied}")
+        if applied.get("second"):
+            failures.append("life reply was applied more than once")
+        if abs(float(applied.get("t0", 0.0)) - float(applied.get("t1", 1.0))) > 1e-9 or abs(float(applied.get("t0", 0.0)) + 1000.0) > 1e-6:
+            failures.append(f"life reply acquisition time changed during selection: {applied}")
+        if int(applied.get("post_found", 1)) != 0 or 13 in (applied.get("post_seen") or []):
+            failures.append(f"life reply still appeared after acquisition: {applied}")
+        if abs(float(applied.get("lifesteal", 1.0))) > 1e-9 or int(applied.get("lifesteal_level", -1)) != 0:
+            failures.append(f"life reply acquisition enabled lifesteal: {applied}")
+        e0 = float(applied.get("t0", -1000.0))
+
+        samples = collect_life_samples(session, 52.0, 60.0)
+        report["default_timing"] = check_life_timing(samples, 50.0, 1, 2, e0, 10.0, 2.5, "生命回复", failures)
+
+        ended = life_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 40.0)
+gm.set_editor_property('bRunEnded', True)
+gm.set_editor_property('GateMode', 3)
+gm.set_editor_property('bRunActive', False)
+gm.set_editor_property('bLevelUpOpen', False)
+gm.set_editor_property('bManualPaused', False)
+print('LIFE_ENDED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'gate':int(gm.get_editor_property('GateMode')),'ended':bool(gm.get_editor_property('bRunEnded'))}))
+'''), "LIFE_ENDED|")
+        report["ended"] = ended
+        if not ended.get("ended") or ended.get("gate") != 3:
+            failures.append(f"run end state was not applied: {ended}")
+        time.sleep(0.5)
+        ended_held = life_state(session)
+        if abs(ended_held["elapsed"] - ended["elapsed"]) > 1e-6 or ended_held["health"] != 40.0:
+            failures.append(f"ended run changed elapsed or healed: {ended_held}")
+        later = e0 + 35.0
+        session.run(PRE + "import json\ngm.set_editor_property('Elapsed', " + repr(later) + ")\nprint('LIFE_END_ADVANCE|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health'))}))\n")
+        time.sleep(0.3)
+        ended_later = life_state(session)
+        if ended_later["health"] != 40.0:
+            failures.append(f"life reply healed after run end: {ended_later}")
+        session.run(PRE + "gm.set_editor_property('bRunEnded', False)\ngm.set_editor_property('GateMode', 0)\ngm.set_editor_property('bRunActive', True)\nprint('LIFE_END_RESUMED')\n")
+        time.sleep(0.5)
+        ended_resumed = life_state(session)
+        report["ended_resumed"] = ended_resumed
+        if ended_resumed["health"] != 40.0:
+            failures.append(f"life reply caught up after run end: {ended_resumed}")
+        if not stop_life_pie(session):
+            failures.append("PIE did not end after life reply default phase")
+        started = False
+
+        phase2_values = {key: defaults[key] for key in LIFE_CONFIG_KEYS if key not in ("EnemyContactDamage", "PlayerMaxHealth", "BaseXPToLevel")}
+        phase2_values.update({
+            "UpgradeLifeReplyInterval": 3.0,
+            "UpgradeLifeReplyAmount": 1.0,
+            "UpgradeLifeReplyMaxStacks": 1,
+            "EnemyContactDamage": 0.0,
+            "PlayerMaxHealth": 999999.0,
+            "BaseXPToLevel": 999999,
+        })
+        started = True
+        begin_life_pie(session, phase2_values)
+        config_card = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gm.set_editor_property('Elapsed', -1000.0)
+gm.set_editor_property('Health', 50.0)
+gm.set_editor_property('MaxHealth', 100.0)
+unreal.GameplayStatics.set_global_time_dilation(w, 0.02)
+cfg.set_editor_property('UpgradeWeightLifeReply', 1000.0)
+def option_info():
+    for name in ('UpgradeOptionA','UpgradeOptionB','UpgradeOptionC'):
+        component=gm.get_editor_property(name)
+        if component and int(component.get_editor_property('optionId'))==13:
+            return {'title':str(component.get_editor_property('title')),'description':str(component.get_editor_property('description')),'maxLv':int(component.get_editor_property('maxLv'))}
+    return None
+step=float(lib.get_weapon_damage_upgrade_step(w))
+level=int(lib.get_weapon_damage_upgrade_level(w))
+found=None
+for _ in range(10):
+    if not bool(lib.fill_upgrade_options(w, step, level)):
+        break
+    found=option_info()
+    if found:
+        break
+print('LIFE_CONFIG_CARD|'+json.dumps({'found':found},ensure_ascii=False))
+'''), "LIFE_CONFIG_CARD|")
+        report["config_card"] = config_card
+        found_info = config_card.get("found")
+        if not found_info:
+            failures.append("life reply option missing with in-memory interval config")
+        else:
+            if found_info.get("title") != "生命回复":
+                failures.append(f"config-driven title: {found_info}")
+            if found_info.get("description") != "每 3 秒回复 1 点生命，仅限一次":
+                failures.append(f"life reply description did not read interval config: {found_info}")
+            if int(found_info.get("maxLv", -1)) != 1:
+                failures.append(f"config-driven maxLv: {found_info}")
+
+        short_applied = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+gm.set_editor_property('Elapsed', -1000.0)
+gm.set_editor_property('Health', 50.0)
+gm.set_editor_property('MaxHealth', 100.0)
+t0=float(gm.get_editor_property('Elapsed'))
+ok=bool(lib.apply_upgrade_option(w, 13))
+t1=float(gm.get_editor_property('Elapsed'))
+cfg.set_editor_property('UpgradeWeightLifeReply', __DEFAULT_WEIGHT__)
+unreal.GameplayStatics.set_global_time_dilation(w, 1.5)
+print('LIFE_SHORT_APPLIED|'+json.dumps({'ok':ok,'level':int(lib.get_run_upgrade_level(w,13)),'t0':t0,'t1':t1,'health':float(gm.get_editor_property('Health')),'max':float(gm.get_editor_property('MaxHealth'))}))
+'''.replace("__DEFAULT_WEIGHT__", repr(float(defaults["UpgradeWeightLifeReply"])))), "LIFE_SHORT_APPLIED|")
+        report["short_applied"] = short_applied
+        if not short_applied.get("ok") or int(short_applied.get("level", 0)) != 1:
+            failures.append(f"short interval life reply apply failed: {short_applied}")
+        e0 = float(short_applied.get("t0", -1000.0))
+        if abs(e0 - float(short_applied.get("t1", 0.0))) > 1e-9 or abs(e0 + 1000.0) > 1e-6:
+            failures.append(f"short interval acquisition time changed during apply: {short_applied}")
+
+        samples = collect_life_samples(session, 52.0, 30.0)
+        report["short_timing"] = check_life_timing(samples, 50.0, 1, 2, e0, 3.0, 1.5, "生命回复(3s)", failures)
+
+        session.run(PRE + "gm.set_editor_property('Health', 100.0)\nprint('LIFE_FULL')\n")
+        full_wait = life_wait(session, lambda x: x["elapsed"] >= e0 + 12.05, 30.0)
+        if abs(full_wait["health"] - 100.0) > 1e-6:
+            failures.append(f"full health changed before wastage probe: {full_wait}")
+        session.run(PRE + "gm.set_editor_property('Health', 97.0)\nprint('LIFE_DAMAGED')\n")
+        time.sleep(0.25)
+        damaged = life_state(session)
+        if abs(damaged["health"] - 97.0) > 1e-6 or damaged["elapsed"] >= e0 + 15.0:
+            failures.append(f"full-health attempts were stored immediately: {damaged}")
+        samples = collect_life_samples(session, 98.0, 15.0)
+        report["waste_timing"] = check_life_timing(samples, 97.0, 5, 1, e0, 3.0, 1.5, "生命回复满血作废", failures)
+        session.run(PRE + "gm.set_editor_property('Health', 99.5)\nprint('LIFE_CAP_PREP')\n")
+        samples = collect_life_samples(session, 100.0, 15.0)
+        report["cap_timing"] = check_life_timing(samples, 99.5, 6, 1, e0, 3.0, 1.5, "生命回复封顶", failures, cap=100.0)
+        latest = samples[-1]
+        if latest["health"] > 100.0 + 1e-6:
+            failures.append(f"life reply exceeded max health: {latest}")
+
+        pause = life_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 90.0)
+gm.set_editor_property('bManualPaused', True)
+gm.set_editor_property('GateMode', 1)
+print('LIFE_PAUSED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'paused':bool(gm.get_editor_property('bManualPaused')),'gate':int(gm.get_editor_property('GateMode'))}))
+'''), "LIFE_PAUSED|")
+        time.sleep(2.5)
+        held = life_state(session)
+        report["pause_gate"] = {"before": pause, "held": held}
+        if abs(held["elapsed"] - pause["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["paused"] or held["gate"] != 1:
+            failures.append(f"manual pause did not freeze life reply: before={pause} held={held}")
+        session.run(PRE + "gm.set_editor_property('bManualPaused', False)\ngm.set_editor_property('GateMode', 0)\nprint('LIFE_UNPAUSED')\n")
+        samples = collect_life_samples(session, 91.0, 15.0)
+        report["pause_resume_timing"] = check_life_timing(samples, 90.0, 7, 1, e0, 3.0, 1.5, "生命回复暂停恢复", failures)
+
+        level_gate = life_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 90.0)
+gm.set_editor_property('bLevelUpOpen', True)
+gm.set_editor_property('GateMode', 2)
+print('LIFE_LEVEL_GATE|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode'))}))
+'''), "LIFE_LEVEL_GATE|")
+        time.sleep(2.5)
+        held = life_state(session)
+        report["selection_gate"] = {"before": level_gate, "held": held}
+        if abs(held["elapsed"] - level_gate["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["levelup"] or held["gate"] != 2:
+            failures.append(f"level-up selection did not freeze life reply: before={level_gate} held={held}")
+        session.run(PRE + "gm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint('LIFE_LEVEL_GATE_CLOSED')\n")
+        samples = collect_life_samples(session, 91.0, 15.0)
+        report["selection_resume_timing"] = check_life_timing(samples, 90.0, 8, 1, e0, 3.0, 1.5, "生命回复选卡恢复", failures)
+
+        tower_gate = life_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+gm.set_editor_property('Health', 90.0)
+opened=bool(lib.try_begin_tower_reward(w))
+gm.set_editor_property('bLevelUpOpen', True)
+gm.set_editor_property('GateMode', 2)
+print('LIFE_TOWER_GATE|'+json.dumps({'opened':opened,'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode')),'tower_open':bool(lib.is_tower_reward_open(w))}))
+'''), "LIFE_TOWER_GATE|")
+        time.sleep(2.5)
+        held = life_state(session)
+        report["tower_gate"] = {"before": tower_gate, "held": held}
+        if not tower_gate.get("opened") or abs(held["elapsed"] - tower_gate["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["levelup"] or held["gate"] != 2 or not held["tower_open"]:
+            failures.append(f"tower reward selection did not freeze life reply: before={tower_gate} held={held}")
+        session.run(PRE + "import unreal\nlib=unreal.BigFishWeaponLibrary\nlib.clear_tower_reward(w)\ngm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint('LIFE_TOWER_GATE_CLOSED')\n")
+        samples = collect_life_samples(session, 91.0, 15.0)
+        report["tower_resume_timing"] = check_life_timing(samples, 90.0, 9, 1, e0, 3.0, 1.5, "生命回复塔奖励恢复", failures)
+
+        session.run(PRE + "gm.set_editor_property('Health', 0.0)\nprint('LIFE_DEAD')\n")
+        time.sleep(2.5)
+        dead = life_state(session)
+        report["death"] = dead
+        if dead["health"] != 0.0:
+            failures.append(f"life reply healed a dead player: {dead}")
+        session.run(PRE + "gm.set_editor_property('Health', 50.0)\nprint('LIFE_REVIVED')\n")
+        time.sleep(2.5)
+        revived = life_state(session)
+        report["after_death"] = revived
+        if abs(revived["health"] - 50.0) > 1e-6:
+            failures.append(f"life reply caught up after death: {revived}")
+        if not stop_life_pie(session):
+            failures.append("PIE did not end after life reply short phase")
+        started = False
+    except Exception as exc:
+        failures.append(f"life reply probe failed: {exc}")
+    finally:
+        if started:
+            stop_life_pie(session)
+        try:
+            session.run(PRE + r'''
+cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
+for key, value in json.loads(__RESTORE__).items():
+    cfg.set_editor_property(key, value)
+print('LIFE_CONFIG_RESTORED')
+'''.replace("__RESTORE__", repr(json.dumps(restore_values))))
+        except Exception as exc:
+            failures.append(f"life reply config restore failed: {exc}")
+    return failures, report
+
+
 def main():
     failures = []
     session = UESession()
@@ -454,11 +1032,22 @@ def main():
         session.run(r'''
 import unreal
 bp=unreal.load_asset('/Game/Game/Core/BP_GameMode')
-for name in ('bPawnPossessed','bRunActive','PlayerCharacterRef'):
-    unreal.BlueprintEditorLibrary.set_blueprint_variable_instance_editable(bp,name,True)
-print('RUN_START_META|'+str(unreal.BlueprintEditorLibrary.compile_blueprint(bp)))
+for name in ('bPawnPossessed','bRunActive','PlayerCharacterRef','Elapsed','Health','MaxHealth','bManualPaused','bLevelUpOpen','bRunEnded','GateMode'):
+    try:
+        unreal.BlueprintEditorLibrary.set_blueprint_variable_instance_editable(bp,name,True)
+    except Exception:
+        pass
+gi=unreal.load_asset('/Game/Game/Core/GI_GameInstance')
+try:
+    unreal.BlueprintEditorLibrary.set_blueprint_variable_instance_editable(gi,'StartWeaponId',True)
+except Exception:
+    pass
+print('RUN_START_META|'+str(unreal.BlueprintEditorLibrary.compile_blueprint(bp))+'|'+str(unreal.BlueprintEditorLibrary.compile_blueprint(gi)))
 ''')
         failures.extend(verify_player_hud(session))
+        life_failures, life_report = run_life_reply_checks(session)
+        failures.extend(life_failures)
+        print("LIFE_REPLY_REPORT", json.dumps(life_report, ensure_ascii=False))
         session.run(PRE + r'''
 import unreal
 les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)

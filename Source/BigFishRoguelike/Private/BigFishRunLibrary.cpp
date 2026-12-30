@@ -4092,6 +4092,83 @@ double UBigFishRunLibrary::HealPlayer(UObject* WorldContextObject, double Amount
 	return Healed;
 }
 
+bool UBigFishRunLibrary::BeginPeriodicHeal(UObject* WorldContextObject, FBigFishPeriodicHealState& HealState, double IntervalSeconds, double HealAmount)
+{
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	double Elapsed = 0.0;
+	if (!World || !GameMode || IntervalSeconds <= 0.0 || HealAmount <= 0.0
+		|| !ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed))
+	{
+		return false;
+	}
+
+	HealState = FBigFishPeriodicHealState();
+	HealState.bActive = true;
+	HealState.IntervalSeconds = IntervalSeconds;
+	HealState.HealAmount = HealAmount;
+	HealState.NextHealTime = Elapsed + IntervalSeconds;
+	return true;
+}
+
+double UBigFishRunLibrary::TickPeriodicHeal(UObject* WorldContextObject, FBigFishPeriodicHealState& HealState)
+{
+	if (!HealState.bActive)
+	{
+		return 0.0;
+	}
+
+	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
+	if (!World || !GameMode)
+	{
+		return 0.0;
+	}
+
+	bool bRunEnded = false;
+	if (ReadActorBool(GameMode, TEXT("bRunEnded"), bRunEnded) && bRunEnded)
+	{
+		HealState.bActive = false;
+		return 0.0;
+	}
+
+	if (IsCombatBlocked(WorldContextObject))
+	{
+		return 0.0;
+	}
+
+	double Elapsed = 0.0;
+	double Health = 0.0;
+	double MaxHealth = 0.0;
+	if (HealState.IntervalSeconds <= 0.0 || HealState.HealAmount <= 0.0
+		|| !ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed)
+		|| !ReadActorDouble(GameMode, TEXT("Health"), Health)
+		|| !ReadActorDouble(GameMode, TEXT("MaxHealth"), MaxHealth))
+	{
+		return 0.0;
+	}
+
+	if (Health <= 0.0)
+	{
+		HealState.bActive = false;
+		return 0.0;
+	}
+
+	double TotalHealed = 0.0;
+	while (Elapsed >= HealState.NextHealTime)
+	{
+		const double Missing = FMath::Max(0.0, MaxHealth - Health);
+		const double Healed = FMath::Min(HealState.HealAmount, Missing);
+		if (Healed > 0.0 && WriteActorDouble(GameMode, TEXT("Health"), FMath::Min(MaxHealth, Health + Healed)))
+		{
+			Health += Healed;
+			TotalHealed += Healed;
+		}
+		HealState.NextHealTime += HealState.IntervalSeconds;
+	}
+	return TotalHealed;
+}
+
 void UBigFishRunLibrary::TickRunTimeline(UObject* WorldContextObject)
 {
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;

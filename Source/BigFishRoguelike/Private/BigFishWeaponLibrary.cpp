@@ -26,6 +26,8 @@ namespace
 		return GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
 	}
 
+	constexpr int32 LifeReplyCardId = 13;
+
 	bool ReadDoubleField(const UObject* Object, const TCHAR* Field, double& OutValue)
 	{
 		if (!Object)
@@ -292,6 +294,12 @@ namespace
 		return CardId == 0 || CardId == 1 || CardId == 2 || CardId == 10 || CardId == 11 || CardId == 12;
 	}
 
+	int32 ReadLifeReplyMaxStacks(const UObject* ConfigCDO)
+	{
+		int32 MaxStacks = 0;
+		return ReadIntField(ConfigCDO, TEXT("UpgradeLifeReplyMaxStacks"), MaxStacks) && MaxStacks > 0 ? MaxStacks : 0;
+	}
+
 	int32 ReadCardLevel(UWorld* World, AGameModeBase* GameMode, int32 CardId)
 	{
 		const UObject* ConfigCDO = ReadConfigCDO(GameMode);
@@ -300,7 +308,7 @@ namespace
 			return 0;
 		}
 
-		if (IsBaseAttributeCard(CardId))
+		if (IsBaseAttributeCard(CardId) || CardId == LifeReplyCardId)
 		{
 			const UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
 			return State ? FMath::Max(0, State->GetCardLevel(CardId)) : 0;
@@ -387,7 +395,8 @@ namespace
 			TEXT("UpgradeWeightBladeRadius"),
 			TEXT("UpgradeWeightFireRate"),
 			TEXT("UpgradeWeightProjectileSpeed"),
-			TEXT("UpgradeWeightLifesteal")
+			TEXT("UpgradeWeightLifesteal"),
+			TEXT("UpgradeWeightLifeReply")
 		};
 
 		if (CardId < 0 || CardId >= UE_ARRAY_COUNT(Fields))
@@ -565,6 +574,14 @@ namespace
 			const double Next = LifestealPerSecondForFraction(World, GameMode, ConfigCDO, LifestealAdd * (Level + 1) + TowerFraction);
 			return Next > Current + 1e-9;
 		}
+		case 13:
+		{
+			double Interval = 0.0;
+			double Amount = 0.0;
+			return ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyInterval"), Interval) && Interval > 0.0
+				&& ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyAmount"), Amount) && Amount > 0.0
+				&& ReadLifeReplyMaxStacks(ConfigCDO) > 0;
+		}
 		default:
 			return false;
 		}
@@ -572,7 +589,7 @@ namespace
 
 	bool IsCardAvailable(int32 Choice, int32 CardId)
 	{
-		if (CardId < 0 || CardId > 12)
+		if (CardId < 0 || CardId > LifeReplyCardId)
 		{
 			return false;
 		}
@@ -620,6 +637,8 @@ namespace
 			return FText::FromString(TEXT("弹速强化"));
 		case 12:
 			return FText::FromString(TEXT("吸血强化"));
+		case 13:
+			return FText::FromString(TEXT("生命回复"));
 		default:
 			return FText::FromString(TEXT("未知强化"));
 		}
@@ -687,6 +706,14 @@ namespace
 			ReadDoubleField(ConfigCDO, TEXT("LifestealPerHitCap"), PerHitCap);
 			ReadDoubleField(ConfigCDO, TEXT("LifestealPerSecondCap"), PerSecondCap);
 			return FText::FromString(FString::Printf(TEXT("吸血 +%.1f%%/级，单次上限 %.1f 点，每秒上限 %.1f 点"), Value * 100.0, PerHitCap, PerSecondCap));
+		}
+		case 13:
+		{
+			double Interval = 0.0;
+			double Amount = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyInterval"), Interval);
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyAmount"), Amount);
+			return FText::FromString(FString::Printf(TEXT("每 %s 秒回复 %s 点生命，仅限一次"), *FormatStep(Interval), *FormatStep(Amount)));
 		}
 		default:
 			return FText::FromString(TEXT("未知强化"));
@@ -1295,7 +1322,7 @@ bool UBigFishWeaponLibrary::AddWeaponDamageUpgrade(UObject* WorldContextObject)
 
 int32 UBigFishWeaponLibrary::GetRunUpgradeLevel(UObject* WorldContextObject, int32 CardId)
 {
-	if (!IsBaseAttributeCard(CardId))
+	if (!IsBaseAttributeCard(CardId) && CardId != LifeReplyCardId)
 	{
 		return 0;
 	}
@@ -1634,14 +1661,22 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 	const int32 MaxLevel = ReadUpgradeMaxLevel(ConfigCDO);
 	const int32 Choice = ReadWeaponChoice(World);
 	TArray<int32> Pool;
-	for (int32 CardId = 0; CardId <= 12; ++CardId)
+	for (int32 CardId = 0; CardId <= LifeReplyCardId; ++CardId)
 	{
 		if (!IsCardAvailable(Choice, CardId))
 		{
 			continue;
 		}
 
-		if (!IsBaseAttributeCard(CardId) && ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
+		if (CardId == LifeReplyCardId)
+		{
+			const int32 MaxStacks = ReadLifeReplyMaxStacks(ConfigCDO);
+			if (MaxStacks <= 0 || ReadCardLevel(World, GameMode, CardId) >= MaxStacks)
+			{
+				continue;
+			}
+		}
+		else if (!IsBaseAttributeCard(CardId) && ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
 		{
 			continue;
 		}
@@ -1710,7 +1745,9 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 		const int32 CurrentLevel = CardId == 0 ? FMath::Max(0, DamageLevel) : ReadCardLevel(World, GameMode, CardId);
 		const FText Title = CardTitle(CardId);
 		const FText Description = CardDescription(CardId, ConfigCDO, CardId == 0 ? DamageStep : 0.0);
-		const int32 OptionMaxLevel = IsBaseAttributeCard(CardId) ? 0 : MaxLevel;
+		const int32 OptionMaxLevel = CardId == LifeReplyCardId
+			? ReadLifeReplyMaxStacks(ConfigCDO)
+			: (IsBaseAttributeCard(CardId) ? 0 : MaxLevel);
 		if (!WriteOptionComponent(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, OptionMaxLevel))
 		{
 			return false;
@@ -1962,6 +1999,30 @@ bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int3
 
 		UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
 		return State && State->IncrementCardLevel(12);
+	}
+	case 13:
+	{
+		double Interval = 0.0;
+		double Amount = 0.0;
+		const int32 MaxStacks = ReadLifeReplyMaxStacks(ConfigCDO);
+		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyInterval"), Interval) || Interval <= 0.0
+			|| !ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyAmount"), Amount) || Amount <= 0.0
+			|| MaxStacks <= 0)
+		{
+			return false;
+		}
+
+		UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
+		if (!State || State->GetCardLevel(LifeReplyCardId) >= MaxStacks)
+		{
+			return false;
+		}
+
+		if (!UBigFishRunLibrary::BeginPeriodicHeal(WorldContextObject, State->LifeReplyHeal, Interval, Amount))
+		{
+			return false;
+		}
+		return State->IncrementCardLevel(LifeReplyCardId);
 	}
 	default:
 		UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: unknown option %d"), OptionId);
