@@ -66,6 +66,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BigFish|Run", meta = (WorldContext = "WorldContextObject"))
 	static double HealPlayer(UObject* WorldContextObject, double Amount);
 
+	static bool IsValidPeriodicHeal(double IntervalSeconds, double HealAmount);
+
 	static bool BeginPeriodicHeal(UObject* WorldContextObject, FBigFishPeriodicHealState& HealState, double IntervalSeconds, double HealAmount);
 
 	static double TickPeriodicHeal(UObject* WorldContextObject, FBigFishPeriodicHealState& HealState);

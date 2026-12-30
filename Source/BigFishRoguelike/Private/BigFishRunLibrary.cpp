@@ -4092,12 +4092,17 @@ double UBigFishRunLibrary::HealPlayer(UObject* WorldContextObject, double Amount
 	return Healed;
 }
 
+bool UBigFishRunLibrary::IsValidPeriodicHeal(double IntervalSeconds, double HealAmount)
+{
+	return IntervalSeconds > 0.0 && HealAmount > 0.0;
+}
+
 bool UBigFishRunLibrary::BeginPeriodicHeal(UObject* WorldContextObject, FBigFishPeriodicHealState& HealState, double IntervalSeconds, double HealAmount)
 {
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
 	AGameModeBase* GameMode = World ? UGameplayStatics::GetGameMode(World) : nullptr;
 	double Elapsed = 0.0;
-	if (!World || !GameMode || IntervalSeconds <= 0.0 || HealAmount <= 0.0
+	if (!World || !GameMode || !IsValidPeriodicHeal(IntervalSeconds, HealAmount)
 		|| !ReadActorDouble(GameMode, TEXT("Elapsed"), Elapsed))
 	{
 		return false;

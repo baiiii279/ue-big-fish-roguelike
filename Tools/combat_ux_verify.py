@@ -487,7 +487,7 @@ except Exception as exc:
 '''
 
 
-def life_mark(output, marker):
+def pie_mark(output, marker):
     for line in output.splitlines():
         if line.startswith(marker):
             return json.loads(line[len(marker):])
@@ -495,24 +495,24 @@ def life_mark(output, marker):
 
 
 def life_state(session):
-    report = life_mark(session.run(LIFE_STATE_CODE), "LIFE_STATE|")
+    report = pie_mark(session.run(LIFE_STATE_CODE), "LIFE_STATE|")
     if report.get("error"):
         raise RuntimeError("life state failed: " + report["error"])
     return report
 
 
-def life_wait(session, predicate, timeout):
+def wait_for_state(session, read_state, predicate, timeout, label):
     deadline = time.time() + timeout
     last = None
     while time.time() < deadline:
-        last = life_state(session)
+        last = read_state(session)
         if predicate(last):
             return last
         time.sleep(0.02)
-    raise RuntimeError("Timed out waiting for life reply state: " + json.dumps(last))
+    raise RuntimeError("Timed out waiting for " + label + " state: " + json.dumps(last))
 
 
-def stop_life_pie(session):
+def stop_pie(session):
     session.run(PRE + "unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_request_end_play()\nprint('LIFE_PIE_END')\n")
     deadline = time.time() + 30.0
     while time.time() < deadline:
@@ -523,7 +523,7 @@ def stop_life_pie(session):
     return False
 
 
-def begin_life_pie(session, values):
+def begin_pie(session, values):
     payload = json.dumps(values)
     session.run(PRE + r'''
 import json
@@ -539,16 +539,118 @@ print('LIFE_PIE_BEGIN')
     wait_until(session, lambda x: x["active"] and x["possessed"] and x["ref"] and x["health"] > 0.0, 25)
 
 
-def collect_life_samples(session, target, timeout):
+def pause_gate_probe(session, marker):
+    return pie_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 90.0)
+gm.set_editor_property('bManualPaused', True)
+gm.set_editor_property('GateMode', 1)
+print('__MARKER__|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'paused':bool(gm.get_editor_property('bManualPaused')),'gate':int(gm.get_editor_property('GateMode'))}))
+'''.replace("__MARKER__", marker)), marker + "|")
+
+
+def resume_pause_probe(session, marker):
+    session.run(PRE + "gm.set_editor_property('bManualPaused', False)\ngm.set_editor_property('GateMode', 0)\nprint(" + repr(marker) + ")\n")
+
+
+def level_gate_probe(session, marker):
+    return pie_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 90.0)
+gm.set_editor_property('bLevelUpOpen', True)
+gm.set_editor_property('GateMode', 2)
+print('__MARKER__|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode'))}))
+'''.replace("__MARKER__", marker)), marker + "|")
+
+
+def resume_level_gate_probe(session, marker):
+    session.run(PRE + "gm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint(" + repr(marker) + ")\n")
+
+
+def tower_gate_probe(session, marker):
+    return pie_mark(session.run(PRE + r'''
+import json
+lib=unreal.BigFishWeaponLibrary
+gm.set_editor_property('Health', 90.0)
+opened=bool(lib.try_begin_tower_reward(w))
+gm.set_editor_property('bLevelUpOpen', True)
+gm.set_editor_property('GateMode', 2)
+print('__MARKER__|'+json.dumps({'opened':opened,'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode')),'tower_open':bool(lib.is_tower_reward_open(w))}))
+'''.replace("__MARKER__", marker)), marker + "|")
+
+
+def resume_tower_gate_probe(session, marker):
+    session.run(PRE + "import unreal\nlib=unreal.BigFishWeaponLibrary\nlib.clear_tower_reward(w)\ngm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint(" + repr(marker) + ")\n")
+
+
+def run_end_probe(session, marker):
+    return pie_mark(session.run(PRE + r'''
+import json
+gm.set_editor_property('Health', 40.0)
+gm.set_editor_property('bRunEnded', True)
+gm.set_editor_property('GateMode', 3)
+gm.set_editor_property('bRunActive', False)
+gm.set_editor_property('bLevelUpOpen', False)
+gm.set_editor_property('bManualPaused', False)
+print('__MARKER__|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'gate':int(gm.get_editor_property('GateMode')),'ended':bool(gm.get_editor_property('bRunEnded'))}))
+'''.replace("__MARKER__", marker)), marker + "|")
+
+
+def advance_after_run_end(session, elapsed, marker):
+    session.run(PRE + "import json\ngm.set_editor_property('Elapsed', " + repr(elapsed) + ")\nprint(" + repr(marker + "|") + "+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health'))}))\n")
+
+
+def resume_run_end_probe(session, marker):
+    session.run(PRE + "gm.set_editor_property('bRunEnded', False)\ngm.set_editor_property('GateMode', 0)\ngm.set_editor_property('bRunActive', True)\nprint(" + repr(marker) + ")\n")
+
+
+def set_health_probe(session, health, marker):
+    session.run(PRE + "gm.set_editor_property('Health', " + repr(float(health)) + ")\nprint(" + repr(marker) + ")\n")
+
+
+def collect_health_samples(session, read_state, target, timeout, label):
     samples = []
     deadline = time.time() + timeout
     while time.time() < deadline:
-        current = life_state(session)
+        current = read_state(session)
         samples.append(current)
         if float(current["health"]) >= target - 1e-6:
             return samples
         time.sleep(0.02)
-    raise RuntimeError("Timed out waiting for life reply health target " + str(target))
+    raise RuntimeError("Timed out waiting for " + label + " health target " + str(target))
+
+
+def life_wait(session, predicate, timeout):
+    return wait_for_state(session, life_state, predicate, timeout, "life reply")
+
+
+def collect_life_samples(session, target, timeout):
+    return collect_health_samples(session, life_state, target, timeout, "life reply")
+
+
+def check_health_milestone(samples, due, expected, prior_expected, tolerance, prefix, failures):
+    hit_index = None
+    for index, sample in enumerate(samples):
+        if float(sample["health"]) >= expected - 1e-6:
+            hit_index = index
+            break
+    if hit_index is None:
+        failures.append(f"{prefix} did not reach {expected}: {samples[-1] if samples else None}")
+        return None
+    hit = samples[hit_index]
+    if abs(float(hit["health"]) - expected) > 1e-6:
+        failures.append(f"{prefix} health: expected {expected}, got {hit['health']}")
+    if float(hit["elapsed"]) < due - 1e-4:
+        failures.append(f"{prefix} fired early at {hit['elapsed']} (due {due})")
+    if float(hit["elapsed"]) > due + tolerance:
+        failures.append(f"{prefix} fired late at {hit['elapsed']} (due {due})")
+    if hit_index > 0:
+        prior = samples[hit_index - 1]
+        if float(prior["elapsed"]) >= due - 1e-4:
+            failures.append(f"{prefix} not applied while elapsed {prior['elapsed']} was past due {due}")
+        if abs(float(prior["health"]) - prior_expected) > 1e-6:
+            failures.append(f"{prefix} prior health: expected {prior_expected}, got {prior['health']}")
+    return {"due": round(due, 4), "elapsed": round(float(hit["elapsed"]), 4), "health": float(hit["health"])}
 
 
 def check_life_timing(samples, start, first_index, count, e0, interval, tolerance, label, failures, cap=None):
@@ -558,32 +660,15 @@ def check_life_timing(samples, start, first_index, count, e0, interval, toleranc
         expected = start + offset + 1.0
         if cap is not None and expected > cap:
             expected = cap
+        prior_expected = start + offset
+        if cap is not None and prior_expected > cap:
+            prior_expected = cap
         due = e0 + interval * tick_index
-        hit = None
-        prior = None
-        for index, sample in enumerate(samples):
-            if float(sample["health"]) >= expected - 1e-6:
-                hit = sample
-                prior = samples[index - 1] if index > 0 else None
-                break
-        if hit is None:
-            failures.append(f"{label} tick {tick_index} did not reach {expected}: {samples[-1] if samples else None}")
-            continue
-        if abs(float(hit["health"]) - expected) > 1e-6:
-            failures.append(f"{label} tick {tick_index} health: expected {expected}, got {hit['health']}")
-        if float(hit["elapsed"]) < due - 1e-4:
-            failures.append(f"{label} tick {tick_index} fired early at {hit['elapsed']} (due {due})")
-        if float(hit["elapsed"]) > due + tolerance:
-            failures.append(f"{label} tick {tick_index} fired late at {hit['elapsed']} (due {due})")
-        if prior is not None:
-            if float(prior["elapsed"]) >= due - 1e-4:
-                failures.append(f"{label} tick {tick_index} not applied while elapsed {prior['elapsed']} was past due {due}")
-            prior_expected = start + offset
-            if cap is not None and prior_expected > cap:
-                prior_expected = cap
-            if abs(float(prior["health"]) - prior_expected) > 1e-6:
-                failures.append(f"{label} tick {tick_index} prior health: expected {prior_expected}, got {prior['health']}")
-        evidence.append({"tick": tick_index, "due": round(due, 4), "elapsed": round(float(hit["elapsed"]), 4), "health": float(hit["health"])})
+        item = check_health_milestone(
+            samples, due, expected, prior_expected, tolerance, f"{label} tick {tick_index}", failures
+        )
+        if item is not None:
+            evidence.append({"tick": tick_index, **item})
     return evidence
 
 
@@ -600,7 +685,7 @@ for key in json.loads(__KEYS__):
         missing.append(key)
 print('LIFE_DEFAULTS|'+json.dumps({'values': values, 'missing': missing}))
 '''.replace("__KEYS__", repr(json.dumps(list(LIFE_CONFIG_KEYS)))))
-    return life_mark(output, "LIFE_DEFAULTS|")
+    return pie_mark(output, "LIFE_DEFAULTS|")
 
 
 def run_life_reply_checks(session):
@@ -635,8 +720,8 @@ def run_life_reply_checks(session):
         phase_values = {key: defaults[key] for key in LIFE_CONFIG_KEYS if key not in ("EnemyContactDamage", "PlayerMaxHealth", "BaseXPToLevel")}
         phase_values.update({"EnemyContactDamage": 0.0, "PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999})
         started = True
-        begin_life_pie(session, phase_values)
-        pool = life_mark(session.run(PRE + r'''
+        begin_pie(session, phase_values)
+        pool = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -732,7 +817,7 @@ print('LIFE_POOL|'+json.dumps(result,ensure_ascii=False))
         if abs(float(pool.get("lifesteal", 1.0))) > 1e-9 or int(pool.get("lifesteal_level", -1)) != 0:
             failures.append(f"lifesteal must stay disabled: level={pool.get('lifesteal_level')} fraction={pool.get('lifesteal')}")
 
-        opened = life_mark(session.run(PRE + r'''
+        opened = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -773,7 +858,7 @@ print('LIFE_LEVEL_OPEN|'+json.dumps({'found':found,'elapsed':float(gm.get_editor
         if held["health"] != 50.0 or held["level"] != 0:
             failures.append(f"level-up gate changed health or consumed eligibility: {held}")
 
-        applied = life_mark(session.run(PRE + r'''
+        applied = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -820,16 +905,7 @@ print('LIFE_APPLIED|'+json.dumps({'ok':ok,'second':second,'level':level,'t0':t0,
         samples = collect_life_samples(session, 52.0, 60.0)
         report["default_timing"] = check_life_timing(samples, 50.0, 1, 2, e0, 10.0, 2.5, "生命回复", failures)
 
-        ended = life_mark(session.run(PRE + r'''
-import json
-gm.set_editor_property('Health', 40.0)
-gm.set_editor_property('bRunEnded', True)
-gm.set_editor_property('GateMode', 3)
-gm.set_editor_property('bRunActive', False)
-gm.set_editor_property('bLevelUpOpen', False)
-gm.set_editor_property('bManualPaused', False)
-print('LIFE_ENDED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'gate':int(gm.get_editor_property('GateMode')),'ended':bool(gm.get_editor_property('bRunEnded'))}))
-'''), "LIFE_ENDED|")
+        ended = run_end_probe(session, "LIFE_ENDED")
         report["ended"] = ended
         if not ended.get("ended") or ended.get("gate") != 3:
             failures.append(f"run end state was not applied: {ended}")
@@ -838,18 +914,18 @@ print('LIFE_ENDED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed'
         if abs(ended_held["elapsed"] - ended["elapsed"]) > 1e-6 or ended_held["health"] != 40.0:
             failures.append(f"ended run changed elapsed or healed: {ended_held}")
         later = e0 + 35.0
-        session.run(PRE + "import json\ngm.set_editor_property('Elapsed', " + repr(later) + ")\nprint('LIFE_END_ADVANCE|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health'))}))\n")
+        advance_after_run_end(session, later, "LIFE_END_ADVANCE")
         time.sleep(0.3)
         ended_later = life_state(session)
         if ended_later["health"] != 40.0:
             failures.append(f"life reply healed after run end: {ended_later}")
-        session.run(PRE + "gm.set_editor_property('bRunEnded', False)\ngm.set_editor_property('GateMode', 0)\ngm.set_editor_property('bRunActive', True)\nprint('LIFE_END_RESUMED')\n")
+        resume_run_end_probe(session, "LIFE_END_RESUMED")
         time.sleep(0.5)
         ended_resumed = life_state(session)
         report["ended_resumed"] = ended_resumed
         if ended_resumed["health"] != 40.0:
             failures.append(f"life reply caught up after run end: {ended_resumed}")
-        if not stop_life_pie(session):
+        if not stop_pie(session):
             failures.append("PIE did not end after life reply default phase")
         started = False
 
@@ -863,8 +939,8 @@ print('LIFE_ENDED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed'
             "BaseXPToLevel": 999999,
         })
         started = True
-        begin_life_pie(session, phase2_values)
-        config_card = life_mark(session.run(PRE + r'''
+        begin_pie(session, phase2_values)
+        config_card = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -902,7 +978,7 @@ print('LIFE_CONFIG_CARD|'+json.dumps({'found':found},ensure_ascii=False))
             if int(found_info.get("maxLv", -1)) != 1:
                 failures.append(f"config-driven maxLv: {found_info}")
 
-        short_applied = life_mark(session.run(PRE + r'''
+        short_applied = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -944,76 +1020,56 @@ print('LIFE_SHORT_APPLIED|'+json.dumps({'ok':ok,'level':int(lib.get_run_upgrade_
         if latest["health"] > 100.0 + 1e-6:
             failures.append(f"life reply exceeded max health: {latest}")
 
-        pause = life_mark(session.run(PRE + r'''
-import json
-gm.set_editor_property('Health', 90.0)
-gm.set_editor_property('bManualPaused', True)
-gm.set_editor_property('GateMode', 1)
-print('LIFE_PAUSED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'paused':bool(gm.get_editor_property('bManualPaused')),'gate':int(gm.get_editor_property('GateMode'))}))
-'''), "LIFE_PAUSED|")
+        pause = pause_gate_probe(session, "LIFE_PAUSED")
         time.sleep(2.5)
         held = life_state(session)
         report["pause_gate"] = {"before": pause, "held": held}
         if abs(held["elapsed"] - pause["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["paused"] or held["gate"] != 1:
             failures.append(f"manual pause did not freeze life reply: before={pause} held={held}")
-        session.run(PRE + "gm.set_editor_property('bManualPaused', False)\ngm.set_editor_property('GateMode', 0)\nprint('LIFE_UNPAUSED')\n")
+        resume_pause_probe(session, "LIFE_UNPAUSED")
         samples = collect_life_samples(session, 91.0, 15.0)
         report["pause_resume_timing"] = check_life_timing(samples, 90.0, 7, 1, e0, 3.0, 1.5, "生命回复暂停恢复", failures)
 
-        level_gate = life_mark(session.run(PRE + r'''
-import json
-gm.set_editor_property('Health', 90.0)
-gm.set_editor_property('bLevelUpOpen', True)
-gm.set_editor_property('GateMode', 2)
-print('LIFE_LEVEL_GATE|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode'))}))
-'''), "LIFE_LEVEL_GATE|")
+        level_gate = level_gate_probe(session, "LIFE_LEVEL_GATE")
         time.sleep(2.5)
         held = life_state(session)
         report["selection_gate"] = {"before": level_gate, "held": held}
         if abs(held["elapsed"] - level_gate["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["levelup"] or held["gate"] != 2:
             failures.append(f"level-up selection did not freeze life reply: before={level_gate} held={held}")
-        session.run(PRE + "gm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint('LIFE_LEVEL_GATE_CLOSED')\n")
+        resume_level_gate_probe(session, "LIFE_LEVEL_GATE_CLOSED")
         samples = collect_life_samples(session, 91.0, 15.0)
         report["selection_resume_timing"] = check_life_timing(samples, 90.0, 8, 1, e0, 3.0, 1.5, "生命回复选卡恢复", failures)
 
-        tower_gate = life_mark(session.run(PRE + r'''
-import json
-lib=unreal.BigFishWeaponLibrary
-gm.set_editor_property('Health', 90.0)
-opened=bool(lib.try_begin_tower_reward(w))
-gm.set_editor_property('bLevelUpOpen', True)
-gm.set_editor_property('GateMode', 2)
-print('LIFE_TOWER_GATE|'+json.dumps({'opened':opened,'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode')),'tower_open':bool(lib.is_tower_reward_open(w))}))
-'''), "LIFE_TOWER_GATE|")
+        tower_gate = tower_gate_probe(session, "LIFE_TOWER_GATE")
         time.sleep(2.5)
         held = life_state(session)
         report["tower_gate"] = {"before": tower_gate, "held": held}
         if not tower_gate.get("opened") or abs(held["elapsed"] - tower_gate["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["levelup"] or held["gate"] != 2 or not held["tower_open"]:
             failures.append(f"tower reward selection did not freeze life reply: before={tower_gate} held={held}")
-        session.run(PRE + "import unreal\nlib=unreal.BigFishWeaponLibrary\nlib.clear_tower_reward(w)\ngm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint('LIFE_TOWER_GATE_CLOSED')\n")
+        resume_tower_gate_probe(session, "LIFE_TOWER_GATE_CLOSED")
         samples = collect_life_samples(session, 91.0, 15.0)
         report["tower_resume_timing"] = check_life_timing(samples, 90.0, 9, 1, e0, 3.0, 1.5, "生命回复塔奖励恢复", failures)
 
-        session.run(PRE + "gm.set_editor_property('Health', 0.0)\nprint('LIFE_DEAD')\n")
+        set_health_probe(session, 0.0, "LIFE_DEAD")
         time.sleep(2.5)
         dead = life_state(session)
         report["death"] = dead
         if dead["health"] != 0.0:
             failures.append(f"life reply healed a dead player: {dead}")
-        session.run(PRE + "gm.set_editor_property('Health', 50.0)\nprint('LIFE_REVIVED')\n")
+        set_health_probe(session, 50.0, "LIFE_REVIVED")
         time.sleep(2.5)
         revived = life_state(session)
         report["after_death"] = revived
         if abs(revived["health"] - 50.0) > 1e-6:
             failures.append(f"life reply caught up after death: {revived}")
-        if not stop_life_pie(session):
+        if not stop_pie(session):
             failures.append("PIE did not end after life reply short phase")
         started = False
     except Exception as exc:
         failures.append(f"life reply probe failed: {exc}")
     finally:
         if started:
-            stop_life_pie(session)
+            stop_pie(session)
         try:
             session.run(PRE + r'''
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -1077,61 +1133,28 @@ except Exception as exc:
 
 
 def regen_state(session):
-    report = life_mark(session.run(REGEN_STATE_CODE), "REGEN_STATE|")
+    report = pie_mark(session.run(REGEN_STATE_CODE), "REGEN_STATE|")
     if report.get("error"):
         raise RuntimeError("tower regen state failed: " + report["error"])
     return report
 
 
 def regen_wait(session, predicate, timeout):
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
-        last = regen_state(session)
-        if predicate(last):
-            return last
-        time.sleep(0.02)
-    raise RuntimeError("Timed out waiting for tower regen state: " + json.dumps(last))
+    return wait_for_state(session, regen_state, predicate, timeout, "tower regen")
 
 
 def collect_regen_samples(session, target, timeout):
-    samples = []
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        current = regen_state(session)
-        samples.append(current)
-        if float(current["health"]) >= target - 1e-6:
-            return samples
-        time.sleep(0.02)
-    raise RuntimeError("Timed out waiting for tower regen health target " + str(target))
+    return collect_health_samples(session, regen_state, target, timeout, "tower regen")
 
 
 def check_health_milestones(samples, e0, milestones, tolerance, label, failures):
     evidence = []
     for due_offset, expected_health, prior_health in milestones:
-        due = e0 + due_offset
-        hit_index = None
-        for index, sample in enumerate(samples):
-            if float(sample["health"]) >= expected_health - 1e-6:
-                hit_index = index
-                break
-        if hit_index is None:
-            failures.append(f"{label} {due_offset}s did not reach {expected_health}: {samples[-1] if samples else None}")
-            continue
-        hit = samples[hit_index]
-        if abs(float(hit["health"]) - expected_health) > 1e-6:
-            failures.append(f"{label} {due_offset}s health: expected {expected_health}, got {hit['health']}")
-        if float(hit["elapsed"]) < due - 1e-4:
-            failures.append(f"{label} {due_offset}s fired early at {hit['elapsed']} (due {due})")
-        if float(hit["elapsed"]) > due + tolerance:
-            failures.append(f"{label} {due_offset}s fired late at {hit['elapsed']} (due {due})")
-        if hit_index > 0:
-            prior = samples[hit_index - 1]
-            if float(prior["elapsed"]) >= due - 1e-4:
-                failures.append(f"{label} {due_offset}s not applied while elapsed {prior['elapsed']} was past due {due}")
-            if abs(float(prior["health"]) - prior_health) > 1e-6:
-                failures.append(f"{label} {due_offset}s prior health: expected {prior_health}, got {prior['health']}")
-        evidence.append({"due": round(due, 4), "elapsed": round(float(hit["elapsed"]), 4), "health": float(hit["health"])})
+        item = check_health_milestone(
+            samples, e0 + due_offset, expected_health, prior_health, tolerance, f"{label} {due_offset}s", failures
+        )
+        if item is not None:
+            evidence.append(item)
     return evidence
 
 
@@ -1148,7 +1171,7 @@ for key in json.loads(__KEYS__):
         missing.append(key)
 print('REGEN_CONFIG|'+json.dumps({'values': values, 'missing': missing}))
 '''.replace("__KEYS__", repr(json.dumps(list(keys)))))
-    return life_mark(output, "REGEN_CONFIG|")
+    return pie_mark(output, "REGEN_CONFIG|")
 
 
 def run_tower_regen_checks(session):
@@ -1192,8 +1215,8 @@ def run_tower_regen_checks(session):
         phase_values = {key: defaults[key] for key in TOWER_REGEN_MUTABLE_KEYS if key not in ("EnemyContactDamage", "PlayerMaxHealth", "BaseXPToLevel")}
         phase_values.update({"EnemyContactDamage": 0.0, "PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999})
         started = True
-        begin_life_pie(session, phase_values)
-        pool = life_mark(session.run(PRE + r'''
+        begin_pie(session, phase_values)
+        pool = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -1299,7 +1322,7 @@ print('REGEN_POOL|'+json.dumps(result,ensure_ascii=False))
         if abs(float(life.get("damage_heal", 1.0))) > 1e-9 or abs(float(life.get("health_after", 0.0)) - float(life.get("health_before", 1.0))) > 1e-9:
             failures.append(f"damage must not heal through lifesteal: {life}")
 
-        acquired = life_mark(session.run(PRE + r'''
+        acquired = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -1387,7 +1410,7 @@ print('REGEN_ACQUIRE|'+json.dumps(result,ensure_ascii=False))
             report["default_timing"] = check_health_milestones(
                 samples, e0, [(5.0, 51.0, 50.0), (10.0, 53.0, 51.0)], 2.5, "回春默认 5 秒", failures
             )
-        if not stop_life_pie(session):
+        if not stop_pie(session):
             failures.append("PIE did not end after tower regen default phase")
         started = False
 
@@ -1403,8 +1426,8 @@ print('REGEN_ACQUIRE|'+json.dumps(result,ensure_ascii=False))
             "BaseXPToLevel": 999999,
         })
         started = True
-        begin_life_pie(session, phase2_values)
-        short = life_mark(session.run(PRE + r'''
+        begin_pie(session, phase2_values)
+        short = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -1488,72 +1511,43 @@ print('REGEN_SHORT_ACQUIRE|'+json.dumps(out,ensure_ascii=False))
             if abs(capped["health"] - 100.0) > 1e-6 or capped["health"] > capped["max"] + 1e-6:
                 failures.append(f"回春 was not capped at max health: {capped}")
 
-            pause = life_mark(session.run(PRE + r'''
-import json
-gm.set_editor_property('Health', 90.0)
-gm.set_editor_property('bManualPaused', True)
-gm.set_editor_property('GateMode', 1)
-print('REGEN_PAUSED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'paused':bool(gm.get_editor_property('bManualPaused')),'gate':int(gm.get_editor_property('GateMode'))}))
-'''), "REGEN_PAUSED|")
+            pause = pause_gate_probe(session, "REGEN_PAUSED")
             time.sleep(1.5)
             held = regen_state(session)
             report["pause_gate"] = {"before": pause, "held": held}
             if abs(held["elapsed"] - pause["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["paused"] or held["gate"] != 1:
                 failures.append(f"manual pause did not freeze 回春: before={pause} held={held}")
-            session.run(PRE + "gm.set_editor_property('bManualPaused', False)\ngm.set_editor_property('GateMode', 0)\nprint('REGEN_UNPAUSED')\n")
+            resume_pause_probe(session, "REGEN_UNPAUSED")
             samples = collect_regen_samples(session, 92.0, 12.0)
             report["pause_resume_timing"] = check_health_milestones(
                 samples, e0, [(30.0, 92.0, 90.0)], 1.5, "回春暂停恢复", failures
             )
 
-            level_gate = life_mark(session.run(PRE + r'''
-import json
-gm.set_editor_property('Health', 90.0)
-gm.set_editor_property('bLevelUpOpen', True)
-gm.set_editor_property('GateMode', 2)
-print('REGEN_LEVEL_GATE|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode'))}))
-'''), "REGEN_LEVEL_GATE|")
+            level_gate = level_gate_probe(session, "REGEN_LEVEL_GATE")
             time.sleep(1.5)
             held = regen_state(session)
             report["selection_gate"] = {"before": level_gate, "held": held}
             if abs(held["elapsed"] - level_gate["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["levelup"] or held["gate"] != 2:
                 failures.append(f"level-up selection did not freeze 回春: before={level_gate} held={held}")
-            session.run(PRE + "gm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint('REGEN_LEVEL_GATE_CLOSED')\n")
+            resume_level_gate_probe(session, "REGEN_LEVEL_GATE_CLOSED")
             samples = collect_regen_samples(session, 93.0, 12.0)
             report["selection_resume_timing"] = check_health_milestones(
                 samples, e0, [(33.0, 91.0, 90.0), (36.0, 93.0, 91.0)], 1.5, "回春选卡恢复", failures
             )
 
-            tower_gate = life_mark(session.run(PRE + r'''
-import json
-lib=unreal.BigFishWeaponLibrary
-gm.set_editor_property('Health', 90.0)
-opened=bool(lib.try_begin_tower_reward(w))
-gm.set_editor_property('bLevelUpOpen', True)
-gm.set_editor_property('GateMode', 2)
-print('REGEN_TOWER_GATE|'+json.dumps({'opened':opened,'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'levelup':bool(gm.get_editor_property('bLevelUpOpen')),'gate':int(gm.get_editor_property('GateMode')),'tower_open':bool(lib.is_tower_reward_open(w))}))
-'''), "REGEN_TOWER_GATE|")
+            tower_gate = tower_gate_probe(session, "REGEN_TOWER_GATE")
             time.sleep(1.5)
             held = regen_state(session)
             report["tower_gate"] = {"before": tower_gate, "held": held}
             if not tower_gate.get("opened") or abs(held["elapsed"] - tower_gate["elapsed"]) > 1e-6 or held["health"] != 90.0 or not held["levelup"] or held["gate"] != 2 or not held["tower_open"]:
                 failures.append(f"tower reward selection did not freeze 回春: before={tower_gate} held={held}")
-            session.run(PRE + "import unreal\nlib=unreal.BigFishWeaponLibrary\nlib.clear_tower_reward(w)\ngm.set_editor_property('bLevelUpOpen', False)\ngm.set_editor_property('GateMode', 0)\nprint('REGEN_TOWER_GATE_CLOSED')\n")
+            resume_tower_gate_probe(session, "REGEN_TOWER_GATE_CLOSED")
             samples = collect_regen_samples(session, 91.0, 12.0)
             report["tower_resume_timing"] = check_health_milestones(
                 samples, e0, [(39.0, 91.0, 90.0)], 1.5, "回春塔奖励恢复", failures
             )
 
-            ended = life_mark(session.run(PRE + r'''
-import json
-gm.set_editor_property('Health', 40.0)
-gm.set_editor_property('bRunEnded', True)
-gm.set_editor_property('GateMode', 3)
-gm.set_editor_property('bRunActive', False)
-gm.set_editor_property('bLevelUpOpen', False)
-gm.set_editor_property('bManualPaused', False)
-print('REGEN_ENDED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health')),'gate':int(gm.get_editor_property('GateMode')),'ended':bool(gm.get_editor_property('bRunEnded'))}))
-'''), "REGEN_ENDED|")
+            ended = run_end_probe(session, "REGEN_ENDED")
             report["ended"] = ended
             if not ended.get("ended") or ended.get("gate") != 3:
                 failures.append(f"run end state was not applied: {ended}")
@@ -1562,18 +1556,18 @@ print('REGEN_ENDED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed
             if abs(ended_held["elapsed"] - ended["elapsed"]) > 1e-6 or ended_held["health"] != 40.0:
                 failures.append(f"ended run changed elapsed or healed 回春: {ended_held}")
             later = e0 + 200.0
-            session.run(PRE + "import json\ngm.set_editor_property('Elapsed', " + repr(later) + ")\nprint('REGEN_END_ADVANCE|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed')),'health':float(gm.get_editor_property('Health'))}))\n")
+            advance_after_run_end(session, later, "REGEN_END_ADVANCE")
             time.sleep(0.3)
             ended_later = regen_state(session)
             if ended_later["health"] != 40.0:
                 failures.append(f"回春 healed after run end: {ended_later}")
-            session.run(PRE + "gm.set_editor_property('bRunEnded', False)\ngm.set_editor_property('GateMode', 0)\ngm.set_editor_property('bRunActive', True)\nprint('REGEN_END_RESUMED')\n")
+            resume_run_end_probe(session, "REGEN_END_RESUMED")
             time.sleep(0.5)
             ended_resumed = regen_state(session)
             report["ended_resumed"] = ended_resumed
             if ended_resumed["health"] != 40.0:
                 failures.append(f"回春 caught up after run end: {ended_resumed}")
-        if not stop_life_pie(session):
+        if not stop_pie(session):
             failures.append("PIE did not end after tower regen short phase")
         started = False
 
@@ -1588,8 +1582,8 @@ print('REGEN_ENDED|'+json.dumps({'elapsed':float(gm.get_editor_property('Elapsed
             "BaseXPToLevel": 999999,
         })
         started = True
-        begin_life_pie(session, phase3_values)
-        death_acquired = life_mark(session.run(PRE + r'''
+        begin_pie(session, phase3_values)
+        death_acquired = pie_mark(session.run(PRE + r'''
 import json
 lib=unreal.BigFishWeaponLibrary
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -1636,27 +1630,27 @@ print('REGEN_DEATH_ACQUIRE|'+json.dumps(out,ensure_ascii=False))
             report["death_timing"] = check_health_milestones(
                 samples, e0, [(3.0, 51.0, 50.0)], 2.0, "回春死亡前", failures
             )
-            session.run(PRE + "gm.set_editor_property('Health', 0.0)\nprint('REGEN_DEAD')\n")
+            set_health_probe(session, 0.0, "REGEN_DEAD")
             dead = regen_wait(session, lambda x: x["elapsed"] >= e0 + 9.1, 20.0)
             report["death"] = dead
             if dead["health"] != 0.0:
                 failures.append(f"回春 healed a dead player: {dead}")
-            session.run(PRE + "gm.set_editor_property('Health', 50.0)\nprint('REGEN_REVIVED')\n")
+            set_health_probe(session, 50.0, "REGEN_REVIVED")
             revived = regen_wait(session, lambda x: x["elapsed"] >= e0 + 12.5, 15.0)
             report["after_death"] = revived
             if abs(revived["health"] - 50.0) > 1e-6:
                 failures.append(f"回春 caught up after death: {revived}")
-        if not stop_life_pie(session):
+        if not stop_pie(session):
             failures.append("PIE did not end after tower regen death phase")
         started = False
     except Exception as exc:
         failures.append(f"tower regen probe failed: {exc}")
         if started:
-            stop_life_pie(session)
+            stop_pie(session)
             started = False
     finally:
         if started:
-            stop_life_pie(session)
+            stop_pie(session)
         try:
             session.run(PRE + r'''
 cfg=unreal.get_default_object(unreal.load_class(None,'/Game/Game/Data/BP_GameConfig.BP_GameConfig_C'))
@@ -1812,8 +1806,8 @@ def run_boss_timeline_checks(session):
     phase_values = {"EnemyContactDamage": 0.0, "PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999}
     started = False
     try:
-        stop_life_pie(session)
-        begin_life_pie(session, phase_values)
+        stop_pie(session)
+        begin_pie(session, phase_values)
         started = True
         set_dilation(session, 0.02)
         boss_refresh_hud(session)
@@ -1950,10 +1944,10 @@ def run_boss_timeline_checks(session):
         if abs(float(settled.get("elapsed", 0.0)) - float(failed.get("elapsed", -1.0))) > 1e-6:
             failures.append(f"elapsed changed after failure settlement: {failed.get('elapsed')} -> {settled.get('elapsed')}")
 
-        if not stop_life_pie(session):
+        if not stop_pie(session):
             failures.append("PIE did not end after boss timeline failure phase")
         started = False
-        begin_life_pie(session, phase_values)
+        begin_pie(session, phase_values)
         started = True
         set_dilation(session, 0.02)
         early_win = boss_set_elapsed(session, 359.5)
@@ -1985,14 +1979,14 @@ print('BOSS_KILL|'+json.dumps({'damage':damage}))
             failures.append(f"final boss kill victory was too late: {won}")
         if float(won.get("elapsed", 0.0)) > float(win_ready.get("elapsed", 0.0)) + 5.0:
             failures.append(f"victory was not immediate: spawn={win_ready.get('elapsed')}, win={won.get('elapsed')}")
-        if not stop_life_pie(session):
+        if not stop_pie(session):
             failures.append("PIE did not end after boss timeline win phase")
         started = False
     except Exception as exc:
         failures.append(f"boss timeline probe failed: {exc}")
     finally:
         if started:
-            stop_life_pie(session)
+            stop_pie(session)
     return failures, report
 
 
@@ -2030,7 +2024,7 @@ def verify_menu_copy(session):
     failures = []
     report = {}
     try:
-        stop_life_pie(session)
+        stop_pie(session)
         shot = os.path.join(tempfile.gettempdir(), "bigfish-185-menu.png")
         help_shot = os.path.join(tempfile.gettempdir(), "bigfish-185-menu-help.png")
         session.run(PRE + r'''
@@ -2107,7 +2101,7 @@ print('MENU_CLOSE|'+str(closed))
             time.sleep(0.05)
         if "COLLAPSED" not in str(closed.get("overlay", "")):
             failures.append(f"main menu help overlay did not close: {closed.get('overlay')}")
-        if not stop_life_pie(session):
+        if not stop_pie(session):
             failures.append("PIE did not end after main menu copy phase")
     except Exception as exc:
         failures.append(f"menu copy probe failed: {exc}")

@@ -289,6 +289,37 @@ namespace
 		return MaxLevel;
 	}
 
+	struct FPeriodicHealConfig
+	{
+		double Interval = 0.0;
+		double Amount = 0.0;
+		int32 MaxStacks = 0;
+
+		bool IsValid() const
+		{
+			return UBigFishRunLibrary::IsValidPeriodicHeal(Interval, Amount) && MaxStacks > 0;
+		}
+	};
+
+	bool ReadPeriodicHealConfig(const UObject* ConfigCDO, const TCHAR* IntervalField, const TCHAR* AmountField, const TCHAR* MaxStacksField, FPeriodicHealConfig& OutConfig)
+	{
+		OutConfig = FPeriodicHealConfig();
+		return ReadDoubleField(ConfigCDO, IntervalField, OutConfig.Interval)
+			&& ReadDoubleField(ConfigCDO, AmountField, OutConfig.Amount)
+			&& ReadIntField(ConfigCDO, MaxStacksField, OutConfig.MaxStacks)
+			&& OutConfig.IsValid();
+	}
+
+	bool ReadLifeReplyHealConfig(const UObject* ConfigCDO, FPeriodicHealConfig& OutConfig)
+	{
+		return ReadPeriodicHealConfig(ConfigCDO, TEXT("UpgradeLifeReplyInterval"), TEXT("UpgradeLifeReplyAmount"), TEXT("UpgradeLifeReplyMaxStacks"), OutConfig);
+	}
+
+	bool ReadTowerRegenHealConfig(const UObject* ConfigCDO, FPeriodicHealConfig& OutConfig)
+	{
+		return ReadPeriodicHealConfig(ConfigCDO, TEXT("TowerBuffRegenInterval"), TEXT("TowerBuffRegenAmount"), TEXT("TowerBuffRegenMaxStacks"), OutConfig);
+	}
+
 	bool IsBaseAttributeCard(int32 CardId)
 	{
 		return CardId == 0 || CardId == 1 || CardId == 2 || CardId == 10 || CardId == 11 || CardId == 12;
@@ -576,11 +607,8 @@ namespace
 		}
 		case 13:
 		{
-			double Interval = 0.0;
-			double Amount = 0.0;
-			return ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyInterval"), Interval) && Interval > 0.0
-				&& ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyAmount"), Amount) && Amount > 0.0
-				&& ReadLifeReplyMaxStacks(ConfigCDO) > 0;
+			FPeriodicHealConfig HealConfig;
+			return ReadLifeReplyHealConfig(ConfigCDO, HealConfig);
 		}
 		default:
 			return false;
@@ -820,12 +848,6 @@ namespace
 		return FMath::Pow(1.0 + Pct, static_cast<double>(State->TowerBuffDamageStacks));
 	}
 
-	int32 ReadTowerRegenMaxStacks(const UObject* ConfigCDO)
-	{
-		int32 MaxStacks = 0;
-		return ReadIntField(ConfigCDO, TEXT("TowerBuffRegenMaxStacks"), MaxStacks) && MaxStacks > 0 ? MaxStacks : 0;
-	}
-
 	bool IsTowerBuffAvailable(const UObject* ConfigCDO, const UBigFishRunUpgradeState* State, int32 BuffId, int32 Choice)
 	{
 		const TCHAR* WeightField = TowerBuffWeightField(BuffId);
@@ -871,15 +893,10 @@ namespace
 		}
 		case 6:
 		{
-			double Interval = 0.0;
-			double Amount = 0.0;
-			const int32 MaxStacks = ReadTowerRegenMaxStacks(ConfigCDO);
-			if (MaxStacks <= 0 || !State || State->GetTowerBuffStacks(6) >= MaxStacks)
-			{
-				return false;
-			}
-			return ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenInterval"), Interval) && Interval > 0.0
-				&& ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenAmount"), Amount) && Amount > 0.0;
+			FPeriodicHealConfig HealConfig;
+			return State
+				&& ReadTowerRegenHealConfig(ConfigCDO, HealConfig)
+				&& State->GetTowerBuffStacks(6) < HealConfig.MaxStacks;
 		}
 		default:
 			return false;
@@ -2032,23 +2049,19 @@ bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int3
 	}
 	case 13:
 	{
-		double Interval = 0.0;
-		double Amount = 0.0;
-		const int32 MaxStacks = ReadLifeReplyMaxStacks(ConfigCDO);
-		if (!ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyInterval"), Interval) || Interval <= 0.0
-			|| !ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyAmount"), Amount) || Amount <= 0.0
-			|| MaxStacks <= 0)
+		FPeriodicHealConfig HealConfig;
+		if (!ReadLifeReplyHealConfig(ConfigCDO, HealConfig))
 		{
 			return false;
 		}
 
 		UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
-		if (!State || State->GetCardLevel(LifeReplyCardId) >= MaxStacks)
+		if (!State || State->GetCardLevel(LifeReplyCardId) >= HealConfig.MaxStacks)
 		{
 			return false;
 		}
 
-		if (!UBigFishRunLibrary::BeginPeriodicHeal(WorldContextObject, State->LifeReplyHeal, Interval, Amount))
+		if (!UBigFishRunLibrary::BeginPeriodicHeal(WorldContextObject, State->LifeReplyHeal, HealConfig.Interval, HealConfig.Amount))
 		{
 			return false;
 		}
@@ -2519,11 +2532,9 @@ bool UBigFishWeaponLibrary::ApplyTowerBuffOption(UObject* WorldContextObject, in
 	}
 	case 6:
 	{
-		double Interval = 0.0;
-		double Amount = 0.0;
-		if (!ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenInterval"), Interval) || Interval <= 0.0
-			|| !ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenAmount"), Amount) || Amount <= 0.0
-			|| !UBigFishRunLibrary::BeginPeriodicHeal(WorldContextObject, State->TowerRegenHeal, Interval, Amount))
+		FPeriodicHealConfig HealConfig;
+		if (!ReadTowerRegenHealConfig(ConfigCDO, HealConfig)
+			|| !UBigFishRunLibrary::BeginPeriodicHeal(WorldContextObject, State->TowerRegenHeal, HealConfig.Interval, HealConfig.Amount))
 		{
 			return false;
 		}
