@@ -296,7 +296,7 @@ print('STARTED')
         if early.get('views', {}).get('TxtTime') == later.get('views', {}).get('TxtTime'):
             failures.append('run time text did not advance with elapsed time')
 
-        boss = advance(session, failures, 'final_boss_countdown', 288.1, 30.0, 20.0)
+        boss = advance(session, failures, 'final_boss_countdown', 360.1, 30.0, 20.0)
         if not (boss.get('views') or {}).get('TxtBossTime'):
             failures.append('boss countdown text was empty after final boss spawn time')
 

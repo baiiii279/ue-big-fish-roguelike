@@ -317,13 +317,13 @@ void UBigFishJellyMenuWidget::BuildOverlay()
 
 	UTextBlock* HelpBody = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("JellyHelpBody"));
 	HelpBody->SetText(FText::FromString(TEXT(
-		"6 分钟一局。4:48 最终 Boss 出现，6:00 前击倒它即可获胜。\n\n"
+		"8 分钟一局。6:00 最终 Boss 出现，8:00 前击倒它即可获胜。\n\n"
 		"开局选导弹或镰刀；WASD 移动，武器自动攻击。击杀小怪捡经验，升级后从三项强化里选一项。\n\n"
 		"0:18 起，每 30 秒出现一座目标塔，击倒后选一项塔奖励。\n\n"
-		"0:24 起，五只中场 Boss 会陆续出现并留在场上。最终 Boss 出现时，剩余的目标塔会被清掉。\n\n"
+		"1:00、2:00、3:00、4:00、5:00 各出现一只中场 Boss，未击倒的会留在场上。最终 Boss 出现时，剩余的目标塔会被清掉。\n\n"
 		"每 30 秒生成一个血瓶，场上最多 3 个。拾取回复 10 点生命，满血时不会消耗。\n\n"
 		"按 Esc 或 P 暂停。")));
-	HelpBody->SetFont(JellyFont(false, 19.5f));
+	HelpBody->SetFont(JellyFont(false, 18.0f));
 	HelpBody->SetColorAndOpacity(FSlateColor(Srgb(22, 62, 99)));
 	HelpBody->SetAutoWrapText(true);
 	HelpBody->SetVisibility(ESlateVisibility::HitTestInvisible);

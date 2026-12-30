@@ -1,6 +1,8 @@
 import json
+import os
 import re
 import sys
+import tempfile
 import time
 
 from ue_session import UESession
@@ -1024,6 +1026,451 @@ print('LIFE_CONFIG_RESTORED')
     return failures, report
 
 
+MIDBOSS_BOUNDARIES = (60.0, 120.0, 180.0, 240.0, 300.0)
+MIDBOSS_TIERS = ("R8MidBoss1", "R8MidBoss2", "R8MidBoss3", "R8MidBoss4", "R8MidBoss5")
+FINAL_BOSS_BOUNDARY = 360.0
+FINAL_BOSS_DEADLINE = 480.0
+
+BOSS_STATE_CODE = PRE + r'''
+try:
+    view=gm.get_editor_property('HUDViewRef')
+    midbosses={}
+    final=None
+    for a in unreal.GameplayStatics.get_all_actors_of_class(w,unreal.Actor):
+        name=a.get_class().get_name()
+        tags=[str(t) for t in a.tags]
+        tier=next((t for t in tags if t.startswith('R8MidBoss')),None)
+        if tier:
+            midbosses.setdefault(tier,[]).append(str(a.get_name()))
+        if name=='BP_Enemy_GPT_C':
+            final=str(a.get_name())
+    txt_time=''
+    txt_boss=''
+    for tb in unreal.ObjectIterator(unreal.TextBlock):
+        try:
+            if tb.get_world()==w:
+                name=str(tb.get_name())
+                if name=='TxtTime':
+                    txt_time=str(tb.get_text())
+                elif name=='TxtBossTime':
+                    txt_boss=str(tb.get_text())
+        except Exception:
+            pass
+    print('BOSS_STATE|'+json.dumps({
+        'elapsed':float(gm.get_editor_property('Elapsed')),
+        'ended':bool(gm.get_editor_property('bRunEnded')),
+        'won':bool(gm.get_editor_property('bWon')),
+        'active':bool(gm.get_editor_property('bRunActive')),
+        'paused':bool(gm.get_editor_property('bManualPaused')),
+        'levelup':bool(gm.get_editor_property('bLevelUpOpen')),
+        'gate':int(gm.get_editor_property('GateMode')),
+        'health':float(gm.get_editor_property('Health')),
+        'time_remaining':float(view.get_editor_property('TimeRemaining')),
+        'boss_countdown':float(view.get_editor_property('BossCountdown')),
+        'txt_time':txt_time,
+        'txt_boss_time':txt_boss,
+        'midbosses':midbosses,
+        'final':final,
+    }))
+except Exception as exc:
+    print('BOSS_STATE|'+json.dumps({'error':str(exc)[:400]}))
+'''
+
+
+def boss_state(session):
+    output = session.run(BOSS_STATE_CODE)
+    for line in output.splitlines():
+        if line.startswith("BOSS_STATE|"):
+            return json.loads(line[len("BOSS_STATE|"):])
+    raise RuntimeError("No BOSS_STATE output: " + output[-600:])
+
+
+def boss_wait(session, predicate, timeout):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = boss_state(session)
+        if "error" not in last and predicate(last):
+            return last
+        time.sleep(0.02)
+    raise RuntimeError("Timed out waiting for boss timeline state: " + json.dumps(last))
+
+
+def hud_in_sync(current):
+    try:
+        elapsed = float(current.get("elapsed", 0.0))
+        remaining = float(current.get("time_remaining", 0.0))
+        boss = float(current.get("boss_countdown", 0.0))
+    except (TypeError, ValueError):
+        return False
+    if elapsed < FINAL_BOSS_BOUNDARY:
+        return abs(remaining - (FINAL_BOSS_DEADLINE - elapsed)) <= 0.15 and boss < 0.0 and current.get("txt_time") == format_run_clock(remaining) and not current.get("txt_boss_time")
+    return remaining < 0.0 and abs(boss - max(0.0, FINAL_BOSS_DEADLINE - elapsed)) <= 0.15 and not current.get("txt_time") and current.get("txt_boss_time") == format_boss_clock(boss)
+
+
+def boss_set_elapsed(session, value, wait_for=None, sync_hud=True):
+    session.run(PRE + "unreal.GameplayStatics.set_global_time_dilation(w, 1.0)\ngm.set_editor_property('Elapsed', %r)\nfor a in unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor):\n    if a.get_class().get_name()=='BP_WaveSpawner_C':\n        try:\n            a.set_editor_property('Elapsed', %r)\n        except Exception:\n            pass\nprint('BOSS_ELAPSED')\n" % (float(value), float(value)))
+    if sync_hud:
+        boss_wait(session, hud_in_sync, 3.0)
+    if wait_for is not None:
+        boss_wait(session, wait_for, 5.0)
+    set_dilation(session, 0.02)
+    return boss_state(session)
+
+
+def boss_refresh_hud(session):
+    session.run(PRE + "unreal.BigFishRunLibrary.fill_hud_show_values(w)\nprint('BOSS_HUD_REFRESHED')\n")
+
+
+def boss_actor_names(midbosses):
+    names = []
+    for tier, actors in (midbosses or {}).items():
+        names.extend(actors)
+    return names
+
+
+def format_run_clock(seconds):
+    whole = max(0, int(seconds))
+    return "%02d:%02d" % (whole // 60, whole % 60)
+
+
+def format_boss_clock(seconds):
+    whole = max(0, int(seconds))
+    return "Boss %02d:%02d" % (whole // 60, whole % 60)
+
+
+def check_countdown(failures, label, current, tolerance=0.25):
+    elapsed = float(current.get("elapsed", 0.0))
+    remaining = float(current.get("time_remaining", 0.0))
+    boss = float(current.get("boss_countdown", 0.0))
+    if elapsed < FINAL_BOSS_BOUNDARY:
+        if abs(remaining - (FINAL_BOSS_DEADLINE - elapsed)) > tolerance:
+            failures.append(f"global countdown at {label} did not derive from 8:00: elapsed={elapsed}, remaining={remaining}")
+        if boss >= 0.0:
+            failures.append(f"boss countdown at {label} visible before final boss: {boss}")
+        if current.get("txt_time") != format_run_clock(remaining):
+            failures.append(f"global countdown text at {label}: {current.get('txt_time')!r}, expected {format_run_clock(remaining)!r}")
+        if current.get("txt_boss_time"):
+            failures.append(f"boss countdown text at {label} shown before final boss: {current.get('txt_boss_time')!r}")
+    else:
+        if remaining >= 0.0:
+            failures.append(f"global countdown at {label} still visible after final boss: {remaining}")
+        if abs(boss - max(0.0, FINAL_BOSS_DEADLINE - elapsed)) > tolerance:
+            failures.append(f"boss countdown at {label} did not derive from 2:00: elapsed={elapsed}, boss={boss}")
+        if current.get("txt_time"):
+            failures.append(f"global countdown text at {label} still shown after final boss: {current.get('txt_time')!r}")
+        if current.get("txt_boss_time") != format_boss_clock(boss):
+            failures.append(f"boss countdown text at {label}: {current.get('txt_boss_time')!r}, expected {format_boss_clock(boss)!r}")
+
+
+def run_boss_timeline_checks(session):
+    failures = []
+    report = {}
+    phase_values = {"EnemyContactDamage": 0.0, "PlayerMaxHealth": 999999.0, "BaseXPToLevel": 999999}
+    started = False
+    try:
+        stop_life_pie(session)
+        begin_life_pie(session, phase_values)
+        started = True
+        set_dilation(session, 0.02)
+        boss_refresh_hud(session)
+        initial = boss_wait(session, lambda s: bool(s.get("txt_time")) and float(s.get("time_remaining", 0.0)) > 0.0, 5.0)
+        report["initial"] = initial
+        check_countdown(failures, "initial", initial)
+        if float(initial.get("time_remaining", 0.0)) > FINAL_BOSS_DEADLINE:
+            failures.append(f"initial global countdown exceeded 8:00: {initial}")
+
+        before = boss_set_elapsed(session, 59.5)
+        if before.get("midbosses") or before.get("final"):
+            failures.append(f"boss spawned before 1:00: {before}")
+        check_countdown(failures, "before_1:00", before)
+        if before.get("txt_time") != "07:00":
+            failures.append(f"global countdown text before 1:00: {before.get('txt_time')!r}")
+
+        alive_names = []
+        for index, boundary in enumerate(MIDBOSS_BOUNDARIES):
+            tier = MIDBOSS_TIERS[index]
+            if index > 0:
+                before = boss_set_elapsed(session, boundary - 0.5)
+            if tier in (before.get("midbosses") or {}):
+                failures.append(f"{tier} appeared before {boundary:.0f}s: {before}")
+            if sorted((before.get("midbosses") or {}).keys()) != list(MIDBOSS_TIERS[:index]):
+                failures.append(f"unexpected midbosses before {boundary:.0f}s: {before.get('midbosses')}")
+            if before.get("final"):
+                failures.append(f"final boss appeared before {boundary:.0f}s: {before}")
+            expired = [name for name in alive_names if name not in boss_actor_names(before.get("midbosses"))]
+            if expired:
+                failures.append(f"earlier midbosses disappeared before {boundary:.0f}s: {expired}")
+            check_countdown(failures, f"before_{boundary:.0f}", before)
+
+            after = boss_set_elapsed(session, boundary + 0.05, wait_for=lambda s: tier in (s.get("midbosses") or {}))
+            report["boss%d" % (index + 1)] = {"boundary": boundary, "after": after}
+            elapsed = float(after.get("elapsed", 0.0))
+            if elapsed < boundary or elapsed > boundary + 0.5:
+                failures.append(f"{tier} spawn timing outside boundary: elapsed={elapsed}, expected {boundary}")
+            if sorted((after.get("midbosses") or {}).keys()) != list(MIDBOSS_TIERS[:index + 1]):
+                failures.append(f"midboss roster after {boundary:.0f}s: {after.get('midbosses')}")
+            if len((after.get("midbosses") or {}).get(tier) or []) != 1:
+                failures.append(f"{tier} did not appear exactly once: {after.get('midbosses')}")
+            names = boss_actor_names(after.get("midbosses"))
+            alive_names = names
+            missing = [name for name in boss_actor_names(before.get("midbosses")) if name not in names]
+            if missing:
+                failures.append(f"earlier midbosses were removed when {tier} spawned: {missing}")
+            check_countdown(failures, f"after_{boundary:.0f}", after)
+            time.sleep(0.05)
+
+        before_final = boss_set_elapsed(session, 359.5)
+        report["before_final"] = before_final
+        if before_final.get("final"):
+            failures.append(f"final boss appeared before 6:00: {before_final}")
+        if len(boss_actor_names(before_final.get("midbosses"))) != 5:
+            failures.append(f"midbosses did not stay alive until final boss: {before_final.get('midbosses')}")
+        check_countdown(failures, "before_6:00", before_final)
+        if before_final.get("txt_time") != "02:00":
+            failures.append(f"global countdown text before 6:00: {before_final.get('txt_time')!r}")
+
+        spawned = boss_set_elapsed(session, 360.05, wait_for=lambda s: bool(s.get("final")))
+        report["final_spawn"] = spawned
+        elapsed = float(spawned.get("elapsed", 0.0))
+        if elapsed < FINAL_BOSS_BOUNDARY or elapsed > FINAL_BOSS_BOUNDARY + 1.5:
+            failures.append(f"final boss spawn timing outside boundary: elapsed={elapsed}")
+        check_countdown(failures, "after_6:00", spawned)
+
+        set_dilation(session, 1.0)
+        boss_wait(session, hud_in_sync, 1.0)
+        session.run(PRE + "gm.set_editor_property('bManualPaused',True)\ngm.set_editor_property('GateMode',1)\nprint('BOSS_PAUSED')\n")
+        time.sleep(0.1)
+        pause_a = boss_state(session)
+        time.sleep(0.5)
+        pause_b = boss_state(session)
+        report["pause_freeze"] = {"before": pause_a, "after": pause_b}
+        if not pause_a.get("paused") or pause_a.get("gate") != 1:
+            failures.append(f"manual pause gate did not apply: {pause_a}")
+        if abs(float(pause_a.get("elapsed", 0.0)) - float(pause_b.get("elapsed", -1.0))) > 1e-6:
+            failures.append(f"manual pause did not freeze elapsed: {pause_a.get('elapsed')} -> {pause_b.get('elapsed')}")
+        if abs(float(pause_a.get("boss_countdown", 0.0)) - float(pause_b.get("boss_countdown", -1.0))) > 1e-6 or pause_a.get("txt_boss_time") != pause_b.get("txt_boss_time"):
+            failures.append(f"manual pause did not freeze boss countdown: {pause_a} -> {pause_b}")
+        session.run(PRE + "gm.set_editor_property('bManualPaused',False)\ngm.set_editor_property('GateMode',0)\nprint('BOSS_UNPAUSED')\n")
+        resumed = boss_wait(session, lambda s: float(s.get("elapsed", 0.0)) > float(pause_b.get("elapsed", 0.0)) + 0.15 and hud_in_sync(s), 5.0)
+        check_countdown(failures, "after_pause", resumed)
+
+        session.run(PRE + "gm.set_editor_property('bLevelUpOpen',True)\ngm.set_editor_property('GateMode',2)\nprint('BOSS_LEVEL_GATE')\n")
+        time.sleep(0.1)
+        selection_a = boss_state(session)
+        time.sleep(0.5)
+        selection_b = boss_state(session)
+        report["selection_freeze"] = {"before": selection_a, "after": selection_b}
+        if not selection_a.get("levelup") or selection_a.get("gate") != 2:
+            failures.append(f"level-up selection gate did not apply: {selection_a}")
+        if abs(float(selection_a.get("elapsed", 0.0)) - float(selection_b.get("elapsed", -1.0))) > 1e-6:
+            failures.append(f"level-up selection did not freeze elapsed: {selection_a.get('elapsed')} -> {selection_b.get('elapsed')}")
+        if abs(float(selection_a.get("boss_countdown", 0.0)) - float(selection_b.get("boss_countdown", -1.0))) > 1e-6 or selection_a.get("txt_boss_time") != selection_b.get("txt_boss_time"):
+            failures.append(f"level-up selection did not freeze boss countdown: {selection_a} -> {selection_b}")
+        session.run(PRE + "gm.set_editor_property('bLevelUpOpen',False)\ngm.set_editor_property('GateMode',0)\nprint('BOSS_LEVEL_CLOSED')\n")
+        boss_wait(session, lambda s: float(s.get("elapsed", 0.0)) > float(selection_b.get("elapsed", 0.0)) + 0.15, 5.0)
+
+        session.run(PRE + "gm.set_editor_property('bRunEnded',True)\ngm.set_editor_property('GateMode',3)\nprint('BOSS_SETTLED')\n")
+        time.sleep(0.1)
+        settle_a = boss_state(session)
+        time.sleep(0.5)
+        settle_b = boss_state(session)
+        report["settlement_freeze"] = {"before": settle_a, "after": settle_b}
+        if not settle_a.get("ended") or settle_a.get("gate") != 3:
+            failures.append(f"settlement gate did not apply: {settle_a}")
+        if abs(float(settle_a.get("elapsed", 0.0)) - float(settle_b.get("elapsed", -1.0))) > 1e-6:
+            failures.append(f"settlement did not freeze elapsed: {settle_a.get('elapsed')} -> {settle_b.get('elapsed')}")
+        if abs(float(settle_a.get("boss_countdown", 0.0)) - float(settle_b.get("boss_countdown", -1.0))) > 1e-6 or settle_a.get("txt_boss_time") != settle_b.get("txt_boss_time"):
+            failures.append(f"settlement did not freeze boss countdown: {settle_a} -> {settle_b}")
+        session.run(PRE + "gm.set_editor_property('bRunEnded',False)\ngm.set_editor_property('GateMode',0)\ngm.set_editor_property('bRunActive',True)\nprint('BOSS_SETTLEMENT_RESUMED')\n")
+        boss_wait(session, lambda s: float(s.get("elapsed", 0.0)) > float(settle_b.get("elapsed", 0.0)) + 0.15, 5.0)
+
+        before_deadline = boss_set_elapsed(session, 479.7)
+        report["before_deadline"] = before_deadline
+        if before_deadline.get("ended"):
+            failures.append(f"run ended before 8:00: {before_deadline}")
+        if not before_deadline.get("final"):
+            failures.append(f"final boss was not alive before 8:00: {before_deadline}")
+        check_countdown(failures, "before_8:00", before_deadline)
+
+        boss_set_elapsed(session, 480.0, sync_hud=False)
+        failed = boss_wait(session, lambda s: bool(s.get("ended")), 5.0)
+        report["fail"] = failed
+        if failed.get("won"):
+            failures.append(f"run won at 8:00 with final boss alive: {failed}")
+        if float(failed.get("elapsed", 0.0)) < FINAL_BOSS_DEADLINE:
+            failures.append(f"run failed before 8:00: {failed}")
+        if not failed.get("final"):
+            failures.append(f"final boss was not alive when the run failed: {failed}")
+        time.sleep(0.3)
+        settled = boss_state(session)
+        if abs(float(settled.get("elapsed", 0.0)) - float(failed.get("elapsed", -1.0))) > 1e-6:
+            failures.append(f"elapsed changed after failure settlement: {failed.get('elapsed')} -> {settled.get('elapsed')}")
+
+        if not stop_life_pie(session):
+            failures.append("PIE did not end after boss timeline failure phase")
+        started = False
+        begin_life_pie(session, phase_values)
+        started = True
+        set_dilation(session, 0.02)
+        early_win = boss_set_elapsed(session, 359.5)
+        if early_win.get("final"):
+            failures.append(f"final boss appeared before 6:00 in win phase: {early_win}")
+        win_ready = boss_set_elapsed(session, 360.05, wait_for=lambda s: bool(s.get("final")))
+        report["win_ready"] = win_ready
+        killed = session.run(PRE + r'''
+import json
+target=None
+for a in unreal.GameplayStatics.get_all_actors_of_class(w,unreal.Actor):
+    if a.get_class().get_name()=='BP_Enemy_GPT_C':
+        target=a
+        break
+damage=unreal.BigFishWeaponLibrary.deal_player_damage(w,target,999999999.0) if target else -1.0
+print('BOSS_KILL|'+json.dumps({'damage':damage}))
+''')
+        damage = -1.0
+        for line in killed.splitlines():
+            if line.startswith("BOSS_KILL|"):
+                damage = float(json.loads(line[len("BOSS_KILL|"):]).get("damage", -1.0))
+        won = boss_wait(session, lambda s: bool(s.get("ended")), 5.0)
+        report["win"] = won
+        if damage <= 0.0:
+            failures.append(f"final boss did not take lethal damage: {damage}")
+        if not won.get("won"):
+            failures.append(f"final boss kill did not win immediately: {won}")
+        if float(won.get("elapsed", 0.0)) >= FINAL_BOSS_DEADLINE:
+            failures.append(f"final boss kill victory was too late: {won}")
+        if float(won.get("elapsed", 0.0)) > float(win_ready.get("elapsed", 0.0)) + 5.0:
+            failures.append(f"victory was not immediate: spawn={win_ready.get('elapsed')}, win={won.get('elapsed')}")
+        if not stop_life_pie(session):
+            failures.append("PIE did not end after boss timeline win phase")
+        started = False
+    except Exception as exc:
+        failures.append(f"boss timeline probe failed: {exc}")
+    finally:
+        if started:
+            stop_life_pie(session)
+    return failures, report
+
+
+MENU_STATE_CODE = PRE + r'''
+try:
+    texts={}
+    overlay=None
+    for tb in unreal.ObjectIterator(unreal.TextBlock):
+        try:
+            if tb.get_world()==w and str(tb.get_name()) in ('JellyHelpBody','JellyHelpTitle','JellyHelpCloseLabel'):
+                texts[str(tb.get_name())]=str(tb.get_text())
+        except Exception:
+            pass
+    for panel in unreal.ObjectIterator(unreal.CanvasPanel):
+        try:
+            if panel.get_world()==w and str(panel.get_name())=='JellyHelpOverlay':
+                overlay=str(panel.get_visibility())
+        except Exception:
+            pass
+    print('MENU_STATE|'+json.dumps({'texts':texts,'overlay':overlay,'world':bool(w)}))
+except Exception as exc:
+    print('MENU_STATE|'+json.dumps({'error':str(exc)[:300]}))
+'''
+
+
+def menu_state(session):
+    output = session.run(MENU_STATE_CODE)
+    for line in output.splitlines():
+        if line.startswith("MENU_STATE|"):
+            return json.loads(line[len("MENU_STATE|"):])
+    raise RuntimeError("No MENU_STATE output: " + output[-600:])
+
+
+def verify_menu_copy(session):
+    failures = []
+    report = {}
+    try:
+        stop_life_pie(session)
+        shot = os.path.join(tempfile.gettempdir(), "bigfish-185-menu.png")
+        help_shot = os.path.join(tempfile.gettempdir(), "bigfish-185-menu-help.png")
+        session.run(PRE + r'''
+les=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+les.load_level('/Game/Game/Maps/L_MainMenu')
+les.editor_request_begin_play()
+print('MENU_PIE_BEGAN')
+''')
+        deadline = time.time() + 40.0
+        current = {"error": "menu not loaded"}
+        while time.time() < deadline:
+            current = menu_state(session)
+            if "error" not in current and (current.get("texts") or {}).get("JellyHelpBody"):
+                break
+            time.sleep(0.2)
+        report["initial"] = current
+        if "error" in current or not (current.get("texts") or {}).get("JellyHelpBody"):
+            failures.append(f"main menu overlay did not load: {current}")
+            return failures, report
+        body = current["texts"]["JellyHelpBody"]
+        report["help_body"] = body
+        for needle in ("8 分钟一局", "6:00 最终 Boss 出现", "8:00 前击倒它即可获胜", "1:00、2:00、3:00、4:00、5:00", "各出现一只中场 Boss"):
+            if needle not in body:
+                failures.append(f"menu help copy missing {needle!r}: {body!r}")
+        for old in ("6 分钟一局", "4:48", "0:24"):
+            if old in body:
+                failures.append(f"menu help copy still mentions {old!r}: {body!r}")
+        if "COLLAPSED" not in str(current.get("overlay", "")):
+            failures.append(f"menu help overlay was not collapsed initially: {current.get('overlay')}")
+
+        session.run(PRE + "print('MENU_SHOT|'+str(unreal.BigFishJellyMenuWidget.capture_menu_screenshot(w," + repr(shot) + ")))\n")
+        clicked = session.run(PRE + r'''
+clicked=False
+for button in unreal.ObjectIterator(unreal.Button):
+    try:
+        if button.get_world()==w and str(button.get_name())=='JellyHelpButton':
+            button.on_clicked.broadcast()
+            clicked=True
+    except Exception:
+        pass
+print('MENU_CLICK|'+str(clicked))
+''')
+        report["clicked"] = "MENU_CLICK|True" in clicked
+        if not report["clicked"]:
+            failures.append(f"main menu help button was not clicked: {clicked[-300:]}")
+        opened = {"overlay": ""}
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            opened = menu_state(session)
+            if "VISIBLE" in str(opened.get("overlay", "")):
+                break
+            time.sleep(0.05)
+        report["opened"] = opened
+        if "VISIBLE" not in str(opened.get("overlay", "")):
+            failures.append(f"main menu help overlay did not open: {opened.get('overlay')}")
+        session.run(PRE + "print('MENU_SHOT|'+str(unreal.BigFishJellyMenuWidget.capture_menu_screenshot(w," + repr(help_shot) + ")))\n")
+
+        session.run(PRE + r'''
+closed=False
+for button in unreal.ObjectIterator(unreal.Button):
+    try:
+        if button.get_world()==w and str(button.get_name())=='JellyHelpCloseButton':
+            button.on_clicked.broadcast()
+            closed=True
+    except Exception:
+        pass
+print('MENU_CLOSE|'+str(closed))
+''')
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            closed = menu_state(session)
+            if "COLLAPSED" in str(closed.get("overlay", "")):
+                break
+            time.sleep(0.05)
+        if "COLLAPSED" not in str(closed.get("overlay", "")):
+            failures.append(f"main menu help overlay did not close: {closed.get('overlay')}")
+        if not stop_life_pie(session):
+            failures.append("PIE did not end after main menu copy phase")
+    except Exception as exc:
+        failures.append(f"menu copy probe failed: {exc}")
+    return failures, report
+
+
 def main():
     failures = []
     session = UESession()
@@ -1042,6 +1489,12 @@ try:
     unreal.BlueprintEditorLibrary.set_blueprint_variable_instance_editable(gi,'StartWeaponId',True)
 except Exception:
     pass
+spawner=unreal.load_asset('/Game/Game/Waves/BP_WaveSpawner')
+try:
+    unreal.BlueprintEditorLibrary.set_blueprint_variable_instance_editable(spawner,'Elapsed',True)
+except Exception:
+    pass
+print('SPAWNER_META|'+str(unreal.BlueprintEditorLibrary.compile_blueprint(spawner)))
 print('RUN_START_META|'+str(unreal.BlueprintEditorLibrary.compile_blueprint(bp))+'|'+str(unreal.BlueprintEditorLibrary.compile_blueprint(gi)))
 ''')
         failures.extend(verify_player_hud(session))
@@ -1102,7 +1555,7 @@ print('COMBAT_STARTED')
         origin_z = initial["player"][2]
         set_dilation(session, 10.0)
 
-        wait_until(session, lambda x: x["elapsed"] >= 22.0, 30)
+        wait_until(session, lambda x: x["elapsed"] >= 59.0, 30)
         set_dilation(session, 0.25)
         fan = None
         deadline = time.time() + 30
@@ -1129,7 +1582,7 @@ print('COMBAT_STARTED')
         session.run(PRE + "p.set_actor_location(unreal.Vector(" + str(potion[0]) + "," + str(potion[1]) + "," + str(first["player"][2]) + "), False, True)\n")
         time.sleep(0.4)
         full = state(session)
-        if len(full["potions"]) != 1 or abs(full["health"] - full["max"]) > 0.01:
+        if len(full["potions"]) != len(first["potions"]) or abs(full["health"] - full["max"]) > 0.01:
             failures.append(f"full-health potion was consumed or health not full: {full}")
 
         set_dilation(session, 1.0)
@@ -1149,7 +1602,7 @@ print('COMBAT_STARTED')
             failures.append("could not verify potion pickup after damage")
         else:
             print("POTION_FIRST_PICK", json.dumps({"before": before, "picked": picked}))
-            if len(picked["potions"]) != 0:
+            if len(picked["potions"]) != len(before["potions"]) - 1:
                 failures.append("first potion was not consumed")
             expected = before["health"] - 10.0
             if abs(picked["health"] - expected) > 1.0:
@@ -1185,7 +1638,7 @@ print('COMBAT_STARTED')
         if len(refill["potions"]) != 3:
             failures.append(f"potion did not refill to 3 at next 30s boundary: {len(refill['potions'])}")
 
-        wait_until(session, lambda x: x["elapsed"] >= 286.0, 40)
+        wait_until(session, lambda x: x["elapsed"] >= 358.0, 60)
         set_dilation(session, 1.0)
         wait_until(session, lambda x: x["gpts"] >= 1, 15)
         set_dilation(session, 0.25)
@@ -1221,6 +1674,13 @@ print('RUN_START_BROKEN')
             }))
         except RuntimeError:
             failures.append("run did not recover after a missed possession notification")
+
+        boss_failures, boss_report = run_boss_timeline_checks(session)
+        failures.extend(boss_failures)
+        print("BOSS_TIMELINE_REPORT", json.dumps(boss_report, ensure_ascii=False), flush=True)
+        menu_failures, menu_report = verify_menu_copy(session)
+        failures.extend(menu_failures)
+        print("MENU_COPY_REPORT", json.dumps(menu_report, ensure_ascii=False), flush=True)
 
         print("COMBAT_UX_REPORT", json.dumps({"failures": failures, "contact_damage": contact_report}, ensure_ascii=False))
         if failures:
