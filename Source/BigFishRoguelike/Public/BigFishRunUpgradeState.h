@@ -7,6 +7,24 @@
 
 class AActor;
 
+USTRUCT(BlueprintType)
+struct BIGFISHROGUELIKE_API FBigFishPeriodicHealState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Heal")
+	bool bActive = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Heal")
+	double NextHealTime = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Heal")
+	double IntervalSeconds = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Heal")
+	double HealAmount = 0.0;
+};
+
 UCLASS()
 class BIGFISHROGUELIKE_API UBigFishRunUpgradeState : public UTickableWorldSubsystem
 {
@@ -30,6 +48,12 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
 	int32 LifestealLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	int32 LifeReplyLevel = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
+	FBigFishPeriodicHealState LifeReplyHeal;
 
 	UPROPERTY(BlueprintReadOnly, Category = "BigFish|Upgrade")
 	int32 BladeCountLevel = 0;

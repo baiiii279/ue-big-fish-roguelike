@@ -262,6 +262,8 @@ int32 UBigFishRunUpgradeState::GetCardLevel(int32 CardId) const
 		return ProjectileSpeedLevel;
 	case 12:
 		return LifestealLevel;
+	case 13:
+		return LifeReplyLevel;
 	default:
 		return 0;
 	}
@@ -291,6 +293,9 @@ bool UBigFishRunUpgradeState::IncrementCardLevel(int32 CardId)
 		return true;
 	case 12:
 		++LifestealLevel;
+		return true;
+	case 13:
+		++LifeReplyLevel;
 		return true;
 	default:
 		return false;
@@ -382,6 +387,7 @@ void UBigFishRunUpgradeState::Tick(float DeltaTime)
 	UBigFishJellyMenuWidget::TickMenuOverlay(World);
 	UBigFishRunLibrary::TickTowerTimeline(World);
 	UBigFishRunLibrary::TickHealthPotions(World);
+	UBigFishRunLibrary::TickPeriodicHeal(World, LifeReplyHeal);
 	UBigFishBossBarsWidget::TickBossBars(World);
 	UBigFishWeaponLibrary::SnapBulletWeaponFacing(World);
 	TickExperienceOrbs(DeltaTime);
