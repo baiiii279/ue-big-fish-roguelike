@@ -6,8 +6,9 @@
 
 - 构建、切分支或加载配置资产前先关掉 `UnrealEditor.exe`。编辑器和 `UnrealEditor-Cmd.exe` 会锁 DLL 与 `.uasset`，Live Coding 还会阻止机器上的所有 UBT 构建。
 - 所有 Unreal 自动化共用 `Tools/ue_guard.py` 的机器锁。`UESession.start` 与 `r8_pie_verify.py` 会自动拿锁并等待所有 `UnrealEditor.exe` 退出；构建用 `python Tools/build_editor.py`，它使用同一把锁。不要并行运行多个 worktree 的 Unreal 构建或 PIE。
+- 多个并行票不要各自保存同一个 `.uasset` 或 `.umap`：Git 无法合并这些二进制资源。改同一个资产的票按合并顺序串行；只改 C++、测试或文档的票仍可并行。
 - 自动化启动编辑器时用 `-RenderOffscreen -unattended -nosplash`，不要加 `-log`；`-log` 会创建可见控制台窗口。日志仍写入 `Saved/Logs/BigFishRoguelike.log`。
-- 默认构建：`python Tools/build_editor.py`，默认目标 `BigFishRoguelikeEditor`、`Win64`、`Development`；需要时可传 `--target`、`--config`。
+- 默认构建：`python Tools/build_editor.py`，默认目标 `BigFishRoguelikeEditor`、`Win64`、`Development`；需要时可传 `--target`、`--config`。编辑器构建会在调用 UBT 前删除当前模块 DLL，强制从现有源码重新链接，避免工作树带的旧二进制被当成功跳过。
 - 可重复的离屏 PIE 基线是 [r8_pie_verify.py](../../Tools/r8_pie_verify.py)。它启动独占的未在播放的编辑器，加载 `L_Arena`，用内存中的高生命、高经验与时间倍率采样，不改磁盘资源。
 - `python Tools/arena_material_verify.py` 检查 L_Arena 的 HISM 环境材质、Bailong/受击闪白 Nanite usage、旧环境网格引用，并核对一次 PIE 启动日志没有材质 usage 警告。
 - 冷启动性能门禁是 `python Tools/perf_baseline.py`。它新启带音频的 1280×720 离屏编辑器，加载 `L_Arena`，以正常时间倍率、60 FPS 上限采样约 40 秒并输出 JSON；稳态要求 p95≤18ms、p99≤22ms、无 >50ms 帧，冷启动要求无 >100ms 帧且 >33ms 帧不超过 2 帧；材质 usage 警告、run 激活后同步加载、失焦降频样本、关键路径 PSO 创建卡顿或 PSO 信号缺失均不通过。PSO 计数来自 `PipelineStateCache::GetPSORuntimeCreationStats()`，并在报告与 `PERF_PSO_DONE` 日志中记录。采集期间不得轮询编辑器。门禁启动前会检查其他 UnrealEditor 和系统 CPU，采集期间持续监视是否出现新的 UnrealEditor 进程；环境忙时报告 `invalid`（退出码 2），不判为代码回归，CI 只对该退出码最多重试 3 次。

@@ -10,6 +10,18 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "BigFishRoguelike.uproject"
 
 
+def editor_module_artifact(target, platform, root=ROOT, project=PROJECT):
+    if target != "BigFishRoguelikeEditor":
+        return None
+    return root / "Binaries" / platform / ("UnrealEditor-" + project.stem + ".dll")
+
+
+def remove_stale_editor_module(target, platform, root=ROOT, project=PROJECT):
+    module = editor_module_artifact(target, platform, root, project)
+    if module and module.exists():
+        module.unlink()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", default="BigFishRoguelikeEditor")
@@ -30,6 +42,7 @@ def main():
             for item in remaining:
                 print(f"UnrealEditor is running: pid={item['pid']} {item.get('command', '')}", file=sys.stderr)
             return 1
+        remove_stale_editor_module(args.target, args.platform)
         command = [
             str(batch),
             args.target,

@@ -16,6 +16,8 @@ Single-context domain docs use `GLOSSARY.md` and `docs/adr/`. See `docs/agents/d
 
 Unreal builds, runtime probes, Blueprint graph inspection, UMG and audio checks: see `docs/agents/unreal.md`.
 
+Tickets that save the same `.uasset` or `.umap` cannot run in parallel; sequence them by merge order.
+
 ## Verification gates
 
 - PIE regression: `python Tools/r8_pie_verify.py`, `python Tools/combat_ux_verify.py`, `python Tools/bgm_verify.py`; CI definition is `.github/workflows/r8-verify.yml`.
