@@ -2770,6 +2770,7 @@ namespace
 		ABigFishGptSkillWarning* Warning = SpawnGptWarning(World, WarningClass, RoleInfo.WarningShape, Enemy->GetActorLocation(), Direction, RoleInfo.WarningRange, RoleInfo.WarningSpread, RoleInfo.Windup, RoleInfo.ProjectileCount, {R8RangedMuzzleOffset});
 		if (Warning)
 		{
+			Warning->HideWarningVisuals();
 			State.AimDirection = Direction;
 			State.WindupRemaining = RoleInfo.Windup;
 			State.Warning = Warning;

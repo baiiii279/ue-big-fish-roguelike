@@ -56,6 +56,7 @@ public:
 	void BeginGptWarning(EGptSkillWarningShape InShape, const FVector& InOrigin, const FVector& InDirection, double InRange, double InSpreadDegrees, double InDuration, int32 InLineCount, FBigFishWarningLayout Layout);
 	void UpdateGptWarning(double InElapsed, double InDuration);
 	void FinishGptWarning();
+	void HideWarningVisuals();
 	void PrepareForPool();
 	void ResetForPool();
 
