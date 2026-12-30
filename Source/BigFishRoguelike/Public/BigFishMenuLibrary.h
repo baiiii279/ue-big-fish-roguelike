@@ -20,5 +20,5 @@ public:
 	static int32 SetUserWidgetClassVisibility(UObject* WorldContextObject, TSubclassOf<UUserWidget> WidgetClass, bool bVisible);
 
 	UFUNCTION(BlueprintPure, Category = "BigFish|Menu", meta = (WorldContext = "WorldContextObject"))
-	static int32 GetHealthUpgradePrice(UObject* WorldContextObject);
+	static int32 GetUpgradePrice(UObject* WorldContextObject, int32 UpgradeIndex);
 };
