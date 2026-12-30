@@ -2878,7 +2878,7 @@ namespace
 				It.RemoveCurrent();
 			}
 		}
-		static const double SpawnTimes[5] = {24.0, 84.0, 144.0, 204.0, 264.0};
+		static const double SpawnTimes[5] = {60.0, 120.0, 180.0, 240.0, 300.0};
 		while (State->R8MidBossSpawned < 5 && Elapsed >= SpawnTimes[State->R8MidBossSpawned])
 		{
 			if (!R8SpawnMidBoss(World, Player, State, State->R8MidBossSpawned))

@@ -24,8 +24,8 @@ EXPECTED_BOSSES = {
 }
 EXPECTED_FINAL = (72000.0, 1.72)
 EXPECTED_CONFIG = {
-    "FinalBossSpawnTime": 288.0,
-    "BossCountdownSeconds": 72.0,
+    "FinalBossSpawnTime": 360.0,
+    "BossCountdownSeconds": 120.0,
     "GptMaxHealth": 72000.0,
     "TowerFirstSpawnTime": 18.0,
     "TowerSpawnInterval": 30.0,
@@ -129,7 +129,14 @@ else:
                         boss_bars.append(value)
         except Exception:
             pass
-    print('R8STATE|' + json.dumps({'t':gm.get_editor_property('Elapsed'),'ended':gm.get_editor_property('bRunEnded'),'won':gm.get_editor_property('bWon'),'small':small,'regular_small':regular_small,'midbosses':midbosses,'ranged':ranged,'bosses':bosses,'final':final,'growth':sorted(growth.keys()),'towers':towers,'potions':potions,'spawner_total':spawner_total,'spawner_gpt':spawner_gpt,'boss_bars':boss_bars}))
+    view=gm.get_editor_property('HUDViewRef')
+    if view:
+        time_remaining=float(view.get_editor_property('TimeRemaining'))
+        boss_countdown=float(view.get_editor_property('BossCountdown'))
+    else:
+        time_remaining=-999.0
+        boss_countdown=-999.0
+    print('R8STATE|' + json.dumps({'t':gm.get_editor_property('Elapsed'),'ended':gm.get_editor_property('bRunEnded'),'won':gm.get_editor_property('bWon'),'small':small,'regular_small':regular_small,'midbosses':midbosses,'ranged':ranged,'bosses':bosses,'final':final,'growth':sorted(growth.keys()),'towers':towers,'potions':potions,'spawner_total':spawner_total,'spawner_gpt':spawner_gpt,'boss_bars':boss_bars,'time_remaining':time_remaining,'boss_countdown':boss_countdown}))
 """
 
 
@@ -272,12 +279,24 @@ print('R8DIL')
         final_spawner_first = None
         final_spawner_max = -1
         seen_boss_bars = set()
+        first_seen = {}
+        first_final = None
+        initial_hud = None
+        final_hud = None
         start = time.time()
         while time.time() - start < args.timeout:
             state = read_state(remote)
             if state.get("no_game"):
                 time.sleep(0.1)
                 continue
+            state_time = float(state.get("t", 0.0))
+            if initial_hud is None and float(state.get("time_remaining", -999.0)) > 0.0:
+                initial_hud = {k: state.get(k) for k in ("t", "time_remaining", "boss_countdown")}
+            for tier in (state.get("bosses") or {}):
+                first_seen.setdefault(tier, state_time)
+            if state.get("final") and first_final is None:
+                first_final = state_time
+                final_hud = {k: state.get(k) for k in ("t", "time_remaining", "boss_countdown")}
             max_small = max(max_small, int(state.get("small", 0)))
             max_regular_small = max(max_regular_small, int(state.get("regular_small", 0)))
             rng = state.get("ranged") or {}
@@ -309,10 +328,40 @@ print('R8DIL')
             if state.get("ended"):
                 report["end"] = {k: state.get(k) for k in ("t", "ended", "won", "small", "towers")}
                 break
-            time.sleep(0.12)
+            time.sleep(0.06)
         else:
-            failures.append("PIE run did not reach the 6:00 result within the timeout")
-        report.update({"bosses": seen_bosses, "final": seen_final, "growth": sorted(seen_growth), "labels": {k: sorted(v) for k, v in seen_labels.items()}, "colors": {k: [list(c) for c in sorted(v)] for k, v in seen_colors.items()}, "max_small": max_small, "max_regular_small": max_regular_small, "max_ranged": max_ranged, "max_towers": max_towers, "ranged_types_seen": max_ranged_split, "max_potions": max_potions, "boss_bars": sorted(seen_boss_bars), "final_spawner_first": final_spawner_first, "final_spawner_max": final_spawner_max})
+            failures.append("PIE run did not reach the 8:00 result within the timeout")
+        report.update({"bosses": seen_bosses, "final": seen_final, "growth": sorted(seen_growth), "labels": {k: sorted(v) for k, v in seen_labels.items()}, "colors": {k: [list(c) for c in sorted(v)] for k, v in seen_colors.items()}, "max_small": max_small, "max_regular_small": max_regular_small, "max_ranged": max_ranged, "max_towers": max_towers, "ranged_types_seen": max_ranged_split, "max_potions": max_potions, "boss_bars": sorted(seen_boss_bars), "final_spawner_first": final_spawner_first, "final_spawner_max": final_spawner_max, "first_seen": first_seen, "first_final": first_final, "initial_hud": initial_hud, "final_hud": final_hud})
+        expected_spawn_times = {"R8MidBoss1": 60.0, "R8MidBoss2": 120.0, "R8MidBoss3": 180.0, "R8MidBoss4": 240.0, "R8MidBoss5": 300.0}
+        for tier, expected_time in expected_spawn_times.items():
+            actual_time = first_seen.get(tier)
+            if actual_time is None:
+                continue
+            if actual_time < expected_time - 0.001:
+                failures.append(f"{tier} spawned before {expected_time:.1f}s: observed at {actual_time:.2f}")
+            elif actual_time > expected_time + 8.0:
+                failures.append(f"{tier} spawned late: expected {expected_time:.1f}s, observed {actual_time:.2f}")
+        if first_final is not None:
+            if first_final < 360.0 - 0.001:
+                failures.append(f"final boss spawned before 360.0s: observed at {first_final:.2f}")
+            elif first_final > 360.0 + 8.0:
+                failures.append(f"final boss spawned late: expected 360.0s, observed {first_final:.2f}")
+        if initial_hud is None:
+            failures.append("initial global countdown was not observed")
+        else:
+            if abs(float(initial_hud.get("time_remaining", -1)) - (480.0 - float(initial_hud.get("t", 0.0)))) > 1.0:
+                failures.append(f"initial global countdown did not derive from 8:00: {initial_hud}")
+            if float(initial_hud.get("boss_countdown", 0)) >= 0:
+                failures.append(f"boss countdown shown before final boss: {initial_hud}")
+        if final_hud is None:
+            failures.append("final boss countdown was not observed")
+        else:
+            if float(final_hud.get("time_remaining", -999)) >= 0:
+                failures.append(f"global countdown still shown after final boss: {final_hud}")
+            if not (0.0 < float(final_hud.get("boss_countdown", 0)) <= 120.0):
+                failures.append(f"boss countdown did not derive from 2:00: {final_hud}")
+        if report.get("end") and abs(float(report["end"].get("t", 0.0)) - 480.0) > 8.0:
+            failures.append(f"run did not fail at 8:00: {report['end']}")
         for tier, (hp, scale) in EXPECTED_BOSSES.items():
             item = seen_bosses.get(tier)
             if not item:
