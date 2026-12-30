@@ -466,7 +466,9 @@ void UBigFishJellyMenuWidget::RefreshLabels()
 		FString Price = SourceText(GUpgradePrices[Index], TEXT("0"));
 		Price.RemoveFromStart(TEXT("价格"));
 		Price.TrimStartInline();
-		RefreshText(UpgradePrices[Index], Price.IsNumeric() ? Price + TEXT(" 金") : Price);
+		FString NumericPrice = Price;
+		NumericPrice.ReplaceInline(TEXT(","), TEXT(""));
+		RefreshText(UpgradePrices[Index], NumericPrice.IsNumeric() ? Price + TEXT(" 金") : Price);
 	}
 	for (int32 Index = 0; Index < 2; ++Index)
 	{

@@ -34,6 +34,18 @@ namespace
 		}
 		FMemory::Free(Params);
 	}
+
+	int32 ReadSavedHealthLevel(UObject* GameInstance)
+	{
+		if (!GameInstance)
+		{
+			return 0;
+		}
+		const FObjectPropertyBase* SaveProperty = FindFProperty<FObjectPropertyBase>(GameInstance->GetClass(), TEXT("SaveRef"));
+		UObject* Save = SaveProperty ? SaveProperty->GetObjectPropertyValue_InContainer(GameInstance) : nullptr;
+		const FIntProperty* LevelProperty = Save ? FindFProperty<FIntProperty>(Save->GetClass(), TEXT("HealthLv")) : nullptr;
+		return LevelProperty ? FMath::Max(0, LevelProperty->GetPropertyValue_InContainer(Save)) : 0;
+	}
 }
 
 bool UBigFishMenuLibrary::BuildMenuFromConfig(UObject* WorldContextObject)
@@ -113,7 +125,10 @@ bool UBigFishMenuLibrary::BuildMenuFromConfig(UObject* WorldContextObject)
 			return false;
 		}
 
-		ParamProperty->SetPropertyValue_InContainer(Params, SourceProperty->GetPropertyValue_InContainer(ConfigCDO));
+		const int32 Value = FCString::Strcmp(Entry.Param, TEXT("PriceHealth")) == 0
+			? UBigFishMenuLibrary::GetHealthUpgradePrice(WorldContextObject)
+			: SourceProperty->GetPropertyValue_InContainer(ConfigCDO);
+		ParamProperty->SetPropertyValue_InContainer(Params, Value);
 	}
 
 	GameInstance->ProcessEvent(BuildFunction, Params);
@@ -143,4 +158,11 @@ int32 UBigFishMenuLibrary::SetUserWidgetClassVisibility(UObject* WorldContextObj
 	}
 
 	return Found.Num();
+}
+
+int32 UBigFishMenuLibrary::GetHealthUpgradePrice(UObject* WorldContextObject)
+{
+	const int32 Level = ReadSavedHealthLevel(UGameplayStatics::GetGameInstance(WorldContextObject));
+	static const int32 Prices[3] = { 2400, 3600, 4800 };
+	return Prices[FMath::Clamp(Level, 0, 2)];
 }
