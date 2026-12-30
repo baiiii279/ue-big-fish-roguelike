@@ -240,7 +240,7 @@ print('WARNING_POOL_ACCEL')
             saw_warning_active = max(saw_warning_active, int(pool_of(last, "warning").get("active", 0)))
             if last.get("ended"):
                 break
-            if not hit_final and float(last.get("elapsed") or 0.0) >= 288.0 and int(pool_of(last, "damage_text").get("acquires", 0)) == 0:
+            if not hit_final and float(last.get("elapsed") or 0.0) >= 360.0 and int(pool_of(last, "damage_text").get("acquires", 0)) == 0:
                 hit_final = True
                 session.run(HIT_FINAL)
             time.sleep(0.08)

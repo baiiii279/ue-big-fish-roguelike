@@ -26,6 +26,8 @@ namespace
 		return GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
 	}
 
+	constexpr int32 LifeReplyCardId = 13;
+
 	bool ReadDoubleField(const UObject* Object, const TCHAR* Field, double& OutValue)
 	{
 		if (!Object)
@@ -287,9 +289,46 @@ namespace
 		return MaxLevel;
 	}
 
+	struct FPeriodicHealConfig
+	{
+		double Interval = 0.0;
+		double Amount = 0.0;
+		int32 MaxStacks = 0;
+
+		bool IsValid() const
+		{
+			return UBigFishRunLibrary::IsValidPeriodicHeal(Interval, Amount) && MaxStacks > 0;
+		}
+	};
+
+	bool ReadPeriodicHealConfig(const UObject* ConfigCDO, const TCHAR* IntervalField, const TCHAR* AmountField, const TCHAR* MaxStacksField, FPeriodicHealConfig& OutConfig)
+	{
+		OutConfig = FPeriodicHealConfig();
+		return ReadDoubleField(ConfigCDO, IntervalField, OutConfig.Interval)
+			&& ReadDoubleField(ConfigCDO, AmountField, OutConfig.Amount)
+			&& ReadIntField(ConfigCDO, MaxStacksField, OutConfig.MaxStacks)
+			&& OutConfig.IsValid();
+	}
+
+	bool ReadLifeReplyHealConfig(const UObject* ConfigCDO, FPeriodicHealConfig& OutConfig)
+	{
+		return ReadPeriodicHealConfig(ConfigCDO, TEXT("UpgradeLifeReplyInterval"), TEXT("UpgradeLifeReplyAmount"), TEXT("UpgradeLifeReplyMaxStacks"), OutConfig);
+	}
+
+	bool ReadTowerRegenHealConfig(const UObject* ConfigCDO, FPeriodicHealConfig& OutConfig)
+	{
+		return ReadPeriodicHealConfig(ConfigCDO, TEXT("TowerBuffRegenInterval"), TEXT("TowerBuffRegenAmount"), TEXT("TowerBuffRegenMaxStacks"), OutConfig);
+	}
+
 	bool IsBaseAttributeCard(int32 CardId)
 	{
 		return CardId == 0 || CardId == 1 || CardId == 2 || CardId == 10 || CardId == 11 || CardId == 12;
+	}
+
+	int32 ReadLifeReplyMaxStacks(const UObject* ConfigCDO)
+	{
+		int32 MaxStacks = 0;
+		return ReadIntField(ConfigCDO, TEXT("UpgradeLifeReplyMaxStacks"), MaxStacks) && MaxStacks > 0 ? MaxStacks : 0;
 	}
 
 	int32 ReadCardLevel(UWorld* World, AGameModeBase* GameMode, int32 CardId)
@@ -300,7 +339,7 @@ namespace
 			return 0;
 		}
 
-		if (IsBaseAttributeCard(CardId))
+		if (IsBaseAttributeCard(CardId) || CardId == LifeReplyCardId)
 		{
 			const UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
 			return State ? FMath::Max(0, State->GetCardLevel(CardId)) : 0;
@@ -387,7 +426,8 @@ namespace
 			TEXT("UpgradeWeightBladeRadius"),
 			TEXT("UpgradeWeightFireRate"),
 			TEXT("UpgradeWeightProjectileSpeed"),
-			TEXT("UpgradeWeightLifesteal")
+			TEXT("UpgradeWeightLifesteal"),
+			TEXT("UpgradeWeightLifeReply")
 		};
 
 		if (CardId < 0 || CardId >= UE_ARRAY_COUNT(Fields))
@@ -565,6 +605,11 @@ namespace
 			const double Next = LifestealPerSecondForFraction(World, GameMode, ConfigCDO, LifestealAdd * (Level + 1) + TowerFraction);
 			return Next > Current + 1e-9;
 		}
+		case 13:
+		{
+			FPeriodicHealConfig HealConfig;
+			return ReadLifeReplyHealConfig(ConfigCDO, HealConfig);
+		}
 		default:
 			return false;
 		}
@@ -572,7 +617,7 @@ namespace
 
 	bool IsCardAvailable(int32 Choice, int32 CardId)
 	{
-		if (CardId < 0 || CardId > 12)
+		if (CardId < 0 || CardId > LifeReplyCardId)
 		{
 			return false;
 		}
@@ -620,6 +665,8 @@ namespace
 			return FText::FromString(TEXT("弹速强化"));
 		case 12:
 			return FText::FromString(TEXT("吸血强化"));
+		case 13:
+			return FText::FromString(TEXT("生命回复"));
 		default:
 			return FText::FromString(TEXT("未知强化"));
 		}
@@ -687,6 +734,14 @@ namespace
 			ReadDoubleField(ConfigCDO, TEXT("LifestealPerHitCap"), PerHitCap);
 			ReadDoubleField(ConfigCDO, TEXT("LifestealPerSecondCap"), PerSecondCap);
 			return FText::FromString(FString::Printf(TEXT("吸血 +%.1f%%/级，单次上限 %.1f 点，每秒上限 %.1f 点"), Value * 100.0, PerHitCap, PerSecondCap));
+		}
+		case 13:
+		{
+			double Interval = 0.0;
+			double Amount = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyInterval"), Interval);
+			ReadDoubleField(ConfigCDO, TEXT("UpgradeLifeReplyAmount"), Amount);
+			return FText::FromString(FString::Printf(TEXT("每 %s 秒回复 %s 点生命，仅限一次"), *FormatStep(Interval), *FormatStep(Amount)));
 		}
 		default:
 			return FText::FromString(TEXT("未知强化"));
@@ -770,6 +825,8 @@ namespace
 			return TEXT("TowerBuffWeightHealth");
 		case 5:
 			return TEXT("TowerBuffWeightEvolution");
+		case 6:
+			return TEXT("TowerBuffWeightRegen");
 		default:
 			return nullptr;
 		}
@@ -791,7 +848,7 @@ namespace
 		return FMath::Pow(1.0 + Pct, static_cast<double>(State->TowerBuffDamageStacks));
 	}
 
-	bool IsTowerBuffAvailable(const UObject* ConfigCDO, int32 BuffId, int32 Choice)
+	bool IsTowerBuffAvailable(const UObject* ConfigCDO, const UBigFishRunUpgradeState* State, int32 BuffId, int32 Choice)
 	{
 		const TCHAR* WeightField = TowerBuffWeightField(BuffId);
 		if (!ConfigCDO || !WeightField)
@@ -834,6 +891,13 @@ namespace
 				? ReadIntFieldLoose(ConfigCDO, TEXT("TowerBuffExtraBlades"), Extra) && Extra > 0
 				: ReadIntFieldLoose(ConfigCDO, TEXT("TowerBuffExtraProjectiles"), Extra) && Extra > 0;
 		}
+		case 6:
+		{
+			FPeriodicHealConfig HealConfig;
+			return State
+				&& ReadTowerRegenHealConfig(ConfigCDO, HealConfig)
+				&& State->GetTowerBuffStacks(6) < HealConfig.MaxStacks;
+		}
 		default:
 			return false;
 		}
@@ -855,6 +919,8 @@ namespace
 			return FText::FromString(TEXT("健体"));
 		case 5:
 			return FText::FromString(TEXT("武器进化"));
+		case 6:
+			return FText::FromString(TEXT("回春"));
 		default:
 			return FText::FromString(TEXT("未知塔奖励"));
 		}
@@ -889,6 +955,14 @@ namespace
 			}
 			ReadIntFieldLoose(ConfigCDO, TEXT("TowerBuffExtraProjectiles"), Count);
 			return FText::FromString(FString::Printf(TEXT("导弹每层额外 +%d 发"), Count));
+		case 6:
+		{
+			double Interval = 0.0;
+			double Amount = 0.0;
+			ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenInterval"), Interval);
+			ReadDoubleField(ConfigCDO, TEXT("TowerBuffRegenAmount"), Amount);
+			return FText::FromString(FString::Printf(TEXT("每 %s 秒回复 %s 点生命，仅限一次"), *FormatStep(Interval), *FormatStep(Amount)));
+		}
 		default:
 			return FText::FromString(TEXT("未知塔奖励"));
 		}
@@ -1295,7 +1369,7 @@ bool UBigFishWeaponLibrary::AddWeaponDamageUpgrade(UObject* WorldContextObject)
 
 int32 UBigFishWeaponLibrary::GetRunUpgradeLevel(UObject* WorldContextObject, int32 CardId)
 {
-	if (!IsBaseAttributeCard(CardId))
+	if (!IsBaseAttributeCard(CardId) && CardId != LifeReplyCardId)
 	{
 		return 0;
 	}
@@ -1634,14 +1708,22 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 	const int32 MaxLevel = ReadUpgradeMaxLevel(ConfigCDO);
 	const int32 Choice = ReadWeaponChoice(World);
 	TArray<int32> Pool;
-	for (int32 CardId = 0; CardId <= 12; ++CardId)
+	for (int32 CardId = 0; CardId <= LifeReplyCardId; ++CardId)
 	{
 		if (!IsCardAvailable(Choice, CardId))
 		{
 			continue;
 		}
 
-		if (!IsBaseAttributeCard(CardId) && ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
+		if (CardId == LifeReplyCardId)
+		{
+			const int32 MaxStacks = ReadLifeReplyMaxStacks(ConfigCDO);
+			if (MaxStacks <= 0 || ReadCardLevel(World, GameMode, CardId) >= MaxStacks)
+			{
+				continue;
+			}
+		}
+		else if (!IsBaseAttributeCard(CardId) && ReadCardLevel(World, GameMode, CardId) >= MaxLevel)
 		{
 			continue;
 		}
@@ -1710,7 +1792,9 @@ bool UBigFishWeaponLibrary::FillUpgradeOptions(UObject* WorldContextObject, doub
 		const int32 CurrentLevel = CardId == 0 ? FMath::Max(0, DamageLevel) : ReadCardLevel(World, GameMode, CardId);
 		const FText Title = CardTitle(CardId);
 		const FText Description = CardDescription(CardId, ConfigCDO, CardId == 0 ? DamageStep : 0.0);
-		const int32 OptionMaxLevel = IsBaseAttributeCard(CardId) ? 0 : MaxLevel;
+		const int32 OptionMaxLevel = CardId == LifeReplyCardId
+			? ReadLifeReplyMaxStacks(ConfigCDO)
+			: (IsBaseAttributeCard(CardId) ? 0 : MaxLevel);
 		if (!WriteOptionComponent(GameMode, StructFields[Slot], CardId, Title, Description, CurrentLevel, OptionMaxLevel))
 		{
 			return false;
@@ -1962,6 +2046,26 @@ bool UBigFishWeaponLibrary::ApplyUpgradeOption(UObject* WorldContextObject, int3
 
 		UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
 		return State && State->IncrementCardLevel(12);
+	}
+	case 13:
+	{
+		FPeriodicHealConfig HealConfig;
+		if (!ReadLifeReplyHealConfig(ConfigCDO, HealConfig))
+		{
+			return false;
+		}
+
+		UBigFishRunUpgradeState* State = World->GetSubsystem<UBigFishRunUpgradeState>();
+		if (!State || State->GetCardLevel(LifeReplyCardId) >= HealConfig.MaxStacks)
+		{
+			return false;
+		}
+
+		if (!UBigFishRunLibrary::BeginPeriodicHeal(WorldContextObject, State->LifeReplyHeal, HealConfig.Interval, HealConfig.Amount))
+		{
+			return false;
+		}
+		return State->IncrementCardLevel(LifeReplyCardId);
 	}
 	default:
 		UE_LOG(LogTemp, Error, TEXT("ApplyUpgradeOption: unknown option %d"), OptionId);
@@ -2260,9 +2364,9 @@ bool UBigFishWeaponLibrary::FillTowerBuffOptions(UObject* WorldContextObject)
 
 	const int32 Choice = ReadWeaponChoice(World);
 	TArray<int32> Remaining;
-	for (int32 BuffId = 0; BuffId < 6; ++BuffId)
+	for (int32 BuffId = 0; BuffId < 7; ++BuffId)
 	{
-		if (IsTowerBuffAvailable(ConfigCDO, BuffId, Choice))
+		if (IsTowerBuffAvailable(ConfigCDO, State, BuffId, Choice))
 		{
 			Remaining.Add(BuffId);
 		}
@@ -2338,7 +2442,7 @@ bool UBigFishWeaponLibrary::ApplyTowerBuffOption(UObject* WorldContextObject, in
 	UBigFishRunUpgradeState* State = World ? World->GetSubsystem<UBigFishRunUpgradeState>() : nullptr;
 	const UObject* ConfigCDO = ReadConfigCDO(GameMode);
 	const int32 Choice = ReadWeaponChoice(World);
-	if (!World || !GameMode || !State || !ConfigCDO || !IsTowerBuffAvailable(ConfigCDO, BuffId, Choice))
+	if (!World || !GameMode || !State || !ConfigCDO || !IsTowerBuffAvailable(ConfigCDO, State, BuffId, Choice))
 	{
 		return false;
 	}
@@ -2425,6 +2529,16 @@ bool UBigFishWeaponLibrary::ApplyTowerBuffOption(UObject* WorldContextObject, in
 			return false;
 		}
 		return State->IncrementTowerBuffStacks(5);
+	}
+	case 6:
+	{
+		FPeriodicHealConfig HealConfig;
+		if (!ReadTowerRegenHealConfig(ConfigCDO, HealConfig)
+			|| !UBigFishRunLibrary::BeginPeriodicHeal(WorldContextObject, State->TowerRegenHeal, HealConfig.Interval, HealConfig.Amount))
+		{
+			return false;
+		}
+		return State->IncrementTowerBuffStacks(6);
 	}
 	default:
 		return false;
